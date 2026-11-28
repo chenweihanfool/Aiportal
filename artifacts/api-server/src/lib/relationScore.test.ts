@@ -111,6 +111,12 @@ describe("computeRelation", () => {
     expect(only.careScore).toBeNull();
     expect(only.score).toBe(only.goodTimeScore);
   });
+  it("日常成員的好時光只算有品質的互動", () => {
+    const daily = new Map([["媽", { pinned: false, daily: true, removed: false }]]);
+    const good = (rows: Row[]) => computeRelation(src(rows, { marks: daily }), T).goodTimeScore!;
+    expect(good(every("媽", 7))).toBe(0);
+    expect(good([...every("媽", 7, 112, 7), row("媽", 0, { quality: "together" })])).toBe(50);
+  });
   it("關係分＝0.6 照顧＋0.4 好時光；退休模式 0.45／0.25／0.3", () => {
     const r = computeRelation(src(every("媽", 7)), T);
     expect(r.score).toBe(Math.round(0.6 * r.careScore! + 0.4 * r.goodTimeScore!));

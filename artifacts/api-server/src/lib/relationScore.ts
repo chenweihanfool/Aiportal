@@ -5,7 +5,7 @@
 // 互動日權重＝類型（見面 3、通話 2、訊息 1）× 性質（社交 1、難判 0.5、公事 0）× 品質（深聊／吃飯出遊／互相幫忙 2、其他 1），同人同日取最大。
 //   每人關係分＝Σ 權重×0.5^(天數÷90)×(0.5＋0.5×有互動月數÷有資料月數) ＋ 認識多久（每年 1，最多 1）
 //   核心圈：關係分 ≥2.5 且排前 12 可進；已在圈內的人連續 60 天掉出前 18（或低於門檻）才移出，所以總數可能略多於 12。
-//   釘選＝一定在圈內；移出／不再提醒＝不進圈；日常（同住）＝在圈內、算好時光，但不算照顧率。
+//   釘選＝一定在圈內；移出／不再提醒＝不進圈；日常（同住）＝在圈內但不算照顧率，好時光只算有品質的互動（使用者 2026-11-29「照建議改」：不然天天見面會讓好時光固定滿分）。
 //   照顧率：每人自己的節奏 g＝互動間隔中位數（至少 7 天；只有一次＝30 天）；≤1.5g 滿分，線性降到 3.5g 歸零。
 //   好時光：核心圈互動權重（久違重聯另加 2），半衰期 7 天，100×(1−0.5^(池÷6))。
 //   關係分＝0.6×照顧率＋0.4×好時光；退休模式 0.45＋0.25＋0.3×廣度。圈內全是日常時，照顧率不計、權重歸其他項。
@@ -213,7 +213,7 @@ export function computeRelation(src: RelationSources, today: string): RelationRe
   let pool = 0;
   const reconnected: string[] = [];
   for (const p of core) {
-    for (const c of p.list) pool += c.weight * 0.5 ** ((t - dayNo(c.date)) / GOOD_TIME_HALF_LIFE);
+    for (const c of p.list) if (p.mark?.daily !== true || c.quality !== "none") pool += c.weight * 0.5 ** ((t - dayNo(c.date)) / GOOD_TIME_HALF_LIFE);
     for (const d of reconnectDays(p.list.map((c) => c.date))) {
       pool += RECONNECT_POINTS * 0.5 ** ((t - dayNo(d)) / GOOD_TIME_HALF_LIFE);
       if (d === today) reconnected.push(p.name);
