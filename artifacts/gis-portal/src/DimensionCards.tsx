@@ -10,6 +10,9 @@ import { type DashboardSummary, type SiteData } from './portalApi'
 import { apiFetchCompanion, apiFetchPersonActions, taipeiDateOf, visibleQuietPeople } from './companion'
 import { socialRecent, type CompareWindow, type SocialLevel } from './socialRecent'
 import { useAsync } from './homeHooks'
+import { PlayBody, RelationBody } from './PlayRelationBodies'
+import { parsePlay } from './playView'
+import { parseRelation } from './relationView'
 import { FITNESS_REPORT_URL, formatWeekRange, parseFitnessWeeklyReport, type FitnessWeeklyReport } from './fitnessWeeklyReport'
 
 // ─────────────────────────────────────────────
@@ -182,7 +185,10 @@ function VikunjaSummaryBody({ data }: { data: Record<string, unknown> }) {
   )
 }
 
-function TravelSummaryBody({ data }: { data: Record<string, unknown> }) {
+function TravelSummaryBody({ data, pw = null }: { data: Record<string, unknown>; pw?: string | null }) {
+  // v4：後端有 play（體驗池）就走玩樂明細；舊後端沒有才退回舊旅遊明細
+  const play = parsePlay(data)
+  if (play) return <PlayBody play={play} pw={pw} />
   const daysSinceLastTrip = typeof data['daysSinceLastTrip'] === 'number' ? data['daysSinceLastTrip'] : null
   const lastTripEndDate = typeof data['lastTripEndDate'] === 'string' ? data['lastTripEndDate'] : null
   const recencyScore = typeof data['recencyScore'] === 'number' ? data['recencyScore'] : null
@@ -215,7 +221,7 @@ function TravelSummaryBody({ data }: { data: Record<string, unknown> }) {
   )
 }
 
-export const SUMMARY_BODIES: Record<string, (props: { data: Record<string, unknown> }) => React.ReactElement> = {
+export const SUMMARY_BODIES: Record<string, (props: { data: Record<string, unknown>; pw?: string | null }) => React.ReactElement> = {
   'pf-cwh': PfCwhSummaryBody,
   'fitnessforge': FitnessForgeSummaryBody,
   'travel': TravelSummaryBody,
@@ -323,6 +329,8 @@ interface MindCombinedData {
   score: number | null
   ideas: number | null
   report: { date: string; total: number; parts: Array<{ label: string; value: number; note: string }> } | null
+  /** v4：心得分（心智的 30%）；舊後端沒有＝undefined */
+  insights?: { score: number; count: number; points: number } | null
 }
 // 心智面向的明細（首頁卡片展開與 #dim/mind 頁共用）：想法分數、日報分數、算法
 export function MindDetailBody({ hhiSummary }: { hhiSummary: DashboardSummary | undefined }) {
@@ -330,7 +338,8 @@ export function MindDetailBody({ hhiSummary }: { hhiSummary: DashboardSummary | 
   const normalizedScore = typeof hhiSummary?.data?.['mindScore'] === 'number' ? hhiSummary.data['mindScore'] as number : null
   const rep = mc?.report ?? null
   const items = [
-    { label: '想法分數（80%）', value: mc?.ideas != null ? mc.ideas.toFixed(1) : '—', formula: '產生 40%（近 7 天新想法，6 個＝50 分）＋ 實行 60%（近 28 天實行，8 個＝50 分），都是遞減曲線；回補的舊想法不算；明細見 HERMES 戰情室想法庫' },
+    { label: '想法分數（50%）', value: mc?.ideas != null ? mc.ideas.toFixed(1) : '—', formula: '產生 40%（近 7 天新想法，6 個＝50 分）＋ 實行 60%（近 28 天實行，8 個＝50 分），都是遞減曲線；回補的舊想法不算；明細見 HERMES 戰情室想法庫' },
+    ...(mc?.insights ? [{ label: '心得分（30%）', value: String(mc.insights.score), formula: `近 14 天的心得（${mc.insights.count} 則，共 ${mc.insights.points} 點）換算成 0–100` }] : []),
     { label: rep ? `日報分數（20%，${rep.date.slice(5)}）` : '日報分數（20%）', value: rep ? String(rep.total) : '—', formula: '日報最後的 📊 評分段：推進／決策／卡點／覺察／能量 各 0–4，加總 × 5；取今天或昨天最新的一份（日報每晚 22:00 產出、約 10 分鐘內推上來，所以 22:10 以前用的是昨天那份）' },
   ]
 
@@ -339,6 +348,11 @@ export function MindDetailBody({ hhiSummary }: { hhiSummary: DashboardSummary | 
             <div style={{ fontFamily: FONT.mono, fontSize: '0.6rem', color: CV.steelDim, marginBottom: '0.5rem', lineHeight: 1.5 }}>
               面向分數 = {normalizedScore ?? '—'}（公式分 {mc?.score != null ? mc.score.toFixed(1) : '—'}）
             </div>
+            {mc?.insights && (
+              <div data-testid="mind-insights" style={{ fontSize: '0.72rem', color: CV.steel, marginBottom: '0.5rem' }}>
+                心得 {mc.insights.count} 則（近 14 天）・心得分 {mc.insights.score}
+              </div>
+            )}
             <SupportStats items={items} />
             {rep && (
               <div style={{ fontSize: '0.64rem', color: CV.steelDim, marginTop: '0.5rem', lineHeight: 1.6 }}>
@@ -346,7 +360,7 @@ export function MindDetailBody({ hhiSummary }: { hhiSummary: DashboardSummary | 
               </div>
             )}
             <FormulaPanel rows={[
-              { label: '心智指標（計入幸福指數）', formula: '想法分數 × 80% ＋ 最新日報分數 × 20%（沒有日報分數就只用想法分數）' },
+              { label: '心智指標（計入幸福指數）', formula: '想法分數 × 50% ＋ 心得分 × 30% ＋ 最新日報分數 × 20%（缺哪一項就用剩下的按比例算）' },
               ...items,
             ]} />
     </>
@@ -456,6 +470,8 @@ function SocialRecentBlock({ pw }: { pw: string | null }) {
 
 export function SocialDetailBody({ summary, hhiSummary, pw = null }: { summary: DashboardSummary | undefined; hhiSummary: DashboardSummary | undefined; pw?: string | null }) {
   const data = summary?.data
+  // v4：有 relation（核心圈）就只顯示核心圈明細；舊社交數據不再當主要內容，舊後端沒有 relation 才退回
+  const relation = parseRelation(data)
   const observedDayCount = typeof data?.['observedDayCount'] === 'number' ? data['observedDayCount'] as number : null
   const distinctPersonCount = typeof data?.['distinctPersonCount'] === 'number' ? data['distinctPersonCount'] as number : null
   const daysWithInteraction = typeof data?.['daysWithInteraction'] === 'number' ? data['daysWithInteraction'] as number : null
@@ -473,6 +489,17 @@ export function SocialDetailBody({ summary, hhiSummary, pw = null }: { summary: 
     { label: '規律', value: connectionRateScore !== null ? String(connectionRateScore) : '—', formula: 'round(近 14 天有和家人朋友互動的觀測日數 ÷ 觀測日數 × 100)' },
     { label: '觀測日／互動天數', value: observedDayCount !== null ? `${daysWithInteraction ?? 0} / ${observedDayCount}` : '—', formula: '觀測日＝近 14 天當天有寫日記（≥1 篇）' },
   ]
+
+  if (relation) {
+    return (
+      <>
+        <div style={{ fontFamily: FONT.mono, fontSize: '0.6rem', color: CV.steelDim, marginBottom: '0.5rem', lineHeight: 1.5 }}>
+          {rawToScoreText(relation.score ?? socialScore, normalizedScore)}
+        </div>
+        <RelationBody relation={relation} />
+      </>
+    )
+  }
 
   return (
     <>
@@ -520,10 +547,10 @@ export function SocialIndexCard({
   const tone = bandTone(normalizedScore, SOCIAL_SCORE_BANDS)
 
   if (isLocked) {
-    return <LockedGaugeCard label={dimensionOf('social')!.label} sub="近 14 天社交活動" onRequestUnlock={onSelect} />
+    return <LockedGaugeCard label={dimensionOf('social')!.label} sub="核心圈與好時光" onRequestUnlock={onSelect} />
   }
 
-  const showEmpty = observedDayCount === null || observedDayCount === 0 || socialScore === null
+  const showEmpty = parseRelation(data) === null && (observedDayCount === null || observedDayCount === 0 || socialScore === null)
 
   return (
     <div style={{

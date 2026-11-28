@@ -46,7 +46,7 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 const isWorkKind = (v: unknown): v is WorkKind => WORK_KINDS.some((k) => k.value === v)
 
 /** 讀 travel 子系統 data.play；沒有（舊後端）或型別不對＝null；壞掉的事件略過 */
-export function parsePlay(data: Record<string, unknown> | undefined): PlayData | null {
+export function parsePlay(data: Record<string, unknown> | null | undefined): PlayData | null {
   const p = data?.['play'] as Record<string, unknown> | null | undefined
   if (!p || typeof p !== 'object') return null
   const events: PlayEvent[] = []

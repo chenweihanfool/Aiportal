@@ -25,7 +25,7 @@ const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFi
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
 
 /** 讀 social-index 子系統 data.relation；沒有（舊後端）＝null；壞掉的人略過 */
-export function parseRelation(data: Record<string, unknown> | undefined): RelationData | null {
+export function parseRelation(data: Record<string, unknown> | null | undefined): RelationData | null {
   const r = data?.['relation'] as Record<string, unknown> | null | undefined
   if (!r || typeof r !== 'object') return null
   const core: CorePerson[] = []
