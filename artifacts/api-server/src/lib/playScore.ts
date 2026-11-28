@@ -4,12 +4,14 @@
 //
 // 體驗池：旅行、新店、作品（遊戲／電影／影集／書／展演）每一筆都是一個體驗，給點數後隨時間衰減（餘韻）：
 //   旅行一天 4 點，半衰期 10 天；美食新店 1 點（收藏 2 點），5 天；作品 3★ 0.5／4★ 2／5★ 4，5 天（5★ 10 天）；1–2★ 0 點。
-//   玩樂分＝100×(1−0.5^(池÷4))：池 1＝16、4＝50、6＝65、12＝88；有排定的未來行程 +5（期待加分，沿用舊旅遊公式）。
+//   玩樂分＝100×(1−0.5^(池÷4))：池 1＝16、4＝50、6＝65、12＝88；有排定的未來行程、或想玩清單裡 30 天內上市的作品 +5（合計最多 5）。
 // 好幸福來自少數很棒的體驗，所以看高峰不看次數：一款神作就能拉高好幾天，沒出門的日子也不會像舊公式那樣天天墊底。
 import { clamp, roundHalfUp } from "./happinessIndex";
+import type { DimensionToday } from "./todayItems";
 
 export const PLAY_HALF_POOL = 4;
 export const ANTICIPATION_POINTS = 5;
+export const WISH_WINDOW_DAYS = 30;
 export const TRIP_DAY = { points: 4, halfLife: 10 } as const;
 export const FOOD_NEW = { points: 1, halfLife: 5 } as const;
 export const FOOD_FAVORITE = { points: 2, halfLife: 5 } as const;
@@ -42,6 +44,8 @@ export interface PlaySources {
   trips: readonly PlayTrip[] | null;
   places: readonly PlayPlace[] | null;
   works: readonly PlayWork[] | null;
+  /** 想玩／想看清單（還沒玩的） */
+  wishes?: ReadonlyArray<{ title: string; releaseDate: string | null }>;
 }
 
 export type PlayEventKind = "trip" | "food" | "work";
@@ -63,6 +67,10 @@ export interface PlayResult {
   pool: number;
   anticipation: number;
   hasUpcomingTrip: boolean;
+  /** 30 天內要上市的想玩作品 */
+  upcomingWishes: string[];
+  /** 今天 ▲ 的明細用 */
+  today: DimensionToday;
   /** 近期還有餘韻的體驗，新的在前 */
   events: PlayEvent[];
 }
@@ -110,16 +118,25 @@ export function computePlay(src: PlaySources, today: string): PlayResult {
 
   const events: PlayEvent[] = raw.map((e) => ({ ...e, remain: e.points * 0.5 ** ((t - dayNo(e.date)) / e.halfLife) }));
   const pool = events.reduce((s, e) => s + e.remain, 0);
-  const anticipation = hasUpcomingTrip ? ANTICIPATION_POINTS : 0;
+  const upcomingWishes = (src.wishes ?? [])
+    .filter((w) => w.releaseDate !== null && DATE.test(w.releaseDate) && w.releaseDate > today && dayNo(w.releaseDate) - t <= WISH_WINDOW_DAYS)
+    .map((w) => w.title);
+  const anticipation = hasUpcomingTrip || upcomingWishes.length > 0 ? ANTICIPATION_POINTS : 0;
   const allMissing = src.trips === null && src.places === null && src.works === null;
-  const score = allMissing ? null : clamp(roundHalfUp(100 * (1 - 0.5 ** (pool / PLAY_HALF_POOL))) + anticipation, 0, 100);
+  const scoreOf = (p: number) => clamp(roundHalfUp(100 * (1 - 0.5 ** (p / PLAY_HALF_POOL))) + anticipation, 0, 100);
+  const score = allMissing ? null : scoreOf(pool);
+  const todays = events.filter((e) => e.date === today && e.remain > 0);
+  const todayPart: DimensionToday = {
+    without: allMissing ? null : scoreOf(pool - todays.reduce((s, e) => s + e.remain, 0)),
+    events: todays.map((e) => ({ label: e.title, points: e.remain })),
+  };
 
   const listed = events
     .filter((e) => e.remain >= LIST_MIN_REMAIN)
     .sort((a, b) => (a.date === b.date ? b.remain - a.remain : a.date < b.date ? 1 : -1))
     .slice(0, LIST_MAX)
     .map((e) => ({ ...e, remain: round1(e.remain) }));
-  return { score, pool: round1(pool), anticipation, hasUpcomingTrip, events: listed };
+  return { score, pool: round1(pool), anticipation, hasUpcomingTrip, upcomingWishes, today: todayPart, events: listed };
 }
 
 const WORK_TITLE_MAX = 80;
@@ -128,7 +145,8 @@ export interface ParsedWorkBody { date: string; title: string; kind: WorkKind; s
 
 function realDate(s: string): boolean {
   if (!DATE.test(s)) return false;
-  return new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+  const ms = Date.parse(`${s}T00:00:00Z`);
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === s;
 }
 
 /** POST /api/play/works 的 body 驗證；回字串＝錯誤訊息（400）。date 不能晚於今天（台北） */
@@ -151,6 +169,22 @@ export function parseWorkBody(body: unknown, today: string): ParsedWorkBody | st
     note = noteRaw.trim() || null;
   }
   return { date, title, kind: kind as WorkKind, stars, note };
+}
+
+export interface ParsedWish { title: string; kind: WorkKind; releaseDate: string | null }
+
+/** POST /api/play/wishes 的 body；回字串＝錯誤訊息 */
+export function parseWishBody(body: unknown): ParsedWish | string {
+  if (!body || typeof body !== "object") return "body 必須是物件";
+  const b = body as Record<string, unknown>;
+  const title = typeof b["title"] === "string" ? b["title"].trim() : "";
+  if (title.length < 1 || title.length > WORK_TITLE_MAX) return `title 必須是 1–${WORK_TITLE_MAX} 字`;
+  const kind = b["kind"];
+  if (typeof kind !== "string" || !(WORK_KINDS as readonly string[]).includes(kind)) return `kind 必須是 ${WORK_KINDS.join("、")}`;
+  const r = b["releaseDate"];
+  if (r === undefined || r === null || r === "") return { title, kind: kind as WorkKind, releaseDate: null };
+  if (typeof r !== "string" || !realDate(r)) return "releaseDate 必須是 YYYY-MM-DD";
+  return { title, kind: kind as WorkKind, releaseDate: r };
 }
 
 /** feed works 的 payload → 作品清單；格式不對回 null（當成讀不到） */

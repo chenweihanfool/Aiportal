@@ -1,5 +1,5 @@
 // 🧮 心智分數：0.5 × 想法分數 ＋ 0.3 × 心得分數 ＋ 0.2 × 每日報告分數（幸福指數 v4，2026-11-29 起）。
-// 使用者 2026-11-28：「心得目前缺漏了 應該也要納入」。心得分＝100×(1−0.5^(近 14 天點數÷6))，
+// 使用者 2026-11-28：「心得目前缺漏了 應該也要納入」。心得分＝100×(1−0.5^(近 14 天點數÷5))，
 // 新增／強化 1 點、修正／推翻 2 點（推翻與修正代表真的長進了）。心得或日報缺就把其餘權重重新正規化。
 // 以下是 2026-10-10 版（0.8 想法＋0.2 日報）的原始說明：
 // 使用者 2026-10-10：「心智分數根據每日報告分數20%+現有想法分數80%計算」→「直接採用今天的最新合成版 可直接上線 舊的就不要了」。
@@ -8,12 +8,13 @@
 // 日報分數取「最新一份」：今天的日報 22:00 產出，推送總管約 10 分鐘內推上入口網（kb-pipeline#146），
 // 所以白天用的是昨天那份，23:55 快照用的是當天那份。
 import type { ReportScore } from "./reportScore";
+import type { DimensionToday } from "./todayItems";
 
 export const MIND_IDEAS_WEIGHT = 0.5;
 export const MIND_INSIGHTS_WEIGHT = 0.3;
 export const MIND_REPORT_WEIGHT = 0.2;
 export const INSIGHT_WINDOW_DAYS = 14;
-export const INSIGHT_HALF_POINTS = 6;
+export const INSIGHT_HALF_POINTS = 5; // 2026-10-22～11-29 每 14 天點數的中位數＝5（範圍 2～10）
 export const INSIGHT_POINTS: Record<string, number> = { new: 1, reinforce: 1, refine: 2, overturn: 2 };
 /** 這天起 happiness_index_history.mind_raw 存的是合成版；之前是日記篇數版，不拿來當百分位歷史。 */
 export const MIND_COMBINED_SINCE = "2026-10-10";
@@ -33,6 +34,8 @@ export interface CombinedMind {
   /** 心得分；讀不到＝null */
   insights?: InsightsMind | null;
   report: (ReportScore & { date: string }) | null;
+  /** 今天 ▲ 的明細用：拿掉今天的想法與心得會是幾分、今天有哪些事 */
+  today?: DimensionToday;
 }
 
 export function combineMind(ideas: number | null, report: number | null, insights: number | null = null): number | null {

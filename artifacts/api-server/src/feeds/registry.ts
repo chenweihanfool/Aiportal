@@ -347,8 +347,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // （每 10 分鐘，只讀知識庫索引與社交紀錄）。互動沒有列出同事類；socialDays 只列有互動的日子。
   companion: {
     version: 1,
-    description: "首頁陪伴區塊：歷年今天、很久沒聯絡的人、近 120 天每天的家人朋友互動",
-    maxBytes: 128 * 1024,
+    description: "首頁陪伴區塊：歷年今天、很久沒聯絡的人、近 120 天每天的家人朋友互動，近一年逐人互動（性質、品質）",
+    maxBytes: 1024 * 1024,
     schema: {
       $schema: "http://json-schema.org/draft-07/schema#",
       title: "companion feed v1",
@@ -387,6 +387,25 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
               lastEvent: { type: ["string", "null"], maxLength: 120 },
               usualGapDays: { type: ["integer", "null"], minimum: 1, maximum: 3650 },
               overdue: { type: "number", minimum: 0, maximum: 1000 },
+            },
+          },
+        },
+        // 幸福指數 v4（2026-11-29）：逐人逐日互動，公事性質不送；relationSince＝社交紀錄最早的日期。選填，舊推送端不帶也照收
+        relationSince: { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+        relationDays: {
+          type: "array",
+          maxItems: 3000,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["date", "name", "type", "nature", "quality", "category"],
+            properties: {
+              date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+              name: { type: "string", minLength: 1, maxLength: 60 },
+              type: { enum: ["face_to_face", "call", "text"] },
+              nature: { enum: ["social", "mixed"] },
+              quality: { enum: ["deep", "together", "help", "none"] },
+              category: { enum: ["family", "colleague", "other"] },
             },
           },
         },

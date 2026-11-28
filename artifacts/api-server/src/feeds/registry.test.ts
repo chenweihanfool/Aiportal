@@ -65,6 +65,17 @@ describe("feed registry", () => {
     expect(validateFeedRequest("tasks-done", body({ ...ok, days: [{ date: "2026-10-24", count: 31, titles: Array(31).fill("x") }] })).ok).toBe(false);
   });
 
+  it("companion：relationDays／relationSince 選填；公事性質、壞日期、壞列舉被擋", () => {
+    const base = { computedAt: "2026-11-29T10:00:00+08:00", date: "2026-11-29", onThisDay: [], quietPeople: [], socialDays: [] };
+    const body = (over: object) => ({ schemaVersion: 1, generatedAt: "2026-11-29", payload: { ...base, ...over } });
+    const r = { date: "2026-11-28", name: "甲", type: "face_to_face", nature: "social", quality: "together", category: "colleague" };
+    expect(validateFeedRequest("companion", body({})).ok).toBe(true);
+    expect(validateFeedRequest("companion", body({ relationSince: "2026-08-15", relationDays: [r] })).ok).toBe(true);
+    expect(validateFeedRequest("companion", body({ relationSince: null, relationDays: [] })).ok).toBe(true);
+    for (const bad of [{ nature: "work" }, { date: "dddd-dd-dd" }, { quality: "x" }, { type: "x" }, { name: "" }])
+      expect(validateFeedRequest("companion", body({ relationDays: [{ ...r, ...bad }] })).ok).toBe(false);
+  });
+
   it("works：合法作品能過，日期格式錯、星數超出、類型不認得被擋", () => {
     const body = (works: unknown[]) => ({ schemaVersion: 1, generatedAt: "2026-11-28", payload: { computedAt: "2026-11-28T22:00:00+08:00", works } });
     const ok = { date: "2026-11-27", title: "Hades II", kind: "game", stars: 5, quote: "好玩到停不下來" };

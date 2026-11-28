@@ -30,9 +30,9 @@ describe("pickLatestReport", () => {
 
 describe("computeInsightsMind", () => {
   const it2 = (date: string, relation: string) => ({ date, relation });
-  it("近 14 天：新增／強化 1 點、修正／推翻 2 點；6 點＝50 分", () => {
+  it("近 14 天：新增／強化 1 點、修正／推翻 2 點；5 點半飽和", () => {
     const r = computeInsightsMind([it2("2026-11-28", "new"), it2("2026-11-20", "reinforce"), it2("2026-11-15", "refine"), it2("2026-11-27", "overturn")], "2026-11-28");
-    expect(r).toEqual({ score: 50, count: 4, points: 6 });
+    expect(r).toEqual({ score: 56.5, count: 4, points: 6 });
   });
   it("窗口外、未來、不認得的 relation 不算；沒有心得＝0 分", () => {
     const r = computeInsightsMind([it2("2026-11-14", "new"), it2("2026-11-29", "new"), it2("2026-11-28", "x")], "2026-11-28");

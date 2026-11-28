@@ -77,18 +77,20 @@ export interface HappinessConfig {
 //   - 旅遊擴充成「玩樂」（key 仍是 travel，見 playScore.ts）、社交改成「關係」（key 仍是 social，見 relationScore.ts）、
 //     心智加進心得（mindCombined.ts）。三者都是「事件池＋衰減」：當天做的事當天就推高對應面向。
 //   - 單一指標：拿掉日分修正。每日評分不再另外連到幸福指數，首頁的「今天 ▲」就是幸福值本身今天的變化。
-//   - 權重 人生自由 27→25、玩樂 12→15、關係 13→12，其他不變。
+//   - 權重：使用者選「甲」（2026-11-29）：底盤組（財務、身體、從容）40%、近況組（心智、玩樂、關係）60%，
+//     組內比例照核定的 25/18/15 與 15/15/12 → 17.2／12.4／10.4 與 21.4／21.4／17.2。
+//   - 日對日平滑 0.7／0.3 拿掉（1／0）：事件池本身會慢慢退，當天的事要當天全額反映。
 export const HAPPINESS_CONFIG: HappinessConfig = {
-  lifeFreedomWeight: 0.25,
-  fitnessWeight: 0.18,
-  calmWeight: 0.15,
-  mindWeight: 0.15,
-  travelWeight: 0.15,
-  socialWeight: 0.12,
+  lifeFreedomWeight: 0.172,
+  fitnessWeight: 0.124,
+  calmWeight: 0.104,
+  mindWeight: 0.214,
+  travelWeight: 0.214,
+  socialWeight: 0.172,
   weakestLinkWeight: 0.15,
-  smoothingTodayWeight: 0.70,
-  smoothingYesterdayWeight: 0.30,
-  scoringMode: "v4-pools(play,relation,mind-insights)",
+  smoothingTodayWeight: 1,
+  smoothingYesterdayWeight: 0,
+  scoringMode: "v4-40/60-pools(play,relation,mind-insights)",
 };
 
 if (
@@ -112,8 +114,9 @@ if (
   throw new Error("HAPPINESS_CONFIG smoothing weights must sum to 1.0");
 }
 
-export function getHappinessConfigVersion(config: HappinessConfig = HAPPINESS_CONFIG): string {
-  const serialized = JSON.stringify(config, Object.keys(config).sort());
+/** retired：退休模式改了關係面向的算法，版本也要跟著變（規格 §D12） */
+export function getHappinessConfigVersion(config: HappinessConfig = HAPPINESS_CONFIG, retired = false): string {
+  const serialized = JSON.stringify(config, Object.keys(config).sort()) + (retired ? "|retired" : "");
   return createHash("sha256").update(serialized).digest("hex").slice(0, 12);
 }
 

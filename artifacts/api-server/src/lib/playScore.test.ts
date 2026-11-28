@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computePlay, mergeWorks, parseWorkBody, workPoints, worksOfFeed, type PlayWork } from "./playScore";
+import { computePlay, mergeWorks, parseWishBody, parseWorkBody, workPoints, worksOfFeed, type PlayWork } from "./playScore";
 
 const T = "2026-11-28";
 const work = (date: string, stars: number, title = "作品", source: PlayWork["source"] = "manual"): PlayWork => ({ date, title, kind: "game", stars, source });
@@ -32,6 +32,25 @@ describe("computePlay", () => {
     const r = computePlay({ trips: [], places: [{ name: "A", date: T, favorite: false }, { name: "B", date: T, favorite: true }, { name: "C", date: "2026-12-01", favorite: true }], works: [] }, T);
     expect(r.pool).toBe(3);
     expect(r.events.map((e) => e.title)).toEqual(["B", "A"]);
+  });
+});
+
+describe("期待加分與今天 ▲", () => {
+  const base = { trips: [], places: [], works: [] };
+  it("想玩清單：30 天內上市 +5，與旅行合計最多 5；已上市、太遠、沒日期不算", () => {
+    const at = (releaseDate: string | null) => computePlay({ ...base, wishes: [{ title: "新作", releaseDate }] }, T).anticipation;
+    expect([at("2026-12-28"), at("2026-12-29"), at(T), at(null)]).toEqual([5, 0, 0, 0]);
+    expect(computePlay({ ...base, trips: [{ start: "2026-12-20", end: "2026-12-22", title: "日本" }], wishes: [{ title: "新作", releaseDate: "2026-12-01" }] }, T)).toMatchObject({ anticipation: 5, upcomingWishes: ["新作"] });
+  });
+  it("拿掉今天的事會是幾分、今天有哪些事（0 點的不列）", () => {
+    const r = computePlay({ ...base, works: [work(T, 5, "神作"), work(T, 2, "難看"), work("2026-11-18", 5, "舊作")] }, T);
+    expect(r.today).toEqual({ without: 29, events: [{ label: "神作", points: 4 }] });
+  });
+  it("parseWishBody", () => {
+    expect(parseWishBody({ title: " 新作 ", kind: "game" })).toEqual({ title: "新作", kind: "game", releaseDate: null });
+    expect(parseWishBody({ title: "新作", kind: "game", releaseDate: "2027-01-01" })).toMatchObject({ releaseDate: "2027-01-01" });
+    for (const bad of [null, { title: "", kind: "game" }, { title: "a", kind: "x" }, { title: "a", kind: "game", releaseDate: "2027-13-45" }]) expect(typeof parseWishBody(bad)).toBe("string");
+    expect(typeof parseWorkBody({ date: "2026-13-45", title: "a", kind: "game", stars: 3 }, T)).toBe("string");
   });
 });
 

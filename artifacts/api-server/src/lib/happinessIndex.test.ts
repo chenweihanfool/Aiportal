@@ -15,7 +15,7 @@ import {
 
 // v4（2026-11-29）權重改了，但下面手算的例子驗的是加權、重新正規化、短板修正的機制，所以固定用 v2 權重跑；
 // v4 的權重本身由檔尾「v4：日分修正退場、權重」驗。
-const V2_WEIGHTS: HappinessConfig = { ...HAPPINESS_CONFIG, lifeFreedomWeight: 0.27, travelWeight: 0.12, socialWeight: 0.13 };
+const V2_WEIGHTS: HappinessConfig = { ...HAPPINESS_CONFIG, lifeFreedomWeight: 0.27, fitnessWeight: 0.18, calmWeight: 0.15, mindWeight: 0.15, travelWeight: 0.12, socialWeight: 0.13, smoothingTodayWeight: 0.7, smoothingYesterdayWeight: 0.3 };
 const computeV2 = (inputs: Parameters<typeof computeHappinessComponents>[0]) => computeHappinessComponents(inputs, V2_WEIGHTS);
 
 describe("computeHappinessComponents", () => {
@@ -222,16 +222,16 @@ describe("computeHappinessComponents", () => {
 
 describe("computeDisplayedScore", () => {
   it("matches the spec's worked example: today 40, yesterday displayed 60 -> 46", () => {
-    expect(computeDisplayedScore(40, 60)).toBe(46);
+    expect(computeDisplayedScore(40, 60, V2_WEIGHTS)).toBe(46);
   });
 
   it("falls back to finalScore verbatim when there's no yesterday row", () => {
-    expect(computeDisplayedScore(72, null)).toBe(72);
+    expect(computeDisplayedScore(72, null, V2_WEIGHTS)).toBe(72);
   });
 
   it("rounds a smoothing result that lands on a .5 boundary half-up", () => {
     // 0.7*45+0.3*50=31.5+15=46.5.
-    expect(computeDisplayedScore(45, 50)).toBe(47); // roundHalfUp(46.5) = 47
+    expect(computeDisplayedScore(45, 50, V2_WEIGHTS)).toBe(47); // roundHalfUp(46.5) = 47
   });
 });
 
@@ -281,9 +281,14 @@ describe("v4：日分修正退場、權重", () => {
     expect(computeHappinessComponents(inputs).finalScore).toBe(60);
     expect(Object.keys(HAPPINESS_CONFIG).some((k) => k.startsWith("dayAdjust") || k === "dayBaselineDays")).toBe(false);
   });
-  it("權重 25/18/15/15/15/12，標籤玩樂、關係", () => {
+  it("甲：底盤 40%、近況 60%，組內比例照 25/18/15 與 15/15/12；標籤玩樂、關係", () => {
     const c = HAPPINESS_CONFIG;
-    expect([c.lifeFreedomWeight, c.fitnessWeight, c.calmWeight, c.mindWeight, c.travelWeight, c.socialWeight]).toEqual([0.25, 0.18, 0.15, 0.15, 0.15, 0.12]);
+    expect([c.lifeFreedomWeight, c.fitnessWeight, c.calmWeight, c.mindWeight, c.travelWeight, c.socialWeight]).toEqual([0.172, 0.124, 0.104, 0.214, 0.214, 0.172]);
+    expect(c.lifeFreedomWeight + c.fitnessWeight + c.calmWeight).toBeCloseTo(0.4, 10);
+    expect(c.lifeFreedomWeight / 0.4).toBeCloseTo(25 / 58, 2);
+    expect(c.travelWeight / 0.6).toBeCloseTo(15 / 42, 2);
+    expect(computeDisplayedScore(40, 60)).toBe(40); // 不再跟昨天平滑
+    expect(getHappinessConfigVersion(c, true)).not.toBe(getHappinessConfigVersion(c, false));
     const r = computeHappinessComponents({ ...inputs, travelScore: 10 });
     expect(r.weakestComponent).toBe("玩樂");
     expect(computeHappinessComponents({ ...inputs, socialScore: 5 }).weakestComponent).toBe("關係");

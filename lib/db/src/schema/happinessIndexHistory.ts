@@ -33,8 +33,13 @@ export const happinessIndexHistoryTable = pgTable("happiness_index_history", {
   dayAchievement: smallint("day_achievement"),
   dayAi: smallint("day_ai"),
   dayAdjust: real("day_adjust"),
-  // 關係面向的核心圈名單（v4，2026-11-29 起）：隔天計算時讀前一筆當「昨天已在圈內」做遲滯；舊列＝null
-  relationCore: jsonb("relation_core").$type<string[]>(),
+  // 關係面向的核心圈（v4）：隔天計算時讀前一筆做遲滯；outDays＝連續掉出前 18 名的天數。舊列＝null
+  relationCore: jsonb("relation_core").$type<Array<{ name: string; outDays: number }>>(),
+  // 'v4'＝這一列就是 v4 公式算的；舊公式的列＝null
+  formula: text("formula"),
+  // 舊公式的列用 v4 重算的結果（POST /api/admin/happiness/recompute），不覆寫原本的分數
+  v4Score: smallint("v4_score"),
+  v4Dims: jsonb("v4_dims").$type<Record<string, number | null>>(),
   computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

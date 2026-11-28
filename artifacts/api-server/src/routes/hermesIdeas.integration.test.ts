@@ -72,7 +72,7 @@ describe.skipIf(!enabled)("hermes-ideas API／loadCombinedMind（真實 Postgres
     await db.db.update(db.hermesIdeasSnapshotTable).set({ ideas: ideas as never });
     const ideasScore = computeIdeasMind(ideas as never, "2026-10-10").score;
 
-    expect(await loadCombinedMind("2026-10-10")).toEqual({ score: Math.round(ideasScore * 10) / 10, ideas: ideasScore, insights: null, report: null });
+    expect(await loadCombinedMind("2026-10-10")).toMatchObject({ score: Math.round(ideasScore * 10) / 10, ideas: ideasScore, insights: null, report: null });
 
     await db.db.insert(db.hermesTimelineEntryTable).values([day("2026-10-09", scored("2026-10-09")), day("2026-10-08", scored("2026-10-08").replace("推進 3", "推進 0"))]);
     const y = await loadCombinedMind("2026-10-10");                       // 今天還沒推上來 → 用昨天的

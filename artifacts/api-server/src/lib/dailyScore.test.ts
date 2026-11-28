@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { HermesIdea } from "@workspace/db";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { baselineOf, dayCounter, dayScoreOf, tasksByDateOf, SOCIAL_POINTS, WORKOUT_CAP, WORKOUT_POINTS, type DayCounts } from "./dailyScore";
+import { baselineOf, dayCounter, dayScoreOf, tasksByDateOf, INSIGHT_CAP, INSIGHT_DEEP_POINTS, RECONNECT_POINTS, SOCIAL_POINTS, WORK4_POINTS, WORK5_POINTS, WORKOUT_CAP, WORKOUT_POINTS, type DayCounts } from "./dailyScore";
 
 const flat = (v: number, n = 28) => Array<number>(n).fill(v);
-const counts = (over: Partial<DayCounts> = {}): DayCounts => ({ tasks: 0, ideasNew: 0, ideasDone: 0, social: 0, newPlaces: 0, tripDay: 0, workout: 0, ...over });
+const counts = (over: Partial<DayCounts> = {}): DayCounts => ({ tasks: 0, ideasNew: 0, ideasDone: 0, social: 0, newPlaces: 0, tripDay: 0, workout: 0, reconnect: 0, work4: 0, work5: 0, insight: 0, insightDeep: 0, ...over });
 
 describe("dayScoreOf", () => {
   it("80% 成果＋20% AI，與前端同一組例子", () => {
@@ -19,9 +19,15 @@ describe("dayScoreOf", () => {
     expect([1, 2, 5].map((n) => dayScoreOf(counts({ workout: n }), null).points)).toEqual([1, 2, 4]);
     expect(dayScoreOf(counts({ social: 3 }), null).points).toBe(2);
   });
+  it("作品 4★ 2／5★ 3、心得一天最多 4、久違重聯一天最多 2", () => {
+    const p = (o: Partial<DayCounts>) => dayScoreOf(counts(o), null).points;
+    expect(p({ work4: 1, work5: 1 })).toBe(5);
+    expect([p({ insight: 1 }), p({ insightDeep: 1 }), p({ insight: 3, insightDeep: 2 })]).toEqual([1, 2, 4]);
+    expect(p({ reconnect: 3 })).toBe(2);
+  });
   it("常數與前端 dailyScore.ts 相同", () => {
     const src = readFileSync(resolve(__dirname, "../../../gis-portal/src/dailyScore.ts"), "utf8");
-    for (const [name, v] of Object.entries({ SOCIAL_POINTS, WORKOUT_POINTS, WORKOUT_CAP })) expect(src, name).toContain(`export const ${name} = ${v}`);
+    for (const [name, v] of Object.entries({ SOCIAL_POINTS, WORKOUT_POINTS, WORKOUT_CAP, WORK4_POINTS, WORK5_POINTS, INSIGHT_DEEP_POINTS, INSIGHT_CAP, RECONNECT_POINTS })) expect(src, name).toContain(`export const ${name} = ${v}`);
   });
 });
 
@@ -36,9 +42,9 @@ describe("dayCounter", () => {
     expect(at("2026-10-03")).toEqual(counts({ tasks: 2, ideasDone: 1 }));
     expect(at("2026-10-05").ideasDone).toBe(0);
   });
-  it("生活項目：見人算人數、運動算項數、旅行一天算一次，新店每間算一次", () => {
-    const at = dayCounter([], new Map(), new Map([["2026-10-03", { date: "2026-10-03", socialPeople: 3, socialNames: ["甲", "乙", "丙"], newPlaces: ["甲", "乙"], trip: "花蓮", workouts: ["深蹲", "臥推"] }]]));
-    expect(at("2026-10-03")).toEqual(counts({ social: 3, newPlaces: 2, tripDay: 1, workout: 2 }));
+  it("生活項目：見人只算好好相處的核心圈（一般見人 0 點）、運動算項數、旅行一天算一次，新店每間算一次", () => {
+    const at = dayCounter([], new Map(), new Map([["2026-10-03", { date: "2026-10-03", socialPeople: 3, socialNames: ["甲", "乙", "丙"], newPlaces: ["甲", "乙"], trip: "花蓮", workouts: ["深蹲", "臥推"], works: [{ title: "片", stars: 4 }, { title: "神作", stars: 5 }], insights: [{ text: "a", relation: "new" }, { text: "b", relation: "overturn" }], coreNames: ["甲"], reconnected: ["甲"] }]]));
+    expect(at("2026-10-03")).toEqual(counts({ social: 1, newPlaces: 2, tripDay: 1, workout: 2, reconnect: 1, work4: 1, work5: 1, insight: 1, insightDeep: 1 }));
     expect(at("2026-10-04")).toEqual(counts());
   });
   it("回補想法的 done 是補登日，不算實行", () => {

@@ -1,4 +1,6 @@
 // 每日評分（後端版）。純函式，資料庫讀取在 dailyScoreSource.ts。
+// 2026-11-29 起畫面上叫「今日活動量」（規格 §E1）：好作品 4★ 2 點、5★ 3 點；心得 1、修正／推翻 2，一天最多 4；
+// 和核心圈好好相處 2（一天最多 2，取代「見人 2」）、久違重聯 2（一天最多 2）。
 // 2026-11-29（幸福指數 v4）起日分修正退場：每日評分只當「當天活動紀錄」（時間軸、日報），不再加減幸福指數；
 // 當天的事改由玩樂、關係、心智的事件池直接推高幸福值（見 happinessIndex.ts）。以下是 2026-10-30 版的原始說明：
 // 使用者 2026-10-30：「每日分數應該跟當日幸福度掛勾 目前似乎沒有關聯 幫我設計」。
@@ -22,12 +24,18 @@ export const WORKOUT_POINTS = 1;
 /** 運動一天最多算幾點（使用者 2026-11-14 選 4） */
 export const WORKOUT_CAP = 4;
 export const HALF_POINTS = 3;
+export const WORK4_POINTS = 2;
+export const WORK5_POINTS = 3;
+export const INSIGHT_DEEP_POINTS = 2;
+/** 心得一天最多算幾點 */
+export const INSIGHT_CAP = 4;
+export const RECONNECT_POINTS = 2;
 /** 基準線往回看幾天、至少要幾天才有基準 */
 export const BASELINE_DAYS = 28;
 export const MIN_BASELINE_DAYS = 7;
 
-/** social＝見面人數、workout＝運動項目數（2026-11-14 起；先前一天都只算 1）；tripDay 一天最多 1；newPlaces 每間算一次 */
-export interface DayCounts { tasks: number; ideasNew: number; ideasDone: number; social: number; newPlaces: number; tripDay: number; workout: number }
+/** social＝好好相處的核心圈人數、reconnect＝久違重聯人數、work4／work5＝4★／5★ 作品數、insight／insightDeep＝新增強化／修正推翻的心得數；workout＝運動項目數（2026-11-14 起；先前一天都只算 1）；tripDay 一天最多 1；newPlaces 每間算一次 */
+export interface DayCounts { tasks: number; ideasNew: number; ideasDone: number; social: number; newPlaces: number; tripDay: number; workout: number; reconnect: number; work4: number; work5: number; insight: number; insightDeep: number }
 
 export interface DayScore {
   total: number;
@@ -40,7 +48,9 @@ export interface DayScore {
 
 export function dayScoreOf(counts: DayCounts, ai: number | null): DayScore {
   const points = counts.tasks + counts.ideasNew + IDEA_DONE_POINTS * counts.ideasDone
-    + SOCIAL_POINTS * Math.min(1, counts.social) + NEW_PLACE_POINTS * counts.newPlaces + TRIP_DAY_POINTS * counts.tripDay + WORKOUT_POINTS * Math.min(WORKOUT_CAP, counts.workout);
+    + SOCIAL_POINTS * Math.min(1, counts.social) + NEW_PLACE_POINTS * counts.newPlaces + TRIP_DAY_POINTS * counts.tripDay + WORKOUT_POINTS * Math.min(WORKOUT_CAP, counts.workout)
+    + RECONNECT_POINTS * Math.min(1, counts.reconnect) + WORK4_POINTS * counts.work4 + WORK5_POINTS * counts.work5
+    + Math.min(INSIGHT_CAP, counts.insight + INSIGHT_DEEP_POINTS * counts.insightDeep);
   const achievement = Math.round(100 * (1 - 0.5 ** (Math.max(0, points) / HALF_POINTS)));
   const total = ai === null ? achievement : ACHIEVEMENT_WEIGHT * achievement + AI_WEIGHT * ai;
   return { total: Math.round(total), achievement, points, counts, ai };
@@ -63,7 +73,11 @@ export function dayCounter(ideas: HermesIdea[], tasksByDate: Map<string, number>
     const l = life.get(date);
     return {
       tasks: tasksByDate.get(date) ?? 0, ideasNew: born.get(date) ?? 0, ideasDone: done.get(date) ?? 0,
-      social: l?.socialPeople ?? 0, newPlaces: l?.newPlaces.length ?? 0, tripDay: l?.trip ? 1 : 0, workout: l?.workouts.length ?? 0,
+      social: l?.coreNames.length ?? 0, newPlaces: l?.newPlaces.length ?? 0, tripDay: l?.trip ? 1 : 0, workout: l?.workouts.length ?? 0,
+      reconnect: l?.reconnected.length ?? 0,
+      work4: l?.works.filter((w) => w.stars === 4).length ?? 0, work5: l?.works.filter((w) => w.stars >= 5).length ?? 0,
+      insight: l?.insights.filter((x) => x.relation === "new" || x.relation === "reinforce").length ?? 0,
+      insightDeep: l?.insights.filter((x) => x.relation === "refine" || x.relation === "overturn").length ?? 0,
     };
   };
 }

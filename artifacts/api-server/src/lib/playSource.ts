@@ -1,9 +1,9 @@
 // 🎮 玩樂面向的資料讀取（純計算在 playScore.ts）。summarySources 的 "travel" 來源改呼叫這裡：
 // 舊旅遊欄位（距上次旅行、180 天行程天數…）照舊附上給前端卡片，travelScore 換成玩樂分。
-import { db, feedSnapshotTable, hermesPlacesSnapshotTable, hermesTripsSnapshotTable, playWorksTable } from "@workspace/db";
+import { db, feedSnapshotTable, hermesPlacesSnapshotTable, hermesTripsSnapshotTable, playWishesTable, playWorksTable } from "@workspace/db";
 import type { HermesPlace, HermesTrip } from "@workspace/db";
-import { eq } from "drizzle-orm";
-import { computePlay, mergeWorks, worksOfFeed, type PlayPlace, type PlayResult, type PlayTrip, type PlayWork, type WorkKind } from "./playScore";
+import { eq, isNull } from "drizzle-orm";
+import { computePlay, mergeWorks, worksOfFeed, type PlayPlace, type PlayResult, type PlaySources, type PlayTrip, type PlayWork, type WorkKind } from "./playScore";
 import { computeTripsTravelIndex, type TripsTravelData } from "./travelTrips";
 import { taipeiToday } from "./hermesTrips";
 
@@ -27,22 +27,42 @@ export async function loadManualWorks(): Promise<PlayWork[]> {
   return rows.map((r) => ({ id: r.id, date: r.date, title: r.title, kind: r.kind as WorkKind, stars: r.stars, source: "manual" as const }));
 }
 
-export type PlayIndexData = TripsTravelData & { play: PlayResult };
+export interface PlayData {
+  trips: HermesTrip[] | null;
+  places: HermesPlace[] | null;
+  sources: PlaySources;
+}
 
-export async function fetchPlayIndex(today: string = taipeiToday(new Date())): Promise<PlayIndexData> {
-  // 任何一個查詢失敗就整個丟出去（面向當缺資料、權重重新分配），不拿殘缺的資料算出偏低的分數
-  const [tripsRows, placesRows, manual, feedRows] = await Promise.all([
+/** 任何一個查詢失敗就整個丟出去（面向當缺資料、權重重新分配），不拿殘缺的資料算出偏低的分數 */
+export async function loadPlayData(): Promise<PlayData> {
+  const [tripsRows, placesRows, manual, feedRows, wishes] = await Promise.all([
     db.select().from(hermesTripsSnapshotTable).where(eq(hermesTripsSnapshotTable.id, "latest")).limit(1),
     db.select().from(hermesPlacesSnapshotTable).where(eq(hermesPlacesSnapshotTable.id, "latest")).limit(1),
     loadManualWorks(),
     db.select({ payload: feedSnapshotTable.payload }).from(feedSnapshotTable).where(eq(feedSnapshotTable.name, "works")).limit(1),
+    db.select().from(playWishesTable).where(isNull(playWishesTable.doneWorkId)),
   ]);
   const trips = tripsRows[0]?.trips ?? null;
   const places = placesRows[0]?.places ?? null;
   // feed 還沒推過或格式不對＝沒有日記作品，只用手動登記的
   const diary = feedRows[0] ? worksOfFeed(feedRows[0].payload) ?? [] : [];
-  const works = mergeWorks(manual, diary);
-  const play = computePlay({ trips: trips ? playTripsOf(trips) : null, places: places ? playPlacesOf(places) : null, works }, today);
-  const travel = computeTripsTravelIndex(trips ?? [], places, today);
+  return {
+    trips,
+    places,
+    sources: {
+      trips: trips ? playTripsOf(trips) : null,
+      places: places ? playPlacesOf(places) : null,
+      works: mergeWorks(manual, diary),
+      wishes: wishes.map((w) => ({ title: w.title, releaseDate: w.releaseDate })),
+    },
+  };
+}
+
+export type PlayIndexData = TripsTravelData & { play: PlayResult };
+
+export async function fetchPlayIndex(today: string = taipeiToday(new Date())): Promise<PlayIndexData> {
+  const data = await loadPlayData();
+  const play = computePlay(data.sources, today);
+  const travel = computeTripsTravelIndex(data.trips ?? [], data.places, today);
   return { ...travel, travelScore: play.score, play };
 }

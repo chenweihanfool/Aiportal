@@ -1,165 +1,277 @@
-// 🤝 關係面向（幸福指數 v4，2026-11-29 起取代「社交指標」，面向 key 仍是 social）。純函式，資料讀取在 relationSource.ts。
-// 使用者 2026-11-28：「社交目前在有工作的時候其實沒啥意義 每天其實都見面很多人 系統只記錄我有輸入的 … 這指標只在退休後有用」
-// →「核心圈由系統設計公式算出來 或自行長出來」。
+// 🤝 關係面向（幸福指數 v4，取代「社交指標」，面向 key 仍是 social）。純函式，資料讀取在 relationSource.ts。規格 docs/hhi-v4-spec.md §D。
+// 使用者 2026-11-28：「社交目前在有工作的時候其實沒啥意義」「核心圈由系統設計公式算出來 或自行長出來」；
+// 2026-11-29：「同事下班互動也排除 那幾乎就沒有社交了 這個要改」→「看性質算」。
 //
-// 量的是「重要的人有沒有顧到、有沒有好好相處」，不是接觸量：
-//   每人關係分＝Σ 互動日權重 × 0.5^(天數÷90) × (0.5＋0.5×有互動的月份數÷4)
-//     互動日權重：那天有見面＝3、通話＝2、其他＝1（推送端沒給類型＝2）；同事推送端已排除。
-//   核心圈：關係分 ≥3、排前 12；昨天已在圈內的人排名 ≤18 就留著（遲滯，名單不會天天跳）；「不再提醒」的人排除。
-//   照顧率：每位成員自己的節奏 g＝互動間隔中位數（至少 7 天；只有一次互動＝30 天）；距上次聯絡 ≤1.5g 得滿分，之後線性降到 3.5g 歸零。
-//   好時光：核心圈成員的互動（人日×權重）半衰期 7 天，分數＝100×(1−0.5^(池÷6))。
-//   關係分＝0.6×照顧率＋0.4×好時光。退休模式（RETIRED_MODE）另加廣度防孤立：0.45／0.25／0.3。
-// 已知限制：資料只有日記寫到的與陪伴卡按的「已聯絡」；同住的家人沒寫就會被當成很久沒聯絡（之後可加「日常」標記）。
+// 互動日權重＝類型（見面 3、通話 2、訊息 1）× 性質（社交 1、難判 0.5、公事 0）× 品質（深聊／吃飯出遊／互相幫忙 2、其他 1），同人同日取最大。
+//   每人關係分＝Σ 權重×0.5^(天數÷90)×(0.5＋0.5×有互動月數÷有資料月數) ＋ 認識多久（每年 1，最多 1）
+//   核心圈：關係分 ≥2.5 且排前 12 可進；已在圈內的人連續 60 天掉出前 18（或低於門檻）才移出，所以總數可能略多於 12。
+//   釘選＝一定在圈內；移出／不再提醒＝不進圈；日常（同住）＝在圈內、算好時光，但不算照顧率。
+//   照顧率：每人自己的節奏 g＝互動間隔中位數（至少 7 天；只有一次＝30 天）；≤1.5g 滿分，線性降到 3.5g 歸零。
+//   好時光：核心圈互動權重（久違重聯另加 2），半衰期 7 天，100×(1−0.5^(池÷6))。
+//   關係分＝0.6×照顧率＋0.4×好時光；退休模式 0.45＋0.25＋0.3×廣度。圈內全是日常時，照顧率不計、權重歸其他項。
+// 已知限制：只看得到日記寫到、陪伴卡按「已聯絡」與快速登記的互動。
 import { clamp, roundHalfUp } from "./happinessIndex";
 
-export const RETIRED_MODE = false;
 export const PERSON_HALF_LIFE = 90;
-export const CORE_MIN_SCORE = 3;
+export const CORE_MIN_SCORE = 2.5;
 export const CORE_SIZE = 12;
 export const CORE_KEEP_RANK = 18;
+export const CORE_OUT_DAYS = 60;
 export const MIN_GAP_DAYS = 7;
 export const SINGLE_CONTACT_GAP = 30;
 export const GOOD_TIME_HALF_LIFE = 7;
 export const GOOD_TIME_HALF_POOL = 6;
-export const WEIGHTS = RETIRED_MODE ? { care: 0.45, good: 0.25, breadth: 0.3 } : { care: 0.6, good: 0.4, breadth: 0 };
+export const RECONNECT_MIN_DAYS = 30;
+export const RECONNECT_POINTS = 2;
+export const TENURE_MAX = 1;
+export const WORK_WEIGHTS = { care: 0.6, good: 0.4, breadth: 0 } as const;
+export const RETIRED_WEIGHTS = { care: 0.45, good: 0.25, breadth: 0.3 } as const;
+const WINDOW_DAYS = 365;
 const BREADTH_WINDOW = 14;
 const BREADTH_SCALE = 4;
-const MONTHS = 4;
+
+export const CONTACT_TYPES = ["face_to_face", "call", "text"] as const;
+export type ContactType = (typeof CONTACT_TYPES)[number];
+export const QUALITIES = ["deep", "together", "help", "none"] as const;
+export type Quality = (typeof QUALITIES)[number];
+const TYPE_POINTS: Record<ContactType, number> = { face_to_face: 3, call: 2, text: 1 };
+const NATURE_FACTOR: Record<string, number> = { social: 1, mixed: 0.5, work: 0 };
+const QUALITY_FACTOR = 2;
 
 const DAY_MS = 86_400_000;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const dayNo = (d: string) => Math.floor(Date.parse(`${d}T00:00:00Z`) / DAY_MS);
 const round1 = (x: number) => Math.round(x * 10) / 10;
 
-/** 一個人某天有互動；weight＝那天的互動權重 */
-export interface Contact { name: string; date: string; weight: number }
+/** 一個人某天的互動（已合併成一天一筆） */
+export interface Contact { name: string; date: string; weight: number; quality: Quality }
+export interface Mark { pinned: boolean; daily: boolean; removed: boolean }
+export interface CoreState { name: string; outDays: number }
+export interface ManualContact { name: string; date: string; type: ContactType; quality: Quality }
 
 export interface RelationSources {
   /** feed companion 的 payload；null＝讀不到 */
   companion: unknown;
-  /** companion_person_actions 的 contacted（updated_at 當聯絡日，台北日期）與 never */
-  contacted: ReadonlyArray<{ name: string; date: string }>;
-  never: ReadonlySet<string>;
-  /** 昨天快照的核心圈名單；沒有＝空陣列 */
-  previousCore: readonly string[];
+  /** 快速登記 */
+  manual?: readonly ManualContact[];
+  /** 陪伴卡「已聯絡」 */
+  contacted?: ReadonlyArray<{ name: string; date: string }>;
+  marks?: ReadonlyMap<string, Mark>;
+  /** 陪伴卡「不再提醒」 */
+  never?: ReadonlySet<string>;
+  /** 前一筆快照的核心圈；null＝沒有前一筆（第一天不列新進） */
+  previousCore?: { date: string; core: readonly CoreState[] } | null;
+  /** 人名 → 首次進知識庫的時間 */
+  firstSeen?: Readonly<Record<string, string>>;
+  retired?: boolean;
+  /** 不算這一天的互動（今天 ▲ 的明細用） */
+  excludeDate?: string;
 }
 
-export type CareState = "ok" | "due" | "overdue";
+export type CareState = "ok" | "due" | "overdue" | "daily";
 export interface CoreMember {
   name: string;
-  /** 關係分（一位小數） */
   score: number;
-  lastDate: string;
-  daysSince: number;
-  /** 自己的聯絡節奏（天） */
+  lastDate: string | null;
+  daysSince: number | null;
   gapDays: number;
-  /** 0–1 */
-  care: number;
+  /** 0–1；日常＝null（不算照顧率） */
+  care: number | null;
   state: CareState;
+  pinned: boolean;
+  daily: boolean;
+  /** 連續掉出前 18 的天數 */
+  outDays: number;
 }
-
 export interface RelationResult {
   score: number | null;
   careScore: number | null;
   goodTimeScore: number | null;
   breadthScore: number | null;
+  retired: boolean;
   core: CoreMember[];
-  /** 今天新進核心圈的人（昨天不在） */
   joined: string[];
-  /** 今天掉出核心圈的人 */
   left: string[];
+  /** 今天久違重聯的人 */
+  reconnected: string[];
+  /** 還沒進圈、關係分最高的人（快速登記的選單用） */
+  others: string[];
 }
 
-/** feed companion 的 socialDays → 逐人逐日互動（同一人同一天只算一次，取最大權重） */
-export function contactsOf(companion: unknown, contacted: RelationSources["contacted"], today: string): Contact[] {
+const has = <T extends string>(xs: readonly T[], v: unknown): v is T => (xs as readonly unknown[]).includes(v);
+
+/** 資料最早的一天（規律性的分母用） */
+export function relationSinceOf(companion: unknown): string | null {
+  const s = (companion as { relationSince?: unknown } | null)?.relationSince;
+  return typeof s === "string" && DATE.test(s) ? s : null;
+}
+
+/** 各來源 → 一人一天一筆（權重取最大；品質取權重最大那筆的）。today 之後與視窗外的不收。 */
+export function contactsOf(src: Pick<RelationSources, "companion" | "manual" | "contacted">, today: string): Contact[] {
   const map = new Map<string, Contact>();
-  const add = (name: string, date: string, weight: number) => {
-    const n = name.trim();
-    if (!n || !DATE.test(date) || date > today) return;
-    const k = `${n}|${date}`;
+  const t = dayNo(today);
+  const add = (rawName: string, date: string, weight: number, quality: Quality) => {
+    const name = rawName.trim();
+    if (!name || !DATE.test(date) || date > today || t - dayNo(date) > WINDOW_DAYS || weight <= 0) return;
+    const k = `${name}|${date}`;
     const prev = map.get(k);
-    if (!prev || prev.weight < weight) map.set(k, { name: n, date, weight });
+    if (!prev || prev.weight < weight) map.set(k, { name, date, weight, quality });
   };
-  const days = (companion as { socialDays?: unknown } | null)?.socialDays;
-  if (Array.isArray(days)) {
-    for (const d of days as Array<{ date?: unknown; names?: unknown; types?: unknown }>) {
+  const c = src.companion as { relationDays?: unknown; socialDays?: unknown } | null;
+  if (Array.isArray(c?.relationDays)) {
+    for (const r of c.relationDays as Array<Record<string, unknown>>) {
+      if (typeof r?.["name"] !== "string" || typeof r["date"] !== "string" || !has(CONTACT_TYPES, r["type"])) continue;
+      const quality = has(QUALITIES, r["quality"]) ? r["quality"] : "none";
+      add(r["name"], r["date"], TYPE_POINTS[r["type"]] * (NATURE_FACTOR[String(r["nature"])] ?? 0) * (quality === "none" ? 1 : QUALITY_FACTOR), quality);
+    }
+  } else if (Array.isArray(c?.socialDays)) {
+    // 推送端還沒更新：退回舊欄位（已排除同事；同一天的人共用當天最高類型）
+    for (const d of c.socialDays as Array<{ date?: unknown; names?: unknown; types?: { face_to_face?: number; call?: number } }>) {
       if (typeof d?.date !== "string" || !Array.isArray(d.names)) continue;
-      const t = d.types as { face_to_face?: number; call?: number } | undefined;
-      const weight = !t ? 2 : (t.face_to_face ?? 0) > 0 ? 3 : (t.call ?? 0) > 0 ? 2 : 1;
-      for (const n of d.names) if (typeof n === "string") add(n, d.date, weight);
+      const w = !d.types ? 2 : (d.types.face_to_face ?? 0) > 0 ? 3 : (d.types.call ?? 0) > 0 ? 2 : 1;
+      for (const n of d.names) if (typeof n === "string") add(n, d.date, w, "none");
     }
   }
-  // 陪伴卡按「已聯絡」：沒有類型，當成通話等級
-  for (const c of contacted) add(c.name, c.date, 2);
-  return [...map.values()];
+  for (const m of src.manual ?? []) add(m.name, m.date, TYPE_POINTS[m.type] * (m.quality === "none" ? 1 : QUALITY_FACTOR), m.quality);
+  for (const a of src.contacted ?? []) add(a.name, a.date, TYPE_POINTS.call, "none");
+  return [...map.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.name < b.name ? -1 : 1));
 }
 
-function median(xs: number[]): number {
-  const s = [...xs].sort((a, b) => a - b);
-  const m = s.length >> 1;
-  return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
+function gapOf(days: readonly number[]): number {
+  const gaps = days.slice(1).map((d, i) => d - days[i]!).filter((g) => g > 0).sort((a, b) => a - b);
+  if (gaps.length === 0) return SINGLE_CONTACT_GAP;
+  const m = gaps.length >> 1;
+  return Math.max(MIN_GAP_DAYS, Math.round(gaps.length % 2 ? gaps[m]! : (gaps[m - 1]! + gaps[m]!) / 2));
 }
 
-/** 照顧度：≤1.5g＝1，3.5g＝0，中間線性 */
 export function careOf(daysSince: number, gap: number): number {
   return clamp(1 - (daysSince - 1.5 * gap) / (2 * gap), 0, 1);
 }
 
+/** 這個人哪幾天算久違重聯：距上次 ≥ max(30 天, 3×當時的節奏)，節奏只看那天以前的互動 */
+export function reconnectDays(dates: readonly string[]): string[] {
+  const days = dates.map(dayNo);
+  return dates.filter((_, i) => i > 0 && days[i]! - days[i - 1]! >= Math.max(RECONNECT_MIN_DAYS, 3 * gapOf(days.slice(0, i))));
+}
+
 export function computeRelation(src: RelationSources, today: string): RelationResult {
-  const empty: RelationResult = { score: null, careScore: null, goodTimeScore: null, breadthScore: null, core: [], joined: [], left: [] };
+  const retired = src.retired === true;
+  const empty: RelationResult = { score: null, careScore: null, goodTimeScore: null, breadthScore: null, retired, core: [], joined: [], left: [], reconnected: [], others: [] };
   if (src.companion === null || src.companion === undefined) return empty;
   const t = dayNo(today);
-  const contacts = contactsOf(src.companion, src.contacted, today).filter((c) => !src.never.has(c.name));
+  const marks = src.marks ?? new Map<string, Mark>();
+  const blocked = (n: string) => !marks.get(n)?.pinned && (marks.get(n)?.removed === true || src.never?.has(n) === true);
+  const contacts = contactsOf(src, today).filter((c) => !blocked(c.name) && c.date !== src.excludeDate);
 
-  const byPerson = new Map<string, Contact[]>();
-  for (const c of contacts) {
-    const list = byPerson.get(c.name) ?? [];
-    list.push(c);
-    byPerson.set(c.name, list);
-  }
+  const by = new Map<string, Contact[]>();
+  for (const c of contacts) by.set(c.name, [...(by.get(c.name) ?? []), c]);
+  // 釘選但沒有紀錄的人也要在圈內（照顧率＝0，提醒去聯絡）
+  for (const [n, m] of marks) if (m.pinned && !by.has(n)) by.set(n, []);
 
-  const people = [...byPerson.entries()].map(([name, list]) => {
-    list.sort((a, b) => (a.date < b.date ? -1 : 1));
-    const months = new Set(list.filter((c) => t - dayNo(c.date) < MONTHS * 30).map((c) => Math.floor((t - dayNo(c.date)) / 30))).size;
+  const firstDate = relationSinceOf(src.companion) ?? contacts[0]?.date ?? today;
+  const availMonths = clamp(Math.ceil((t - dayNo(firstDate) + 1) / 30), 1, 12);
+
+  const people = [...by.entries()].map(([name, list]) => {
+    const months = new Set(list.map((c) => Math.floor((t - dayNo(c.date)) / 30)).filter((x) => x < availMonths)).size;
     const decayed = list.reduce((s, c) => s + c.weight * 0.5 ** ((t - dayNo(c.date)) / PERSON_HALF_LIFE), 0);
-    const score = decayed * (0.5 + 0.5 * Math.min(MONTHS, months) / MONTHS);
-    return { name, list, score };
+    const seen = Date.parse(src.firstSeen?.[name] ?? "");
+    const tenure = list.length > 0 && Number.isFinite(seen) ? clamp((t * DAY_MS - seen) / (365 * DAY_MS), 0, TENURE_MAX) : 0;
+    return { name, list, score: decayed * (0.5 + (0.5 * months) / availMonths) + tenure };
   }).sort((a, b) => b.score - a.score || (a.name < b.name ? -1 : 1));
 
-  const prev = new Set(src.previousCore);
-  const core = people.filter((p, i) => p.score >= CORE_MIN_SCORE && (i < CORE_SIZE || (prev.has(p.name) && i < CORE_KEEP_RANK)));
+  const prevCore = src.previousCore ?? null;
+  const prev = new Map((prevCore?.core ?? []).map((c) => [c.name, c.outDays]));
+  const elapsed = prevCore ? Math.max(0, t - dayNo(prevCore.date)) : 0;
+  const core = people.flatMap((p, i) => {
+    const mark = marks.get(p.name);
+    const good = p.score >= CORE_MIN_SCORE;
+    const out = good && i < CORE_KEEP_RANK ? 0 : (prev.get(p.name) ?? 0) + elapsed;
+    const inside = mark?.pinned === true || (good && i < CORE_SIZE) || (prev.has(p.name) && out < CORE_OUT_DAYS);
+    return inside ? [{ ...p, out, mark }] : [];
+  });
 
   const members: CoreMember[] = core.map((p) => {
     const days = p.list.map((c) => dayNo(c.date));
-    const gaps = days.slice(1).map((d, i) => d - days[i]!).filter((g) => g > 0);
-    const gapDays = gaps.length === 0 ? SINGLE_CONTACT_GAP : Math.max(MIN_GAP_DAYS, Math.round(median(gaps)));
-    const last = p.list[p.list.length - 1]!.date;
-    const daysSince = t - dayNo(last);
-    const care = careOf(daysSince, gapDays);
-    const state: CareState = care >= 1 ? "ok" : care > 0.5 ? "due" : "overdue";
-    return { name: p.name, score: round1(p.score), lastDate: last, daysSince, gapDays, care: Math.round(care * 100) / 100, state };
+    const gapDays = gapOf(days);
+    const last = p.list[p.list.length - 1]?.date ?? null;
+    const daysSince = last === null ? null : t - dayNo(last);
+    const daily = p.mark?.daily === true;
+    const care = daily ? null : daysSince === null ? 0 : careOf(daysSince, gapDays);
+    const state: CareState = care === null ? "daily" : care >= 1 ? "ok" : care > 0.5 ? "due" : "overdue";
+    return { name: p.name, score: round1(p.score), lastDate: last, daysSince, gapDays, care: care === null ? null : Math.round(care * 100) / 100, state, pinned: p.mark?.pinned === true, daily, outDays: p.out };
   });
 
-  const coreNames = new Set(members.map((m) => m.name));
-  const joined = src.previousCore.length === 0 ? [] : members.map((m) => m.name).filter((n) => !prev.has(n));
-  const left = src.previousCore.filter((n) => !coreNames.has(n));
+  const names = new Set(members.map((m) => m.name));
+  const joined = prevCore ? members.map((m) => m.name).filter((n) => !prev.has(n)) : [];
+  const left = [...prev.keys()].filter((n) => !names.has(n));
+  const others = people.filter((p) => !names.has(p.name) && p.list.length > 0).slice(0, 30).map((p) => p.name);
 
-  // 廣度（退休模式才進分數）：近 14 天不同人數
   const recent = new Set(contacts.filter((c) => t - dayNo(c.date) < BREADTH_WINDOW).map((c) => c.name)).size;
   const breadthScore = roundHalfUp(100 * (1 - Math.exp(-recent / BREADTH_SCALE)));
+  if (members.length === 0) return { ...empty, breadthScore, left, others };
 
-  if (members.length === 0) return { ...empty, breadthScore, left };
-
-  const careScore = roundHalfUp(100 * members.reduce((s, m) => s + m.care, 0) / members.length);
-  const pool = contacts
-    .filter((c) => coreNames.has(c.name))
-    .reduce((s, c) => s + c.weight * 0.5 ** ((t - dayNo(c.date)) / GOOD_TIME_HALF_LIFE), 0);
+  let pool = 0;
+  const reconnected: string[] = [];
+  for (const p of core) {
+    for (const c of p.list) pool += c.weight * 0.5 ** ((t - dayNo(c.date)) / GOOD_TIME_HALF_LIFE);
+    for (const d of reconnectDays(p.list.map((c) => c.date))) {
+      pool += RECONNECT_POINTS * 0.5 ** ((t - dayNo(d)) / GOOD_TIME_HALF_LIFE);
+      if (d === today) reconnected.push(p.name);
+    }
+  }
   const goodTimeScore = roundHalfUp(100 * (1 - 0.5 ** (pool / GOOD_TIME_HALF_POOL)));
-  const score = roundHalfUp(WEIGHTS.care * careScore + WEIGHTS.good * goodTimeScore + WEIGHTS.breadth * breadthScore);
-  return { score, careScore, goodTimeScore, breadthScore, core: members, joined, left };
+  const cared = members.filter((m) => m.care !== null);
+  const careScore = cared.length === 0 ? null : roundHalfUp((100 * cared.reduce((s, m) => s + m.care!, 0)) / cared.length);
+  const w = retired ? RETIRED_WEIGHTS : WORK_WEIGHTS;
+  const parts: Array<[number, number]> = [[goodTimeScore, w.good], [breadthScore, w.breadth]];
+  if (careScore !== null) parts.push([careScore, w.care]);
+  const score = roundHalfUp(parts.reduce((s, [v, x]) => s + v * x, 0) / parts.reduce((s, [, x]) => s + x, 0));
+  return { score, careScore, goodTimeScore, breadthScore, retired, core: members, joined, left, reconnected, others };
 }
 
-/** happiness_index_history.relation_core（jsonb）→ 名單；格式不對＝[] */
-export function coreNamesOf(raw: unknown): string[] {
-  return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
+/** 核心圈成員「好好相處」的日子（今日活動量用）：日常成員要有品質才算；reconnect＝那天是久違重聯 */
+export function coreDaysOf(src: RelationSources, core: readonly CoreMember[], today: string): Array<{ date: string; name: string; reconnect: boolean }> {
+  const daily = new Map(core.map((m) => [m.name, m.daily]));
+  const by = new Map<string, Contact[]>();
+  for (const c of contactsOf(src, today)) if (daily.has(c.name)) by.set(c.name, [...(by.get(c.name) ?? []), c]);
+  return [...by.entries()].flatMap(([name, list]) => {
+    const back = new Set(reconnectDays(list.map((c) => c.date)));
+    return list.filter((c) => !daily.get(name) || c.quality !== "none").map((c) => ({ date: c.date, name, reconnect: back.has(c.date) }));
+  });
+}
+
+/** happiness_index_history.relation_core（jsonb）→ 核心圈狀態；格式不對的略過 */
+export function coreStatesOf(raw: unknown): CoreState[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((x) => {
+    const name = (x as { name?: unknown } | null)?.name;
+    const out = (x as { outDays?: unknown } | null)?.outDays;
+    return typeof name === "string" && name ? [{ name, outDays: typeof out === "number" && out >= 0 ? out : 0 }] : [];
+  });
+}
+
+const NAME_MAX = 60;
+const realDate = (s: unknown): s is string => typeof s === "string" && DATE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+
+/** POST /api/relation/contacts 的 body；回字串＝錯誤訊息 */
+export function parseContactBody(body: unknown, today: string): ManualContact | string {
+  if (!body || typeof body !== "object") return "body 必須是物件";
+  const b = body as Record<string, unknown>;
+  if (!realDate(b["date"])) return "date 必須是 YYYY-MM-DD";
+  if (b["date"] > today) return "date 不能晚於今天";
+  const name = typeof b["name"] === "string" ? b["name"].trim() : "";
+  if (name.length < 1 || name.length > NAME_MAX) return `name 必須是 1–${NAME_MAX} 字`;
+  if (!has(CONTACT_TYPES, b["type"])) return `type 必須是 ${CONTACT_TYPES.join("、")}`;
+  const quality = b["quality"] ?? "none";
+  if (!has(QUALITIES, quality)) return `quality 必須是 ${QUALITIES.join("、")}`;
+  return { date: b["date"], name, type: b["type"], quality };
+}
+
+/** PUT /api/relation/marks/:name 的 body：三個布林，沒帶的＝false；釘選與移出互斥 */
+export function parseMarkBody(body: unknown): Mark | string {
+  if (!body || typeof body !== "object") return "body 必須是物件";
+  const b = body as Record<string, unknown>;
+  for (const k of ["pinned", "daily", "removed"]) if (b[k] !== undefined && typeof b[k] !== "boolean") return `${k} 必須是布林`;
+  const m = { pinned: b["pinned"] === true, daily: b["daily"] === true, removed: b["removed"] === true };
+  return m.pinned && m.removed ? "釘選與移出不能同時開" : m;
 }

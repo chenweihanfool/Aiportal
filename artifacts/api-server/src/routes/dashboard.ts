@@ -1,19 +1,20 @@
 import { Router, type Request, type Response } from "express";
 import { db, happinessIndexHistoryTable } from "@workspace/db";
 import { desc } from "drizzle-orm";
-import { fetchFreshSummaries } from "../lib/summarySources";
 import { loadLifeDays } from "../lib/dailyScoreSource";
 import { taipeiToday } from "../lib/hermesTrips";
 import { SUMMARY_SOURCES } from "../lib/summarySources";
 import { isAuthorized } from "../lib/adminSession";
 import { computeDimensionSeries } from "../lib/happinessDimensionHistory";
-import { createStaleWhileRevalidate } from "../lib/dashboardCache";
+import { summaryCache } from "../lib/dashboardSummary";
+import { recomputeHistory } from "../lib/happinessRecompute";
+import { logger } from "../lib/logger";
 
 const router = Router();
 
 // 先回快取：60 秒內直接回；超過 60 秒但不到 10 分鐘先回舊的、背景更新；更舊才等重抓。
 // 各面向的資料年齡看每筆的 fetchedAt；回應另附 cache.ageSec／stale 表示這份清單本身多久前抓的。
-const summaryCache = createStaleWhileRevalidate(fetchFreshSummaries, { freshMs: 60_000, maxStaleMs: 10 * 60_000 });
+// （快取在 lib/dashboardSummary.ts）
 
 // Serves the subsystem summaries fetched DIRECTLY from their origin APIs on
 // every page load. Previously read from a 20-minute DB cache; now real-time
@@ -129,6 +130,9 @@ router.get("/happiness/history", async (req: Request, res: Response) => {
       socialRaw: happinessIndexHistoryTable.socialRaw,
       dayScore: happinessIndexHistoryTable.dayScore,
       dayAdjust: happinessIndexHistoryTable.dayAdjust,
+      formula: happinessIndexHistoryTable.formula,
+      v4Score: happinessIndexHistoryTable.v4Score,
+      v4Dims: happinessIndexHistoryTable.v4Dims,
     })
     .from(happinessIndexHistoryTable)
     .orderBy(desc(happinessIndexHistoryTable.date))
@@ -140,14 +144,30 @@ router.get("/happiness/history", async (req: Request, res: Response) => {
   const series = computeDimensionSeries(asc, days);
   const history = asc.map((r, i) => ({
     date: r.date,
-    finalScore: r.finalScore,
-    displayedScore: r.displayedScore,
+    // 舊公式的列有重算值就用重算的；formula：v4＝當天就是新公式、v4-recomputed＝事後重算、legacy＝舊公式（不同一把尺）
+    finalScore: r.formula === null && r.v4Score !== null ? r.v4Score : r.finalScore,
+    displayedScore: r.formula === null && r.v4Score !== null ? r.v4Score : r.displayedScore,
+    legacyScore: r.formula === null ? r.displayedScore : null,
+    formula: r.formula ?? (r.v4Score !== null ? "v4-recomputed" : "legacy"),
     weakestComponent: r.weakestComponent,
     components: series[i]!.components,
     dayScore: r.dayScore,
     dayAdjust: r.dayAdjust,
   }));
   return res.json({ history });
+});
+
+// 歷史重算（規格 §A5）：舊公式的列用 v4 重算、另存欄位，不覆寫原分數；可重複執行。
+router.post("/admin/happiness/recompute", async (req: Request, res: Response) => {
+  if (!isAuthorized(req.headers["x-admin-password"])) return res.status(401).json({ message: "需要管理員權限" });
+  try {
+    const result = await recomputeHistory();
+    summaryCache.clear();
+    return res.json(result);
+  } catch (err) {
+    logger.error({ err }, "happiness recompute failed");
+    return res.status(500).json({ message: "重算失敗" });
+  }
 });
 
 export default router;

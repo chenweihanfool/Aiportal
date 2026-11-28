@@ -2,7 +2,11 @@ import { db, pool, busynessIndexHistoryTable, happinessIndexHistoryTable } from 
 import { TASK_ACTIONS_SQL, parseTaskActionsRow } from "./taskActions";
 import { loadCombinedMind } from "./mindCombinedSource";
 import type { CombinedMind } from "./mindCombined";
-import { scoresOfRaws } from "./happinessDimensionHistory";
+import { DIMENSION_KEYS, rawsOfRow, scoresOfRaws, type DimensionKey, type DimensionRaws, type DimensionScores } from "./happinessDimensionHistory";
+import { todayItemsOf, type DimensionToday, type TodayItem } from "./todayItems";
+import { loadRetired } from "./portalSettings";
+import type { PlayResult } from "./playScore";
+import type { HappinessIndexHistoryRow } from "@workspace/db";
 import { loadDayLink } from "./dailyScoreSource";
 import type { DayLink } from "./dailyScore";
 import { desc, eq, lt } from "drizzle-orm";
@@ -216,7 +220,9 @@ export async function fetchFreshSummaries(): Promise<Map<string, DashboardSummar
   // v4 起每日評分只當活動紀錄，不修正幸福指數（見 lib/dailyScore.ts）
   const dayLink = await loadDayLink(today, results.get("fitnessforge")?.data?.workoutDays).catch((): DayLink | null => null);
   const { result, busynessScore, usingStaleData, mindCombined } = await extractHappinessResult(results, today);
-  const hhiData = await buildHappinessDisplayData(result, busynessScore, usingStaleData, mindCombined, dayLink);
+  const parts = { travel: (results.get("travel")?.data?.play as PlayResult | undefined)?.today, social: results.get("social-index")?.data?.relationToday as DimensionToday | undefined, mind: mindCombined.today };
+  const retired = await retiredOn();
+  const hhiData = await buildHappinessDisplayData(result, busynessScore, usingStaleData, mindCombined, dayLink, parts, retired);
   const hhiEntry: DashboardSummary = {
     subsystemId: "hhi",
     name: "翰翰仔幸福指數",
@@ -306,6 +312,9 @@ async function extractHappinessResult(
   return { result, rawComponents, busynessScore, usingStaleData, mindCombined };
 }
 
+/** 讀不到設定就當沒退休（不讓設定表的問題弄壞整張儀表板） */
+const retiredOn = (): Promise<boolean> => loadRetired().then((r) => r.on).catch(() => false);
+
 const HAPPINESS_WEIGHTS = {
   lifeFreedomWeight: HAPPINESS_CONFIG.lifeFreedomWeight,
   fitnessWeight: HAPPINESS_CONFIG.fitnessWeight,
@@ -322,26 +331,39 @@ export interface TodayDelta {
   delta: number;
   /** 各面向今天的分數 − 那一筆的面向分數；任一邊缺＝不列 */
   components: Partial<Record<"lifeFreedom" | "fitness" | "calm" | "mind" | "travel" | "social", number>>;
+  /** 事件明細（加總＝delta） */
+  items: TodayItem[];
 }
 
-/** 幸福值今天的變化：displayedScore − 最近一筆快照的 displayedScore，附各面向差。純函式。
- *  公式換版前的列（configVersion 不同）不是同一把尺，整個不比（null），免得把換公式的落差說成今天的變化。 */
+/** 比較對象：v4 的列用當天的分數；舊公式的列有重算值就用重算的；都沒有＝null（不同一把尺不比） */
+export function comparableOf(
+  row: (Pick<HappinessIndexHistoryRow, "date" | "displayedScore" | "configVersion" | "v4Score" | "v4Dims" | "lifeFreedomRaw" | "fitnessHabitRaw" | "calmRaw" | "mindRaw" | "travelRaw" | "socialRaw">) | null,
+  configVersion: string
+): { date: string; score: number; dims: DimensionScores } | null {
+  if (!row) return null;
+  if (row.configVersion === configVersion) return { date: String(row.date), score: row.displayedScore, dims: scoresOfRaws(rawsOfRow({ ...row, date: String(row.date) })) };
+  if (row.v4Score === null || row.v4Dims === null) return null;
+  const dims = scoresOfRaws(Object.fromEntries(DIMENSION_KEYS.map((k) => [k, row.v4Dims![k] ?? null])) as DimensionRaws);
+  return { date: String(row.date), score: row.v4Score, dims };
+}
+
+/** 幸福值今天的變化＋各面向差＋事件明細。純函式。 */
 export function todayDeltaOf(
   displayedScore: number,
   result: HappinessResult,
-  prior: { date: string; displayedScore: number; configVersion: string; lifeFreedomRaw: number | null; fitnessHabitRaw: number | null; calmRaw: number | null; mindRaw: number | null; travelRaw: number | null; socialRaw: number | null } | null,
-  configVersion: string = getHappinessConfigVersion()
+  prior: { date: string; score: number; dims: DimensionScores } | null,
+  parts: Partial<Record<DimensionKey, DimensionToday>> = {}
 ): TodayDelta | null {
-  if (!prior || prior.configVersion !== configVersion) return null;
+  if (!prior) return null;
+  const c = result.components;
+  const now: DimensionScores = { lifeFreedom: c.lifeFreedomScore, fitness: c.fitnessHabitScore, calm: c.calmScore, mind: c.mindScore, travel: c.travelScore, social: c.socialScore };
   const components: TodayDelta["components"] = {};
-  const prev = scoresOfRaws({ lifeFreedom: prior.lifeFreedomRaw, fitness: prior.fitnessHabitRaw, calm: prior.calmRaw, mind: prior.mindRaw, travel: prior.travelRaw, social: prior.socialRaw });
-  const now = { lifeFreedom: result.components.lifeFreedomScore, fitness: result.components.fitnessHabitScore, calm: result.components.calmScore, mind: result.components.mindScore, travel: result.components.travelScore, social: result.components.socialScore };
-  for (const k of Object.keys(now) as Array<keyof typeof now>) {
-    const a = now[k];
-    const b = prev[k];
-    if (typeof a === "number" && typeof b === "number") components[k] = Math.round(a - b);
-  }
-  return { since: String(prior.date), previous: prior.displayedScore, delta: displayedScore - prior.displayedScore, components };
+  for (const k of DIMENSION_KEYS) if (now[k] !== null && prior.dims[k] !== null) components[k] = Math.round(now[k]! - prior.dims[k]!);
+  const delta = displayedScore - prior.score;
+  const cfg = HAPPINESS_CONFIG;
+  const weights = { lifeFreedom: cfg.lifeFreedomWeight, fitness: cfg.fitnessWeight, calm: cfg.calmWeight, mind: cfg.mindWeight, travel: cfg.travelWeight, social: cfg.socialWeight };
+  const items = todayItemsOf({ delta, now, previous: prior.dims, weights, weakestLinkWeight: cfg.weakestLinkWeight, parts });
+  return { since: prior.date, previous: prior.score, delta, components, items };
 }
 
 /** Builds the /api/dashboard display payload — reads happiness_index_history
@@ -357,9 +379,11 @@ async function buildHappinessDisplayData(
   busynessScore: number | null,
   usingStaleData: boolean,
   mindCombined: CombinedMind | null = null,
-  dayLink: DayLink | null = null
+  dayLink: DayLink | null = null,
+  parts: Partial<Record<DimensionKey, DimensionToday>> = {},
+  retired = false
 ): Promise<Record<string, unknown>> {
-  const configVersion = getHappinessConfigVersion();
+  const configVersion = getHappinessConfigVersion(HAPPINESS_CONFIG, retired);
 
   if (result.finalScore === null) {
     // All inputs missing — nothing to persist, nothing fake to show.
@@ -408,7 +432,7 @@ async function buildHappinessDisplayData(
   // 社交指標）算出來的舊值，兩邊對不上。改版部署後的第一天，直到當晚 23:55
   // 計時器真的用新公式寫入前，都會走下面的即時計算分支，這是預期行為。
   const todayRow =
-    rawTodayRow && rawTodayRow.configVersion === getHappinessConfigVersion() ? rawTodayRow : undefined;
+    rawTodayRow && rawTodayRow.configVersion === configVersion ? rawTodayRow : undefined;
 
   let finalScore: number;
   let displayedScore: number;
@@ -463,7 +487,8 @@ async function buildHappinessDisplayData(
     configVersion,
     weights: HAPPINESS_WEIGHTS,
     mindCombined,   // 心智維度的原始分數與組成（想法分數、心得分數、採用的日報分數與日期），給心智卡片顯示
-    today: todayDeltaOf(displayedScore, result, priorRow ?? null), // 幸福值今天的變化（v4）；沒有前一筆＝null
+    today: todayDeltaOf(displayedScore, result, comparableOf(priorRow ?? null, configVersion), parts), // 幸福值今天的變化與事件明細；沒有可比的前一筆＝null
+    retired,
     day,            // 今天的每日評分與日分修正（total／achievement／ai／baseline／adjust）；讀不到＝null
   };
 }
@@ -514,7 +539,8 @@ export async function computeAndPersistDailySnapshot(): Promise<void> {
     weakestScore: result.weakestScore!,
     weakestComponent: result.weakestComponent!,
     availableComponents: result.components.availableComponents,
-    configVersion: getHappinessConfigVersion(),
+    configVersion: getHappinessConfigVersion(HAPPINESS_CONFIG, await retiredOn()),
+    formula: "v4",
     lifeFreedomRaw: rawComponents.lifeFreedomScore,
     fitnessHabitRaw: rawComponents.fitnessHabitScore,
     calmRaw,
@@ -526,7 +552,7 @@ export async function computeAndPersistDailySnapshot(): Promise<void> {
     dayAchievement: dayLink?.achievement ?? null,
     dayAi: dayLink?.ai ?? null,
     dayAdjust: dayLink?.adjust ?? null,
-    relationCore: relation ? relation.core.map((m) => m.name) : null,
+    relationCore: relation ? relation.core.map((m) => ({ name: m.name, outDays: m.outDays })) : null,
   };
 
   await db
