@@ -157,8 +157,8 @@ describe('todaySentence', () => {
   })
   it('works with the real breakdown builder', () => {
     const b = buildHhiBreakdown({ displayedScore: 72, lifeFreedomScore: 68, fitnessHabitScore: 81, calmScore: 74, mindScore: 79, socialScore: 77, travelScore: 55 })!
-    // v4 權重：財務自由 68×25% 離滿分的缺口（8.0）比玩樂 55×15%（6.75）大，所以最大短板是財務自由（與 biggestDrag 一致）
-    expect(todaySentence({ trend: trend(), rows: b.rows })).toContain('「財務自由」（68 分，拉低總分 8.0 分）')
+    // v4 甲案權重：玩樂 55 分離滿分 45×21.4%＝9.6 比財務自由 32×17.2%＝5.5 大，所以最大短板是玩樂（與 biggestDrag 一致）
+    expect(todaySentence({ trend: trend(), rows: b.rows })).toContain('「玩樂」（55 分，拉低總分 9.6 分）')
   })
 })
 

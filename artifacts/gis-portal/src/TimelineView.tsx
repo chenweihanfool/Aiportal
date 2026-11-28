@@ -65,7 +65,7 @@ export function TimelineView({ unlockedPassword, onBack, initialDay = null, from
   const listRef = useRef<HTMLDivElement>(null)
   const lastFocusRef = useRef<HTMLElement | null>(null)
   const isMobile = useIsMobile()
-  // 每日評分＝80% 當天成果＋20% AI 自評（dailyScore.ts）；成果要等想法庫與完成任務都載入，避免徽章先顯示 AI 分數再跳
+  // 今日活動量＝80% 當天成果＋20% AI 自評（dailyScore.ts）；成果要等想法庫與完成任務都載入，避免徽章先顯示 AI 分數再跳
   const ideasA = useAsync(unlockedPassword, apiFetchIdeas)
   const tasksA = useAsync(unlockedPassword, apiFetchTasksDone)
   const lifeA = useAsync(unlockedPassword, apiFetchDailyLife)
@@ -197,7 +197,7 @@ export function TimelineView({ unlockedPassword, onBack, initialDay = null, from
                       </span>
                       {level === 'day' && (
                         <span style={{ flex: '0 0 auto', width: isMobile ? '3.2rem' : '4rem', display: 'flex', justifyContent: 'center' }}>
-                          {badge && score && <span data-testid="badge-report" title={`每日評分 ${dailyScoreLine(score)}${it.reportScore ? `\nAI 自評 ${reportScoreLine(it.reportScore)}` : ''}`} style={{ ...BADGE_STYLE, ...(isMobile ? MOBILE_BADGE : {}), color: SCORE_TONE[badge.tone], border: `1px solid ${SCORE_TONE[badge.tone]}` }}>日 {badge.text}</span>}
+                          {badge && score && <span data-testid="badge-report" title={`今日活動量 ${dailyScoreLine(score)}${it.reportScore ? `\nAI 自評 ${reportScoreLine(it.reportScore)}` : ''}`} style={{ ...BADGE_STYLE, ...(isMobile ? MOBILE_BADGE : {}), color: SCORE_TONE[badge.tone], border: `1px solid ${SCORE_TONE[badge.tone]}` }}>日 {badge.text}</span>}
                         </span>
                       )}
                       <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '1.08rem' }}>

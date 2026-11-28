@@ -20,7 +20,8 @@ describe('buildHhiBreakdown', () => {
   })
   it('falls back to the default weights when the backend sends none', () => {
     const b = buildHhiBreakdown({ displayedScore: 60, lifeFreedomScore: 50 })!
-    expect(b.rows.map((r) => r.weightPct)).toEqual([25, 18, 15, 15, 12, 15])
+    expect(b.rows.map((r) => r.weightPct)).toEqual([17.2, 12.4, 10.4, 21.4, 17.2, 21.4])
+    expect(Math.round(b.rows.reduce((s, r) => s + r.weightPct, 0) * 10) / 10).toBe(100)
     expect(b.hasMissing).toBe(true)
     expect(b.rows[1]!.points).toBeNull()
   })
@@ -119,7 +120,8 @@ describe('今天 ▲（幸福指數 v4）', () => {
     expect(hhiTodayOf(undefined)).toBeNull()
     expect(hhiTodayOf({ previous: 70 })).toBeNull()
     expect(hhiTodayOf({ previous: 70, delta: 'x' })).toBeNull()
-    expect(hhiTodayOf({ since: 'a', previous: 70, delta: 2, components: { travel: 3, social: 'x' } })).toEqual({ since: 'a', previous: 70, delta: 2, components: { travel: 3 } })
+    expect(hhiTodayOf({ since: 'a', previous: 70, delta: 2, components: { travel: 3, social: 'x' } })).toEqual({ since: 'a', previous: 70, delta: 2, components: { travel: 3 }, items: [] })
+    expect(hhiTodayOf({ previous: 70, delta: 2, items: [{ dim: 'travel', label: '神作', value: 6.1 }, { dim: null, label: '餘韻消退', value: -1.2 }, { label: 'x' }] })!.items).toEqual([{ dim: 'travel', label: '神作', value: 6.1 }, { dim: null, label: '餘韻消退', value: -1.2 }])
   })
   it('buildHhiBreakdown 帶出 today；沒有就 null', () => {
     expect(buildHhiBreakdown({ ...data, today: { since: 's', previous: 70, delta: 2, components: {} } })!.today).toMatchObject({ delta: 2 })

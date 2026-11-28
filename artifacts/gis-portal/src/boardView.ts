@@ -1,7 +1,7 @@
 // 桌面首頁儀表板用的純函式（無 React、可單元測試）。
 // 幸福指數「分數怎麼來」：把原本寫死的公式說明換成當下實際數值，欄位與權重預設值跟
-// HappinessHeroCard 完全相同（權重預設 25/18/15/15/15/12），算法就是後端 happinessIndex.ts 已經算好的欄位，
-// 這裡只是把它們攤開：各維度「分數 × 權重 ＝ 貢獻分」，加起來是基礎分，再經短板修正與平滑得到顯示值。
+// HappinessHeroCard 完全相同（權重預設 17.2/12.4/10.4/21.4/17.2/21.4），算法就是後端 happinessIndex.ts 已經算好的欄位，
+// 這裡只是把它們攤開：各維度「分數 × 權重 ＝ 貢獻分」，加起來是基礎分，再經最弱面向修正（15%）得到顯示值（不再平滑）。
 
 import { DIMENSIONS } from './dimensions'
 
@@ -27,7 +27,7 @@ export interface HhiBreakdown {
   hasMissing: boolean
   isFinal: boolean
   stale: boolean
-  /** 今天的每日評分（只是當天活動紀錄，不再修正幸福指數）；讀不到＝null */
+  /** 今天的今日活動量（只是當天活動紀錄，不再修正幸福指數）；讀不到＝null */
   day: HhiDay | null
   /** 幸福值今天相對最近一筆快照的變化（v4）；讀不到＝null */
   today: HhiToday | null
@@ -39,7 +39,11 @@ export interface HhiToday {
   previous: number
   delta: number
   components: Record<string, number>
+  /** 事件明細（A2）：dim＝面向 key（null＝不屬於單一面向，如餘韻消退）；加總＝delta */
+  items: TodayItem[]
 }
+
+export interface TodayItem { dim: string | null; label: string; value: number }
 
 export interface HhiDay {
   total: number
@@ -80,7 +84,27 @@ export function hhiTodayOf(raw: unknown): HhiToday | null {
       if (n !== null) components[k] = n
     }
   }
-  return { since: typeof t['since'] === 'string' ? (t['since'] as string) : '', previous, delta, components }
+  const items: TodayItem[] = []
+  if (Array.isArray(t['items'])) {
+    for (const raw of t['items'] as unknown[]) {
+      const it = raw as Record<string, unknown> | null
+      const value = num(it?.['value'])
+      if (!it || typeof it['label'] !== 'string' || value === null) continue
+      items.push({ dim: typeof it['dim'] === 'string' ? it['dim'] : null, label: it['label'], value })
+    }
+  }
+  return { since: typeof t['since'] === 'string' ? (t['since'] as string) : '', previous, delta, components, items }
+}
+
+/** 明細一列的數字文字：「+6.1」「−1.2」 */
+export function signedText(v: number): string {
+  const r = rounded(v)
+  return `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r)}`
+}
+
+/** 明細加總（一位小數）；對照 delta 用 */
+export function todayItemsTotal(items: readonly TodayItem[]): number {
+  return rounded(items.reduce((s, i) => s + i.value, 0))
 }
 
 const rounded = (n: number): number => Math.round(n * 10) / 10
@@ -111,7 +135,8 @@ export function buildHhiBreakdown(data: Record<string, unknown> | undefined): Hh
   const displayed = num(data['displayedScore'])
   if (displayed === null) return null
   const w = (data['weights'] ?? {}) as Record<string, unknown>
-  const pct = (key: string, dflt: number) => Math.round((num(w[key]) ?? dflt) * 100)
+  // 一位小數：17.2＋12.4＋10.4＋21.4＋17.2＋21.4＝100（取整數會變成 98）
+  const pct = (key: string, dflt: number) => Math.round((num(w[key]) ?? dflt) * 1000) / 10
   const rows: HhiRow[] = DIMENSIONS.map(({ key, label, scoreKey, weightKey, defaultWeight }) => {
     const value = num(data[scoreKey])
     const weightPct = pct(weightKey, defaultWeight)

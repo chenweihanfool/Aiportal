@@ -11,12 +11,17 @@ import { eachDay, prevRange, type Range } from './periodStats'
 const API_BASE = import.meta.env.BASE_URL ?? '/'
 
 export type MsLevel = 'day' | 'week' | 'month' | 'quarter' | 'year'
-export type PartKey = 'tasks' | 'ideasNew' | 'ideasDone' | 'social' | 'newPlaces' | 'tripDay' | 'workout'
+export type PartKey = 'tasks' | 'ideasNew' | 'ideasDone' | 'social' | 'reconnect' | 'work4' | 'work5' | 'insight' | 'insightDeep' | 'newPlaces' | 'tripDay' | 'workout'
 export const PARTS: ReadonlyArray<{ key: PartKey; icon: string; label: string; unit: string }> = [
   { key: 'tasks', icon: '✅', label: '完成任務', unit: '項' },
   { key: 'ideasNew', icon: '💡', label: '新想法', unit: '個' },
   { key: 'ideasDone', icon: '🚀', label: '想法實行', unit: '個' },
-  { key: 'social', icon: '🫶', label: '見家人朋友', unit: '位' },
+  { key: 'social', icon: '🫶', label: '核心圈相處', unit: '位' },
+  { key: 'reconnect', icon: '🤗', label: '久違重聯', unit: '位' },
+  { key: 'work4', icon: '🎬', label: '好作品（4★）', unit: '部' },
+  { key: 'work5', icon: '🏆', label: '好作品（5★）', unit: '部' },
+  { key: 'insight', icon: '📝', label: '心得', unit: '則' },
+  { key: 'insightDeep', icon: '🔧', label: '心得（修正／推翻）', unit: '則' },
   { key: 'newPlaces', icon: '🍜', label: '去新店', unit: '間' },
   { key: 'tripDay', icon: '🧳', label: '旅行', unit: '天' },
   { key: 'workout', icon: '🏋️', label: '運動', unit: '項' },
@@ -59,15 +64,28 @@ export async function apiFetchTasksDone(pw: string): Promise<TasksDone | null> {
 }
 
 // ── 資料：每天的生活項目（GET /api/daily-life，算法見 api-server lib/dailyLife.ts） ──
-export interface LifeDay { date: string; socialPeople: number; socialNames: string[]; newPlaces: string[]; trip: string | null; workouts: string[] }
+export interface LifeDay {
+  date: string; socialPeople: number; socialNames: string[]; newPlaces: string[]; trip: string | null; workouts: string[]
+  /** 4★ 以上作品、心得、好好相處的核心圈成員、久違重聯的人（2026-11-29 起；舊後端沒有＝空） */
+  works: Array<{ title: string; stars: number }>
+  insights: Array<{ text: string; relation: string }>
+  coreNames: string[]
+  reconnected: string[]
+}
 export type DailyLife = Record<string, LifeDay>
 
 export function parseDailyLife(raw: unknown): DailyLife | null {
   const days = (raw as { days?: unknown } | null)?.days
   if (!Array.isArray(days)) return null
   const out: DailyLife = {}
-  // 舊資料沒有 socialNames：補空陣列，不可丟錯
-  for (const d of days as LifeDay[]) if (d && typeof d.date === 'string' && DATE.test(d.date)) out[d.date] = { ...d, socialNames: Array.isArray(d.socialNames) ? d.socialNames : [] }
+  // 舊資料沒有 socialNames、works、insights、coreNames、reconnected：補空陣列，不可丟錯
+  const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+  for (const d of days as LifeDay[]) {
+    if (!d || typeof d.date !== 'string' || !DATE.test(d.date)) continue
+    const works = Array.isArray(d.works) ? d.works.filter((w) => w && typeof w.title === 'string' && typeof w.stars === 'number') : []
+    const insights = Array.isArray(d.insights) ? d.insights.filter((x) => x && typeof x.text === 'string' && typeof x.relation === 'string') : []
+    out[d.date] = { ...d, socialNames: strs(d.socialNames), works, insights, coreNames: strs(d.coreNames), reconnected: strs(d.reconnected) }
+  }
   return out
 }
 
@@ -80,7 +98,7 @@ export async function apiFetchDailyLife(pw: string): Promise<DailyLife | null> {
 }
 
 // ── 每天的計數 ──
-/** social＝見面人數、workout＝運動項目數（2026-11-14 起；先前一天都只算 1） */
+/** social＝好好相處的核心圈人數（一般見人 0 點）、reconnect＝久違重聯人數、work4／work5＝4★／5★ 作品數、insight／insightDeep＝新增強化／修正推翻的心得數、workout＝運動項目數（2026-11-14 起；先前一天都只算 1） */
 export type Counts = Record<PartKey, number>
 /** 每項的具體標題（任務、想法、店名；一天算一次的生活項目帶日期，合併區間時才分得出來）；任務標題推送端沒給的日子是空陣列，數量照 Counts */
 export type Items = Record<PartKey, string[]>
@@ -104,7 +122,11 @@ export function dailyIndex(ideas: readonly IdeaItem[], tasks: TasksDone | null, 
       const l = life?.[d]
       return {
         tasks: byDate[d] ?? 0, ideasNew: born[d]?.length ?? 0, ideasDone: done[d]?.length ?? 0,
-        social: l?.socialPeople ?? 0, newPlaces: l?.newPlaces.length ?? 0, tripDay: l?.trip ? 1 : 0, workout: l?.workouts.length ?? 0,
+        social: l?.coreNames.length ?? 0, reconnect: l?.reconnected.length ?? 0,
+        work4: l?.works.filter((w) => w.stars === 4).length ?? 0, work5: l?.works.filter((w) => w.stars >= 5).length ?? 0,
+        insight: l?.insights.filter((x) => x.relation === 'new' || x.relation === 'reinforce').length ?? 0,
+        insightDeep: l?.insights.filter((x) => x.relation === 'refine' || x.relation === 'overturn').length ?? 0,
+        newPlaces: l?.newPlaces.length ?? 0, tripDay: l?.trip ? 1 : 0, workout: l?.workouts.length ?? 0,
       }
     },
     items: (d) => {
@@ -112,7 +134,12 @@ export function dailyIndex(ideas: readonly IdeaItem[], tasks: TasksDone | null, 
       const md = `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`
       return {
         tasks: titles[d] ?? [], ideasNew: born[d] ?? [], ideasDone: done[d] ?? [],
-        social: l && l.socialPeople > 0 ? [l.socialNames.length > 0 ? `${md} ${l.socialNames.join('、')}` : `${md} ${l.socialPeople} 位家人朋友`] : [],
+        social: l && l.coreNames.length > 0 ? [`${md} ${l.coreNames.join('、')}`] : [],
+        reconnect: l && l.reconnected.length > 0 ? [`${md} ${l.reconnected.join('、')}`] : [],
+        work4: l?.works.filter((w) => w.stars === 4).map((w) => w.title) ?? [],
+        work5: l?.works.filter((w) => w.stars >= 5).map((w) => w.title) ?? [],
+        insight: l?.insights.filter((x) => x.relation === 'new' || x.relation === 'reinforce').map((x) => x.text) ?? [],
+        insightDeep: l?.insights.filter((x) => x.relation === 'refine' || x.relation === 'overturn').map((x) => x.text) ?? [],
         newPlaces: l?.newPlaces ?? [],
         tripDay: l?.trip ? [`${md} ${l.trip}`] : [],
         workout: l && l.workouts.length > 0 ? [`${md} ${l.workouts.join('、')}`] : [],
@@ -122,7 +149,7 @@ export function dailyIndex(ideas: readonly IdeaItem[], tasks: TasksDone | null, 
   }
 }
 
-const zero = (): Counts => ({ tasks: 0, ideasNew: 0, ideasDone: 0, social: 0, newPlaces: 0, tripDay: 0, workout: 0 })
+const zero = (): Counts => ({ tasks: 0, ideasNew: 0, ideasDone: 0, social: 0, reconnect: 0, work4: 0, work5: 0, insight: 0, insightDeep: 0, newPlaces: 0, tripDay: 0, workout: 0 })
 const add = (a: Counts, b: Counts): Counts => {
   const out = zero()
   for (const { key } of PARTS) out[key] = a[key] + b[key]
@@ -141,7 +168,7 @@ export function sumRange(ix: DailyIndex, r: Range, today: string): Counts {
 
 /** 區間內每項的標題（由舊到新）；只算到今天 */
 export function itemsRange(ix: DailyIndex, r: Range, today: string): Items {
-  const out: Items = { tasks: [], ideasNew: [], ideasDone: [], social: [], newPlaces: [], tripDay: [], workout: [] }
+  const out: Items = { tasks: [], ideasNew: [], ideasDone: [], social: [], reconnect: [], work4: [], work5: [], insight: [], insightDeep: [], newPlaces: [], tripDay: [], workout: [] }
   const end = minDate(r[1], today)
   if (end < r[0]) return out
   for (const d of eachDay([r[0], end])) {
@@ -151,7 +178,7 @@ export function itemsRange(ix: DailyIndex, r: Range, today: string): Items {
   return out
 }
 
-/** 一項的提示窗：「✅ 完成任務 4」＋逐條標題（超過 8 項寫「另 N 項」）；只有任務在數量多於標題時補一句（舊資料沒有任務標題；見人是人數、運動是項數，一天只有一行標題，不能拿來比） */
+/** 一項的提示窗：「✅ 完成任務 4」＋逐條標題（超過 8 項寫「另 N 項」）；只有任務在數量多於標題時補一句（舊資料沒有任務標題；核心圈是人數、運動是項數，一天只有一行標題，不能拿來比） */
 export function partTip(key: PartKey, count: number, titles: readonly string[], unknown = false): string {
   const p = PARTS.find((x) => x.key === key)!
   const head = `${p.icon} ${p.label} ${unknown ? '—' : count}`
@@ -162,12 +189,11 @@ export function partTip(key: PartKey, count: number, titles: readonly string[], 
   return key === 'tasks' && titles.length < count ? `${text}\n（另 ${count - titles.length} 項沒有標題紀錄）` : text
 }
 
-/** 日級卡片用：取出那天的名字（見人的人名、運動的項目名）；items 一天一行「M/D 甲、乙」，舊資料見人只有「N 位家人朋友」就回空陣列 */
+/** 日級卡片用：取出那天的名字（核心圈的人名、運動的項目名）；items 一天一行「M/D 甲、乙」 */
 export function dayNames(items: readonly string[]): string[] {
   const line = items[0]
   if (!line) return []
   const body = line.replace(/^\d+\/\d+ /, '')
-  if (/^\d+ 位家人朋友$/.test(body)) return []
   return body.split('、').filter((x) => x !== '')
 }
 
@@ -308,7 +334,7 @@ export function buildMilestones(ideas: readonly IdeaItem[], tasks: TasksDone | n
 
 // ── 成果評語（2026-11-14）：這期成果比近幾期平均高或低，主要差在哪幾項 ──
 const ZERO_PHRASE: Record<PartKey, string> = {
-  tasks: '沒有完成任務', ideasNew: '沒有新想法', ideasDone: '沒有想法實行', social: '沒見家人朋友', newPlaces: '沒去新店', tripDay: '沒旅行', workout: '沒運動',
+  tasks: '沒有完成任務', ideasNew: '沒有新想法', ideasDone: '沒有想法實行', social: '沒和核心圈相處', reconnect: '沒有久違重聯', work4: '沒有好作品', work5: '沒有神作', insight: '沒有心得', insightDeep: '沒有修正心得', newPlaces: '沒去新店', tripDay: '沒旅行', workout: '沒運動',
 }
 const fmt = (n: number) => String(Math.round(n * 10) / 10)
 

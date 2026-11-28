@@ -97,7 +97,7 @@ export function ReportBody({ level, startDate, endDate, bodyMd, reportScore, pas
   startDate: string
   endDate: string
   bodyMd: string
-  /** 僅日報：AI 自評（日報 📊 段）；每日評分＝80% 成果＋20% 這個分數 */
+  /** 僅日報：AI 自評（日報 📊 段）；今日活動量＝80% 成果＋20% 這個分數 */
   reportScore?: ReportScore | null
   password: string | null
   /** 原本時間軸用的 Markdown 渲染（帶 wikilink 解析與附件預覽），由對話框傳入 */
@@ -127,7 +127,7 @@ export function ReportBody({ level, startDate, endDate, bodyMd, reportScore, pas
     () => (msReady ? buildMilestones(ideas.data?.ideas ?? [], tasksDone.data, level, [startDate, endDate], taipeiTodayIso(), life.data) : null),
     [msReady, ideas.data, tasksDone.data, life.data, level, startDate, endDate],
   )
-  // 日報的每日評分：80% 這天成果（里程碑本期＝這一天）＋20% AI 自評；完成任務讀不到時只算 AI 自評
+  // 日報的今日活動量：80% 這天成果（里程碑本期＝這一天）＋20% AI 自評；完成任務讀不到時只算 AI 自評
   const score = useMemo(
     () => (level === 'day' && msReady ? dailyScore(reportScore?.total, milestones && !tasksMissing ? milestones.current : null) : null),
     [level, msReady, reportScore, milestones, tasksMissing],

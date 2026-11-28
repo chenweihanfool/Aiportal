@@ -6,7 +6,7 @@
 //   財務自由（舊：人生自由）・身體（健身習慣）・從容（生活從容）・心智（心智指標）・社交（社交指標）・旅遊（旅遊生活）。
 //   識別色是「財務＝金、身體＝青綠、從容＝藍、心智＝紫、社交＝珊瑚、旅遊與美食＝橘」，
 //   與狀態色（ok／warn／crit）分開，只用來讓人用顏色認出面向，不代表好壞。
-//   2026-11-28 幸福指數 v4：旅遊→玩樂（旅行之外，新店與玩過看過的作品也算體驗）、社交→關係（改看核心圈有沒有照顧到），權重改 25/18/15/15/15/12。
+//   2026-11-28 幸福指數 v4：旅遊→玩樂（旅行之外，新店與玩過看過的作品也算體驗）、社交→關係（改看核心圈有沒有照顧到），權重改甲案（2026-11-29）：財務 17.2／身體 12.4／從容 10.4／心智 21.4／關係 17.2／玩樂 21.4（底盤 40%＋近況 60%，最弱面向再修正 15%，不再平滑）。
 // 資料庫的「站台名稱」不在此列。
 // scoreKey／weightKey／key 必須與後端 api-server 的 happinessIndex.ts／happinessDimensionHistory.ts 一致——
 // dimensions.test.ts 會讀那兩個檔，不一致就紅。
@@ -40,38 +40,38 @@ export interface DimensionDef {
 export const DIMENSIONS: DimensionDef[] = [
   {
     key: 'lifeFreedom', label: '財務自由', icon: '💰', color: '#d9b44a',
-    scoreKey: 'lifeFreedomScore', weightKey: 'lifeFreedomWeight', defaultWeight: 0.25,
+    scoreKey: 'lifeFreedomScore', weightKey: 'lifeFreedomWeight', defaultWeight: 0.172,
     subsystemId: 'pf-cwh', rawField: 'lifeFreedomIndex', detail: 'subsystem',
     about: { measures: '資產規模、投資報酬與休假配速三項的綜合——你離「可以自由安排時間」還有多遠。', source: '人生進度管理系統' },
   },
   {
     key: 'fitness', label: '身體', icon: '🏃', color: '#3fb6a8',
-    scoreKey: 'fitnessHabitScore', weightKey: 'fitnessWeight', defaultWeight: 0.18,
+    scoreKey: 'fitnessHabitScore', weightKey: 'fitnessWeight', defaultWeight: 0.124,
     subsystemId: 'fitnessforge', rawField: 'habitIndex', detail: 'subsystem',
     about: { measures: '每週訓練量、肌群覆蓋、均衡度與趨勢的綜合——有沒有持續、全面地練。', source: '運動 APP（FitnessForge）' },
   },
   {
     key: 'calm', label: '從容', icon: '🌿', color: '#5f9bf0',
     // calmScore 已經反向（越高越從容）；rawField 的 busyIndex 是「越高越忙」的原始值，只在詳細數據裡對照顯示
-    scoreKey: 'calmScore', weightKey: 'calmWeight', defaultWeight: 0.15,
+    scoreKey: 'calmScore', weightKey: 'calmWeight', defaultWeight: 0.104,
     subsystemId: 'vikunja', rawField: 'busyIndex', detail: 'subsystem',
     about: { measures: '任務有沒有堆積：逾期壓力、近期負荷、停滯與拖延反過來算，越高越從容。', source: '任務追蹤系統（Vikunja）' },
   },
   {
     key: 'mind', label: '心智', icon: '🧠', color: '#9b8cf0',
-    scoreKey: 'mindScore', weightKey: 'mindWeight', defaultWeight: 0.15,
+    scoreKey: 'mindScore', weightKey: 'mindWeight', defaultWeight: 0.214,
     subsystemId: 'mind-index', rawField: null, detail: 'mind',
     about: { measures: '想法（50%）＋心得（30%）＋最新日報自評（20%）。', source: '想法庫、心得與每日報告（HERMES）' },
   },
   {
     key: 'social', label: '關係', icon: '🤝', color: '#ee7a6e',
-    scoreKey: 'socialScore', weightKey: 'socialWeight', defaultWeight: 0.12,
+    scoreKey: 'socialScore', weightKey: 'socialWeight', defaultWeight: 0.172,
     subsystemId: 'social-index', rawField: null, detail: 'social',
-    about: { measures: '核心圈（系統依互動自動長出來）有沒有照顧到＋最近有沒有好好相處；工作接觸不算', source: '日記萃取＋陪伴卡已聯絡' },
+    about: { measures: '核心圈（系統依互動自動長出來）有沒有照顧到＋最近有沒有好好相處＋認識的廣度；同事看互動性質（社交算、公事不算）', source: '日記萃取＋陪伴卡已聯絡' },
   },
   {
     key: 'travel', label: '玩樂', icon: '🎮', color: '#f29e4c',
-    scoreKey: 'travelScore', weightKey: 'travelWeight', defaultWeight: 0.15,
+    scoreKey: 'travelScore', weightKey: 'travelWeight', defaultWeight: 0.214,
     subsystemId: 'travel', rawField: 'travelScore', detail: 'subsystem',
     about: { measures: '旅行、新店、玩過看過的作品（遊戲、電影、影集、書、展演）都是體驗，給點數後慢慢退（餘韻）；有排定的旅行再加分', source: '遊記＋美食地圖＋作品紀錄' },
   },

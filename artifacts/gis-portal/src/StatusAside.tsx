@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
-import { todayComponentsText, todayDeltaText, type HhiBreakdown } from './boardView'
+import { todayComponentsText, type HhiBreakdown } from './boardView'
+import { TodayDelta } from './TodayDelta'
 import type { IdeaItem } from './boardApi'
 import type { AsyncState } from './homeHooks'
 import { DIMENSION_FALLBACK_COLOR, dimensionOf } from './dimensions'
@@ -169,14 +170,12 @@ export function StatusAside(p: StatusAsideProps) {
         <>
       <section className="st-box st-dimsbox" data-testid="st-dims" aria-label="六個面向">
         {p.breakdown && (p.hhiSt.state === 'fresh' || p.hhiSt.state === 'stale') ? (
-          <button type="button" className="st-boxhead st-boxhead--btn" onClick={p.onOpenHhi} aria-haspopup="dialog" aria-label={`STATUS，幸福指數 ${p.breakdown.displayed}，點開看詳情`}>
-            <span className="st-lb">STATUS</span><span className="st-hhi" data-testid="st-hhi">{p.breakdown.displayed}</span><span className="st-hhi-of">/100</span>
-            {p.breakdown.today && (() => {
-              const td = todayDeltaText(p.breakdown.today)
-              const comps = todayComponentsText(p.breakdown.today)
-              return <span className={`st-hhi-today st-hhi-today--${td.tone}`} data-testid="st-hhi-today" title={comps ? `各面向變化：${comps}` : '各面向都沒變'}>{td.text}</span>
-            })()}
-          </button>
+          <div className="st-boxhead">
+            <button type="button" className="st-boxhead--btn st-boxhead-main" onClick={p.onOpenHhi} aria-haspopup="dialog" aria-label={`STATUS，幸福指數 ${p.breakdown.displayed}，點開看詳情`}>
+              <span className="st-lb">STATUS</span><span className="st-hhi" data-testid="st-hhi">{p.breakdown.displayed}</span><span className="st-hhi-of">/100</span>
+            </button>
+            {p.breakdown.today && <TodayDelta today={p.breakdown.today} testId="st-hhi-today" className="st-hhi-today" withComponents={todayComponentsText(p.breakdown.today)} />}
+          </div>
         ) : (
           <div className="st-boxhead"><span className="st-lb">STATUS</span></div>
         )}

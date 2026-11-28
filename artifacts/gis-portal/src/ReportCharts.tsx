@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { CV } from './theme'
 import type { PeriodReport } from './periodStats'
 import type { ReportScore } from './timelineApi'
-import { HALF_POINTS, IDEA_DONE_POINTS, NEW_PLACE_POINTS, SOCIAL_POINTS, TRIP_DAY_POINTS, WORKOUT_CAP, WORKOUT_POINTS, lifeDetail, type DailyScore } from './dailyScore'
+import { HALF_POINTS, IDEA_DONE_POINTS, INSIGHT_CAP, INSIGHT_DEEP_POINTS, NEW_PLACE_POINTS, RECONNECT_POINTS, SOCIAL_POINTS, TRIP_DAY_POINTS, WORK4_POINTS, WORK5_POINTS, WORKOUT_CAP, WORKOUT_POINTS, lifeDetail, type DailyScore } from './dailyScore'
 import {
   FUNNEL_STEPS, SERIES_ROWS, cellLevel, delta, funnelRows, ganttBars, isEmptyReport, levelOf, pinPositions, rhythmCells, topCounts,
   type Delta, type RhythmLevel,
@@ -154,7 +154,7 @@ function TravelCard({ r }: { r: PeriodReport }) {
 
 const STATUS_TAG: Record<'visited' | 'favorite' | 'want', string> = { visited: '吃過', favorite: '愛店', want: '想吃' }
 
-/** 日報的每日評分：80% 成果＋20% AI 自評，兩條（見 dailyScore.ts） */
+/** 日報的今日活動量：80% 成果＋20% AI 自評，兩條（見 dailyScore.ts） */
 export function DailyScoreCard({ s }: { s: DailyScore }) {
   const c = s.counts
   const rows = [
@@ -163,7 +163,7 @@ export function DailyScoreCard({ s }: { s: DailyScore }) {
   ]
   return (
     <section className="hm-card" aria-label="每日評分" data-testid="rp-daily-score">
-      <h2 className="hm-h">⭐ 每日評分<span className="hm-h-right"><b>{s.total}</b> / 100</span></h2>
+      <h2 className="hm-h">⭐ 今日活動量<span className="hm-h-right"><b>{s.total}</b> / 100</span></h2>
       <ul className="rp-bars rp-score-bars">
         {rows.map((r) => (
           <li key={r.key} data-testid={`rp-daily-${r.key}`}>
@@ -174,7 +174,7 @@ export function DailyScoreCard({ s }: { s: DailyScore }) {
         ))}
       </ul>
       <p className="hm-note">
-        {c ? `成果 ${s.points} 點＝任務 ${c.tasks}＋新想法 ${c.ideasNew}＋實行 ${c.ideasDone}×${IDEA_DONE_POINTS}${lifeDetail(c) ? `＋${lifeDetail(c)}（見人 ${SOCIAL_POINTS} 點、新店每間 ${NEW_PLACE_POINTS} 點、旅行 ${TRIP_DAY_POINTS} 點、運動每項 ${WORKOUT_POINTS} 點最多 ${WORKOUT_CAP} 點）` : ''}；${HALF_POINTS} 點 50 分、${HALF_POINTS * 2} 點 75 分，越多越高。`
+        {c ? `成果 ${s.points} 點＝任務 ${c.tasks}＋新想法 ${c.ideasNew}＋實行 ${c.ideasDone}×${IDEA_DONE_POINTS}${lifeDetail(c) ? `＋${lifeDetail(c)}（核心圈好好相處 ${SOCIAL_POINTS} 點、久違重聯 ${RECONNECT_POINTS} 點、4★ 作品 ${WORK4_POINTS} 點、5★ ${WORK5_POINTS} 點、心得 1 點（修正／推翻 ${INSIGHT_DEEP_POINTS} 點）一天最多 ${INSIGHT_CAP} 點、新店每間 ${NEW_PLACE_POINTS} 點、旅行 ${TRIP_DAY_POINTS} 點、運動每項 ${WORKOUT_POINTS} 點最多 ${WORKOUT_CAP} 點）` : ''}；${HALF_POINTS} 點 50 分、${HALF_POINTS * 2} 點 75 分，越多越高。`
           : '成果資料讀不到，這天只算 AI 自評。'}
         {s.ai === null && c ? '這天沒有 AI 自評，只算成果。' : ''}
       </p>

@@ -48,7 +48,7 @@ describe('任務與想法的標題（提示窗）', () => {
 
 describe('生活項目', () => {
   const life = parseDailyLife({ days: [
-    { date: '2026-10-20', socialPeople: 3, socialNames: ['阿明', '小美', '老王'], newPlaces: ['甲店', '乙店'], trip: '花蓮', workouts: ['深蹲', '臥推'] },
+    { date: '2026-10-20', socialPeople: 3, socialNames: ['阿明', '小美', '老王'], coreNames: ['阿明', '小美'], reconnected: ['老王'], works: [{ title: '神作A', stars: 5 }, { title: '好片B', stars: 4 }], insights: [{ text: '心得甲', relation: 'new' }, { text: '心得乙', relation: 'overturn' }], newPlaces: ['甲店', '乙店'], trip: '花蓮', workouts: ['深蹲', '臥推'] },
     { date: '2026-10-21', socialPeople: 0, newPlaces: [], trip: '花蓮', workouts: [] },
     { date: 'x', socialPeople: 1, newPlaces: [], trip: null, workouts: [] },
   ] })
@@ -59,33 +59,33 @@ describe('生活項目', () => {
     expect(parseDailyLife({ days: [{ date: '2026-10-22', socialPeople: 2, newPlaces: [], trip: null, workouts: [] }] })?.['2026-10-22'].socialNames).toEqual([])
     expect(parseDailyLife({ days: 'x' })).toBeNull()
   })
-  it('見人算人數、運動算項數、旅行一天算一次，新店每間算一次', () => {
-    expect(ix.at('2026-10-20')).toEqual({ tasks: 1, ideasNew: 0, ideasDone: 0, social: 3, newPlaces: 2, tripDay: 1, workout: 2 })
+  it('核心圈算人數（一般見人 0 點）、運動算項數、旅行一天算一次，新店每間算一次', () => {
+    expect(ix.at('2026-10-20')).toEqual({ tasks: 1, ideasNew: 0, ideasDone: 0, social: 2, reconnect: 1, work4: 1, work5: 1, insight: 1, insightDeep: 1, newPlaces: 2, tripDay: 1, workout: 2 })
     expect(ix.at('2026-10-22')).toMatchObject({ social: 0, newPlaces: 0, tripDay: 0, workout: 0 })
   })
   it('提示窗列出具體項目；區間合計與合計數都含生活項目', () => {
-    expect(ix.items('2026-10-20')).toMatchObject({ social: ['10/20 阿明、小美、老王'], newPlaces: ['甲店', '乙店'], tripDay: ['10/20 花蓮'], workout: ['10/20 深蹲、臥推'] })
+    expect(ix.items('2026-10-20')).toMatchObject({ social: ['10/20 阿明、小美'], reconnect: ['10/20 老王'], work4: ['好片B'], work5: ['神作A'], insight: ['心得甲'], insightDeep: ['心得乙'], newPlaces: ['甲店', '乙店'], tripDay: ['10/20 花蓮'], workout: ['10/20 深蹲、臥推'] })
     expect(itemsRange(ix, ['2026-10-20', '2026-10-21'], TODAY).tripDay).toEqual(['10/20 花蓮', '10/21 花蓮'])
     expect(partTip('tripDay', 2, ['10/20 花蓮', '10/21 花蓮'])).toBe('🧳 旅行 2\n• 10/20 花蓮\n• 10/21 花蓮')
     expect(buckets(ix, 'day', ['2026-10-21', '2026-10-21'], TODAY, 1)[0].total).toBe(1)
   })
-  it('舊資料沒有名字：見人提示窗維持「N 位家人朋友」；dayNames 取出名字', () => {
+  it('舊後端沒有核心圈欄位當空；dayNames 取出名字', () => {
     const old = dailyIndex([], null, parseDailyLife({ days: [{ date: '2026-10-22', socialPeople: 2, newPlaces: [], trip: null, workouts: [] }] }))
-    expect(old.items('2026-10-22').social).toEqual(['10/22 2 位家人朋友'])
-    expect(dayNames(old.items('2026-10-22').social)).toEqual([])
-    expect(dayNames(ix.items('2026-10-20').social)).toEqual(['阿明', '小美', '老王'])
+    expect(old.items('2026-10-22').social).toEqual([])
+    expect(old.at('2026-10-22')).toMatchObject({ social: 0, reconnect: 0, work4: 0, insight: 0 })
+    expect(dayNames(ix.items('2026-10-20').social)).toEqual(['阿明', '小美'])
     expect(dayNames(ix.items('2026-10-20').workout)).toEqual(['深蹲', '臥推'])
     expect(dayNames([])).toEqual([])
   })
-  it('partTip：見人、運動數量多於標題行數時不補「另 N 項沒有標題紀錄」', () => {
-    expect(partTip('social', 3, ['10/20 阿明、小美、老王'])).toBe('🫶 見家人朋友 3\n• 10/20 阿明、小美、老王')
+  it('partTip：核心圈、運動數量多於標題行數時不補「另 N 項沒有標題紀錄」', () => {
+    expect(partTip('social', 3, ['10/20 阿明、小美、老王'])).toBe('🫶 核心圈相處 3\n• 10/20 阿明、小美、老王')
     expect(partTip('workout', 2, ['10/20 深蹲、臥推'])).toBe('🏋️ 運動 2\n• 10/20 深蹲、臥推')
   })
   it('只有生活項目的日子也算連續有成果', () => {
     expect(streakEndingAt(ix, '2026-10-21', TODAY)).toBe(2)
   })
   it('沒有生活資料時維持舊算法', () => {
-    expect(dailyIndex([], tasks({ '2026-10-20': 1 })).at('2026-10-20')).toEqual({ tasks: 1, ideasNew: 0, ideasDone: 0, social: 0, newPlaces: 0, tripDay: 0, workout: 0 })
+    expect(dailyIndex([], tasks({ '2026-10-20': 1 })).at('2026-10-20')).toEqual({ tasks: 1, ideasNew: 0, ideasDone: 0, social: 0, reconnect: 0, work4: 0, work5: 0, insight: 0, insightDeep: 0, newPlaces: 0, tripDay: 0, workout: 0 })
   })
 })
 
