@@ -121,6 +121,19 @@ export interface HhiHistoryPoint {
   displayedScore: number
   /** 各面向當天的分數（0-100；沒資料＝null）。key 同 /api/dashboard hhi 的面向 id（lifeFreedom／fitness／calm／mind／social／travel）。舊 API 沒有這欄。 */
   components?: Record<string, number | null>
+  /** 這一天用哪個公式算的：v4＝當天快照、v4-recomputed＝用新公式往回重算、legacy＝舊公式（不同公式的分數不要直接比較）。舊 API 沒有這欄＝當 v4。 */
+  formula?: HhiFormula
+  /** 重算前保留的原分數（只有 v4-recomputed 才有） */
+  legacyScore?: number | null
+}
+
+export type HhiFormula = 'v4' | 'v4-recomputed' | 'legacy'
+
+/** 舊公式的點：legacy 與 v4 系列不混算，比較、平均、相減的地方都要先排除 */
+export const isLegacyPoint = (h: { formula?: string }): boolean => h.formula === 'legacy'
+
+export function parseHhiFormula(raw: unknown): HhiFormula | undefined {
+  return raw === 'v4' || raw === 'v4-recomputed' || raw === 'legacy' ? raw : undefined
 }
 
 /** 防呆解析 components：不是一般物件就當沒有；值只收有限數字與 null，其他的丟掉；一個有效的都沒有也當沒有。 */
@@ -144,6 +157,9 @@ export function parseHhiHistory(d: unknown): HhiHistoryPoint[] {
     const point: HhiHistoryPoint = { date: h['date'] as string, displayedScore: h['displayedScore'] }
     const components = parseHhiComponents(h['components'])
     if (components) point.components = components
+    const formula = parseHhiFormula(h['formula'])
+    if (formula) point.formula = formula
+    if (typeof h['legacyScore'] === 'number') point.legacyScore = h['legacyScore']
     out.push(point)
   }
   return out

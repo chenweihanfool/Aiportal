@@ -162,7 +162,7 @@ export function DailyScoreCard({ s }: { s: DailyScore }) {
     { key: 'ai', label: 'AI 自評 ×20%', value: s.ai === null ? null : Math.round(s.ai) },
   ]
   return (
-    <section className="hm-card" aria-label="每日評分" data-testid="rp-daily-score">
+    <section className="hm-card" aria-label="今日活動量" data-testid="rp-daily-score">
       <h2 className="hm-h">⭐ 今日活動量<span className="hm-h-right"><b>{s.total}</b> / 100</span></h2>
       <ul className="rp-bars rp-score-bars">
         {rows.map((r) => (

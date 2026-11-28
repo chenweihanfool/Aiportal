@@ -16,7 +16,7 @@ export function yearFromHash(hash: string, currentYear: number): number | null {
   return y >= 2000 && y <= 2100 ? y : null
 }
 
-export interface HistoryDay { date: string; displayedScore: number; components?: Record<string, number | null> | null }
+export interface HistoryDay { date: string; displayedScore: number; components?: Record<string, number | null> | null; formula?: string }
 const inYear = (date: string, year: number) => typeof date === 'string' && date.slice(0, 4) === String(year)
 const round1 = (n: number) => Math.round(n * 10) / 10
 
@@ -30,7 +30,8 @@ export interface YearHhi {
 }
 
 export function hhiYear(history: ReadonlyArray<HistoryDay> | null | undefined, year: number): YearHhi {
-  const days = (Array.isArray(history) ? history : []).filter((h) => h && inYear(h.date, year) && Number.isFinite(h.displayedScore))
+  // legacy（舊公式）的日子不和 v4 系列混算：年平均、最高最低、各月平均都只用同一把尺的點
+  const days = (Array.isArray(history) ? history : []).filter((h) => h && h.formula !== 'legacy' && inYear(h.date, year) && Number.isFinite(h.displayedScore))
   const sums = Array.from({ length: 12 }, () => ({ sum: 0, n: 0 }))
   let best: YearHhi['best'] = null
   let worst: YearHhi['worst'] = null

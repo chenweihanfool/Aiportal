@@ -133,7 +133,7 @@ export function travelFreshCard({ travel, places, today }: {
     key: cardKeyOf({ kind: 'travelFresh', week: isoWeek(today) }),
     kind: 'travelFresh', forDate: today, at: null,
     why: `距上次旅行 ${days} 天`,
-    title: `再 ${TRAVEL_LOOKAHEAD_DAYS} 天沒出門，旅遊分數約 ${current} → ${after}`,
+    title: `再 ${TRAVEL_LOOKAHEAD_DAYS} 天沒出門，玩樂分數約 ${current} → ${after}`,
     lines,
     point: '',
     rank: RANK.travelFresh,

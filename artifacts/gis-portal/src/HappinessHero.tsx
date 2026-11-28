@@ -164,7 +164,7 @@ export function HappinessHeroCard({
           ) : history === null ? (
             <div style={{ fontSize: '0.72rem', color: CV.steelDim }}>載入中…</div>
           ) : (
-            <TrendLineChart points={history.map(h => ({ date: h.date, value: h.displayedScore }))} color={themedColor(tone.color)} />
+            <TrendLineChart points={history.map(h => ({ date: h.date, value: h.displayedScore, formula: h.formula, legacyScore: h.legacyScore }))} color={themedColor(tone.color)} />
           )}
         </div>
       )}

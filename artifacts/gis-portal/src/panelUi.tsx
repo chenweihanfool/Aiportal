@@ -117,7 +117,21 @@ export function FormulaPanel({ rows }: { rows: Array<{ label: string; formula?: 
 
 // Lightweight custom SVG line chart for 30-day trend panels — area fill +
 // line + faint value labels, same instrument-mono treatment as the gauges.
-export function TrendLineChart({ points, color = CV.amber, height = 90 }: { points: Array<{ date: string; value: number }>; color?: string; height?: number }) {
+export interface TrendPoint { date: string; value: number; /** 算分公式：legacy 畫淡色並標「舊公式」，v4-recomputed 標「重算」 */ formula?: string; legacyScore?: number | null }
+
+/** 連續同一公式的點切成一段（相鄰段共用接點，線才不會斷） */
+export function splitByFormula(points: ReadonlyArray<{ formula?: string }>): Array<{ from: number; to: number; formula: string }> {
+  const segs: Array<{ from: number; to: number; formula: string }> = []
+  for (let i = 1; i < points.length; i++) {
+    const f = points[i]!.formula === 'legacy' || points[i - 1]!.formula === 'legacy' ? 'legacy' : points[i]!.formula === 'v4-recomputed' ? 'v4-recomputed' : 'v4'
+    const last = segs[segs.length - 1]
+    if (last && last.formula === f) last.to = i
+    else segs.push({ from: i - 1, to: i, formula: f })
+  }
+  return segs
+}
+
+export function TrendLineChart({ points, color = CV.amber, height = 90 }: { points: TrendPoint[]; color?: string; height?: number }) {
   if (points.length < 2) {
     return (
       <div style={{ fontSize: '0.72rem', color: CV.steelDim, padding: '0.6rem 0' }}>
@@ -140,6 +154,7 @@ export function TrendLineChart({ points, color = CV.amber, height = 90 }: { poin
     return [x, y] as const
   })
   const linePath = coords.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(2)},${y.toFixed(2)}`).join(' ')
+  const hasFormula = points.some((p) => p.formula === 'legacy' || p.formula === 'v4-recomputed')
   const last = coords[coords.length - 1]!
   const areaPath = `${linePath} L${last[0].toFixed(2)},${height} L0,${height} Z`
 
@@ -148,7 +163,16 @@ export function TrendLineChart({ points, color = CV.amber, height = 90 }: { poin
       <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" style={{ display: 'block' }}>
         <line x1={0} y1={height / 2} x2={width} y2={height / 2} stroke={CV.line} strokeWidth={0.5} vectorEffect="non-scaling-stroke" />
         <path d={areaPath} fill={color} fillOpacity={0.12} stroke="none" />
-        <path d={linePath} fill="none" stroke={color} strokeWidth={1.4} vectorEffect="non-scaling-stroke" />
+        {splitByFormula(points).map((g) => (
+          <path key={`${g.from}-${g.formula}`} data-formula={g.formula} d={coords.slice(g.from, g.to + 1).map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(2)},${y.toFixed(2)}`).join(' ')}
+            fill="none" stroke={color} strokeWidth={1.4} vectorEffect="non-scaling-stroke"
+            strokeOpacity={g.formula === 'legacy' ? 0.35 : 1} strokeDasharray={g.formula === 'v4-recomputed' ? '3 2' : undefined} />
+        ))}
+        {hasFormula && coords.map(([x], i) => (
+          <rect key={points[i]!.date} x={x - stepX / 2} y={0} width={stepX} height={height} fill="transparent">
+            <title>{`${points[i]!.date}　${points[i]!.value}${points[i]!.formula === 'legacy' ? '（舊公式）' : points[i]!.formula === 'v4-recomputed' ? `（重算${typeof points[i]!.legacyScore === 'number' ? `，原分數 ${points[i]!.legacyScore}` : ''}）` : ''}`}</title>
+          </rect>
+        ))}
         <circle cx={last[0]} cy={last[1]} r={2} fill={color} vectorEffect="non-scaling-stroke" />
       </svg>
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.62rem', fontFamily: FONT.mono, color: CV.steelDim, marginTop: '4px' }}>
@@ -156,6 +180,11 @@ export function TrendLineChart({ points, color = CV.amber, height = 90 }: { poin
         <span>最低 {minV} · 最高 {maxV}</span>
         <span>{points[points.length - 1]!.date}</span>
       </div>
+      {hasFormula && (
+        <div data-testid="trend-formula-legend" style={{ fontSize: '0.62rem', color: CV.steelDim, marginTop: '2px' }}>
+          {points.some((p) => p.formula === 'legacy') ? '淡色＝舊公式（和新公式不能直接比）' : ''}{points.some((p) => p.formula === 'legacy') && points.some((p) => p.formula === 'v4-recomputed') ? '　' : ''}{points.some((p) => p.formula === 'v4-recomputed') ? '虛線＝重算（滑過看原分數）' : ''}
+        </div>
+      )}
     </div>
   )
 }

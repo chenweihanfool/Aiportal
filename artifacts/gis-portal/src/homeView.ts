@@ -66,7 +66,8 @@ export interface HhiTrend {
 export function hhiTrend(history: HhiHistoryPoint[], todayIso: string, current: number | null): HhiTrend {
   const byDate = new Map<string, number>()
   for (const h of history) {
-    if (h.date <= todayIso && Number.isFinite(h.displayedScore)) byDate.set(h.date.slice(0, 10), h.displayedScore)
+    // 舊公式的點不和今天（v4）相減、不算連續天數：「與昨天的差」不跨公式
+    if (h.date <= todayIso && Number.isFinite(h.displayedScore) && h.formula !== 'legacy') byDate.set(h.date.slice(0, 10), h.displayedScore)
   }
   if (current !== null && Number.isFinite(current)) byDate.set(todayIso, current)
   const score = byDate.get(todayIso) ?? null

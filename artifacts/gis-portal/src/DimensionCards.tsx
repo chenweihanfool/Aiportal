@@ -214,7 +214,7 @@ function TravelSummaryBody({ data, pw = null }: { data: Record<string, unknown>;
     <>
       <SupportStats items={items} />
       <FormulaPanel rows={[
-        { label: '旅遊（來源：旅遊生活）', formula: hasFood ? 'travelScore = clamp(round(0.4 × Recency + 0.4 × Frequency + 0.2 × 美食) + 期待加分, 0, 100)——旅行（遊記）與吃好料（美食地圖）一起算' : 'travelScore = clamp(round(0.5 × Recency + 0.5 × Frequency) + 期待加分, 0, 100)——要維持一定的整體旅遊頻率，不是只看距上次旅行天數' },
+        { label: '玩樂（來源：遊記＋美食地圖，舊後端算法）', formula: hasFood ? 'travelScore = clamp(round(0.4 × Recency + 0.4 × Frequency + 0.2 × 美食) + 期待加分, 0, 100)——旅行（遊記）與吃好料（美食地圖）一起算' : 'travelScore = clamp(round(0.5 × Recency + 0.5 × Frequency) + 期待加分, 0, 100)——要維持一定的整體旅遊頻率，不是只看距上次旅行天數' },
         ...items,
       ]} />
     </>
@@ -508,7 +508,7 @@ export function SocialDetailBody({ summary, hhiSummary, pw = null }: { summary: 
       </div>
       <SupportStats items={socialItems} />
       <FormulaPanel rows={[
-        { label: '社交指標（計入幸福指數）', formula: 'socialScore = round(0.35 × 廣度 + 0.35 × 互動強度 + 0.30 × 規律)' },
+        { label: '關係（舊後端算法，計入幸福指數）', formula: 'socialScore = round(0.35 × 廣度 + 0.35 × 互動強度 + 0.30 × 規律)' },
         ...socialItems,
       ]} />
       <SocialRecentBlock pw={pw} />

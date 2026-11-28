@@ -105,7 +105,7 @@ describe('travelFreshCard', () => {
   it('沒有 food：0.5／0.5；14 天後 recency 54 → 總分 57', () => {
     const card = travelFreshCard({ travel: travel({ daysSinceLastTrip: 30, frequencyScore: 60, foodScore: null }), places: null, today: TODAY })
     // 現在 recency 70 → 0.5×70＋0.5×60＝65；14 天後 recency 54 → 57
-    expect(card?.title).toBe('再 14 天沒出門，旅遊分數約 65 → 57')
+    expect(card?.title).toBe('再 14 天沒出門，玩樂分數約 65 → 57')
     expect(card?.why).toBe('距上次旅行 30 天')
     expect(card?.kind).toBe('travelFresh')
     expect(card?.forDate).toBe(TODAY)
@@ -120,7 +120,7 @@ describe('travelFreshCard', () => {
       places: null, today: TODAY,
     })
     // 14 天後：0.4×54＋0.4×60＋0.2×50＝55.6 → 56
-    expect(card?.title).toBe('再 14 天沒出門，旅遊分數約 66 → 56')
+    expect(card?.title).toBe('再 14 天沒出門，玩樂分數約 66 → 56')
   })
 
   it('建議去最想去且最早加入（status want）的一間；沒有就省略', () => {

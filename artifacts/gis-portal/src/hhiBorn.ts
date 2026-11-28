@@ -14,7 +14,7 @@ export function scoreByDate(history: readonly HhiHistoryPoint[]): Map<string, nu
   const scores = new Map<string, number>()
   for (const h of history) {
     const date = h.date?.slice(0, 10)
-    if (!date || date < SCALE_SINCE) continue
+    if (!date || date < SCALE_SINCE || h.formula === 'legacy') continue
     if (!Number.isFinite(h.displayedScore)) continue
     scores.set(date, Math.round(h.displayedScore))
   }
