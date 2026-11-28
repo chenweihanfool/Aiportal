@@ -2418,6 +2418,9 @@ button.ms-col { cursor: pointer; }
 .st-boxhead--btn:hover .st-lb { color: var(--c-accent-ink); }
 .st-hhi { margin-left: auto; font: 600 1.45rem/1 var(--font-mono); color: var(--c-accent-ink); }
 .st-hhi-of { font: 11px var(--font-mono); color: var(--c-ink-3); }
+.st-hhi-today { margin-left: 8px; font: 11px var(--font-mono); color: var(--c-ink-3); }
+.st-hhi-today--up { color: var(--c-ok); }
+.st-hhi-today--down { color: var(--c-concern); }
 .st-dimgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .st-dim { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "k k" "n d" "s s"; align-items: end; min-width: 0; padding: 7px 8px 6px; text-align: left; background: var(--c-raised); border: 1px solid var(--c-line); border-left: 2px solid var(--dim, var(--c-accent)); border-radius: 8px; }
 .st-dim:hover { border-color: var(--c-line-strong); border-left-color: var(--dim, var(--c-accent)); }

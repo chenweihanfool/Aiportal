@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import type { HhiBreakdown } from './boardView'
+import { todayComponentsText, todayDeltaText, type HhiBreakdown } from './boardView'
 import type { IdeaItem } from './boardApi'
 import type { AsyncState } from './homeHooks'
 import { DIMENSION_FALLBACK_COLOR, dimensionOf } from './dimensions'
@@ -171,6 +171,11 @@ export function StatusAside(p: StatusAsideProps) {
         {p.breakdown && (p.hhiSt.state === 'fresh' || p.hhiSt.state === 'stale') ? (
           <button type="button" className="st-boxhead st-boxhead--btn" onClick={p.onOpenHhi} aria-haspopup="dialog" aria-label={`STATUS，幸福指數 ${p.breakdown.displayed}，點開看詳情`}>
             <span className="st-lb">STATUS</span><span className="st-hhi" data-testid="st-hhi">{p.breakdown.displayed}</span><span className="st-hhi-of">/100</span>
+            {p.breakdown.today && (() => {
+              const td = todayDeltaText(p.breakdown.today)
+              const comps = todayComponentsText(p.breakdown.today)
+              return <span className={`st-hhi-today st-hhi-today--${td.tone}`} data-testid="st-hhi-today" title={comps ? `各面向變化：${comps}` : '各面向都沒變'}>{td.text}</span>
+            })()}
           </button>
         ) : (
           <div className="st-boxhead"><span className="st-lb">STATUS</span></div>

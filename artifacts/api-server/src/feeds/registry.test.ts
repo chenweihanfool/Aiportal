@@ -65,6 +65,16 @@ describe("feed registry", () => {
     expect(validateFeedRequest("tasks-done", body({ ...ok, days: [{ date: "2026-10-24", count: 31, titles: Array(31).fill("x") }] })).ok).toBe(false);
   });
 
+  it("works：合法作品能過，日期格式錯、星數超出、類型不認得被擋", () => {
+    const body = (works: unknown[]) => ({ schemaVersion: 1, generatedAt: "2026-11-28", payload: { computedAt: "2026-11-28T22:00:00+08:00", works } });
+    const ok = { date: "2026-11-27", title: "Hades II", kind: "game", stars: 5, quote: "好玩到停不下來" };
+    expect(validateFeedRequest("works", body([ok])).ok).toBe(true);
+    expect(validateFeedRequest("works", body([{ ...ok, date: "dddd-dd-dd" }])).ok).toBe(false);
+    expect(validateFeedRequest("works", body([{ ...ok, date: "2026/11/27" }])).ok).toBe(false);
+    expect(validateFeedRequest("works", body([{ ...ok, stars: 6 }])).ok).toBe(false);
+    expect(validateFeedRequest("works", body([{ ...ok, kind: "anime" }])).ok).toBe(false);
+  });
+
   it("companion：新欄位（usualGapDays／overdue／names／types）選填，舊推送仍合法，超量被擋", () => {
     const body = (payload: unknown) => ({ schemaVersion: 1, generatedAt: "2026-11-07", payload });
     const old = { computedAt: "2026-11-07T10:00:00+08:00", date: "2026-11-07", onThisDay: [],

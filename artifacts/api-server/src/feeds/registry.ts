@@ -332,7 +332,7 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
             additionalProperties: false,
             required: ["date", "title", "kind", "stars"],
             properties: {
-              date: { type: "string", pattern: "^\d{4}-\d{2}-\d{2}$" },
+              date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
               title: { type: "string", minLength: 1, maxLength: 80 },
               kind: { enum: ["game", "movie", "series", "book", "show", "other"] },
               stars: { type: "integer", minimum: 1, maximum: 5 },
