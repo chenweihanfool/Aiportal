@@ -58,7 +58,7 @@ function PlayWorksSection({ pw }: { pw: string | null }) {
     <div data-testid="play-works" style={{ marginTop: '0.8rem', paddingTop: '0.7rem', borderTop: `1px dashed ${CV.line}` }}>
       <div style={{ fontSize: '0.78rem', fontWeight: 600, color: CV.ink, marginBottom: '0.4rem' }}>登記作品</div>
       <form onSubmit={submit} style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
-        <input aria-label="作品名稱" placeholder="作品名稱" value={title} onChange={(e) => setTitle(e.target.value)} style={{ ...field, flex: '1 1 8rem' }} maxLength={120} />
+        <input aria-label="作品名稱" placeholder="作品名稱" value={title} onChange={(e) => setTitle(e.target.value)} style={{ ...field, flex: '1 1 8rem' }} maxLength={80} />
         <select aria-label="類型" value={kind} onChange={(e) => setKind(e.target.value as WorkKind)} style={field}>
           {WORK_KINDS.map((k) => <option key={k.value} value={k.value}>{k.icon} {k.label}</option>)}
         </select>

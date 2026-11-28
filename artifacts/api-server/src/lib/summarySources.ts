@@ -325,23 +325,21 @@ export interface TodayDelta {
 }
 
 /** 幸福值今天的變化：displayedScore − 最近一筆快照的 displayedScore，附各面向差。純函式。
- *  面向公式換版前的列（configVersion 不同）只比總分不比面向，免得把換公式的落差當成今天的變化。 */
+ *  公式換版前的列（configVersion 不同）不是同一把尺，整個不比（null），免得把換公式的落差說成今天的變化。 */
 export function todayDeltaOf(
   displayedScore: number,
   result: HappinessResult,
   prior: { date: string; displayedScore: number; configVersion: string; lifeFreedomRaw: number | null; fitnessHabitRaw: number | null; calmRaw: number | null; mindRaw: number | null; travelRaw: number | null; socialRaw: number | null } | null,
   configVersion: string = getHappinessConfigVersion()
 ): TodayDelta | null {
-  if (!prior) return null;
+  if (!prior || prior.configVersion !== configVersion) return null;
   const components: TodayDelta["components"] = {};
-  if (prior.configVersion === configVersion) {
-    const prev = scoresOfRaws({ lifeFreedom: prior.lifeFreedomRaw, fitness: prior.fitnessHabitRaw, calm: prior.calmRaw, mind: prior.mindRaw, travel: prior.travelRaw, social: prior.socialRaw });
-    const now = { lifeFreedom: result.components.lifeFreedomScore, fitness: result.components.fitnessHabitScore, calm: result.components.calmScore, mind: result.components.mindScore, travel: result.components.travelScore, social: result.components.socialScore };
-    for (const k of Object.keys(now) as Array<keyof typeof now>) {
-      const a = now[k];
-      const b = prev[k];
-      if (typeof a === "number" && typeof b === "number") components[k] = Math.round(a - b);
-    }
+  const prev = scoresOfRaws({ lifeFreedom: prior.lifeFreedomRaw, fitness: prior.fitnessHabitRaw, calm: prior.calmRaw, mind: prior.mindRaw, travel: prior.travelRaw, social: prior.socialRaw });
+  const now = { lifeFreedom: result.components.lifeFreedomScore, fitness: result.components.fitnessHabitScore, calm: result.components.calmScore, mind: result.components.mindScore, travel: result.components.travelScore, social: result.components.socialScore };
+  for (const k of Object.keys(now) as Array<keyof typeof now>) {
+    const a = now[k];
+    const b = prev[k];
+    if (typeof a === "number" && typeof b === "number") components[k] = Math.round(a - b);
   }
   return { since: String(prior.date), previous: prior.displayedScore, delta: displayedScore - prior.displayedScore, components };
 }

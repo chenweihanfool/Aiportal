@@ -30,17 +30,18 @@ export async function loadManualWorks(): Promise<PlayWork[]> {
 export type PlayIndexData = TripsTravelData & { play: PlayResult };
 
 export async function fetchPlayIndex(today: string = taipeiToday(new Date())): Promise<PlayIndexData> {
+  // 任何一個查詢失敗就整個丟出去（面向當缺資料、權重重新分配），不拿殘缺的資料算出偏低的分數
   const [tripsRows, placesRows, manual, feedRows] = await Promise.all([
-    db.select().from(hermesTripsSnapshotTable).where(eq(hermesTripsSnapshotTable.id, "latest")).limit(1).catch(() => null),
-    db.select().from(hermesPlacesSnapshotTable).where(eq(hermesPlacesSnapshotTable.id, "latest")).limit(1).catch(() => null),
-    loadManualWorks().catch((): PlayWork[] | null => null),
-    db.select({ payload: feedSnapshotTable.payload }).from(feedSnapshotTable).where(eq(feedSnapshotTable.name, "works")).limit(1).catch(() => null),
+    db.select().from(hermesTripsSnapshotTable).where(eq(hermesTripsSnapshotTable.id, "latest")).limit(1),
+    db.select().from(hermesPlacesSnapshotTable).where(eq(hermesPlacesSnapshotTable.id, "latest")).limit(1),
+    loadManualWorks(),
+    db.select({ payload: feedSnapshotTable.payload }).from(feedSnapshotTable).where(eq(feedSnapshotTable.name, "works")).limit(1),
   ]);
-  const trips = tripsRows?.[0]?.trips ?? null;
-  const places = placesRows?.[0]?.places ?? null;
-  // feed 還沒推過＝空清單（不是讀不到）；查詢失敗才是 null
-  const diary = feedRows === null ? null : feedRows[0] ? worksOfFeed(feedRows[0].payload) : [];
-  const works = manual === null && diary === null ? null : mergeWorks(manual ?? [], diary ?? []);
+  const trips = tripsRows[0]?.trips ?? null;
+  const places = placesRows[0]?.places ?? null;
+  // feed 還沒推過或格式不對＝沒有日記作品，只用手動登記的
+  const diary = feedRows[0] ? worksOfFeed(feedRows[0].payload) ?? [] : [];
+  const works = mergeWorks(manual, diary);
   const play = computePlay({ trips: trips ? playTripsOf(trips) : null, places: places ? playPlacesOf(places) : null, works }, today);
   const travel = computeTripsTravelIndex(trips ?? [], places, today);
   return { ...travel, travelScore: play.score, play };
