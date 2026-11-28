@@ -5,7 +5,8 @@ import { isAuthorized } from "../lib/adminSession";
 import { parsePersonName, taipeiToday } from "../lib/companionActions";
 import { parseContactBody, parseMarkBody } from "../lib/relationScore";
 import { loadRetired, saveRetired, toggleRetired } from "../lib/portalSettings";
-import { summaryCache } from "../lib/dashboardSummary";
+import { isRowId } from "../lib/inputGuards";
+import { afterUserChange } from "../lib/dashboardSummary";
 
 const router = Router();
 
@@ -25,7 +26,7 @@ router.put("/relation/marks/:name", async (req: Request, res: Response) => {
   if (typeof mark === "string") return res.status(400).json({ message: mark });
   if (!mark.pinned && !mark.daily && !mark.removed) await db.delete(relationMarksTable).where(eq(relationMarksTable.name, name));
   else await db.insert(relationMarksTable).values({ name, ...mark }).onConflictDoUpdate({ target: relationMarksTable.name, set: { ...mark, updatedAt: new Date() } });
-  summaryCache.clear();
+  afterUserChange();
   return res.json({ name, ...mark });
 });
 
@@ -42,17 +43,17 @@ router.post("/relation/contacts", async (req: Request, res: Response) => {
   const parsed = parseContactBody(req.body, taipeiToday());
   if (typeof parsed === "string") return res.status(400).json({ message: parsed });
   const [row] = await db.insert(relationContactsTable).values(parsed).returning();
-  summaryCache.clear();
+  afterUserChange();
   return res.status(201).json(contactOf(row!));
 });
 
 router.delete("/relation/contacts/:id", async (req: Request, res: Response) => {
   if (!isAuthorized(req.headers["x-admin-password"])) return res.status(401).json({ message: "需要管理員權限" });
   const id = Number(req.params["id"]);
-  if (!Number.isInteger(id) || id < 1) return res.status(400).json({ message: "id 必須是正整數" });
+  if (!isRowId(id)) return res.status(400).json({ message: "id 必須是正整數" });
   const deleted = await db.delete(relationContactsTable).where(eq(relationContactsTable.id, id)).returning({ id: relationContactsTable.id });
   if (deleted.length === 0) return res.status(404).json({ message: "找不到這筆登記" });
-  summaryCache.clear();
+  afterUserChange();
   return res.status(204).end();
 });
 
@@ -67,7 +68,7 @@ router.put("/settings/retired", async (req: Request, res: Response) => {
   if (typeof on !== "boolean") return res.status(400).json({ message: "on 必須是布林" });
   const next = toggleRetired(await loadRetired(), on, taipeiToday());
   await saveRetired(next);
-  summaryCache.clear();
+  afterUserChange();
   return res.json(next);
 });
 

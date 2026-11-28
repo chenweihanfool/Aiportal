@@ -11,6 +11,7 @@
 //   關係分＝0.6×照顧率＋0.4×好時光；退休模式 0.45＋0.25＋0.3×廣度。圈內全是日常時，照顧率不計、權重歸其他項。
 // 已知限制：只看得到日記寫到、陪伴卡按「已聯絡」與快速登記的互動。
 import { clamp, roundHalfUp } from "./happinessIndex";
+import { hasControlChar } from "./inputGuards";
 
 export const PERSON_HALF_LIFE = 90;
 export const CORE_MIN_SCORE = 2.5;
@@ -260,7 +261,7 @@ export function parseContactBody(body: unknown, today: string): ManualContact | 
   if (!realDate(b["date"])) return "date 必須是 YYYY-MM-DD";
   if (b["date"] > today) return "date 不能晚於今天";
   const name = typeof b["name"] === "string" ? b["name"].trim() : "";
-  if (name.length < 1 || name.length > NAME_MAX) return `name 必須是 1–${NAME_MAX} 字`;
+  if (name.length < 1 || name.length > NAME_MAX || hasControlChar(name)) return `name 必須是 1–${NAME_MAX} 字，不能有控制字元`;
   if (!has(CONTACT_TYPES, b["type"])) return `type 必須是 ${CONTACT_TYPES.join("、")}`;
   const quality = b["quality"] ?? "none";
   if (!has(QUALITIES, quality)) return `quality 必須是 ${QUALITIES.join("、")}`;

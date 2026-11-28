@@ -1,4 +1,6 @@
 // 首頁「陪伴」人物提醒動作的驗證（純函式，路由與測試共用）。
+import { hasControlChar } from "./inputGuards";
+
 export const PERSON_NAME_MAX = 60;
 export const PERSON_ACTIONS = ["contacted", "snooze", "never"] as const;
 export type PersonActionKind = (typeof PERSON_ACTIONS)[number];
@@ -26,7 +28,7 @@ function validDate(s: string): boolean {
 export function parsePersonName(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const name = raw.trim();
-  return name.length >= 1 && name.length <= PERSON_NAME_MAX ? name : null;
+  return name.length >= 1 && name.length <= PERSON_NAME_MAX && !hasControlChar(name) ? name : null;
 }
 
 /**

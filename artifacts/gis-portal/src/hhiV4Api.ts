@@ -38,7 +38,7 @@ export const apiDoneWish = (pw: string, id: number, body: { date: string; stars:
 export function upcomingWishDays(w: Pick<Wish, 'releaseDate'>, today: string): number | null {
   if (!w.releaseDate || !/^\d{4}-\d{2}-\d{2}$/.test(w.releaseDate)) return null
   const d = Math.round((Date.parse(`${w.releaseDate}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000)
-  return d >= 0 && d <= 30 ? d : null
+  return d > 0 && d <= 30 ? d : null
 }
 
 export function validateWishForm(f: { title: string; kind: string; releaseDate: string }): string | null {

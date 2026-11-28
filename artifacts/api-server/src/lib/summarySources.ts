@@ -367,13 +367,9 @@ export function todayDeltaOf(
 }
 
 /** Builds the /api/dashboard display payload — reads happiness_index_history
- *  but never writes it (writing is now exclusively jobs/dailySnapshotJob.ts's
- *  job, once/day at 23:55 Taipei). Before today's row has been snapshotted,
- *  this returns a live recompute (isSnapshotFinal: false, "今日暫定") smoothed
- *  against the most recent already-persisted day; once today's snapshot
- *  exists, it freezes on that exact stored row (isSnapshotFinal: true) so the
- *  number stops moving for the rest of the day and stays byte-identical to
- *  what /api/happiness/history will later show for today. */
+ *  but never writes it (writing is jobs/dailySnapshotJob.ts's job at 23:55 Taipei,
+ *  plus a same-day rewrite after a user change, see dashboardSummary.ts). Always a
+ *  live recompute; isSnapshotFinal only tells whether today's row already exists. */
 async function buildHappinessDisplayData(
   result: HappinessResult,
   busynessScore: number | null,
@@ -434,39 +430,15 @@ async function buildHappinessDisplayData(
   const todayRow =
     rawTodayRow && rawTodayRow.configVersion === configVersion ? rawTodayRow : undefined;
 
-  let finalScore: number;
-  let displayedScore: number;
-  let baseScore: number;
-  let weakestScore: number;
-  let weakestComponent: string;
-  let isSnapshotFinal: boolean;
-  let day: Record<string, unknown> | null = dayLink as unknown as Record<string, unknown> | null;
-
-  if (todayRow) {
-    // 今天 23:55 已經快照過了——直接凍結用已存的那筆，不要再即時重算，這樣
-    // 數字整天不會跳動，也保證跟 /api/happiness/history 之後顯示的今天完全
-    // 一致。這正是「今日暫定」語意的關鍵：一旦快照過，就不再是暫定的。
-    finalScore = todayRow.finalScore;
-    displayedScore = todayRow.displayedScore;
-    baseScore = todayRow.baseScore;
-    weakestScore = todayRow.weakestScore;
-    weakestComponent = todayRow.weakestComponent;
-    isSnapshotFinal = true;
-    // 快照後修正已定案（含扣分），以存下的為準
-    if (todayRow.dayScore !== null) {
-      day = { ...dayLink, total: todayRow.dayScore, achievement: todayRow.dayAchievement, ai: todayRow.dayAi, adjust: todayRow.dayAdjust ?? 0 };
-    }
-  } else {
-    // 今天還沒被快照——這就是「今日暫定」：即時 finalScore，跟「最近一筆已
-    // 存在的 displayedScore」平滑（不是嚴格等於「昨天」日期，見
-    // computeAndPersistDailySnapshot 旁的穩健性說明，這裡是同一個查詢）。
-    finalScore = result.finalScore;
-    displayedScore = computeDisplayedScore(finalScore, priorRow?.displayedScore ?? null);
-    baseScore = result.baseScore!;
-    weakestScore = result.weakestScore!;
-    weakestComponent = result.weakestComponent!;
-    isSnapshotFinal = false;
-  }
+  // 一律即時算，快照後也不凍結：23:55 到午夜之間登記的事當次就要反映（規格 A1）。
+  // 登記會在背景重寫當天快照（lib/dashboardSummary.ts 的 afterUserChange），所以隔天比較的仍是最後的值。
+  const finalScore = result.finalScore;
+  const displayedScore = computeDisplayedScore(finalScore, priorRow?.displayedScore ?? null);
+  const baseScore = result.baseScore!;
+  const weakestScore = result.weakestScore!;
+  const weakestComponent = result.weakestComponent!;
+  const isSnapshotFinal = todayRow !== undefined;
+  const day = dayLink;
 
   return {
     finalScore,

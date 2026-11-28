@@ -155,7 +155,7 @@ describe("驗證", () => {
   });
   it("parseContactBody", () => {
     expect(parseContactBody({ date: T, name: " 阿明 ", type: "call" }, T)).toEqual({ date: T, name: "阿明", type: "call", quality: "none" });
-    for (const bad of [null, {}, { date: "2026-11-29", name: "a", type: "call" }, { date: "2026-02-30", name: "a", type: "call" }, { date: T, name: "", type: "call" }, { date: T, name: "a", type: "x" }, { date: T, name: "a", type: "call", quality: "x" }])
+    for (const bad of [null, {}, { date: "2026-11-29", name: "a", type: "call" }, { date: "2026-02-30", name: "a", type: "call" }, { date: T, name: "", type: "call" }, { date: T, name: "a", type: "x" }, { date: T, name: "a", type: "call", quality: "x" }, { date: T, name: `a${String.fromCharCode(0)}`, type: "call" }])
       expect(typeof parseContactBody(bad, T)).toBe("string");
   });
   it("parseMarkBody：釘選與移出互斥", () => {

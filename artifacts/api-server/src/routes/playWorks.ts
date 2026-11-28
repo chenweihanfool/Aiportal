@@ -2,9 +2,10 @@ import { Router, type Request, type Response } from "express";
 import { db, playWishesTable, playWorksTable } from "@workspace/db";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { isAuthorized } from "../lib/adminSession";
-import { parseWishBody, parseWorkBody } from "../lib/playScore";
+import { parseWishBody, parseWorkBody, workKey } from "../lib/playScore";
 import { taipeiToday } from "../lib/companionActions";
-import { summaryCache } from "../lib/dashboardSummary";
+import { isRowId } from "../lib/inputGuards";
+import { afterUserChange } from "../lib/dashboardSummary";
 
 const router = Router();
 
@@ -19,18 +20,21 @@ router.post("/play/works", async (req: Request, res: Response) => {
   if (!isAuthorized(req.headers["x-admin-password"])) return res.status(401).json({ message: "需要管理員權限" });
   const parsed = parseWorkBody(req.body, taipeiToday());
   if (typeof parsed === "string") return res.status(400).json({ message: parsed });
+  // 同一天同名（去空白、不分大小寫）已登記過＝重複送出，不重複計分
+  const same = await db.select().from(playWorksTable).where(eq(playWorksTable.date, parsed.date));
+  if (same.some((w) => workKey(w) === workKey(parsed))) return res.status(409).json({ message: "這天已經登記過這個作品" });
   const [row] = await db.insert(playWorksTable).values(parsed).returning();
-  summaryCache.clear();
+  afterUserChange();
   return res.status(201).json({ id: row!.id, date: row!.date, title: row!.title, kind: row!.kind, stars: row!.stars, note: row!.note, createdAt: row!.createdAt.toISOString() });
 });
 
 router.delete("/play/works/:id", async (req: Request, res: Response) => {
   if (!isAuthorized(req.headers["x-admin-password"])) return res.status(401).json({ message: "需要管理員權限" });
   const id = Number(req.params["id"]);
-  if (!Number.isInteger(id) || id < 1) return res.status(400).json({ message: "id 必須是正整數" });
+  if (!isRowId(id)) return res.status(400).json({ message: "id 必須是正整數" });
   const deleted = await db.delete(playWorksTable).where(eq(playWorksTable.id, id)).returning({ id: playWorksTable.id });
   if (deleted.length === 0) return res.status(404).json({ message: "找不到這筆作品" });
-  summaryCache.clear();
+  afterUserChange();
   return res.status(204).end();
 });
 
@@ -48,14 +52,14 @@ router.post("/play/wishes", async (req: Request, res: Response) => {
   const parsed = parseWishBody(req.body);
   if (typeof parsed === "string") return res.status(400).json({ message: parsed });
   const [row] = await db.insert(playWishesTable).values(parsed).returning();
-  summaryCache.clear();
+  afterUserChange();
   return res.status(201).json(wishOf(row!));
 });
 
 router.post("/play/wishes/:id/done", async (req: Request, res: Response) => {
   if (!isAuthorized(req.headers["x-admin-password"])) return res.status(401).json({ message: "需要管理員權限" });
   const id = Number(req.params["id"]);
-  if (!Number.isInteger(id) || id < 1) return res.status(400).json({ message: "id 必須是正整數" });
+  if (!isRowId(id)) return res.status(400).json({ message: "id 必須是正整數" });
   const body = (req.body ?? {}) as Record<string, unknown>;
   const result = await db.transaction(async (tx) => {
     const [wish] = await tx.select().from(playWishesTable).where(and(eq(playWishesTable.id, id), isNull(playWishesTable.doneWorkId))).for("update");
@@ -68,17 +72,17 @@ router.post("/play/wishes/:id/done", async (req: Request, res: Response) => {
   });
   if (result === null) return res.status(404).json({ message: "找不到這筆想玩清單" });
   if (typeof result === "string") return res.status(400).json({ message: result });
-  summaryCache.clear();
+  afterUserChange();
   return res.status(201).json({ id: result.id, date: result.date, title: result.title, kind: result.kind, stars: result.stars, note: result.note, createdAt: result.createdAt.toISOString() });
 });
 
 router.delete("/play/wishes/:id", async (req: Request, res: Response) => {
   if (!isAuthorized(req.headers["x-admin-password"])) return res.status(401).json({ message: "需要管理員權限" });
   const id = Number(req.params["id"]);
-  if (!Number.isInteger(id) || id < 1) return res.status(400).json({ message: "id 必須是正整數" });
+  if (!isRowId(id)) return res.status(400).json({ message: "id 必須是正整數" });
   const deleted = await db.delete(playWishesTable).where(and(eq(playWishesTable.id, id), isNull(playWishesTable.doneWorkId))).returning({ id: playWishesTable.id });
   if (deleted.length === 0) return res.status(404).json({ message: "找不到這筆想玩清單" });
-  summaryCache.clear();
+  afterUserChange();
   return res.status(204).end();
 });
 

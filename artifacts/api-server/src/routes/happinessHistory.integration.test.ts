@@ -49,6 +49,7 @@ describe.skipIf(!enabled)("happiness history API（真實 Postgres）", () => {
         weakestComponent: "生活從容",
         availableComponents: ["lifeFreedom"],
         configVersion: "test",
+        formula: "v4",
         lifeFreedomRaw: r.lifeFreedom,
         fitnessHabitRaw: r.fitness,
         calmRaw: r.calm,
@@ -95,7 +96,7 @@ describe.skipIf(!enabled)("happiness history API（真實 Postgres）", () => {
     expect(history).toHaveLength(30);
     expect(history.map((h) => h["date"])).toEqual(Array.from({ length: 30 }, (_, k) => dateAt(N - 30 + k)));
     for (const h of history) {
-      expect(Object.keys(h).sort()).toEqual(["components", "date", "displayedScore", "finalScore", "weakestComponent"]);
+      expect(Object.keys(h).sort()).toEqual(["components", "date", "dayAdjust", "dayScore", "displayedScore", "finalScore", "formula", "legacyScore", "weakestComponent"]);
       expect(Object.keys(h["components"] as object).sort()).toEqual([...DIMS].sort());
     }
     const last = history[29]!;

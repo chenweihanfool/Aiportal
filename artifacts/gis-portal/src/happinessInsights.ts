@@ -1,4 +1,5 @@
 // 幸福指數近 30 天洞察：只用既有的歷史資料算，純函式。
+import { isLegacyPoint } from './boardApi'
 import { type HappinessHistoryPoint } from './portalApi'
 
 // ─────────────────────────────────────────────
@@ -15,7 +16,10 @@ interface HappinessInsights {
   volatility: { stdDev: number; label: string } | null
 }
 
-export function computeHappinessInsights(history: HappinessHistoryPoint[]): HappinessInsights {
+export function computeHappinessInsights(all: HappinessHistoryPoint[]): HappinessInsights {
+  // 有新公式的點就不混算舊公式（最高最低、連升連降、波動都要同一把尺）；整段都是舊公式就照舊算
+  const v4 = all.filter((h) => !isLegacyPoint(h))
+  const history = v4.length > 0 ? v4 : all
   if (history.length === 0) {
     return { weakestFrequency: null, bestDay: null, worstDay: null, streak: null, weekdayPattern: null, volatility: null }
   }

@@ -65,7 +65,7 @@ export function WishList({ pw }: { pw: string | null }) {
               <li key={w.id} className="wl-item" data-testid="wish-item">
                 <span aria-hidden>{playEventIcon('work', w.kind)}</span>
                 <span className="wl-name">{w.title}</span>
-                {w.releaseDate && <span className="ql-muted" style={{ margin: 0 }}>{w.releaseDate.slice(5)} 上市{d !== null ? `（${d === 0 ? '今天' : `${d} 天後`}・期待加分中）` : ''}</span>}
+                {w.releaseDate && <span className="ql-muted" style={{ margin: 0 }}>{w.releaseDate.slice(5)} 上市{d !== null ? `（${d} 天後・期待加分中）` : ''}</span>}
                 {doneId === w.id ? (
                   <>
                     <select aria-label="星數" value={stars} onChange={(e) => setStars(Number(e.target.value))} className="ql-in">{[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{starsText(n)}</option>)}</select>
@@ -118,7 +118,7 @@ export function CoreCircle({ core, pw }: { core: readonly CorePerson[]; pw: stri
               <li key={p.name} className="cc-item" data-testid="core-person" data-state={p.state}>
                 <span aria-label={coreStateLabel(p.state)} title={coreStateLabel(p.state)}>{coreStateIcon(p.state)}</span>
                 <span className="cc-name">{p.name}{p.state === 'daily' ? <span className="ql-muted" style={{ margin: '0 0 0 6px' }}>日常</span> : null}</span>
-                {p.state !== 'daily' && <span className="ql-muted" style={{ margin: 0 }}>{p.lastDate ? daysAgoText(p.daysSince) : '—'}・{gapText(p.gapDays)}</span>}
+                {p.state !== 'daily' && <span className="ql-muted" style={{ margin: 0 }}>{daysAgoText(p.daysSince)}{p.daysSince !== null && `・${gapText(p.gapDays)}`}</span>}
                 {warn && <span className="cc-warn" data-testid="out-warning">{warn}</span>}
                 {pw && (
                   <>

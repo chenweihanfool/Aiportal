@@ -17,7 +17,7 @@ import { yearFromHash } from './yearReview'
 import { CV } from './theme'
 import { AdminPanel } from './Dialogs'
 import { loginHref } from './authView'
-import { DimensionDetail, dimensionLinks } from './DimensionDetail'
+import { DimensionDetail, DimensionPanel, dimensionLinks } from './DimensionDetail'
 import { InstrumentPanelView } from './InstrumentPanelView'
 import { hhiTone } from './format'
 import { apiFetchDashboard, apiFetchSites, clearUnlock, readUnlock, type DashboardSummary, type SiteData } from './portalApi'
@@ -164,7 +164,7 @@ export default function App() {
           <DimensionPage
             dimKey={dimKey} hhiData={hhi?.data ?? undefined} hhiFetchedAt={hhi?.fetchedAt ?? null} hhiError={hhi?.status === 'error'}
             unlocked={unlocked} unlockedPassword={unlockedPassword} toneOf={hhiTone} onRequestUnlock={handleRequestUnlock}
-            detail={<DimensionDetail dimKey={dimKey} dashboard={dashboard} pw={unlockedPassword} />} links={dimensionLinks(dimKey, sites, handleSiteClick)}
+            panel={<DimensionPanel dimKey={dimKey} dashboard={dashboard} pw={unlockedPassword} />} detail={<DimensionDetail dimKey={dimKey} dashboard={dashboard} pw={unlockedPassword} />} links={dimensionLinks(dimKey, sites, handleSiteClick)}
           />
         )
       })()}

@@ -7,6 +7,7 @@
 //   玩樂分＝100×(1−0.5^(池÷4))：池 1＝16、4＝50、6＝65、12＝88；有排定的未來行程、或想玩清單裡 30 天內上市的作品 +5（合計最多 5）。
 // 好幸福來自少數很棒的體驗，所以看高峰不看次數：一款神作就能拉高好幾天，沒出門的日子也不會像舊公式那樣天天墊底。
 import { clamp, roundHalfUp } from "./happinessIndex";
+import { hasControlChar } from "./inputGuards";
 import type { DimensionToday } from "./todayItems";
 
 export const PLAY_HALF_POOL = 4;
@@ -81,9 +82,12 @@ const dayNo = (d: string) => Math.floor(Date.parse(`${d}T00:00:00Z`) / DAY_MS);
 const dateOf = (n: number) => new Date(n * DAY_MS).toISOString().slice(0, 10);
 const round1 = (x: number) => Math.round(x * 10) / 10;
 
-/** 同日同名（去空白、不分大小寫）視為同一筆；manual 優先 */
+/** 同日同名的鍵：去空白、不分大小寫 */
+export const workKey = (w: { date: string; title: string }): string => `${w.date}|${w.title.replace(/\s+/g, "").toLowerCase()}`;
+
+/** 同日同名視為同一筆；manual 優先 */
 export function mergeWorks(manual: readonly PlayWork[], diary: readonly PlayWork[]): PlayWork[] {
-  const key = (w: PlayWork) => `${w.date}|${w.title.replace(/\s+/g, "").toLowerCase()}`;
+  const key = workKey;
   const seen = new Set(manual.map(key));
   return [...manual, ...diary.filter((w) => !seen.has(key(w)))];
 }
@@ -122,7 +126,8 @@ export function computePlay(src: PlaySources, today: string): PlayResult {
     .filter((w) => w.releaseDate !== null && DATE.test(w.releaseDate) && w.releaseDate > today && dayNo(w.releaseDate) - t <= WISH_WINDOW_DAYS)
     .map((w) => w.title);
   const anticipation = hasUpcomingTrip || upcomingWishes.length > 0 ? ANTICIPATION_POINTS : 0;
-  const allMissing = src.trips === null && src.places === null && src.works === null;
+  // 沒推過遊記與美食、也沒有任何作品＝還沒有資料（不是 0 分）
+  const allMissing = src.trips === null && src.places === null && (src.works === null || src.works.length === 0);
   const scoreOf = (p: number) => clamp(roundHalfUp(100 * (1 - 0.5 ** (p / PLAY_HALF_POOL))) + anticipation, 0, 100);
   const score = allMissing ? null : scoreOf(pool);
   const todays = events.filter((e) => e.date === today && e.remain > 0);
@@ -157,7 +162,7 @@ export function parseWorkBody(body: unknown, today: string): ParsedWorkBody | st
   if (typeof date !== "string" || !realDate(date)) return "date 必須是 YYYY-MM-DD";
   if (date > today) return "date 不能晚於今天";
   const title = typeof b["title"] === "string" ? b["title"].trim() : "";
-  if (title.length < 1 || title.length > WORK_TITLE_MAX) return `title 必須是 1–${WORK_TITLE_MAX} 字`;
+  if (title.length < 1 || title.length > WORK_TITLE_MAX || hasControlChar(title)) return `title 必須是 1–${WORK_TITLE_MAX} 字，不能有控制字元`;
   const kind = b["kind"];
   if (typeof kind !== "string" || !(WORK_KINDS as readonly string[]).includes(kind)) return `kind 必須是 ${WORK_KINDS.join("、")}`;
   const stars = b["stars"];
@@ -165,7 +170,7 @@ export function parseWorkBody(body: unknown, today: string): ParsedWorkBody | st
   const noteRaw = b["note"];
   let note: string | null = null;
   if (noteRaw !== undefined && noteRaw !== null) {
-    if (typeof noteRaw !== "string" || noteRaw.length > WORK_NOTE_MAX) return `note 最多 ${WORK_NOTE_MAX} 字`;
+    if (typeof noteRaw !== "string" || noteRaw.length > WORK_NOTE_MAX || noteRaw.includes(String.fromCharCode(0))) return `note 最多 ${WORK_NOTE_MAX} 字`;
     note = noteRaw.trim() || null;
   }
   return { date, title, kind: kind as WorkKind, stars, note };
@@ -178,7 +183,7 @@ export function parseWishBody(body: unknown): ParsedWish | string {
   if (!body || typeof body !== "object") return "body 必須是物件";
   const b = body as Record<string, unknown>;
   const title = typeof b["title"] === "string" ? b["title"].trim() : "";
-  if (title.length < 1 || title.length > WORK_TITLE_MAX) return `title 必須是 1–${WORK_TITLE_MAX} 字`;
+  if (title.length < 1 || title.length > WORK_TITLE_MAX || hasControlChar(title)) return `title 必須是 1–${WORK_TITLE_MAX} 字，不能有控制字元`;
   const kind = b["kind"];
   if (typeof kind !== "string" || !(WORK_KINDS as readonly string[]).includes(kind)) return `kind 必須是 ${WORK_KINDS.join("、")}`;
   const r = b["releaseDate"];

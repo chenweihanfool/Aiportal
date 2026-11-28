@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { nameChoices, nextMark, relationFormulaText, retiredLogLine, upcomingWishDays, validateContact, validateWishForm } from './hhiV4Api'
-import { circleChangeCard, outWarning, parseRelation } from './relationView'
+import { circleChangeCard, daysAgoText, outWarning, parseRelation } from './relationView'
 import { circleChangeNowCard } from './nowPushesC'
 import { splitByFormula } from './panelUi'
 import { parsePlay } from './playView'
 import { signedText, todayItemsTotal } from './boardView'
 import { hhiTrend } from './homeView'
+import { computeHappinessInsights } from './happinessInsights'
 
 describe('想玩清單', () => {
   it('30 天內上市才算期待', () => {
@@ -98,6 +99,19 @@ describe('今天明細與歷史公式', () => {
       { from: 0, to: 2, formula: 'legacy' }, { from: 2, to: 3, formula: 'v4-recomputed' }, { from: 3, to: 4, formula: 'v4' },
     ])
   })
+  it('釘選的圈外人沒有任何互動紀錄也要顯示（daysSince＝null）',  () => {
+    const r = parseRelation({ relation: { core: [{ name: '老友', score: 0, lastDate: null, daysSince: null, gapDays: 30, care: 0, state: 'overdue', pinned: true, daily: false, outDays: 0 }] } })!
+    expect(r.core).toHaveLength(1)
+    expect(r.core[0]).toMatchObject({ name: '老友', daysSince: null, pinned: true })
+    expect(daysAgoText(null)).toBe('還沒有紀錄')
+  })
+
+  it('洞察：有新公式就不混算舊公式', () => {
+    const p = (date: string, displayedScore: number, formula: string) => ({ date, displayedScore, finalScore: displayedScore, weakestComponent: '玩樂', formula }) as never
+    const i = computeHappinessInsights([p('2026-11-01', 5, 'legacy'), p('2026-11-02', 60, 'v4'), p('2026-11-03', 70, 'v4')])
+    expect(i.worstDay).toEqual({ date: '2026-11-02', score: 60 })
+  })
+
   it('hhiTrend：昨天是舊公式不相減', () => {
     expect(hhiTrend([{ date: '2026-11-28', displayedScore: 50, formula: 'legacy' }], '2026-11-29', 70).delta).toBeNull()
     expect(hhiTrend([{ date: '2026-11-28', displayedScore: 50, formula: 'v4' }], '2026-11-29', 70).delta).toBe(20)

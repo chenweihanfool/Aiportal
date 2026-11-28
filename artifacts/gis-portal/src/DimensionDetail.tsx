@@ -6,6 +6,8 @@ import { dimensionOf } from './dimensions'
 import { rawToScoreText } from './dimensionPage'
 import { formatMinutesAgo } from './format'
 import { parseRelation } from './relationView'
+import { parsePlay } from './playView'
+import { PlayPanel, RelationPanel } from './PlayRelationBodies'
 import { type DashboardSummary, type SiteData } from './portalApi'
 
 // ─────────────────────────────────────────────
@@ -63,6 +65,20 @@ export function DimensionDetail({ dimKey, dashboard, pw = null }: { dimKey: stri
         <div style={{ fontFamily: FONT.mono, fontSize: '0.6rem', color: CV.steelDim, marginTop: '0.6rem' }}>{formatMinutesAgo(summary.fetchedAt)}</div>
       </div>
     )
+  }
+  return null
+}
+
+/** 玩樂、關係面向頁直接看得到的操作區（登記、清單、核心圈）；其他面向、未解鎖、舊後端沒有資料＝null */
+export function DimensionPanel({ dimKey, dashboard, pw }: { dimKey: string; dashboard: DashboardSummary[]; pw: string | null }) {
+  if (!pw) return null
+  if (dimKey === 'travel') {
+    const play = parsePlay(dashboard.find(d => d.subsystemId === 'travel')?.data)
+    return play ? <PlayPanel play={play} pw={pw} /> : null
+  }
+  if (dimKey === 'social') {
+    const relation = parseRelation(dashboard.find(d => d.subsystemId === 'social-index')?.data)
+    return relation ? <RelationPanel relation={relation} pw={pw} /> : null
   }
   return null
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computePlay, mergeWorks, parseWishBody, parseWorkBody, workPoints, worksOfFeed, type PlayWork } from "./playScore";
+import { computePlay, mergeWorks, parseWishBody, parseWorkBody, workKey, workPoints, worksOfFeed, type PlayWork } from "./playScore";
 
 const T = "2026-11-28";
 const work = (date: string, stars: number, title = "作品", source: PlayWork["source"] = "manual"): PlayWork => ({ date, title, kind: "game", stars, source });
@@ -8,6 +8,7 @@ describe("computePlay", () => {
   it("全部來源讀不到＝null；有來源沒事件＝0", () => {
     expect(computePlay({ trips: null, places: null, works: null }, T).score).toBeNull();
     expect(computePlay({ trips: [], places: [], works: [] }, T).score).toBe(0);
+    expect(computePlay({ trips: null, places: null, works: [] }, T).score).toBeNull(); // 空庫：還沒有資料，不是 0 分
   });
   it("今天一款 5★ 神作：池 4 → 50 分；10 天後剩一半", () => {
     expect(computePlay({ trips: null, places: null, works: [work(T, 5)] }, T)).toMatchObject({ score: 50, pool: 4 });
@@ -77,5 +78,10 @@ describe("parseWorkBody", () => {
     expect(typeof parseWorkBody({ date: T, title: "a", kind: "anime", stars: 3 }, T)).toBe("string");
     expect(typeof parseWorkBody({ date: T, title: "a", kind: "game", stars: 3.5 }, T)).toBe("string");
     expect(typeof parseWorkBody(null, T)).toBe("string");
+    const nul = String.fromCharCode(0);
+    expect(typeof parseWorkBody({ date: T, title: `a${nul}b`, kind: "game", stars: 3 }, T)).toBe("string");
+    expect(typeof parseWorkBody({ date: T, title: "a", kind: "game", stars: 3, note: nul }, T)).toBe("string");
+    expect(typeof parseWishBody({ title: `a${nul}`, kind: "game" })).toBe("string");
+    expect(workKey({ date: T, title: " Elden  Ring " })).toBe(workKey({ date: T, title: "eldenring" }));
   });
 });

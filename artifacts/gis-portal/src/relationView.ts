@@ -5,7 +5,8 @@ export interface CorePerson {
   name: string
   score: number
   lastDate: string
-  daysSince: number
+  /** null＝沒有任何互動紀錄（釘選的圈外人、日常成員） */
+  daysSince: number | null
   gapDays: number
   care: number
   state: CoreState
@@ -48,10 +49,9 @@ export function parseRelation(data: Record<string, unknown> | null | undefined):
       if (state !== 'ok' && state !== 'due' && state !== 'overdue' && state !== 'daily') continue
       const daysSince = num(p['daysSince'])
       const gapDays = num(p['gapDays'])
-      // 日常成員可能沒有最近互動（daysSince 為 null）
-      if (gapDays === null || (daysSince === null && state !== 'daily')) continue
+      if (gapDays === null) continue
       core.push({
-        name: p['name'], score: num(p['score']) ?? 0, lastDate: typeof p['lastDate'] === 'string' ? p['lastDate'] : '', daysSince: daysSince ?? 0, gapDays, care: num(p['care']) ?? 0, state,
+        name: p['name'], score: num(p['score']) ?? 0, lastDate: typeof p['lastDate'] === 'string' ? p['lastDate'] : '', daysSince, gapDays, care: num(p['care']) ?? 0, state,
         pinned: p['pinned'] === true, daily: p['daily'] === true || state === 'daily', outDays: num(p['outDays']) ?? 0,
       })
     }
@@ -70,7 +70,8 @@ export const coreStateIcon = (s: CoreState): string => STATE_ICON[s]
 export const coreStateLabel = (s: CoreState): string => STATE_LABEL[s]
 
 /** 上次聯絡：0 天前＝今天，否則「n 天前」 */
-export function daysAgoText(days: number): string {
+export function daysAgoText(days: number | null): string {
+  if (days === null) return '還沒有紀錄'
   return days <= 0 ? '今天' : `${Math.round(days)} 天前`
 }
 
