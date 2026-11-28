@@ -65,19 +65,19 @@ describe.skipIf(!enabled)("hermes-ideas API／loadCombinedMind（真實 Postgres
     expect(body).not.toHaveProperty("mindReport");
   });
 
-  it("loadCombinedMind: today's report first, else yesterday's; 0.8 ideas + 0.2 report; ideas-only without a report", async () => {
+  it("loadCombinedMind: today's report first, else yesterday's; v4 0.5 ideas + 0.2 report (no insights → renormalized); ideas-only without a report", async () => {
     const { loadCombinedMind } = await import("../lib/mindCombinedSource");
     const { computeIdeasMind } = await import("../lib/ideasMind");
     const ideas = [idea(1, "2026-10-09T10:00:00+08:00"), idea(2, "2026-10-08T10:00:00+08:00")];
     await db.db.update(db.hermesIdeasSnapshotTable).set({ ideas: ideas as never });
     const ideasScore = computeIdeasMind(ideas as never, "2026-10-10").score;
 
-    expect(await loadCombinedMind("2026-10-10")).toEqual({ score: Math.round(ideasScore * 10) / 10, ideas: ideasScore, report: null });
+    expect(await loadCombinedMind("2026-10-10")).toEqual({ score: Math.round(ideasScore * 10) / 10, ideas: ideasScore, insights: null, report: null });
 
     await db.db.insert(db.hermesTimelineEntryTable).values([day("2026-10-09", scored("2026-10-09")), day("2026-10-08", scored("2026-10-08").replace("推進 3", "推進 0"))]);
     const y = await loadCombinedMind("2026-10-10");                       // 今天還沒推上來 → 用昨天的
     expect(y.report).toMatchObject({ date: "2026-10-09", total: 65 });
-    expect(y.score).toBe(Math.round((0.8 * ideasScore + 0.2 * 65) * 10) / 10);
+    expect(y.score).toBe(Math.round(((0.5 * ideasScore + 0.2 * 65) / 0.7) * 10) / 10);
 
     await db.db.insert(db.hermesTimelineEntryTable).values(day("2026-10-10", scored("2026-10-10").replace("能量 3", "能量 4")));
     expect((await loadCombinedMind("2026-10-10")).report).toMatchObject({ date: "2026-10-10", total: 70 });

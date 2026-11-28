@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { computePlay, mergeWorks, parseWorkBody, workPoints, worksOfFeed, type PlayWork } from "./playScore";
+
+const T = "2026-11-28";
+const work = (date: string, stars: number, title = "作品", source: PlayWork["source"] = "manual"): PlayWork => ({ date, title, kind: "game", stars, source });
+
+describe("computePlay", () => {
+  it("全部來源讀不到＝null；有來源沒事件＝0", () => {
+    expect(computePlay({ trips: null, places: null, works: null }, T).score).toBeNull();
+    expect(computePlay({ trips: [], places: [], works: [] }, T).score).toBe(0);
+  });
+  it("今天一款 5★ 神作：池 4 → 50 分；10 天後剩一半", () => {
+    expect(computePlay({ trips: null, places: null, works: [work(T, 5)] }, T)).toMatchObject({ score: 50, pool: 4 });
+    const later = computePlay({ trips: null, places: null, works: [work("2026-11-18", 5)] }, T);
+    expect(later.pool).toBe(2);
+    expect(later.score).toBe(29);
+  });
+  it("作品星數：1–2★ 0 點、3★ 0.5、4★ 2、5★ 4（5★ 半衰期 10 天）", () => {
+    expect([1, 2, 3, 4, 5].map((s) => workPoints(s).points)).toEqual([0, 0, 0.5, 2, 4]);
+    expect(workPoints(4).halfLife).toBe(5);
+    expect(workPoints(5).halfLife).toBe(10);
+  });
+  it("旅行逐日 4 點、進行中的行程算到今天；未來行程只給期待加分 +5", () => {
+    const r = computePlay({ trips: [{ start: "2026-11-27", end: "2026-11-30", title: "花蓮" }, { start: "2026-12-20", end: "2026-12-22", title: "日本" }], places: [], works: [] }, T);
+    // 11/27 剩 4×0.5^(1/10)=3.73、11/28 4 → 7.73 → 100×(1−0.5^(7.73/4))=74，+5
+    expect(r.pool).toBeCloseTo(7.7, 1);
+    expect(r.score).toBe(79);
+    expect(r.hasUpcomingTrip).toBe(true);
+    expect(r.events.filter((e) => e.kind === "trip").map((e) => e.date)).toEqual(["2026-11-28", "2026-11-27"]);
+  });
+  it("新店 1 點、收藏 2 點；未來日期不算", () => {
+    const r = computePlay({ trips: [], places: [{ name: "A", date: T, favorite: false }, { name: "B", date: T, favorite: true }, { name: "C", date: "2026-12-01", favorite: true }], works: [] }, T);
+    expect(r.pool).toBe(3);
+    expect(r.events.map((e) => e.title)).toEqual(["B", "A"]);
+  });
+});
+
+describe("mergeWorks／worksOfFeed", () => {
+  it("同日同名（去空白、不分大小寫）只算一次，手動優先", () => {
+    const merged = mergeWorks([work(T, 4, "Elden Ring")], [work(T, 5, "elden ring ", "diary"), work(T, 3, "別的", "diary")]);
+    expect(merged.map((w) => [w.title, w.stars, w.source])).toEqual([["Elden Ring", 4, "manual"], ["別的", 3, "diary"]]);
+  });
+  it("feed 壞資料略過；不認得的類型＝other；格式不對整份＝null", () => {
+    expect(worksOfFeed({ works: [{ date: T, title: "片", kind: "anime", stars: 4 }, { date: "x", title: "y", kind: "game", stars: 4 }, { date: T, title: "z", kind: "game", stars: 9 }] }))
+      .toEqual([{ date: T, title: "片", kind: "other", stars: 4, source: "diary" }]);
+    expect(worksOfFeed({})).toBeNull();
+  });
+});
+
+describe("parseWorkBody", () => {
+  it("合法 body", () => {
+    expect(parseWorkBody({ date: T, title: " 沙丘 2 ", kind: "movie", stars: 5, note: "" }, T)).toEqual({ date: T, title: "沙丘 2", kind: "movie", stars: 5, note: null });
+  });
+  it("擋掉錯誤", () => {
+    expect(typeof parseWorkBody({ date: "2026-11-29", title: "a", kind: "game", stars: 3 }, T)).toBe("string");
+    expect(typeof parseWorkBody({ date: "2026-02-30", title: "a", kind: "game", stars: 3 }, T)).toBe("string");
+    expect(typeof parseWorkBody({ date: T, title: "", kind: "game", stars: 3 }, T)).toBe("string");
+    expect(typeof parseWorkBody({ date: T, title: "a", kind: "anime", stars: 3 }, T)).toBe("string");
+    expect(typeof parseWorkBody({ date: T, title: "a", kind: "game", stars: 3.5 }, T)).toBe("string");
+    expect(typeof parseWorkBody(null, T)).toBe("string");
+  });
+});

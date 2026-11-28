@@ -8,9 +8,14 @@
 // 不同一把尺的舊列顯示 null，不換算：
 //   - 社交 SOCIAL_V2_SINCE 之前是 v1 公式（7 天窗口、封頂制）
 //   - 心智 MIND_V3_SINCE 之前的想法分數飽和（連續 20 天 100），分數等於只看 AI 自評
+//   - 幸福指數 v4（HHI_V4_SINCE）之前：玩樂（travel）是舊旅遊公式、關係（social）是舊社交公式、心智沒有心得
 // 這支檔只有純函式、不碰資料庫，方便單元測試。
 import { clamp, roundHalfUp } from "./happinessIndex";
 import { MIND_V3_SINCE } from "./mindCombined";
+
+/** 幸福指數 v4（玩樂、關係、心智加心得）上線日；之前的 travel／social／mind 列是別把尺，顯示 null。
+ *  上線日若晚於這天，中間幾天的列仍是舊公式（23:55 快照用的是當時部署的程式），最多差幾天，不另外換算。 */
+export const HHI_V4_SINCE = "2026-11-29";
 
 /** 社交分數改用 v2 公式（14 天窗口、同事降權、遞減報酬曲線，見 socialIndex.ts）的第一天。 */
 export const SOCIAL_V2_SINCE = "2026-10-27";
@@ -68,6 +73,11 @@ export function computeDimensionSeries(
     const components = scoresOfRaws(rawsOfRow(row));
     if (date < MIND_V3_SINCE) components.mind = null;
     if (date < SOCIAL_V2_SINCE) components.social = null;
+    if (date < HHI_V4_SINCE) {
+      components.travel = null;
+      components.social = null;
+      components.mind = null;
+    }
     return { date: row.date, components };
   });
 }

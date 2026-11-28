@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { HermesIdea } from "@workspace/db";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { dayAdjustOf, dayCounter, dayScoreOf, tasksByDateOf, SOCIAL_POINTS, WORKOUT_CAP, WORKOUT_POINTS, type DayCounts } from "./dailyScore";
+import { baselineOf, dayCounter, dayScoreOf, tasksByDateOf, SOCIAL_POINTS, WORKOUT_CAP, WORKOUT_POINTS, type DayCounts } from "./dailyScore";
 
 const flat = (v: number, n = 28) => Array<number>(n).fill(v);
 const counts = (over: Partial<DayCounts> = {}): DayCounts => ({ tasks: 0, ideasNew: 0, ideasDone: 0, social: 0, newPlaces: 0, tripDay: 0, workout: 0, ...over });
@@ -60,23 +60,12 @@ describe("tasksByDateOf", () => {
   });
 });
 
-describe("dayAdjustOf", () => {
-  it("比平常高 20 分 → +3", () => {
-    expect(dayAdjustOf(70, flat(50), true)).toEqual({ baseline: 50, adjust: 3 });
+describe("baselineOf（v4 起只給前端顯示，不再修正幸福指數）", () => {
+  it("近 28 天平均", () => {
+    expect(baselineOf(flat(50))).toBe(50);
+    expect(baselineOf([40, 50, 60, 70, 80, 90, 100])).toBe(70);
   });
-  it("平常的一天 → 0", () => {
-    expect(dayAdjustOf(50, flat(50), true).adjust).toBe(0);
-  });
-  it("上下限 ±6", () => {
-    expect(dayAdjustOf(100, flat(20), true).adjust).toBe(6);
-    expect(dayAdjustOf(0, flat(80), true).adjust).toBe(-6);
-  });
-  it("一天還沒結束只加不扣", () => {
-    expect(dayAdjustOf(10, flat(50), false).adjust).toBe(0);
-    expect(dayAdjustOf(70, flat(50), false).adjust).toBe(3);
-    expect(dayAdjustOf(10, flat(50), true).adjust).toBe(-6);
-  });
-  it("基準不足 7 天不修正", () => {
-    expect(dayAdjustOf(90, flat(50, 6), true)).toEqual({ baseline: null, adjust: 0 });
+  it("不足 7 天＝null", () => {
+    expect(baselineOf(flat(50, 6))).toBeNull();
   });
 });

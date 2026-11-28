@@ -1,7 +1,6 @@
 import { db, feedSnapshotTable, hermesIdeasSnapshotTable, hermesPlacesSnapshotTable, hermesTimelineEntryTable, hermesTripsSnapshotTable } from "@workspace/db";
 import { and, eq, inArray } from "drizzle-orm";
-import { HAPPINESS_CONFIG } from "./happinessIndex";
-import { dayAdjustOf, dayCounter, dayScoreOf, tasksByDateOf, type DayLink } from "./dailyScore";
+import { BASELINE_DAYS, baselineOf, dayCounter, dayScoreOf, tasksByDateOf, type DayLink } from "./dailyScore";
 import { lifeDaysOf, type LifeDay } from "./dailyLife";
 import { parseReportScore } from "./reportScore";
 
@@ -21,10 +20,10 @@ export async function loadLifeDays(today: string, workoutDays: unknown): Promise
   return lifeDaysOf({ companion: companionRow?.payload ?? null, places: placesRow?.places ?? [], trips: tripsRow?.trips ?? [], workoutDays }, today);
 }
 
-// 今天的每日評分與日分修正。基準線由想法庫、完成任務、日報現算，不依賴已存的列，上線第一天就有近 28 天可比。
+// 今天的每日評分（v4 起不再修正幸福指數，adjust 一律 0）。基準線由想法庫、完成任務、日報現算，不依賴已存的列，上線第一天就有近 28 天可比。
 // 想法庫或完成任務讀不到＝null（不修正），不把讀不到當成「今天什麼都沒做」。
-export async function loadDayLink(today: string, final: boolean, workoutDays: unknown = null): Promise<DayLink | null> {
-  const dates = Array.from({ length: HAPPINESS_CONFIG.dayBaselineDays + 1 }, (_, i) => shiftDate(today, -i));
+export async function loadDayLink(today: string, workoutDays: unknown = null): Promise<DayLink | null> {
+  const dates = Array.from({ length: BASELINE_DAYS + 1 }, (_, i) => shiftDate(today, -i));
   const [[ideasRow], [tasksRow], reportRows, life] = await Promise.all([
     db.select({ ideas: hermesIdeasSnapshotTable.ideas }).from(hermesIdeasSnapshotTable).where(eq(hermesIdeasSnapshotTable.id, "latest")).limit(1),
     db.select({ payload: feedSnapshotTable.payload }).from(feedSnapshotTable).where(eq(feedSnapshotTable.name, "tasks-done")).limit(1),
@@ -46,5 +45,5 @@ export async function loadDayLink(today: string, final: boolean, workoutDays: un
   const scoreOf = (d: string) => dayScoreOf(count(d), reports.get(d) ?? null);
   const score = scoreOf(today);
   const baseline = dates.slice(1).map((d) => scoreOf(d).total);
-  return { ...score, ...dayAdjustOf(score.total, baseline, final) };
+  return { ...score, baseline: baselineOf(baseline), adjust: 0 };
 }

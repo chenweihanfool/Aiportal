@@ -1,4 +1,4 @@
-import { pgTable, date, smallint, real, text, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, date, smallint, real, text, timestamp, jsonb } from "drizzle-orm/pg-core";
 
 // Owned and written by Aiportal's own api-server (summaryFetchJob), unlike
 // busynessIndexHistoryTable which the Python service owns. One row per
@@ -33,6 +33,8 @@ export const happinessIndexHistoryTable = pgTable("happiness_index_history", {
   dayAchievement: smallint("day_achievement"),
   dayAi: smallint("day_ai"),
   dayAdjust: real("day_adjust"),
+  // 關係面向的核心圈名單（v4，2026-11-29 起）：隔天計算時讀前一筆當「昨天已在圈內」做遲滯；舊列＝null
+  relationCore: jsonb("relation_core").$type<string[]>(),
   computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DIMENSION_KEYS, SOCIAL_V2_SINCE, computeDimensionSeries, scoresOfRaws, type RawHistoryRow } from "./happinessDimensionHistory";
+import { DIMENSION_KEYS, HHI_V4_SINCE, computeDimensionSeries, scoresOfRaws, type RawHistoryRow } from "./happinessDimensionHistory";
 import { MIND_V3_SINCE } from "./mindCombined";
 
 const row = (date: string, v: number | null): RawHistoryRow => ({
@@ -30,9 +30,10 @@ describe("computeDimensionSeries", () => {
   it("不同一把尺的舊列是 null，不換算：心智 MIND_V3_SINCE、社交 SOCIAL_V2_SINCE 之前", () => {
     const [before, after] = computeDimensionSeries([row("2026-10-20", 90), row(MIND_V3_SINCE, 90)], 2);
     expect(before!.components).toMatchObject({ mind: null, social: null, fitness: 90 });
-    expect(after!.components).toMatchObject({ mind: 90, social: 90 });
-    const [s] = computeDimensionSeries([row(SOCIAL_V2_SINCE, 50)], 1);
-    expect(s!.components).toMatchObject({ mind: null, social: 50 });
+    // v4 之前的列：心智、關係、玩樂一律 null（公式換了）
+    expect(after!.components).toMatchObject({ mind: null, social: null, travel: null, fitness: 90 });
+    const [v4] = computeDimensionSeries([row(HHI_V4_SINCE, 50)], 1);
+    expect(v4!.components).toMatchObject({ mind: 50, social: 50, travel: 50, calm: 50 });
   });
 
   it("每天六個 key 都在", () => {

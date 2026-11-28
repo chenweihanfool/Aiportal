@@ -16,8 +16,9 @@ import {
   type HappinessResult,
 } from "./happinessIndex";
 import { fetchMindIndex } from "./mindIndex";
-import { fetchTravelIndexFromTrips } from "./travelTrips";
-import { fetchSocialIndex } from "./socialIndex";
+import { fetchPlayIndex } from "./playSource";
+import { fetchRelationIndex } from "./relationSource";
+import type { RelationResult } from "./relationScore";
 
 export interface SummarySource {
   id: string;
@@ -138,15 +139,15 @@ export const SUMMARY_SOURCES: SummarySource[] = [
   },
   {
     id: "travel",
-    name: "旅遊生活",
+    name: "玩樂",
     isPrivate: true,
-    fetch: fetchTravelIndexFromTrips, // 遊記＋美食地圖（AdventureLog 已於 2026-10-16 棄用移除）
+    fetch: () => fetchPlayIndex(), // v4：旅行＋新店＋作品的體驗池（見 playScore.ts）；舊旅遊欄位照舊附上
   },
   {
     id: "social-index",
-    name: "社交指標",
+    name: "關係",
     isPrivate: true,
-    fetch: fetchSocialIndex,
+    fetch: () => fetchRelationIndex(), // v4：核心圈照顧率＋好時光（見 relationScore.ts）；舊社交欄位照舊附上
   },
 ];
 // REAL-TIME FETCH — for /api/dashboard on page load (not cached)
@@ -212,9 +213,9 @@ export async function fetchFreshSummaries(): Promise<Map<string, DashboardSummar
   const results = await fetchRawSummaryResults();
 
   const today = taipeiDateString(new Date());
-  // 今天還沒過完，日分修正只加不扣（見 lib/dailyScore.ts）
-  const dayLink = await loadDayLink(today, false, results.get("fitnessforge")?.data?.workoutDays).catch((): DayLink | null => null);
-  const { result, busynessScore, usingStaleData, mindCombined } = await extractHappinessResult(results, today, dayLink?.adjust ?? 0);
+  // v4 起每日評分只當活動紀錄，不修正幸福指數（見 lib/dailyScore.ts）
+  const dayLink = await loadDayLink(today, results.get("fitnessforge")?.data?.workoutDays).catch((): DayLink | null => null);
+  const { result, busynessScore, usingStaleData, mindCombined } = await extractHappinessResult(results, today);
   const hhiData = await buildHappinessDisplayData(result, busynessScore, usingStaleData, mindCombined, dayLink);
   const hhiEntry: DashboardSummary = {
     subsystemId: "hhi",
@@ -237,8 +238,7 @@ export async function fetchFreshSummaries(): Promise<Map<string, DashboardSummar
  *  then runs computeHappinessComponents. No DB write happens here. */
 async function extractHappinessResult(
   results: Map<string, DashboardSummary>,
-  today: string = taipeiDateString(new Date()),
-  dayAdjust: number = 0
+  today: string = taipeiDateString(new Date())
 ): Promise<{
   result: HappinessResult;
   rawComponents: HappinessInputs;
@@ -292,7 +292,7 @@ async function extractHappinessResult(
     mindScore,
     travelScore,
     socialScore,
-  }, HAPPINESS_CONFIG, dayAdjust);
+  }, HAPPINESS_CONFIG);
 
   const rawComponents: HappinessInputs = {
     lifeFreedomScore: lifeFreedomRaw,
@@ -314,6 +314,37 @@ const HAPPINESS_WEIGHTS = {
   travelWeight: HAPPINESS_CONFIG.travelWeight,
   socialWeight: HAPPINESS_CONFIG.socialWeight,
 };
+
+export interface TodayDelta {
+  /** 比較對象（最近一筆快照）的日期與幸福值 */
+  since: string;
+  previous: number;
+  delta: number;
+  /** 各面向今天的分數 − 那一筆的面向分數；任一邊缺＝不列 */
+  components: Partial<Record<"lifeFreedom" | "fitness" | "calm" | "mind" | "travel" | "social", number>>;
+}
+
+/** 幸福值今天的變化：displayedScore − 最近一筆快照的 displayedScore，附各面向差。純函式。
+ *  面向公式換版前的列（configVersion 不同）只比總分不比面向，免得把換公式的落差當成今天的變化。 */
+export function todayDeltaOf(
+  displayedScore: number,
+  result: HappinessResult,
+  prior: { date: string; displayedScore: number; configVersion: string; lifeFreedomRaw: number | null; fitnessHabitRaw: number | null; calmRaw: number | null; mindRaw: number | null; travelRaw: number | null; socialRaw: number | null } | null,
+  configVersion: string = getHappinessConfigVersion()
+): TodayDelta | null {
+  if (!prior) return null;
+  const components: TodayDelta["components"] = {};
+  if (prior.configVersion === configVersion) {
+    const prev = scoresOfRaws({ lifeFreedom: prior.lifeFreedomRaw, fitness: prior.fitnessHabitRaw, calm: prior.calmRaw, mind: prior.mindRaw, travel: prior.travelRaw, social: prior.socialRaw });
+    const now = { lifeFreedom: result.components.lifeFreedomScore, fitness: result.components.fitnessHabitScore, calm: result.components.calmScore, mind: result.components.mindScore, travel: result.components.travelScore, social: result.components.socialScore };
+    for (const k of Object.keys(now) as Array<keyof typeof now>) {
+      const a = now[k];
+      const b = prev[k];
+      if (typeof a === "number" && typeof b === "number") components[k] = Math.round(a - b);
+    }
+  }
+  return { since: String(prior.date), previous: prior.displayedScore, delta: displayedScore - prior.displayedScore, components };
+}
 
 /** Builds the /api/dashboard display payload — reads happiness_index_history
  *  but never writes it (writing is now exclusively jobs/dailySnapshotJob.ts's
@@ -337,6 +368,7 @@ async function buildHappinessDisplayData(
     return {
       finalScore: null,
       displayedScore: null,
+      today: null,
       baseScore: null,
       weakestScore: null,
       weakestComponent: null,
@@ -358,6 +390,13 @@ async function buildHappinessDisplayData(
   }
 
   const today = taipeiDateString(new Date());
+  // 今天之前最近一筆快照：平滑的基準，也是「今天 ▲」的比較對象（v4 單一指標）
+  const [priorRow] = await db
+    .select()
+    .from(happinessIndexHistoryTable)
+    .where(lt(happinessIndexHistoryTable.date, today))
+    .orderBy(desc(happinessIndexHistoryTable.date))
+    .limit(1);
   const [rawTodayRow] = await db
     .select()
     .from(happinessIndexHistoryTable)
@@ -399,12 +438,6 @@ async function buildHappinessDisplayData(
     // 今天還沒被快照——這就是「今日暫定」：即時 finalScore，跟「最近一筆已
     // 存在的 displayedScore」平滑（不是嚴格等於「昨天」日期，見
     // computeAndPersistDailySnapshot 旁的穩健性說明，這裡是同一個查詢）。
-    const [priorRow] = await db
-      .select({ displayedScore: happinessIndexHistoryTable.displayedScore })
-      .from(happinessIndexHistoryTable)
-      .where(lt(happinessIndexHistoryTable.date, today))
-      .orderBy(desc(happinessIndexHistoryTable.date))
-      .limit(1);
     finalScore = result.finalScore;
     displayedScore = computeDisplayedScore(finalScore, priorRow?.displayedScore ?? null);
     baseScore = result.baseScore!;
@@ -431,7 +464,8 @@ async function buildHappinessDisplayData(
     usingStaleData,
     configVersion,
     weights: HAPPINESS_WEIGHTS,
-    mindCombined,   // 心智維度的原始分數與組成（想法分數、採用的日報分數與日期），給心智卡片顯示
+    mindCombined,   // 心智維度的原始分數與組成（想法分數、心得分數、採用的日報分數與日期），給心智卡片顯示
+    today: todayDeltaOf(displayedScore, result, priorRow ?? null), // 幸福值今天的變化（v4）；沒有前一筆＝null
     day,            // 今天的每日評分與日分修正（total／achievement／ai／baseline／adjust）；讀不到＝null
   };
 }
@@ -451,8 +485,9 @@ async function buildHappinessDisplayData(
 export async function computeAndPersistDailySnapshot(): Promise<void> {
   const results = await fetchRawSummaryResults();
   const today = taipeiDateString(new Date());
-  const dayLink = await loadDayLink(today, true, results.get("fitnessforge")?.data?.workoutDays).catch((): DayLink | null => null);
-  const { result, rawComponents, mindCombined } = await extractHappinessResult(results, today, dayLink?.adjust ?? 0);
+  const dayLink = await loadDayLink(today, results.get("fitnessforge")?.data?.workoutDays).catch((): DayLink | null => null);
+  const { result, rawComponents, mindCombined } = await extractHappinessResult(results, today);
+  const relation = (results.get("social-index")?.data?.relation ?? null) as RelationResult | null;
 
   if (result.finalScore === null) return; // 沒東西可存，維持「資料準備中」
 
@@ -493,6 +528,7 @@ export async function computeAndPersistDailySnapshot(): Promise<void> {
     dayAchievement: dayLink?.achievement ?? null,
     dayAi: dayLink?.ai ?? null,
     dayAdjust: dayLink?.adjust ?? null,
+    relationCore: relation ? relation.core.map((m) => m.name) : null,
   };
 
   await db

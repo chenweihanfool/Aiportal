@@ -239,6 +239,13 @@
       "when": 1795189098447,
       "tag": "0033_insight_weave_verdicts",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1795868654895,
+      "tag": "0034_cold_cannonball",
+      "breakpoints": true
     }
   ]
 }

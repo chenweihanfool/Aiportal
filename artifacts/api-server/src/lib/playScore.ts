@@ -1,0 +1,169 @@
+// 🎮 玩樂面向（幸福指數 v4，2026-11-29 起取代「旅遊生活」，面向 key 仍是 travel）。純函式，資料讀取在 playSource.ts。
+// 使用者 2026-11-28：「沒有考慮娛樂 比如玩了一款好玩的遊戲 看了場好看的電影 可以大幅提高幸福度」
+// →「旅遊能否擴充成娛樂 我不希望再增加面向」→「照你的權重調 開始做」。
+//
+// 體驗池：旅行、新店、作品（遊戲／電影／影集／書／展演）每一筆都是一個體驗，給點數後隨時間衰減（餘韻）：
+//   旅行一天 4 點，半衰期 10 天；美食新店 1 點（收藏 2 點），5 天；作品 3★ 0.5／4★ 2／5★ 4，5 天（5★ 10 天）；1–2★ 0 點。
+//   玩樂分＝100×(1−0.5^(池÷4))：池 1＝16、4＝50、6＝65、12＝88；有排定的未來行程 +5（期待加分，沿用舊旅遊公式）。
+// 好幸福來自少數很棒的體驗，所以看高峰不看次數：一款神作就能拉高好幾天，沒出門的日子也不會像舊公式那樣天天墊底。
+import { clamp, roundHalfUp } from "./happinessIndex";
+
+export const PLAY_HALF_POOL = 4;
+export const ANTICIPATION_POINTS = 5;
+export const TRIP_DAY = { points: 4, halfLife: 10 } as const;
+export const FOOD_NEW = { points: 1, halfLife: 5 } as const;
+export const FOOD_FAVORITE = { points: 2, halfLife: 5 } as const;
+/** 作品星數 → 點數；1–2★＝0（不好玩不加分，也不扣） */
+export const WORK_POINTS: Record<number, number> = { 1: 0, 2: 0, 3: 0.5, 4: 2, 5: 4 };
+export const WORK_HALF_LIFE = 5;
+export const WORK_TOP_HALF_LIFE = 10;
+/** 列給前端看的近期體驗：衰減後還剩這麼多點才列 */
+const LIST_MIN_REMAIN = 0.05;
+const LIST_MAX = 30;
+
+export const WORK_KINDS = ["game", "movie", "series", "book", "show", "other"] as const;
+export type WorkKind = (typeof WORK_KINDS)[number];
+
+export interface PlayWork {
+  date: string;
+  title: string;
+  kind: WorkKind;
+  stars: number;
+  /** manual＝入口網自己登記；diary＝HERMES 從日記萃取（feed works） */
+  source: "manual" | "diary";
+  /** manual 才有：play_works.id，前端刪除用 */
+  id?: number;
+}
+
+export interface PlayTrip { start: string; end: string; title: string }
+export interface PlayPlace { name: string; date: string; favorite: boolean }
+
+export interface PlaySources {
+  trips: readonly PlayTrip[] | null;
+  places: readonly PlayPlace[] | null;
+  works: readonly PlayWork[] | null;
+}
+
+export type PlayEventKind = "trip" | "food" | "work";
+export interface PlayEvent {
+  date: string;
+  kind: PlayEventKind;
+  title: string;
+  /** 作品才有 */
+  workKind?: WorkKind;
+  stars?: number;
+  points: number;
+  halfLife: number;
+  /** 今天還剩幾點（一位小數） */
+  remain: number;
+}
+
+export interface PlayResult {
+  score: number | null;
+  pool: number;
+  anticipation: number;
+  hasUpcomingTrip: boolean;
+  /** 近期還有餘韻的體驗，新的在前 */
+  events: PlayEvent[];
+}
+
+const DAY_MS = 86_400_000;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const dayNo = (d: string) => Math.floor(Date.parse(`${d}T00:00:00Z`) / DAY_MS);
+const dateOf = (n: number) => new Date(n * DAY_MS).toISOString().slice(0, 10);
+const round1 = (x: number) => Math.round(x * 10) / 10;
+
+/** 同日同名（去空白、不分大小寫）視為同一筆；manual 優先 */
+export function mergeWorks(manual: readonly PlayWork[], diary: readonly PlayWork[]): PlayWork[] {
+  const key = (w: PlayWork) => `${w.date}|${w.title.replace(/\s+/g, "").toLowerCase()}`;
+  const seen = new Set(manual.map(key));
+  return [...manual, ...diary.filter((w) => !seen.has(key(w)))];
+}
+
+export function workPoints(stars: number): { points: number; halfLife: number } {
+  const s = Math.round(clamp(stars, 1, 5));
+  return { points: WORK_POINTS[s] ?? 0, halfLife: s >= 5 ? WORK_TOP_HALF_LIFE : WORK_HALF_LIFE };
+}
+
+/** 全部來源都是 null（讀不到）＝分數 null；有來源但沒事件＝真的 0 分（加期待加分） */
+export function computePlay(src: PlaySources, today: string): PlayResult {
+  const t = dayNo(today);
+  const raw: Array<Omit<PlayEvent, "remain">> = [];
+  let hasUpcomingTrip = false;
+
+  for (const trip of src.trips ?? []) {
+    if (!DATE.test(trip.start) || !DATE.test(trip.end)) continue;
+    if (trip.start > today) { hasUpcomingTrip = true; continue; }
+    const from = dayNo(trip.start);
+    const to = Math.min(dayNo(trip.end), t);
+    // 太久以前的旅行天數衰減到可忽略，只看近 120 天，免得長途行程逐日展開太多
+    for (let d = Math.max(from, t - 120); d <= to; d++) raw.push({ date: dateOf(d), kind: "trip", title: trip.title, ...TRIP_DAY });
+  }
+  for (const p of src.places ?? []) {
+    if (!DATE.test(p.date) || p.date > today) continue;
+    raw.push({ date: p.date, kind: "food", title: p.name, ...(p.favorite ? FOOD_FAVORITE : FOOD_NEW) });
+  }
+  for (const w of src.works ?? []) {
+    if (!DATE.test(w.date) || w.date > today) continue;
+    raw.push({ date: w.date, kind: "work", title: w.title, workKind: w.kind, stars: w.stars, ...workPoints(w.stars) });
+  }
+
+  const events: PlayEvent[] = raw.map((e) => ({ ...e, remain: e.points * 0.5 ** ((t - dayNo(e.date)) / e.halfLife) }));
+  const pool = events.reduce((s, e) => s + e.remain, 0);
+  const anticipation = hasUpcomingTrip ? ANTICIPATION_POINTS : 0;
+  const allMissing = src.trips === null && src.places === null && src.works === null;
+  const score = allMissing ? null : clamp(roundHalfUp(100 * (1 - 0.5 ** (pool / PLAY_HALF_POOL))) + anticipation, 0, 100);
+
+  const listed = events
+    .filter((e) => e.remain >= LIST_MIN_REMAIN)
+    .sort((a, b) => (a.date === b.date ? b.remain - a.remain : a.date < b.date ? 1 : -1))
+    .slice(0, LIST_MAX)
+    .map((e) => ({ ...e, remain: round1(e.remain) }));
+  return { score, pool: round1(pool), anticipation, hasUpcomingTrip, events: listed };
+}
+
+const WORK_TITLE_MAX = 80;
+const WORK_NOTE_MAX = 200;
+export interface ParsedWorkBody { date: string; title: string; kind: WorkKind; stars: number; note: string | null }
+
+function realDate(s: string): boolean {
+  if (!DATE.test(s)) return false;
+  return new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+}
+
+/** POST /api/play/works 的 body 驗證；回字串＝錯誤訊息（400）。date 不能晚於今天（台北） */
+export function parseWorkBody(body: unknown, today: string): ParsedWorkBody | string {
+  if (!body || typeof body !== "object") return "body 必須是物件";
+  const b = body as Record<string, unknown>;
+  const date = b["date"];
+  if (typeof date !== "string" || !realDate(date)) return "date 必須是 YYYY-MM-DD";
+  if (date > today) return "date 不能晚於今天";
+  const title = typeof b["title"] === "string" ? b["title"].trim() : "";
+  if (title.length < 1 || title.length > WORK_TITLE_MAX) return `title 必須是 1–${WORK_TITLE_MAX} 字`;
+  const kind = b["kind"];
+  if (typeof kind !== "string" || !(WORK_KINDS as readonly string[]).includes(kind)) return `kind 必須是 ${WORK_KINDS.join("、")}`;
+  const stars = b["stars"];
+  if (typeof stars !== "number" || !Number.isInteger(stars) || stars < 1 || stars > 5) return "stars 必須是 1–5 的整數";
+  const noteRaw = b["note"];
+  let note: string | null = null;
+  if (noteRaw !== undefined && noteRaw !== null) {
+    if (typeof noteRaw !== "string" || noteRaw.length > WORK_NOTE_MAX) return `note 最多 ${WORK_NOTE_MAX} 字`;
+    note = noteRaw.trim() || null;
+  }
+  return { date, title, kind: kind as WorkKind, stars, note };
+}
+
+/** feed works 的 payload → 作品清單；格式不對回 null（當成讀不到） */
+export function worksOfFeed(payload: unknown): PlayWork[] | null {
+  const items = (payload as { works?: unknown } | null)?.works;
+  if (!Array.isArray(items)) return null;
+  const out: PlayWork[] = [];
+  for (const w of items as Array<Record<string, unknown>>) {
+    if (typeof w?.["date"] !== "string" || !DATE.test(w["date"])) continue;
+    if (typeof w["title"] !== "string" || !w["title"].trim()) continue;
+    const kind = (WORK_KINDS as readonly string[]).includes(w["kind"] as string) ? (w["kind"] as WorkKind) : "other";
+    if (typeof w["stars"] !== "number" || !Number.isInteger(w["stars"]) || w["stars"] < 1 || w["stars"] > 5) continue;
+    out.push({ date: w["date"], title: w["title"].trim(), kind, stars: w["stars"], source: "diary" });
+  }
+  return out;
+}

@@ -13,6 +13,11 @@ import {
 // is hand-computed against these exact weights — see happinessIndex.ts's
 // own changelog comment for why they changed from v1's 31/20/17/17/15.
 
+// v4（2026-11-29）權重改了，但下面手算的例子驗的是加權、重新正規化、短板修正的機制，所以固定用 v2 權重跑；
+// v4 的權重本身由檔尾「v4：日分修正退場、權重」驗。
+const V2_WEIGHTS: HappinessConfig = { ...HAPPINESS_CONFIG, lifeFreedomWeight: 0.27, travelWeight: 0.12, socialWeight: 0.13 };
+const computeV2 = (inputs: Parameters<typeof computeHappinessComponents>[0]) => computeHappinessComponents(inputs, V2_WEIGHTS);
+
 describe("computeHappinessComponents", () => {
   it("matches a worked example with all six dimensions present: 79/32/100(calm=0)/90/70/60", () => {
     // calmScore = clamp(100-100,0,100) = 0
@@ -21,7 +26,7 @@ describe("computeHappinessComponents", () => {
     // weakestScore = min(79,32,0,90,70,60) = 0 (calm)
     // finalRaw = 0.85*56.79 + 0.15*0 = 48.2715
     // finalScore = roundHalfUp(48.2715) = 48
-    const result = computeHappinessComponents({
+    const result = computeV2({
       lifeFreedomScore: 79,
       fitnessHabitScore: 32,
       busynessScore: 100,
@@ -50,7 +55,7 @@ describe("computeHappinessComponents", () => {
     // weakestScore = min(79,32,0,60) = 0 (calm)
     // finalRaw = 0.85*47.79452054794521 = 40.62534246575343
     // finalScore = roundHalfUp(40.62534246575343) = 41
-    const result = computeHappinessComponents({
+    const result = computeV2({
       lifeFreedomScore: 79,
       fitnessHabitScore: 32,
       busynessScore: 100,
@@ -72,7 +77,7 @@ describe("computeHappinessComponents", () => {
     // weakestScore = min(79,32,0,90,70) = 0 (calm)
     // finalRaw = 0.85*56.31034482758621 = 47.863793103448276
     // finalScore = roundHalfUp(47.863793103448276) = 48
-    const result = computeHappinessComponents({
+    const result = computeV2({
       lifeFreedomScore: 79,
       fitnessHabitScore: 32,
       busynessScore: 100,
@@ -92,7 +97,7 @@ describe("computeHappinessComponents", () => {
     // baseScore = 80*(.27+.18+.15+.15+.12) + 10*.13 = 80*0.87 + 1.3 = 69.6+1.3 = 70.9
     // finalRaw = 0.85*70.9 + 0.15*10 = 60.265 + 1.5 = 61.765
     // finalScore = roundHalfUp(61.765) = 62
-    const result = computeHappinessComponents({
+    const result = computeV2({
       lifeFreedomScore: 80,
       fitnessHabitScore: 80,
       busynessScore: 20, // calmScore = 80
@@ -100,7 +105,7 @@ describe("computeHappinessComponents", () => {
       travelScore: 80,
       socialScore: 10,
     });
-    expect(result.weakestComponent).toBe("社交指標");
+    expect(result.weakestComponent).toBe("關係");
     expect(result.weakestScore).toBe(10);
     expect(result.baseScore).toBeCloseTo(70.9, 10);
     expect(result.finalRaw).toBeCloseTo(61.765, 10);
@@ -110,7 +115,7 @@ describe("computeHappinessComponents", () => {
   it("mind can itself be the weakest link", () => {
     // baseScore = 80*(.27+.18+.15+.12+.13) + 10*.15 = 80*0.85 + 1.5 = 68+1.5 = 69.5
     // finalRaw = 0.85*69.5 + 0.15*10 = 59.075+1.5 = 60.575 -> roundHalfUp = 61
-    const result = computeHappinessComponents({
+    const result = computeV2({
       lifeFreedomScore: 80,
       fitnessHabitScore: 80,
       busynessScore: 20, // calmScore = 80
@@ -126,7 +131,7 @@ describe("computeHappinessComponents", () => {
   it("travel can itself be the weakest link", () => {
     // baseScore = 80*(.27+.18+.15+.15+.13) + 5*.12 = 80*0.88 + 0.6 = 70.4+0.6 = 71.0
     // finalRaw = 0.85*71.0 + 0.15*5 = 60.35+0.75 = 61.10 -> roundHalfUp = 61
-    const result = computeHappinessComponents({
+    const result = computeV2({
       lifeFreedomScore: 80,
       fitnessHabitScore: 80,
       busynessScore: 20, // calmScore = 80
@@ -134,13 +139,13 @@ describe("computeHappinessComponents", () => {
       travelScore: 5,
       socialScore: 80,
     });
-    expect(result.weakestComponent).toBe("旅遊生活");
+    expect(result.weakestComponent).toBe("玩樂");
     expect(result.weakestScore).toBe(5);
     expect(result.finalScore).toBe(61);
   });
 
   it("busyness of 0 inverts to calmScore of exactly 100", () => {
-    const result = computeHappinessComponents({
+    const result = computeV2({
       lifeFreedomScore: 50,
       fitnessHabitScore: 50,
       busynessScore: 0,
@@ -160,7 +165,7 @@ describe("computeHappinessComponents", () => {
     // baseScore = (0.27*90 + 0.15*60) / 0.42 = (24.3+9) / 0.42 = 33.3/0.42 = 79.28571428571429
     // (an equal-weight average of the two would wrongly give (90+60)/2=75;
     // keeping the un-renormalized weights would wrongly give 24.3+9=33.3)
-    const result = computeHappinessComponents({
+    const result = computeV2({
       lifeFreedomScore: 90,
       fitnessHabitScore: null,
       busynessScore: 40,
@@ -173,7 +178,7 @@ describe("computeHappinessComponents", () => {
   });
 
   it("returns null (not a fake 0) when all six dimensions are missing", () => {
-    const result = computeHappinessComponents({
+    const result = computeV2({
       lifeFreedomScore: null,
       fitnessHabitScore: null,
       busynessScore: null,
@@ -189,7 +194,7 @@ describe("computeHappinessComponents", () => {
   });
 
   it("single available dimension: weakest-link correction is a no-op", () => {
-    const result = computeHappinessComponents({
+    const result = computeV2({
       lifeFreedomScore: 72,
       fitnessHabitScore: null,
       busynessScore: null,
@@ -270,17 +275,17 @@ describe("getHappinessConfigVersion", () => {
   });
 });
 
-describe("日分修正", () => {
+describe("v4：日分修正退場、權重", () => {
   const inputs = { lifeFreedomScore: 60, fitnessHabitScore: 60, busynessScore: 40, mindScore: 60, travelScore: 60, socialScore: 60 };
-  it("加在短板修正之後、平滑之前", () => {
-    const r = computeHappinessComponents(inputs, HAPPINESS_CONFIG, 3);
-    expect(r.finalRaw).toBeCloseTo(63, 10);
-    expect(r.finalScore).toBe(63);
-    expect(r.dayAdjust).toBe(3);
-    expect(r.baseScore).toBeCloseTo(60, 10);
-  });
-  it("預設 0，不影響舊算法；超出範圍照 clamp", () => {
+  it("沒有日分修正：全部 60 → 60", () => {
     expect(computeHappinessComponents(inputs).finalScore).toBe(60);
-    expect(computeHappinessComponents({ ...inputs, lifeFreedomScore: 100, fitnessHabitScore: 100, busynessScore: 0, mindScore: 100, travelScore: 100, socialScore: 100 }, HAPPINESS_CONFIG, 6).finalScore).toBe(100);
+    expect(Object.keys(HAPPINESS_CONFIG).some((k) => k.startsWith("dayAdjust") || k === "dayBaselineDays")).toBe(false);
+  });
+  it("權重 25/18/15/15/15/12，標籤玩樂、關係", () => {
+    const c = HAPPINESS_CONFIG;
+    expect([c.lifeFreedomWeight, c.fitnessWeight, c.calmWeight, c.mindWeight, c.travelWeight, c.socialWeight]).toEqual([0.25, 0.18, 0.15, 0.15, 0.15, 0.12]);
+    const r = computeHappinessComponents({ ...inputs, travelScore: 10 });
+    expect(r.weakestComponent).toBe("玩樂");
+    expect(computeHappinessComponents({ ...inputs, socialScore: 5 }).weakestComponent).toBe("關係");
   });
 });
