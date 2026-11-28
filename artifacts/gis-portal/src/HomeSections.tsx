@@ -73,7 +73,7 @@ export function TodaySection({ greetingText, part, dateLabel, st, breakdown, tre
               <div className="hm-today-text">
                 <div className="hm-score-meta">
                   <span className="hm-tone" style={{ color: themedColor(tone.color) }}>{tone.label}</span>
-                  {trendNote === null && d !== null && (
+                  {trendNote === null && d !== null && !breakdown.today && (
                     <span className="hm-delta" style={{ color: d > 0 ? CV.ok : d < 0 ? CV.concern : CV.steelDim }} title="與昨天的差">
                       {d > 0 ? `▲ ${d}` : d < 0 ? `▼ ${-d}` : '— 持平'}
                     </span>

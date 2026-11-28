@@ -886,7 +886,7 @@ function DiskBlock({ pw, status }: { pw: string; status: BoardStatus }) {
 // 入口網推送健康：每種資料最後一次推送成功的時間、間隔與錯誤（kb-pipeline 的 kbcore/portal_push）
 export const FEED_LABEL: Record<string, string> = {
   'hermes-graph': '關係圖', 'hermes-doc': '事件內文', 'hermes-status': '主機狀態', 'hermes-activity': '近期活動',
-  'hermes-pipeline': '管線狀態', 'social-index': '社交指標', 'mind-engagement': '心智（日記篇數）',
+  'hermes-pipeline': '管線狀態', 'social-index': '關係', 'mind-engagement': '心智（日記篇數）',
   'hermes-timeline': '時間軸', 'hermes-usage': 'Ollama 用量', 'hermes-ideas': '想法庫', 'life-score': '知識庫健康',
 }
 const fmtEvery = (m: number | null) => (m === null ? '有變動才送' : m < 60 ? `每 ${m} 分` : m < 1440 ? `約每 ${Math.round(m / 60)} 小時` : '每天')
