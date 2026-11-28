@@ -496,7 +496,7 @@ export function SocialDetailBody({ summary, hhiSummary, pw = null }: { summary: 
         <div style={{ fontFamily: FONT.mono, fontSize: '0.6rem', color: CV.steelDim, marginBottom: '0.5rem', lineHeight: 1.5 }}>
           {rawToScoreText(relation.score ?? socialScore, normalizedScore)}
         </div>
-        <RelationBody relation={relation} />
+        <RelationBody relation={relation} pw={pw} />
       </>
     )
   }

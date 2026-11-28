@@ -46,7 +46,7 @@ export function QuickLog({ pw, names = [], others = [], defaultTab = 'work', onL
     )
   }
 
-  const run = async (job: () => Promise<void>, doneText: string, reset: () => void) => {
+  const run = async (job: () => Promise<unknown>, doneText: string, reset: () => void) => {
     if (busyRef.current) return // 重複送出擋掉（連點、Enter 連按）
     busyRef.current = true
     setBusy(true); setErr(null); setOk(null)

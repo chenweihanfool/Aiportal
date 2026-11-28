@@ -8,7 +8,10 @@ import {
   WORK_KINDS, apiDeletePlayWork, apiFetchPlayWorks, apiPostPlayWork, playEventIcon, remainText, starsText, validateWorkForm,
   type PlayData, type WorkKind,
 } from './playView'
-import { coreChangeLines, coreStateIcon, coreStateLabel, daysAgoText, gapText, type RelationData } from './relationView'
+import { coreChangeLines, type RelationData } from './relationView'
+import { QuickLog } from './QuickLog'
+import { CoreCircle, RetiredSwitch, WishList } from './HhiV4Panels'
+import { relationFormulaText } from './hhiV4Api'
 
 const muted = { fontFamily: FONT.mono, fontSize: '0.64rem', color: CV.steelDim } as const
 const field = { background: CV.panelDeep, color: CV.ink, border: `1px solid ${CV.line}`, borderRadius: '4px', padding: '4px 6px', fontSize: '0.74rem' } as const
@@ -91,7 +94,7 @@ export function PlayBody({ play, pw }: { play: PlayData; pw: string | null }) {
   const items = [
     { label: '玩樂分', value: play.score !== null ? String(play.score) : '—', formula: '體驗池換算成 0–100 的分數，再加期待加分' },
     { label: '體驗池', value: String(Math.round(play.pool * 10) / 10), formula: '近期體驗（旅行、新店、作品）剩餘點數的總和；每筆給點數後依半衰期慢慢退（餘韻）' },
-    { label: '期待加分', value: play.hasUpcomingTrip ? `+${play.anticipation}` : '無', formula: '有已排定但還沒發生的旅行再加分' },
+    { label: '期待加分', value: play.anticipation > 0 ? `+${play.anticipation}` : '無', formula: `有已排定但還沒發生的旅行、或 30 天內上市的想玩作品給期待加分，兩者合計最多 +5${play.upcomingWishes.length > 0 ? `（目前期待：${play.upcomingWishes.join('、')}）` : ''}` },
   ]
   return (
     <>
@@ -114,19 +117,21 @@ export function PlayBody({ play, pw }: { play: PlayData; pw: string | null }) {
           </ul>
         )}
       </div>
+      <div style={{ marginTop: '0.8rem' }}><QuickLog pw={pw} defaultTab="work" /></div>
+      <WishList pw={pw} />
       <PlayWorksSection pw={pw} />
       <FormulaPanel rows={[
-        { label: '玩樂（來源：遊記＋美食地圖＋作品紀錄）', formula: '玩樂分 ＝ 體驗池換算分 ＋ 期待加分（有排定的旅行）。每個體驗（旅行、新店、作品）給點數，作品依星數給點；點數隨半衰期慢慢退，剩餘點數加總就是體驗池' },
+        { label: '玩樂（來源：遊記＋美食地圖＋作品紀錄）', formula: '玩樂分 ＝ 體驗池換算分 ＋ 期待加分（排定的旅行、30 天內上市的想玩作品，合計最多 +5）。旅行日 4 點（半衰期 10 天）、新店 1／收藏 2（5 天）、作品 3★ 0.5／4★ 2／5★ 4（5 天，5★ 10 天）；點數隨半衰期慢慢退，剩餘點數加總就是體驗池' },
         ...items,
       ]} />
     </>
   )
 }
 
-export function RelationBody({ relation }: { relation: RelationData }) {
+export function RelationBody({ relation, pw = null }: { relation: RelationData; pw?: string | null }) {
   const items = [
     { label: '照顧率', value: relation.careScore !== null ? String(relation.careScore) : '—', formula: '核心圈裡有多少人在他們各自的節奏內被聯絡到（超過節奏就扣）' },
-    { label: '好時光', value: relation.goodTimeScore !== null ? String(relation.goodTimeScore) : '—', formula: '最近有沒有好好相處：見面、通話等高品質互動的累積（工作接觸不算）' },
+    { label: '好時光', value: relation.goodTimeScore !== null ? String(relation.goodTimeScore) : '—', formula: '最近有沒有好好相處：見面、通話等互動的累積，深聊、吃飯出遊、互相幫忙的點數加倍；同事看互動性質（社交算、公事不算）' },
   ]
   const changes = coreChangeLines(relation)
   return (
@@ -137,27 +142,13 @@ export function RelationBody({ relation }: { relation: RelationData }) {
           {changes.map((l) => <div key={l}>{l}</div>)}
         </div>
       )}
-      <div data-testid="core-circle" style={{ marginTop: '0.7rem' }}>
-        <div style={{ fontSize: '0.78rem', fontWeight: 600, color: CV.ink, marginBottom: '0.3rem' }}>核心圈</div>
-        {relation.core.length === 0 ? (
-          <p style={muted}>核心圈還沒長出來：互動累積夠了系統會自動加入。</p>
-        ) : (
-          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            {relation.core.map((p) => (
-              <li key={p.name} style={{ display: 'flex', gap: '8px', alignItems: 'center', fontSize: '0.74rem', color: CV.steel }}>
-                <span aria-label={coreStateLabel(p.state)} title={coreStateLabel(p.state)}>{coreStateIcon(p.state)}</span>
-                <span style={{ flex: 1 }}>{p.name}</span>
-                <span style={muted}>{daysAgoText(p.daysSince)}</span>
-                <span style={muted}>{gapText(p.gapDays)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      <CoreCircle core={relation.core} pw={pw} />
+      <div style={{ marginTop: '0.8rem' }}><QuickLog pw={pw} names={relation.core.map((p) => p.name)} others={relation.others} defaultTab="contact" /></div>
       <FormulaPanel rows={[
-        { label: '關係（計入幸福指數）', formula: 'socialScore ＝ 0.6 × 照顧率 ＋ 0.4 × 好時光。核心圈由系統依互動自動長出來（不用手動維護）；工作接觸不算' },
+        { label: relation.retired ? '關係（退休模式，計入幸福指數）' : '關係（計入幸福指數）', formula: relationFormulaText(relation.retired) },
         ...items,
       ]} />
+      <RetiredSwitch pw={pw} />
     </>
   )
 }

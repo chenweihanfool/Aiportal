@@ -20,6 +20,8 @@ export interface PlayData {
   pool: number
   anticipation: number
   hasUpcomingTrip: boolean
+  /** 30 天內上市、算期待加分的想玩作品名稱（舊後端沒有＝空） */
+  upcomingWishes: string[]
   events: PlayEvent[]
 }
 
@@ -69,7 +71,7 @@ export function parsePlay(data: Record<string, unknown> | null | undefined): Pla
       })
     }
   }
-  return { score: num(p['score']), pool: num(p['pool']) ?? 0, anticipation: num(p['anticipation']) ?? 0, hasUpcomingTrip: p['hasUpcomingTrip'] === true, events }
+  return { score: num(p['score']), pool: num(p['pool']) ?? 0, anticipation: num(p['anticipation']) ?? 0, hasUpcomingTrip: p['hasUpcomingTrip'] === true, upcomingWishes: Array.isArray(p['upcomingWishes']) ? (p['upcomingWishes'] as unknown[]).filter((x): x is string => typeof x === 'string') : [], events }
 }
 
 /** 事件圖示：旅行🧳／美食🍜／作品依 workKind（🎮🎬📺📖🎭✨，沒有類型當其他） */
