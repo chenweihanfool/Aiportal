@@ -123,7 +123,7 @@ export function CoreCircle({ core, pw }: { core: readonly CorePerson[]; pw: stri
                 {pw && (
                   <>
                     <button type="button" className="cc-btn" aria-pressed={p.pinned} disabled={busy} title="釘選：不會被移出" aria-label={`${p.pinned ? '取消釘選' : '釘選'} ${p.name}`} onClick={() => void apply(p.name, p.pinned ? 'unpin' : 'pin', m)}>📌</button>
-                    <button type="button" className="cc-btn" aria-pressed={p.daily} disabled={busy} title="日常：同住家人，算好時光但不算照顧率" aria-label={`${p.daily ? '取消日常' : '標為日常'} ${p.name}`} onClick={() => void apply(p.name, p.daily ? 'undaily' : 'daily', m)}>🏠</button>
+                    <button type="button" className="cc-btn" aria-pressed={p.daily} disabled={busy} title="日常：同住家人，不算照顧率；好時光只算有品質的互動" aria-label={`${p.daily ? '取消日常' : '標為日常'} ${p.name}`} onClick={() => void apply(p.name, p.daily ? 'undaily' : 'daily', m)}>🏠</button>
                     <button type="button" className="cc-btn" disabled={busy} title="移出核心圈" aria-label={`移出 ${p.name}`} onClick={() => { if (window.confirm(`把「${p.name}」移出核心圈？之後可以在下方復原。`)) void apply(p.name, 'remove', m) }}>移出</button>
                   </>
                 )}

@@ -22,6 +22,8 @@ const round1 = (n: number) => Math.round(n * 10) / 10
 
 export interface YearHhi {
   count: number
+  /** 因為是舊公式、和同一年的新公式不同一把尺而沒算進來的天數 */
+  excluded: number
   avg: number | null
   best: { date: string; value: number } | null
   worst: { date: string; value: number } | null
@@ -30,8 +32,10 @@ export interface YearHhi {
 }
 
 export function hhiYear(history: ReadonlyArray<HistoryDay> | null | undefined, year: number): YearHhi {
-  // legacy（舊公式）的日子不和 v4 系列混算：年平均、最高最低、各月平均都只用同一把尺的點
-  const days = (Array.isArray(history) ? history : []).filter((h) => h && h.formula !== 'legacy' && inYear(h.date, year) && Number.isFinite(h.displayedScore))
+  // legacy（舊公式）的日子不和 v4 系列混算：同一年有 v4 就只算 v4；整年都是舊公式就照舊算（同一把尺）
+  const all = (Array.isArray(history) ? history : []).filter((h) => h && inYear(h.date, year) && Number.isFinite(h.displayedScore))
+  const v4 = all.filter((h) => h.formula !== 'legacy')
+  const days = v4.length > 0 ? v4 : all
   const sums = Array.from({ length: 12 }, () => ({ sum: 0, n: 0 }))
   let best: YearHhi['best'] = null
   let worst: YearHhi['worst'] = null
@@ -45,6 +49,7 @@ export function hhiYear(history: ReadonlyArray<HistoryDay> | null | undefined, y
   }
   return {
     count: days.length,
+    excluded: all.length - days.length,
     avg: days.length ? round1(total / days.length) : null,
     best, worst,
     months: sums.map((s, i) => ({ month: i + 1, avg: s.n ? round1(s.sum / s.n) : null, days: s.n })),
