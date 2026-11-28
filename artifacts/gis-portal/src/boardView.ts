@@ -1,6 +1,6 @@
 // 桌面首頁儀表板用的純函式（無 React、可單元測試）。
 // 幸福指數「分數怎麼來」：把原本寫死的公式說明換成當下實際數值，欄位與權重預設值跟
-// HappinessHeroCard 完全相同（權重預設 27/18/15/15/13/12），算法就是後端 happinessIndex.ts 已經算好的欄位，
+// HappinessHeroCard 完全相同（權重預設 25/18/15/15/15/12），算法就是後端 happinessIndex.ts 已經算好的欄位，
 // 這裡只是把它們攤開：各維度「分數 × 權重 ＝ 貢獻分」，加起來是基礎分，再經短板修正與平滑得到顯示值。
 
 import { DIMENSIONS } from './dimensions'
@@ -27,15 +27,25 @@ export interface HhiBreakdown {
   hasMissing: boolean
   isFinal: boolean
   stale: boolean
-  /** 今天的每日評分與它對幸福指數的修正；讀不到＝null */
+  /** 今天的每日評分（只是當天活動紀錄，不再修正幸福指數）；讀不到＝null */
   day: HhiDay | null
+  /** 幸福值今天相對最近一筆快照的變化（v4）；讀不到＝null */
+  today: HhiToday | null
+}
+
+/** v4：今天 vs 最近一筆快照的幸福值變化；components 是各面向的變化（key＝面向 key） */
+export interface HhiToday {
+  since: string
+  previous: number
+  delta: number
+  components: Record<string, number>
 }
 
 export interface HhiDay {
   total: number
   /** 自己近 28 天平均；基準不足＝null */
   baseline: number | null
-  /** 幸福指數修正（分） */
+  /** 舊欄位（v4 起後端一律 0），保留只為相容 */
   adjust: number
 }
 
@@ -47,12 +57,53 @@ function hhiDayOf(raw: unknown): HhiDay | null {
   return d && total !== null ? { total, baseline: num(d['baseline']), adjust: num(d['adjust']) ?? 0 } : null
 }
 
-/** 「今日 72・比平常高 20・幸福指數 +3」；基準不足時只講今日分 */
+/** 「今日 72・比平常高 20」；基準不足時只講今日分（v4 起不再有幸福指數修正） */
 export function dayLinkText(d: HhiDay): string {
   if (d.baseline === null) return `今日 ${d.total}`
   const diff = Math.round(d.total - d.baseline)
   const vs = diff === 0 ? '和平常差不多' : `比平常${diff > 0 ? '高' : '低'} ${Math.abs(diff)}`
-  return d.adjust === 0 ? `今日 ${d.total}・${vs}` : `今日 ${d.total}・${vs}・幸福指數 ${d.adjust > 0 ? '+' : ''}${d.adjust}`
+  return `今日 ${d.total}・${vs}`
+}
+
+/** 讀 hhi 摘要 data.today；缺欄位或型別不對＝null（舊後端也安全） */
+export function hhiTodayOf(raw: unknown): HhiToday | null {
+  const t = raw as Record<string, unknown> | null | undefined
+  if (!t || typeof t !== 'object') return null
+  const previous = num(t['previous'])
+  const delta = num(t['delta'])
+  if (previous === null || delta === null) return null
+  const components: Record<string, number> = {}
+  const c = t['components']
+  if (c && typeof c === 'object') {
+    for (const [k, v] of Object.entries(c as Record<string, unknown>)) {
+      const n = num(v)
+      if (n !== null) components[k] = n
+    }
+  }
+  return { since: typeof t['since'] === 'string' ? (t['since'] as string) : '', previous, delta, components }
+}
+
+const rounded = (n: number): number => Math.round(n * 10) / 10
+
+/** 幸福值旁的今天變化：「▲ 3 今天」「▼ 2 今天」「今天持平」；變化以一位小數四捨五入後判斷 */
+export function todayDeltaText(t: HhiToday): { text: string; tone: 'up' | 'down' | 'flat' } {
+  const d = rounded(t.delta)
+  if (d > 0) return { text: `▲ ${d} 今天`, tone: 'up' }
+  if (d < 0) return { text: `▼ ${-d} 今天`, tone: 'down' }
+  return { text: '今天持平', tone: 'flat' }
+}
+
+/** 各面向變化（只列非 0）：「玩樂 +8・關係 −2」；用面向註冊表的名稱與順序，全 0 回空字串 */
+export function todayComponentsText(t: HhiToday): string {
+  const parts: string[] = []
+  for (const { key, label } of DIMENSIONS) {
+    const v = t.components[key]
+    if (v === undefined) continue
+    const r = rounded(v)
+    if (r === 0) continue
+    parts.push(`${label} ${r > 0 ? '+' : '−'}${Math.abs(r)}`)
+  }
+  return parts.join('・')
 }
 
 export function buildHhiBreakdown(data: Record<string, unknown> | undefined): HhiBreakdown | null {
@@ -78,6 +129,7 @@ export function buildHhiBreakdown(data: Record<string, unknown> | undefined): Hh
     isFinal: data['isSnapshotFinal'] === true,
     stale: data['usingStaleData'] === true,
     day: hhiDayOf(data['day']),
+    today: hhiTodayOf(data['today']),
   }
 }
 

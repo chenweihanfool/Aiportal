@@ -15,7 +15,7 @@ import { insightsForIdea } from './insightLinks'
 import { taipeiDateOf } from './companion'
 import { RELATION_LABEL, type Insight, type InsightData } from './insightModel'
 import { describeForecast, formatBytes, storageShares } from './diskView'
-import { balanceChartGeometry, biggestDrag, buildHhiBreakdown, dailyBars, formatCalls, formatEmptyDay, formatUsd } from './boardView'
+import { balanceChartGeometry, biggestDrag, buildHhiBreakdown, dailyBars, formatCalls, formatEmptyDay, formatUsd, todayComponentsText, todayDeltaText } from './boardView'
 import { goto } from './navBack'
 
 // 桌面首頁（≥1100px 寬、≥640px 高）的「一個畫面放得下」儀表板，首頁電腦版就只有這一塊，不必捲動。
@@ -734,10 +734,15 @@ function HhiCard({ pw, data, toneOf }: { pw: string; data: Record<string, unknow
         <div className="bd-hhi-left">
           <Ring value={b.displayed} color={themedColor(tone.color)} />
           <div style={{ fontSize: '0.92rem', fontWeight: 700, color: themedColor(tone.color), letterSpacing: '0.04em' }}>{tone.label}</div>
+          {b.today && (() => {
+            const td = todayDeltaText(b.today)
+            const comps = todayComponentsText(b.today)
+            return <div data-testid="hhi-today" title={comps ? `各面向變化：${comps}` : '各面向都沒變'} style={{ fontSize: '0.74rem', color: td.tone === 'up' ? CV.ok : td.tone === 'down' ? CV.concern : CV.steelDim }}>{td.text}{comps ? `　${comps}` : ''}</div>
+          })()}
           <div className="bd-chain">
             <span title="六個維度 今日值×權重 的加總">加權平均 <b>{b.base !== null ? b.base.toFixed(1) : '—'}</b></span>
             <i>→</i>
-            <span title={`最弱項${b.weakestLabel ? `（${b.weakestLabel}）` : ''} ${b.weakestScore ?? '—'} 分拉低後`}>短板修正{b.day && b.day.adjust !== 0 ? `＋日分 ${b.day.adjust}` : ''} <b>{b.afterPenalty ?? '—'}</b></span>
+            <span title={`最弱項${b.weakestLabel ? `（${b.weakestLabel}）` : ''} ${b.weakestScore ?? '—'} 分拉低後`}>短板修正 <b>{b.afterPenalty ?? '—'}</b></span>
             <i>→</i>
             <span title="與前幾天平滑後的顯示值">顯示 <b style={{ color: themedColor(tone.color) }}>{b.displayed}</b></span>
           </div>

@@ -5,6 +5,7 @@ import { DIMENSIONS } from './dimensions'
 import { Gauge } from './Gauge'
 import { formatMinutesAgo, hhiTone } from './format'
 import { computeHappinessInsights } from './happinessInsights'
+import { hhiTodayOf, todayComponentsText, todayDeltaText } from './boardView'
 import { LabeledRadarChart, LockedGaugeCard, SubLabel, TrendLineChart } from './panelUi'
 import { apiFetchHappinessHistory, type DashboardSummary, type HappinessHistoryPoint } from './portalApi'
 
@@ -60,6 +61,9 @@ export function HappinessHeroCard({
   }
 
   const tone = hhiTone(displayedScore)
+  const today = hhiTodayOf(data['today'])
+  const todayInfo = today ? todayDeltaText(today) : null
+  const todayComps = today ? todayComponentsText(today) : ''
   // 六列由面向註冊表（dimensions.ts）推導：名稱、分數欄位、權重欄位與預設值只寫在那一處
   const contributions: Array<{ label: string; value: number | null; weightPct: number }> = DIMENSIONS.map(d => {
     const v = data[d.scoreKey]
@@ -73,6 +77,12 @@ export function HappinessHeroCard({
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.3rem' }}>
           <Gauge value={displayedScore} size="primary" color={themedColor(tone.color)} />
           <div style={{ fontSize: '0.95rem', fontWeight: 600, color: themedColor(tone.color) }}>{tone.label}</div>
+          {todayInfo && (
+            <div data-testid="hhi-today" title={todayComps ? `各面向變化：${todayComps}` : '各面向都沒變'}
+              style={{ fontFamily: FONT.mono, fontSize: '0.72rem', color: todayInfo.tone === 'up' ? CV.ok : todayInfo.tone === 'down' ? CV.concern : CV.steelDim }}>
+              {todayInfo.text}{todayComps ? <span style={{ color: CV.steelDim }}>　{todayComps}</span> : null}
+            </div>
+          )}
           {!isSnapshotFinal && (
             <span style={{ fontFamily: FONT.mono, fontSize: '0.62rem', color: CV.warn, border: `1px solid ${CV.warn}`, borderRadius: '999px', padding: '1px 8px' }}>今日暫定</span>
           )}
