@@ -1,6 +1,7 @@
 // 首頁「現在用得上」（3.23.0）：兩種新推播卡——想法快過期（ideaAge）、旅遊新鮮度倒數（travelFresh）。
 // 純函式，不碰 DOM、不發網路；資料沒到或讀失敗時回 null，卡片就不出現。
 import { RANK, cardKeyOf, type NowCard } from './nowCards'
+import { circleChangeCard, type RelationData } from './relationView'
 
 /** 想法年齡的候選狀態：還沒實行、也還沒結束的 */
 const IDEA_STATUSES = ['new', 'evaluating'] as const
@@ -137,5 +138,22 @@ export function travelFreshCard({ travel, places, today }: {
     point: '',
     rank: RANK.travelFresh,
     href: '#food',
+  }
+}
+
+/** 進出核心圈卡（D8）：新進、離開、久違重聯有任何一項才出現；連到關係面向頁。關掉後同一組名單當天不再出現（key 含日期與名單） */
+export function circleChangeNowCard({ relation, today }: { relation: Pick<RelationData, 'joined' | 'left' | 'reconnected'> | null; today: string }): NowCard | null {
+  if (!relation) return null
+  const c = circleChangeCard(relation)
+  if (!c) return null
+  return {
+    key: cardKeyOf({ kind: 'circleChange', date: today.slice(0, 10), names: c.key }),
+    kind: 'circleChange', forDate: today, at: null,
+    why: '核心圈有變動',
+    title: '核心圈有人進出或久違重聯',
+    lines: c.lines,
+    point: '',
+    rank: RANK.circleChange,
+    href: '#dim/social',
   }
 }

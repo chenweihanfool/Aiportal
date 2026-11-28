@@ -3198,3 +3198,25 @@ a.it-chip:hover, button.it-chip:hover { border-color: var(--c-accent); backgroun
 .td-val[data-dir='down'] { color: var(--c-concern); }
 .td-total { display: flex; justify-content: space-between; margin-top: 0.7rem; padding-top: 0.5rem; border-top: 1px dashed var(--c-line-strong); font-size: 0.85rem; }
 .td-empty { font-size: 0.8rem; color: var(--c-ink-2); }
+
+/* ── 快速登記、想玩清單、核心圈動作（幸福指數 v4） ── */
+.ql-card { background: var(--c-surface); border: 1px solid var(--c-line-strong); border-radius: 10px; padding: 0.7rem 0.8rem; box-sizing: border-box; max-width: 100%; }
+.ql-tabs { display: flex; gap: 6px; margin-bottom: 0.5rem; flex-wrap: wrap; }
+.ql-tab { background: none; border: 1px solid var(--c-line-strong); color: var(--c-ink-2); border-radius: 999px; padding: 0.35rem 0.8rem; min-height: 36px; font-size: 0.8rem; cursor: pointer; }
+.ql-tab[aria-selected='true'] { color: var(--c-ink); border-color: var(--c-accent); }
+.ql-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ql-in { background: var(--c-bg, var(--c-surface)); color: var(--c-ink); border: 1px solid var(--c-line-strong); border-radius: 6px; padding: 0 0.5rem; min-height: 36px; font-size: 0.8rem; max-width: 100%; box-sizing: border-box; }
+.ql-grow { flex: 1 1 8rem; min-width: 0; }
+.ql-btn { background: var(--c-accent-dim, transparent); color: var(--c-ink); border: 1px solid var(--c-accent); border-radius: 6px; min-height: 36px; padding: 0 0.9rem; cursor: pointer; font-size: 0.8rem; }
+.ql-btn:disabled { opacity: 0.6; cursor: default; }
+.ql-msg { font-size: 0.75rem; margin-top: 0.4rem; }
+.ql-err { color: var(--c-crit); }
+.ql-ok { color: var(--c-ok); }
+.ql-muted { font-size: 0.78rem; color: var(--c-ink-2); margin: 0 0 0.4rem; }
+.wl-list, .cc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.wl-item, .cc-item { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 0.76rem; }
+.wl-name, .cc-name { flex: 1 1 6rem; min-width: 0; overflow-wrap: anywhere; }
+.wl-btn, .cc-btn { background: none; border: 1px solid var(--c-line-strong); color: var(--c-ink); border-radius: 6px; min-height: 32px; min-width: 32px; padding: 0 0.5rem; cursor: pointer; font-size: 0.72rem; }
+.wl-btn:hover, .cc-btn:hover { border-color: var(--c-accent); }
+.cc-btn[aria-pressed='true'] { border-color: var(--c-accent); color: var(--c-accent-ink, var(--c-ink)); }
+.cc-warn { color: var(--c-warn); font-size: 0.7rem; }

@@ -35,7 +35,8 @@ import { apiFetchTopicNudges } from './topicNudges'
 import { apiFetchInsights } from './insightApi'
 import { boostCard } from './hhiBoost'
 import { recipeCard } from './hhiRecipe'
-import { ideaAgeCard, travelFreshCard } from './nowPushesC'
+import { circleChangeNowCard, ideaAgeCard, travelFreshCard } from './nowPushesC'
+import { parseRelation } from './relationView'
 import { scoreByDate } from './hhiBorn'
 import { NowSection } from './NowSection'
 import { InsightIslands } from './InsightIslands'
@@ -163,6 +164,17 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
     () => travelFreshCard({ travel: travelSummary, places: food.data?.places ?? null, today: todayIso }),
     [travelSummary, food.data, todayIso],
   )
+  // D8：核心圈進出與久違重聯推播卡（social-index 的 relation）
+  const circleChange = useMemo(() => {
+    const d = dashboard.data?.summaries.find((s) => s.subsystemId === 'social-index')?.data
+    return circleChangeNowCard({ relation: parseRelation(d ?? null), today: todayIso })
+  }, [dashboard.data, todayIso])
+  // 快速登記、核心圈動作成功後 App 層會重抓 dashboard 並發這個事件；這裡自己的 dashboard 副本也要跟著更新
+  useEffect(() => {
+    const h = () => dashboard.reload()
+    window.addEventListener('hhi-changed', h)
+    return () => window.removeEventListener('hhi-changed', h)
+  }, [dashboard.reload])
   const recipeMonth = useMemo(
     () => monthlyRecipe(histData, dailyLife.data, prevMonth(todayIso)),
     [histData, dailyLife.data, todayIso],
@@ -374,7 +386,7 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
             <IdeaBoard st={ideaBoardSt} data={ideasList} top={ideaTop} nowMs={nowMs} hhi={breakdown?.displayed ?? null} onOpenIdeas={openIdeas} onOpenIdea={(id) => { if (on) openIdeaFromInsight(id); else onRequestUnlock() }} onRequestUnlock={onRequestUnlock} onRetry={ideas.reload} />
             <NowSection corner pw={pw} nowMs={nowMs} todayIso={todayIso} nudges={nudges.data} companion={companion.data} personActions={personActions.data} sourcesSettled={nowReady([nudges, companion, personActions])}
               briefInfo={brief ? { date: brief.date, summary: briefParsed?.tip ?? (briefParsed && briefParsed.tasks.length > 0 ? `${briefParsed.tasks.length} 件要注意的事` : brief.label) } : null}
-              boost={boost} recipe={recipe} ideaAge={ideaAge} travelFresh={travelFresh} onActionsChange={personActions.reload}
+              boost={boost} recipe={recipe} ideaAge={ideaAge} travelFresh={travelFresh} circleChange={circleChange} onActionsChange={personActions.reload}
               todayLine={on && breakdown ? todayLine(sentence, move) : null} onOpenBrief={() => setDrawer('brief')} />
           </div>
           <div className="st-col st-col--r">
@@ -420,7 +432,7 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
       onRequestUnlock={onRequestUnlock} />
     <NowSection pw={pw} nowMs={nowMs} todayIso={todayIso} nudges={nudges.data} companion={companion.data} personActions={personActions.data} sourcesSettled={nowReady([nudges, companion, personActions])}
       briefInfo={brief ? { date: brief.date, summary: briefParsed?.tip ?? (briefParsed && briefParsed.tasks.length > 0 ? `${briefParsed.tasks.length} 件要注意的事` : brief.label) } : null}
-      boost={boost} recipe={recipe} ideaAge={ideaAge} travelFresh={travelFresh} onActionsChange={personActions.reload} />
+      boost={boost} recipe={recipe} ideaAge={ideaAge} travelFresh={travelFresh} circleChange={circleChange} onActionsChange={personActions.reload} />
     <div className="hm-layout">
     <HomeNav onOpenIdeas={() => { if (on) setDrawer('ideas'); else onRequestUnlock() }} />
     <div className="hm-root" data-sys={alert ? 'alert' : 'ok'}>
