@@ -1,0 +1,139 @@
+// 可能的想法（4.2.0）真實瀏覽器驗證（手動執行；不在 CI 內）。假 API、虛構資料。執行方式同 ideas.e2e.mjs。
+import http from 'node:http'
+import fs from 'node:fs'
+import path from 'node:path'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+const { chromium } = createRequire((process.env.PLAYWRIGHT_MODULE_DIR || '/opt/node22/lib/node_modules') + '/')('playwright')
+const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist/public')
+const SHOTS = process.env.E2E_SHOTS_DIR || '/tmp/collide-e2e-shots'
+fs.mkdirSync(SHOTS, { recursive: true })
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
+const server = http.createServer((req, res) => {
+  let p = path.join(DIST, new URL(req.url, 'http://x').pathname)
+  if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) p = path.join(DIST, 'index.html')
+  res.writeHead(200, { 'content-type': MIME[path.extname(p)] || 'application/octet-stream' }); res.end(fs.readFileSync(p))
+})
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
+const BASE = `http://127.0.0.1:${server.address().port}`, PWD = 'tok-test'
+const results = []
+const check = (name, ok, extra = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? '  — ' + extra : ''}`) }
+const I = (n) => `IDEA-${String(n).padStart(4, '0')}`, X = (n) => `X-${n.toString(16).padStart(8, '0')}`
+const IDEAS = Array.from({ length: 12 }, (_, i) => ({
+  id: I(i + 1), title: `虛構想法第 ${i + 1} 則`, category: '系統', dimension: null, source: '我', why: '虛構原因', value: 3, effort: 2, status: 'new', bornAt: `2026-11-${String(i + 5).padStart(2, '0')}T08:00:00+08:00`,
+  lastMentioned: '2026-11-20T08:00:00+08:00', mentions: 1, backfill: false, days: ['2026-11-20'], history: [{ status: 'new', at: '2026-11-20T08:00:00+08:00' }], score: 9, scoreWhy: [], weakBoost: false,
+}))
+const CARD = (n, over = {}) => ({
+  id: X(n), title: `虛構的可能想法第 ${n} 張：把兩件事放在一起`, why: '虛構的原因，說明三項怎麼撞在一起，寫長一點看換行。'.repeat(2), idea: '虛構的具體做法，寫長一點看換行會不會壞掉。'.repeat(3), step: '虛構的一步', risk: '虛構的問題',
+  since: '2026-11-29', accepted: false, source: I(3), insight: { id: 'INS-2026-11-01-0a1b2c3d', date: '2026-11-01', quote: '虛構的心得原話', verbatim: true },
+  kb: n % 2 ? { name: '虛構題目', quote: '虛構的條目', gap: true, topic: 'T20261105-22', claim: 'c025' } : { name: '虛構概念頁', quote: '虛構的引文', gap: false, excerpt: '虛構的摘錄' }, ...over,
+})
+const CARDS = [CARD(1), CARD(2), CARD(3), CARD(4), CARD(5, { source: I(5), accepted: true, ideaId: I(12) }), CARD(6, { source: I(6), resurfaced: { at: '2026-11-30', reason: '「虛構想法第 6 則」又被想起一次' } })]
+const MAP = { generatedAt: '2026-11-29', threads: [{ id: 'kb', name: '知識庫' }], places: IDEAS.map((x) => ({ idea: x.id, thread: 'kb' })), links: [{ id: 'R-00000001', a: I(3), b: I(8), kind: 'grow', text: '虛構理由', src: 'ai', status: 'proposed', since: '2026-11-29' }, { id: 'R-00000002', a: I(5), b: I(12), kind: 'grow', text: '碰撞收下', src: 'rec', status: 'proposed', since: '2026-11-29' }] }
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, channel: process.env.CHROMIUM_PATH ? undefined : 'chrome', args: ['--no-sandbox'] })
+async function open(viewport, { hash = '', colorScheme = 'dark', cards = CARDS, code = 200, unlocked = true } = {}) {
+  const ctx = await browser.newContext({ viewport, colorScheme })
+  if (unlocked) await ctx.addInitScript((x) => localStorage.setItem('portal_unlocked', x), PWD)
+  await ctx.addInitScript(() => localStorage.setItem('hm-layout', 'v3'))
+  const page = await ctx.newPage(), errors = [], st = { rows: [], posts: [], failNext: false }
+  page.on('pageerror', (e) => errors.push(String(e.stack || e).slice(0, 400)))
+  await page.route('**/api/**', async (route) => {
+    const p = new URL(route.request().url()).pathname
+    const json = (o, c = 200) => route.fulfill({ status: c, contentType: 'application/json', body: JSON.stringify(o) })
+    if (p === '/api/sites') return json({ sites: [] })
+    if (p === '/api/dashboard') return json({ summaries: [], unlocked })
+    if (route.request().headers()['x-admin-password'] !== PWD) return json({}, 403)
+    if (p === '/api/hermes-ideas') return json({ available: true, generatedAt: '2026-11-29', receivedAt: new Date().toISOString(), weakest: null, ideas: IDEAS, top: [I(3)], weeks: [], mind: null, mindCombined: null, mindShadow: [] })
+    if (p === '/api/feed/idea-map') return json({ available: true, payload: MAP })
+    if (p === '/api/feed/idea-collisions') return code === 200 ? json({ available: true, payload: { generatedAt: '2026-11-29', cards } }) : json({}, code)
+    if (p === '/api/insights/weave/verdicts') {
+      if (route.request().method() !== 'POST') return json({ verdicts: st.rows })
+      const b = JSON.parse(route.request().postData())
+      st.posts.push(b)
+      if (st.failNext) { st.failNext = false; return json({}, 500) }
+      st.rows.push({ id: st.rows.length + 1, ...b, createdAt: new Date().toISOString() })
+      return json({ id: st.rows.length }, 201)
+    }
+    if (p === '/api/insights') return json({ total: 0, thisMonth: 0, clusters: [], insights: [] })
+    if (p === '/api/happiness/history') return json({ history: [] })
+    return json({}, 404)
+  })
+  await page.goto(BASE + '/' + hash)
+  return { ctx, page, errors, st }
+}
+const hashOf = (p) => p.evaluate(() => location.hash)
+const noH = (p) => p.evaluate(() => { const r = document.querySelector('.im-page') || document.querySelector('.ip-scroll'); return document.documentElement.scrollWidth <= innerWidth + 1 && (!r || r.scrollWidth <= r.clientWidth + 1) })
+try {
+  for (const [w, h, scheme] of [[1920, 1000, 'dark'], [1280, 800, 'light'], [390, 844, 'dark']]) {
+    const T = `${w} ${scheme}`
+    let { ctx, page, errors, st } = await open({ width: w, height: h }, { colorScheme: scheme })
+    const home = page.locator('[data-testid="cx-home"]')
+    await home.waitFor({ timeout: 15000 })
+    check(`${T}：首頁先給再浮現的那張並寫原因`, (await home.getAttribute('data-id')) === X(6) && /又想起它：.*又被想起/.test(await home.innerText()))
+    check(`${T}：沒有任何否決／沒感覺／關閉`, !/沒感覺|不要|略過|關閉|否決|✕/.test(await home.innerText()) && (await home.locator('button').allInnerTexts()).every((t) => /看全部|收下|換一張/.test(t)), (await home.locator('button').allInnerTexts()).join('｜'))
+    const seenIds = new Set([X(6)])
+    for (let i = 0; i < 4; i++) { await home.locator('[data-act="next"]').click(); seenIds.add(await home.getAttribute('data-id')) }
+    check(`${T}：換一張輪完 5 張沒收下的、已收下的不出現`, seenIds.size === 5 && !seenIds.has(X(5)), [...seenIds].join())
+    const cur = await home.getAttribute('data-id')
+    await page.reload(); await home.waitFor()
+    check(`${T}：重新整理停在同一張`, (await home.getAttribute('data-id')) === cur)
+    await home.locator('summary').first().click()
+    check(`${T}：展開看得到三個來源與一步`, /想法 IDEA-/.test(await home.innerText()) && /心得 11\/1 原話/.test(await home.innerText()) && /最小一步/.test(await home.innerText()))
+    await home.scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(SHOTS, `home-${w}.png`) })
+    await home.locator('[data-act="accept"]').click()
+    check(`${T}：收下送 ok、停在同一張、可取消`, st.posts.at(-1).verdict === 'ok' && st.posts.at(-1).itemId === cur && /已收下，十分鐘內會進想法庫/.test(await home.innerText()) && (await home.getAttribute('data-id')) === cur)
+    await home.locator('[data-act="undo"]').click()
+    check(`${T}：取消送 undo`, st.posts.at(-1).verdict === 'undo' && (await home.locator('[data-act="accept"]').count()) === 1)
+    st.failNext = true
+    await home.locator('[data-act="accept"]').click(); await home.locator('.cx-retry').waitFor()
+    check(`${T}：沒送出會還原並可重試`, (await home.locator('[data-act="accept"]').count()) === 1)
+    await home.locator('.cx-retry').click(); await page.waitForTimeout(150)
+    check(`${T}：重試成功`, (await home.locator('.cx-retry').count()) === 0 && /已收下/.test(await home.innerText()))
+    check(`${T}：首頁沒有橫向捲動`, await noH(page))
+    await home.locator('.cx-all').click()
+    const list = page.locator('[data-testid="cx-list"]')
+    await list.waitFor(); await page.waitForTimeout(400)
+    const box = await page.locator(`[id="${cur}"]`).boundingBox()
+    check(`${T}：看全部到那一張`, (await hashOf(page)) === `#ideas/maybe/${cur}` && box.y >= 0 && box.y < h, `${await hashOf(page)} y=${Math.round(box.y)}`)
+    check(`${T}：列出 6 張、收下 2`, (await list.locator('article').count()) === 6 && /6 張・收下 2/.test(await list.innerText()))
+    check(`${T}：收下且有編號的連到想法`, (await list.locator(`[id="${X(5)}"] .cx-link`).getAttribute('href')) === `#ideas/${I(12)}`)
+    check(`${T}：題目連知識頁、概念頁給摘錄、心得連心得`, (await list.locator(`[id="${X(1)}"] li[data-k="kb"] a`).getAttribute('href')) === '#knowledge/T20261105-22' && (await list.locator(`[id="${X(2)}"] li[data-k="kb"] details`).count()) === 1 && /^#insight\/INS-/.test(await list.locator(`[id="${X(1)}"] li[data-k="insight"] a`).getAttribute('href')))
+    check(`${T}：清單沒有橫向捲動`, await noH(page))
+    await page.screenshot({ path: path.join(SHOTS, `list-${w}.png`) })
+    // 跳到來源想法再回來，回到原位
+    const top0 = await page.locator('.im-page').evaluate((e) => e.scrollTop)
+    await page.locator(`[id="${cur}"] li[data-k="idea"] a`).click(); await page.waitForSelector('[data-testid="im-idea"]')
+    await page.goBack(); await page.waitForTimeout(600)
+    const top1 = await page.locator('.im-page').evaluate((e) => e.scrollTop)
+    check(`${T}：看來源想法按上一頁回原位`, Math.abs(top1 - top0) < 40, `${top0} vs ${top1}`)
+    // 來源想法後面的虛線框
+    await page.evaluate((x) => { location.hash = x }, `#ideas/${I(3)}`); await page.waitForSelector('[data-testid="im-idea"]'); await page.waitForTimeout(300)
+    const n = await page.locator('.im-card--maybe').count()
+    check(`${T}：來源想法後接虛線框（沒收下的，最多 3）`, n >= 2 && n <= 3, String(n))
+    if (w > 860) check(`${T}：虛線框有畫點線`, (await page.locator('[data-testid="im-idea"] .im-wires path[stroke-dasharray="3 5"]').count()) === n)
+    await page.locator('.im-stage').screenshot({ path: path.join(SHOTS, `stage-${w}.png`) })
+    await page.evaluate((x) => { location.hash = x }, `#ideas/${I(6)}`); await page.waitForFunction((x) => document.querySelector('[data-testid="im-idea"]')?.getAttribute('data-id') === x, I(6)); await page.waitForTimeout(200)
+    check(`${T}：沒有後續的想法也接得上虛線框`, (await page.locator('.im-card--maybe').count()) === 1)
+    await page.locator('.im-card--maybe button').click(); await page.waitForTimeout(300)
+    check(`${T}：點虛線框到那張卡`, (await hashOf(page)) === `#ideas/maybe/${X(6)}`)
+    await page.evaluate((x) => { location.hash = x }, `#ideas/${I(12)}`); await page.waitForFunction((x) => document.querySelector('[data-testid="im-idea"]')?.getAttribute('data-id') === x, I(12))
+    check(`${T}：收下的想法標「你收下的」`, /你收下的/.test(await page.locator('[data-testid="im-idea"]').innerText()))
+    check(`${T}：沒有頁面錯誤`, errors.length === 0, errors.join(' | '))
+    await ctx.close()
+  }
+  for (const [name, opt] of [['404', { code: 404 }], ['500', { code: 500 }], ['空', { cards: [] }]]) {
+    const { ctx, page, errors } = await open({ width: 1280, height: 800 }, { ...opt, hash: '#ideas' })
+    await page.waitForSelector('[data-testid="idea-map"]'); await page.waitForTimeout(300)
+    check(`${name}：想法地圖照常、不出現卡片區`, (await page.locator('[data-testid="cx-list"]').count()) === 0 && errors.length === 0)
+    await ctx.close()
+  }
+  const { ctx, page, errors } = await open({ width: 1280, height: 800 }, { unlocked: false })
+  await page.waitForTimeout(1500)
+  check('未解鎖首頁不出現', (await page.locator('[data-testid="cx-home"]').count()) === 0 && errors.length === 0)
+  await ctx.close()
+} finally {
+  await browser.close(); server.close()
+}
+const bad = results.filter((x) => !x).length
+console.log(`\n${results.length - bad}/${results.length} PASS`)
+process.exit(bad ? 1 : 0)

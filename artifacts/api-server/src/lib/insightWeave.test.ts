@@ -21,7 +21,7 @@ describe("parseVerdictBody", () => {
       "L-0A1B2C3D",
       "L-0a1b2c3",
       "L-0a1b2c3de",
-      "X-0a1b2c3d",
+      "Y-0a1b2c3d",
       "L0a1b2c3d",
       123,
     ]) {
@@ -40,7 +40,10 @@ describe("parseVerdictBody", () => {
       expect(parseVerdictBody({ itemId: "T-01234567", verdict })).toEqual({ itemId: "T-01234567", verdict });
     }
     expect(parseVerdictBody({ itemId: "L-0a1b2c3d", verdict: "maybe" })).toBe("verdict 必須是 ok、no 或 undo");
-    expect(parseVerdictBody({ itemId: "l-0a1b2c3d", verdict: "ok" })).toBe("itemId 必須符合 L-、B-、T-、K-、S-、J- 或 R- 加 8 位小寫十六進位的格式");
+    expect(parseVerdictBody({ itemId: "X-0a1b2c3d", verdict: "ok" })).toEqual({ itemId: "X-0a1b2c3d", verdict: "ok" });
+    expect(parseVerdictBody({ itemId: "X-0a1b2c3d", verdict: "undo" })).toEqual({ itemId: "X-0a1b2c3d", verdict: "undo" });
+    expect(parseVerdictBody({ itemId: "X-0a1b2c3d", verdict: "no" })).toBe("可能的想法（X-）只能是 ok 或 undo");
+    expect(parseVerdictBody({ itemId: "l-0a1b2c3d", verdict: "ok" })).toBe("itemId 必須符合 L-、B-、T-、K-、S-、J-、R- 或 X- 加 8 位小寫十六進位的格式");
   });
 
   it("after 沿用更正 API 的規則（缺省 0、只收非負整數）", () => {
@@ -165,9 +168,9 @@ describe("insight weave 路由：權限、本文驗證與順序", () => {
   it("POST 本文不合法回 400（繁中訊息）", async () => {
     const cases: Array<[unknown, string]> = [
       [{ itemId: "L-0a1b2c3d", verdict: "ok", extra: 1 }, "不接受的欄位：extra"],
-      [{ itemId: "l-0a1b2c3d", verdict: "ok" }, "itemId 必須符合 L-、B-、T-、K-、S-、J- 或 R- 加 8 位小寫十六進位的格式"],
-      [{ itemId: "L-0A1B2C3D", verdict: "ok" }, "itemId 必須符合 L-、B-、T-、K-、S-、J- 或 R- 加 8 位小寫十六進位的格式"],
-      [{ itemId: "X-0a1b2c3d", verdict: "ok" }, "itemId 必須符合 L-、B-、T-、K-、S-、J- 或 R- 加 8 位小寫十六進位的格式"],
+      [{ itemId: "l-0a1b2c3d", verdict: "ok" }, "itemId 必須符合 L-、B-、T-、K-、S-、J-、R- 或 X- 加 8 位小寫十六進位的格式"],
+      [{ itemId: "L-0A1B2C3D", verdict: "ok" }, "itemId 必須符合 L-、B-、T-、K-、S-、J-、R- 或 X- 加 8 位小寫十六進位的格式"],
+      [{ itemId: "Y-0a1b2c3d", verdict: "ok" }, "itemId 必須符合 L-、B-、T-、K-、S-、J-、R- 或 X- 加 8 位小寫十六進位的格式"],
       [{ itemId: "L-0a1b2c3d", verdict: "yes" }, "verdict 必須是 ok、no 或 undo"],
       [[], "body 必須是物件"],
     ];

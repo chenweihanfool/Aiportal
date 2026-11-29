@@ -46,6 +46,7 @@
 | `templates` | 1 | 公文範本索引：檔名、家族、類別、文件類型、版本、別名與檔案位置（`root`＋`rel`）；下載走 `GET /api/templates/:id/file`（3.9.0） |
 | `insight-weave` | 1 | 心得 AI 編織層：燈塔／橋／張力／知識庫交織（kb-pipeline 每週）；使用者確認／否決走 `GET`／`POST /api/insights/weave/verdicts`（見 `docs/insight-weave-api.md`） |
 | `idea-map` | 1 | 想法地圖：脈絡、想法歸屬與關聯（kb-pipeline `idea-map-pusher.py`，內容有變才推）；✓／✕ 走同一組 verdicts 端點（項目 id `R-…`） |
+| `idea-collisions` | 1 | 可能的想法：想法×心得×知識撞出來的卡片（kb-pipeline `idea-collisions-pusher.py`，內容有變才推）；收下走同一組 verdicts 端點（項目 id `X-…`，沒有否決） |
 
 ## topics 的 sources 選填欄位（v1 只加選填，舊 payload 照常通過）
 `sources[]` 每筆除了 `id`、`title`、`month`，還可帶：

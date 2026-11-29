@@ -11,9 +11,9 @@ export interface ParsedVerdictBody {
   verdict: WeaveVerdict;
 }
 
-/** 編織層項目 id：L（燈塔）／B（橋）／T（張力）／K（知識庫交織）／S（步驟對應）／J（步驟橋）／R（想法地圖的關聯）加 8 位小寫十六進位。 */
-const ITEM_ID = /^[LBTKSJR]-[0-9a-f]{8}$/;
-const ITEM_ID_MESSAGE = "itemId 必須符合 L-、B-、T-、K-、S-、J- 或 R- 加 8 位小寫十六進位的格式";
+/** 編織層項目 id：L（燈塔）／B（橋）／T（張力）／K（知識庫交織）／S（步驟對應）／J（步驟橋）／R（想法地圖的關聯）／X（可能的想法）加 8 位小寫十六進位。 */
+const ITEM_ID = /^[LBTKSJRX]-[0-9a-f]{8}$/;
+const ITEM_ID_MESSAGE = "itemId 必須符合 L-、B-、T-、K-、S-、J-、R- 或 X- 加 8 位小寫十六進位的格式";
 const ALLOWED_KEYS = ["itemId", "verdict"] as const;
 
 /**
@@ -31,6 +31,8 @@ export function parseVerdictBody(body: unknown): ParsedVerdictBody | string {
 
   const verdict = b["verdict"];
   if (typeof verdict !== "string" || !(WEAVE_VERDICTS as readonly string[]).includes(verdict)) return "verdict 必須是 ok、no 或 undo";
+  // 使用者 2026-11-29：「不要設計沒感覺 我怕按了系統會失去某個視角的推播」——可能的想法只有收下與取消收下
+  if (itemId.startsWith("X-") && verdict === "no") return "可能的想法（X-）只能是 ok 或 undo";
 
   return { itemId, verdict: verdict as WeaveVerdict };
 }

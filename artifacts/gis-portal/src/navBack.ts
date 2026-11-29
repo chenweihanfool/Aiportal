@@ -40,6 +40,7 @@ export function routeLabel(hash: string, names: NavNames = {}): string {
   if (h === '#trips' || h.startsWith('#trips/')) return '遊記'
   if (h === '#architecture') return '知識庫架構'
   if (h === '#ideas') return '想法地圖'
+  if (h === '#ideas/maybe' || h.startsWith('#ideas/maybe/')) return '可能的想法'
   const iw = /^#ideas\/w\/\d{4}-(\d{2})-(\d{2})$/.exec(h)
   if (iw) return `想法地圖 ${Number(iw[1])}/${Number(iw[2])} 那週`
   if (h.startsWith('#ideas/')) { const id = dec(h.slice('#ideas/'.length)); return `想法：${names.idea?.(id) ?? id}` }

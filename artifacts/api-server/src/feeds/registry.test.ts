@@ -150,6 +150,20 @@ describe("feed registry", () => {
     expect(pass({ ...ok, places: [{ idea: "IDEA-0001", thread: "Bad Id" }] })).toBe(false);
   });
 
+  it("idea-collisions：合法樣本通過；id、長度、多餘欄位被擋", () => {
+    const card = {
+      id: "X-1a2b3c4d", title: "虛構卡片", why: "原因", idea: "做法", step: "一步", risk: "問題", since: "2026-11-29", accepted: false, source: "IDEA-0001",
+      insight: { id: "INS-2026-11-01-0a1b2c3d", date: "2026-11-01", quote: "虛構心得", verbatim: true },
+      kb: { name: "虛構題目", quote: "虛構條目", gap: true, topic: "T20261105-22", claim: "c025" },
+    };
+    const pass = (cards: unknown) => validateFeedRequest("idea-collisions", { schemaVersion: 1, generatedAt: "2026-11-29", payload: { generatedAt: "2026-11-29", cards } }).ok;
+    expect(pass([])).toBe(true);
+    expect(pass([card, { ...card, id: "X-1a2b3c4e", ideaId: "IDEA-0009", resurfaced: { at: "2026-12-01", reason: "又被想起" }, kb: { name: "頁", quote: "引文", gap: false, excerpt: "摘錄" } }])).toBe(true);
+    for (const bad of [{ id: "R-1a2b3c4d" }, { source: "IDEA-1" }, { title: "" }, { title: "長".repeat(61) }, { rejected: true }, { accepted: "yes" }, { insight: { ...card.insight, id: "x" } }, { kb: { ...card.kb, topic: "地籍" } }]) {
+      expect(pass([{ ...card, ...bad }])).toBe(false);
+    }
+  });
+
   it("topic-nudges：新選填欄位（why／at／matchedBy／caseName／resumes）通過，舊格式仍合法，壞值或超量被擋", () => {
     const body = (payload: unknown) => ({ schemaVersion: 1, generatedAt: "2026-11-13", payload });
     const match = {
