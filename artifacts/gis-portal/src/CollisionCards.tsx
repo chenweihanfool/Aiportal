@@ -60,7 +60,7 @@ export function CollisionList({ state, titleOf, focus, today }: { state: Collisi
   const off = cards.filter((c) => isRetired(c, today) && !c.accepted)
   const on = cards.filter((c) => !off.includes(c))
   const n = cards.filter((c) => isAccepted(state.accepts, c)).length
-  // 網址指到下架的卡：先展開（父層捲動定位在下一拍）
+  // 網址指到下架的卡：先展開（IdeasPage 等一幀才捲）
   const focusOff = focus !== null && off.some((c) => c.id === focus)
   useLayoutEffect(() => { if (focusOff) setOpenOff(true) }, [focusOff, focus, setOpenOff])
   if (cards.length === 0) return null

@@ -91,8 +91,12 @@ export function IdeasPage({ route, unlockedPassword, onRequestUnlock }: { route:
     let back: number | undefined
     try { back = (window.history.state as { aiNav?: AiNavState } | null)?.aiNav?.scroll?.ideas } catch { back = undefined }
     if (typeof back === 'number') return
-    const el = root.current?.querySelector<HTMLElement>(focusCard ? `[id="${focusCard}"]` : '[data-testid="cx-list"]') ?? root.current?.querySelector<HTMLElement>('[data-testid="cx-list"]')
-    el?.scrollIntoView({ block: 'start' })
+    // 等一幀：指到下架的卡時，下架區要先展開才捲得到
+    const raf = requestAnimationFrame(() => {
+      const el = root.current?.querySelector<HTMLElement>(focusCard ? `[id="${focusCard}"]` : '[data-testid="cx-list"]') ?? root.current?.querySelector<HTMLElement>('[data-testid="cx-list"]')
+      el?.scrollIntoView({ block: 'start' })
+    })
+    return () => cancelAnimationFrame(raf)
   }, [route.kind, focusCard, ready])
   const titleOf = useCallback((id: string) => g?.byId.get(id)?.idea.title, [g])
   const today = taipeiDateOf(now.toISOString())
