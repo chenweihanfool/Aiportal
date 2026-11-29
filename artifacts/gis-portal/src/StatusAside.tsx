@@ -253,9 +253,7 @@ export function StatusAside(p: StatusAsideProps) {
       )}
 
       <nav className="st-shortcuts" data-testid="st-shortcuts" aria-label="常用入口">
-        {HOME_SHORTCUTS.map((s) => 'href' in s
-          ? <a key={s.id} href={s.href} className="st-chip st-chip--short"><span aria-hidden>{s.icon}</span>{s.label}</a>
-          : <button key={s.id} type="button" className="st-chip st-chip--short" aria-haspopup="dialog" onClick={p.onOpenIdeas}><span aria-hidden>{s.icon}</span>{s.label}</button>)}
+        {HOME_SHORTCUTS.map((s) => <a key={s.id} href={s.href} className="st-chip st-chip--short"><span aria-hidden>{s.icon}</span>{s.label}</a>)}
       </nav>
         </>
       )}

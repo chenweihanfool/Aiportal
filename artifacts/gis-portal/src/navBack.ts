@@ -6,7 +6,7 @@ import { dimensionOf } from './dimensions'
 
 export interface AiFrom { hash: string; label: string }
 export interface AiNavState { scroll?: Record<string, number>; restore?: Record<string, unknown> }
-export interface NavNames { topic?: (id: string) => string | undefined; insight?: (id: string) => string | undefined }
+export interface NavNames { topic?: (id: string) => string | undefined; insight?: (id: string) => string | undefined; idea?: (id: string) => string | undefined }
 
 const dec = (s: string): string => { try { return decodeURIComponent(s) } catch { return s } }
 
@@ -39,6 +39,10 @@ export function routeLabel(hash: string, names: NavNames = {}): string {
   if (h === '#food' || h.startsWith('#food/')) return '美食地圖'
   if (h === '#trips' || h.startsWith('#trips/')) return '遊記'
   if (h === '#architecture') return '知識庫架構'
+  if (h === '#ideas') return '想法地圖'
+  const iw = /^#ideas\/w\/\d{4}-(\d{2})-(\d{2})$/.exec(h)
+  if (iw) return `想法地圖 ${Number(iw[1])}/${Number(iw[2])} 那週`
+  if (h.startsWith('#ideas/')) { const id = dec(h.slice('#ideas/'.length)); return `想法：${names.idea?.(id) ?? id}` }
   return '上一頁'
 }
 

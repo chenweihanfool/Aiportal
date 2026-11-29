@@ -62,7 +62,7 @@ describe('指令', () => {
   })
   it('清單含規格列的九項', () => {
     const labels = COMMANDS.map(c => c.label)
-    for (const l of ['時間軸', '想法庫', '卷宗', '知識', '美食地圖', '遊記', '知識庫架構', '舊版首頁', '問 HERMES']) expect(labels).toContain(l)
+    for (const l of ['時間軸', '想法地圖', '卷宗', '知識', '美食地圖', '遊記', '知識庫架構', '舊版首頁', '問 HERMES']) expect(labels).toContain(l)
   })
   it('指令即答', () => {
     expect(commandAnswer([])).toBe('沒有符合的指令')
