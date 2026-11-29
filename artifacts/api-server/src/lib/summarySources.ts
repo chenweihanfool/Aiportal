@@ -477,7 +477,7 @@ async function buildHappinessDisplayData(
  *  比對「昨天」會找不到任何 row，永久打斷平滑鏈——即使更早之前明明有資料。
  *  `<` + `ORDER BY DESC LIMIT 1` 在正常情況下行為完全一樣，但在計時器偶爾
  *  失敗時更正確。 */
-export async function computeAndPersistDailySnapshot(): Promise<void> {
+export async function computeAndPersistDailySnapshot(keepDims: readonly string[] = []): Promise<void> {
   const results = await fetchRawSummaryResults();
   const today = taipeiDateString(new Date());
   const dayLink = await loadDayLink(today, results.get("fitnessforge")?.data?.workoutDays).catch((): DayLink | null => null);
@@ -485,6 +485,8 @@ export async function computeAndPersistDailySnapshot(): Promise<void> {
   const relation = (results.get("social-index")?.data?.relation ?? null) as RelationResult | null;
 
   if (result.finalScore === null) return; // 沒東西可存，維持「資料準備中」
+  // 重寫當天快照時：外部系統剛好連不上、面向比已存的少，就保留原本那列，不把好資料寫壞
+  if (keepDims.some((k) => !result.components.availableComponents.includes(k as never))) return;
 
   const [priorRow] = await db
     .select({ displayedScore: happinessIndexHistoryTable.displayedScore })
