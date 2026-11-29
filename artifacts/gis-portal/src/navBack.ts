@@ -170,10 +170,20 @@ const savedNav = (): AiNavState => asObj(asObj(window.history.state).aiNav) as A
 /** 等內容夠高才捲回去（rAF 重試，約 90 幀） */
 function restoreScrollTo(getEl: () => HTMLElement | null, top: number, cancelled: () => boolean): void {
   let frames = 0
+  let held = false
+  // 還原後上方區塊還在陸續載入（橫幅、骨架換成內容），瀏覽器的捲動錨定會把位置推走；載完的版面和離開時一樣，所以這段期間先關掉錨定
+  const hold = (el: HTMLElement) => {
+    if (held) return
+    held = true
+    const prev = el.style.overflowAnchor
+    el.style.overflowAnchor = 'none'
+    setTimeout(() => { el.style.overflowAnchor = prev }, 1500)
+  }
   const step = () => {
     if (cancelled()) return
     const el = getEl()
     if (el) {
+      hold(el)
       el.scrollTop = top
       if (Math.abs(el.scrollTop - top) < 2) return
     } else if (top === 0) return
