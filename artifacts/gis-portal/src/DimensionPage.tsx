@@ -30,7 +30,7 @@ const readDetailOpen = (): boolean => { try { return localStorage.getItem(DETAIL
 
 export interface DimLink { label: string; hash?: string; onClick?: () => void }
 
-export function DimensionPage({ dimKey, hhiData, hhiFetchedAt, hhiError, unlocked, unlockedPassword, toneOf, onRequestUnlock, detail, links }: {
+export function DimensionPage({ dimKey, hhiData, hhiFetchedAt, hhiError, unlocked, unlockedPassword, toneOf, onRequestUnlock, detail, panel, links }: {
   dimKey: string
   hhiData: Record<string, unknown> | undefined
   hhiFetchedAt?: string | null
@@ -41,6 +41,8 @@ export function DimensionPage({ dimKey, hhiData, hhiFetchedAt, hhiError, unlocke
   onRequestUnlock: () => void
   /** 這個面向的原始數據與算法（App.tsx 依面向組好；null＝沒有） */
   detail: ReactNode
+  /** 直接看得到的操作區（玩樂、關係），放在「分數怎麼來」上面 */
+  panel?: ReactNode
   links: DimLink[]
 }) {
   const dim = dimensionOf(dimKey)
@@ -165,6 +167,7 @@ export function DimensionPage({ dimKey, hhiData, hhiFetchedAt, hhiError, unlocke
                 </StateFrame>
               </section>
 
+              {panel}
               {/* 「分數怎麼來」不常看（使用者 2026-10-25）：預設收起、放最下面；展開狀態記在這台瀏覽器 */}
               <details className="hm-card dp-detail" open={detailOpen} onToggle={(e) => setDetailOpen(e.currentTarget.open)} aria-label={`${dim.label}的分數怎麼來`}>
                 <summary className="dp-detail-sum" data-testid="dp-detail-toggle">

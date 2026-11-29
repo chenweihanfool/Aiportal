@@ -1,4 +1,4 @@
-import { pgTable, date, smallint, real, text, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, date, smallint, real, text, timestamp, jsonb } from "drizzle-orm/pg-core";
 
 // Owned and written by Aiportal's own api-server (summaryFetchJob), unlike
 // busynessIndexHistoryTable which the Python service owns. One row per
@@ -33,6 +33,13 @@ export const happinessIndexHistoryTable = pgTable("happiness_index_history", {
   dayAchievement: smallint("day_achievement"),
   dayAi: smallint("day_ai"),
   dayAdjust: real("day_adjust"),
+  // 關係面向的核心圈（v4）：隔天計算時讀前一筆做遲滯；outDays＝連續掉出前 18 名的天數。舊列＝null
+  relationCore: jsonb("relation_core").$type<Array<{ name: string; outDays: number }>>(),
+  // 'v4'＝這一列就是 v4 公式算的；舊公式的列＝null
+  formula: text("formula"),
+  // 舊公式的列用 v4 重算的結果（POST /api/admin/happiness/recompute），不覆寫原本的分數
+  v4Score: smallint("v4_score"),
+  v4Dims: jsonb("v4_dims").$type<Record<string, number | null>>(),
   computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

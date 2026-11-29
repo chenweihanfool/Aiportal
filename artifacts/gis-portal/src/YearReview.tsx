@@ -76,7 +76,7 @@ export function YearReview({ year, unlocked, unlockedPassword, toneOf, onRequest
                       <div><dt>年平均</dt><dd style={{ color: themedColor(toneOf(hhi.avg ?? 0).color) }}>{hhi.avg}</dd></div>
                       <div><dt>最好的一天</dt><dd>{hhi.best!.value}<small>{hhi.best!.date.slice(5)}</small></dd></div>
                       <div><dt>最低的一天</dt><dd>{hhi.worst!.value}<small>{hhi.worst!.date.slice(5)}</small></dd></div>
-                      <div><dt>有紀錄</dt><dd>{hhi.count}<small>天</small></dd></div>
+                      <div><dt>有紀錄</dt><dd>{hhi.count}<small>天</small>{hhi.excluded > 0 && <small>（另 {hhi.excluded} 天是舊公式，不混算）</small>}</dd></div>
                     </dl>
                     <div className="yr-months" role="img" aria-label="各月平均幸福指數">
                       {hhi.months.map((m) => (

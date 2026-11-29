@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { balanceChartGeometry, biggestDrag, buildHhiBreakdown, dailyBars, formatCalls, formatEmptyDay, formatUsd } from './boardView'
+import { balanceChartGeometry, biggestDrag, buildHhiBreakdown, dailyBars, dayLinkText, formatCalls, formatEmptyDay, formatUsd, hhiTodayOf, todayComponentsText, todayDeltaText } from './boardView'
 
 const data = {
   displayedScore: 72, baseScore: 74.5, weakestScore: 55, finalScore: 73, weakestComponent: '旅遊生活', isSnapshotFinal: true, usingStaleData: false,
   lifeFreedomScore: 68, fitnessHabitScore: 81, calmScore: 74, mindScore: 79, socialScore: 77, travelScore: 55,
-  weights: { lifeFreedomWeight: 0.27, fitnessWeight: 0.18, calmWeight: 0.15, mindWeight: 0.15, socialWeight: 0.13, travelWeight: 0.12 },
+  weights: { lifeFreedomWeight: 0.25, fitnessWeight: 0.18, calmWeight: 0.15, mindWeight: 0.15, socialWeight: 0.12, travelWeight: 0.15 },
 }
 
 describe('buildHhiBreakdown', () => {
   it('spreads each dimension into score × weight = points, summing to the base score', () => {
     const b = buildHhiBreakdown(data)!
-    expect(b.rows.map((r) => r.label)).toEqual(['財務自由', '身體', '從容', '心智', '社交', '旅遊'])
-    expect(b.rows[0]).toMatchObject({ value: 68, weightPct: 27, points: 18.4 })
-    expect(b.pointsSum).toBeCloseTo(18.4 + 14.6 + 11.1 + 11.9 + 10.0 + 6.6, 1)
+    expect(b.rows.map((r) => r.label)).toEqual(['財務自由', '身體', '從容', '心智', '關係', '玩樂'])
+    expect(b.rows[0]).toMatchObject({ value: 68, weightPct: 25, points: 17 })
+    expect(b.pointsSum).toBeCloseTo(17 + 14.6 + 11.1 + 11.9 + 9.2 + 8.3, 1)
     expect(b.base).toBe(74.5)
     expect(b.afterPenalty).toBe(73)
     expect(b.displayed).toBe(72)
@@ -20,7 +20,8 @@ describe('buildHhiBreakdown', () => {
   })
   it('falls back to the default weights when the backend sends none', () => {
     const b = buildHhiBreakdown({ displayedScore: 60, lifeFreedomScore: 50 })!
-    expect(b.rows.map((r) => r.weightPct)).toEqual([27, 18, 15, 15, 13, 12])
+    expect(b.rows.map((r) => r.weightPct)).toEqual([17.2, 12.4, 10.4, 21.4, 17.2, 21.4])
+    expect(Math.round(b.rows.reduce((s, r) => s + r.weightPct, 0) * 10) / 10).toBe(100)
     expect(b.hasMissing).toBe(true)
     expect(b.rows[1]!.points).toBeNull()
   })
@@ -33,7 +34,7 @@ describe('buildHhiBreakdown', () => {
 describe('biggestDrag', () => {
   it('picks the row with the largest weighted gap to 100', () => {
     const b = buildHhiBreakdown(data)!
-    // 財務自由 (100-68)*27% = 8.64 > 旅遊 (100-55)*12% = 5.4
+    // 財務自由 (100-68)*25% = 8 > 玩樂 (100-55)*15% = 6.75
     expect(biggestDrag(b.rows)!.label).toBe('財務自由')
   })
   it('ignores rows without a score and returns null when everything is 100', () => {
@@ -99,5 +100,35 @@ describe('dailyBars', () => {
     const days = Array.from({ length: 20 }, (_, i) => ({ date: String(i), calls: i }))
     expect(dailyBars(days, 14)).toHaveLength(14)
     expect(dailyBars(days, 14)[0]!.date).toBe('6')
+  })
+})
+
+describe('今天 ▲（幸福指數 v4）', () => {
+  const t = (delta: number, components: Record<string, number> = {}) => ({ since: '2026-11-27', previous: 70, delta, components })
+  it('正負零三種文字', () => {
+    expect(todayDeltaText(t(3))).toEqual({ text: '▲ 3 今天', tone: 'up' })
+    expect(todayDeltaText(t(-2.4))).toEqual({ text: '▼ 2.4 今天', tone: 'down' })
+    expect(todayDeltaText(t(0))).toEqual({ text: '今天持平', tone: 'flat' })
+    expect(todayDeltaText(t(0.04)).tone).toBe('flat')
+  })
+  it('各面向變化只列非 0，用面向名稱與註冊表順序', () => {
+    expect(todayComponentsText(t(6, { social: -2, travel: 8, fitness: 0 }))).toBe('關係 −2・玩樂 +8')
+    expect(todayComponentsText(t(0, { travel: 0 }))).toBe('')
+  })
+  it('hhiTodayOf：null、缺欄位、型別不對都回 null；components 只收數字', () => {
+    expect(hhiTodayOf(null)).toBeNull()
+    expect(hhiTodayOf(undefined)).toBeNull()
+    expect(hhiTodayOf({ previous: 70 })).toBeNull()
+    expect(hhiTodayOf({ previous: 70, delta: 'x' })).toBeNull()
+    expect(hhiTodayOf({ since: 'a', previous: 70, delta: 2, components: { travel: 3, social: 'x' } })).toEqual({ since: 'a', previous: 70, delta: 2, components: { travel: 3 }, items: [] })
+    expect(hhiTodayOf({ previous: 70, delta: 2, items: [{ dim: 'travel', label: '神作', value: 6.1 }, { dim: null, label: '餘韻消退', value: -1.2 }, { label: 'x' }] })!.items).toEqual([{ dim: 'travel', label: '神作', value: 6.1 }, { dim: null, label: '餘韻消退', value: -1.2 }])
+  })
+  it('buildHhiBreakdown 帶出 today；沒有就 null', () => {
+    expect(buildHhiBreakdown({ ...data, today: { since: 's', previous: 70, delta: 2, components: {} } })!.today).toMatchObject({ delta: 2 })
+    expect(buildHhiBreakdown(data)!.today).toBeNull()
+  })
+  it('dayLinkText 不再輸出「幸福指數 ±x」', () => {
+    expect(dayLinkText({ total: 72, baseline: 52, adjust: 3 })).toBe('今日 72・比平常高 20')
+    expect(dayLinkText({ total: 72, baseline: null, adjust: 0 })).toBe('今日 72')
   })
 })

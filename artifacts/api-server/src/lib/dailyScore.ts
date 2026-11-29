@@ -1,4 +1,8 @@
-// 每日評分（後端版）與它跟幸福指數的連結：日分修正。純函式，資料庫讀取在 dailyScoreSource.ts。
+// 每日評分（後端版）。純函式，資料庫讀取在 dailyScoreSource.ts。
+// 2026-11-29 起畫面上叫「今日活動量」（規格 §E1）：好作品 4★ 2 點、5★ 3 點；心得 1、修正／推翻 2，一天最多 4；
+// 和核心圈好好相處 2（一天最多 2，取代「見人 2」）、久違重聯 2（一天最多 2）。
+// 2026-11-29（幸福指數 v4）起日分修正退場：每日評分只當「當天活動紀錄」（時間軸、日報），不再加減幸福指數；
+// 當天的事改由玩樂、關係、心智的事件池直接推高幸福值（見 happinessIndex.ts）。以下是 2026-10-30 版的原始說明：
 // 使用者 2026-10-30：「每日分數應該跟當日幸福度掛勾 目前似乎沒有關聯 幫我設計」。
 // 幸福指數是存量（窗口長，當天做什麼幾乎動不了它），每日評分是當天流量；兩者分開算，再用一項修正連起來：
 //   修正＝(今日分 − 自己近 28 天平均) × 0.15，上下限 ±6
@@ -8,7 +12,6 @@
 // 常數一致由 gis-portal 的 dailyScore.test.ts 讀這支檔比對。生活面向（見人、新店、旅行、運動）的逐日資料見 dailyLife.ts。
 // 使用者 2026-11-14 選定：見人計數改算人數但點數不變（一天最多 2 點）；運動改每項 1 點、上限 4（2 項＝2 點，與舊制同）。
 import type { HermesIdea } from "@workspace/db";
-import { HAPPINESS_CONFIG, clamp, type HappinessConfig } from "./happinessIndex";
 import type { LifeDay } from "./dailyLife";
 
 export const ACHIEVEMENT_WEIGHT = 0.8;
@@ -21,11 +24,18 @@ export const WORKOUT_POINTS = 1;
 /** 運動一天最多算幾點（使用者 2026-11-14 選 4） */
 export const WORKOUT_CAP = 4;
 export const HALF_POINTS = 3;
-/** 基準線至少要幾天才修正；不足時修正為 0 */
+export const WORK4_POINTS = 2;
+export const WORK5_POINTS = 3;
+export const INSIGHT_DEEP_POINTS = 2;
+/** 心得一天最多算幾點 */
+export const INSIGHT_CAP = 4;
+export const RECONNECT_POINTS = 2;
+/** 基準線往回看幾天、至少要幾天才有基準 */
+export const BASELINE_DAYS = 28;
 export const MIN_BASELINE_DAYS = 7;
 
-/** social＝見面人數、workout＝運動項目數（2026-11-14 起；先前一天都只算 1）；tripDay 一天最多 1；newPlaces 每間算一次 */
-export interface DayCounts { tasks: number; ideasNew: number; ideasDone: number; social: number; newPlaces: number; tripDay: number; workout: number }
+/** social＝好好相處的核心圈人數、reconnect＝久違重聯人數、work4／work5＝4★／5★ 作品數、insight／insightDeep＝新增強化／修正推翻的心得數；workout＝運動項目數（2026-11-14 起；先前一天都只算 1）；tripDay 一天最多 1；newPlaces 每間算一次 */
+export interface DayCounts { tasks: number; ideasNew: number; ideasDone: number; social: number; newPlaces: number; tripDay: number; workout: number; reconnect: number; work4: number; work5: number; insight: number; insightDeep: number }
 
 export interface DayScore {
   total: number;
@@ -38,7 +48,9 @@ export interface DayScore {
 
 export function dayScoreOf(counts: DayCounts, ai: number | null): DayScore {
   const points = counts.tasks + counts.ideasNew + IDEA_DONE_POINTS * counts.ideasDone
-    + SOCIAL_POINTS * Math.min(1, counts.social) + NEW_PLACE_POINTS * counts.newPlaces + TRIP_DAY_POINTS * counts.tripDay + WORKOUT_POINTS * Math.min(WORKOUT_CAP, counts.workout);
+    + SOCIAL_POINTS * Math.min(1, counts.social) + NEW_PLACE_POINTS * counts.newPlaces + TRIP_DAY_POINTS * counts.tripDay + WORKOUT_POINTS * Math.min(WORKOUT_CAP, counts.workout)
+    + RECONNECT_POINTS * Math.min(1, counts.reconnect) + WORK4_POINTS * counts.work4 + WORK5_POINTS * counts.work5
+    + Math.min(INSIGHT_CAP, counts.insight + INSIGHT_DEEP_POINTS * counts.insightDeep);
   const achievement = Math.round(100 * (1 - 0.5 ** (Math.max(0, points) / HALF_POINTS)));
   const total = ai === null ? achievement : ACHIEVEMENT_WEIGHT * achievement + AI_WEIGHT * ai;
   return { total: Math.round(total), achievement, points, counts, ai };
@@ -61,7 +73,11 @@ export function dayCounter(ideas: HermesIdea[], tasksByDate: Map<string, number>
     const l = life.get(date);
     return {
       tasks: tasksByDate.get(date) ?? 0, ideasNew: born.get(date) ?? 0, ideasDone: done.get(date) ?? 0,
-      social: l?.socialPeople ?? 0, newPlaces: l?.newPlaces.length ?? 0, tripDay: l?.trip ? 1 : 0, workout: l?.workouts.length ?? 0,
+      social: l?.coreNames.length ?? 0, newPlaces: l?.newPlaces.length ?? 0, tripDay: l?.trip ? 1 : 0, workout: l?.workouts.length ?? 0,
+      reconnect: l?.reconnected.length ?? 0,
+      work4: l?.works.filter((w) => w.stars === 4).length ?? 0, work5: l?.works.filter((w) => w.stars >= 5).length ?? 0,
+      insight: l?.insights.filter((x) => x.relation === "new" || x.relation === "reinforce").length ?? 0,
+      insightDeep: l?.insights.filter((x) => x.relation === "refine" || x.relation === "overturn").length ?? 0,
     };
   };
 }
@@ -80,15 +96,12 @@ export function tasksByDateOf(payload: unknown): Map<string, number> | null {
 export interface DayLink extends DayScore {
   /** 近 28 天平均；基準天數不足＝null */
   baseline: number | null;
-  /** 幸福指數修正（分，一位小數） */
+  /** 舊版的幸福指數日分修正；v4 起一律 0（欄位保留給舊前端與舊歷史列） */
   adjust: number;
 }
 
-/** final＝一天已結束（23:55 快照）；還沒結束時只加不扣 */
-export function dayAdjustOf(score: number, baseline: readonly number[], final: boolean, config: HappinessConfig = HAPPINESS_CONFIG): { baseline: number | null; adjust: number } {
-  if (baseline.length < MIN_BASELINE_DAYS) return { baseline: null, adjust: 0 };
-  const mean = baseline.reduce((s, v) => s + v, 0) / baseline.length;
-  const raw = clamp((score - mean) * config.dayAdjustFactor, -config.dayAdjustCap, config.dayAdjustCap);
-  const adjust = Math.round((final ? raw : Math.max(0, raw)) * 10) / 10;
-  return { baseline: Math.round(mean * 10) / 10, adjust: adjust === 0 ? 0 : adjust };
+/** 近 28 天平均（和自己平常比，前端顯示用）；不足 7 天＝null */
+export function baselineOf(baseline: readonly number[]): number | null {
+  if (baseline.length < MIN_BASELINE_DAYS) return null;
+  return Math.round((baseline.reduce((s, v) => s + v, 0) / baseline.length) * 10) / 10;
 }

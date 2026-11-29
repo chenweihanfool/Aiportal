@@ -15,7 +15,8 @@ import { insightsForIdea } from './insightLinks'
 import { taipeiDateOf } from './companion'
 import { RELATION_LABEL, type Insight, type InsightData } from './insightModel'
 import { describeForecast, formatBytes, storageShares } from './diskView'
-import { balanceChartGeometry, biggestDrag, buildHhiBreakdown, dailyBars, formatCalls, formatEmptyDay, formatUsd } from './boardView'
+import { balanceChartGeometry, biggestDrag, buildHhiBreakdown, dailyBars, formatCalls, formatEmptyDay, formatUsd, todayComponentsText } from './boardView'
+import { TodayDelta } from './TodayDelta'
 import { goto } from './navBack'
 
 // 桌面首頁（≥1100px 寬、≥640px 高）的「一個畫面放得下」儀表板，首頁電腦版就只有這一塊，不必捲動。
@@ -734,12 +735,13 @@ function HhiCard({ pw, data, toneOf }: { pw: string; data: Record<string, unknow
         <div className="bd-hhi-left">
           <Ring value={b.displayed} color={themedColor(tone.color)} />
           <div style={{ fontSize: '0.92rem', fontWeight: 700, color: themedColor(tone.color), letterSpacing: '0.04em' }}>{tone.label}</div>
+          {b.today && <div style={{ fontSize: '0.74rem' }}><TodayDelta today={b.today} withComponents={todayComponentsText(b.today)} />{todayComponentsText(b.today) ? <span style={{ color: CV.steelDim }}>　{todayComponentsText(b.today)}</span> : null}</div>}
           <div className="bd-chain">
             <span title="六個維度 今日值×權重 的加總">加權平均 <b>{b.base !== null ? b.base.toFixed(1) : '—'}</b></span>
             <i>→</i>
-            <span title={`最弱項${b.weakestLabel ? `（${b.weakestLabel}）` : ''} ${b.weakestScore ?? '—'} 分拉低後`}>短板修正{b.day && b.day.adjust !== 0 ? `＋日分 ${b.day.adjust}` : ''} <b>{b.afterPenalty ?? '—'}</b></span>
+            <span title={`最弱項${b.weakestLabel ? `（${b.weakestLabel}）` : ''} ${b.weakestScore ?? '—'} 分拉低後`}>短板修正 <b>{b.afterPenalty ?? '—'}</b></span>
             <i>→</i>
-            <span title="與前幾天平滑後的顯示值">顯示 <b style={{ color: themedColor(tone.color) }}>{b.displayed}</b></span>
+            <span title="最弱面向再修正後的顯示值（事件當天全額反映）">顯示 <b style={{ color: themedColor(tone.color) }}>{b.displayed}</b></span>
           </div>
           <Spark points={hist.data ?? []} color={themedColor(tone.color)} />
         </div>
@@ -881,7 +883,7 @@ function DiskBlock({ pw, status }: { pw: string; status: BoardStatus }) {
 // 入口網推送健康：每種資料最後一次推送成功的時間、間隔與錯誤（kb-pipeline 的 kbcore/portal_push）
 export const FEED_LABEL: Record<string, string> = {
   'hermes-graph': '關係圖', 'hermes-doc': '事件內文', 'hermes-status': '主機狀態', 'hermes-activity': '近期活動',
-  'hermes-pipeline': '管線狀態', 'social-index': '社交指標', 'mind-engagement': '心智（日記篇數）',
+  'hermes-pipeline': '管線狀態', 'social-index': '關係', 'mind-engagement': '心智（日記篇數）',
   'hermes-timeline': '時間軸', 'hermes-usage': 'Ollama 用量', 'hermes-ideas': '想法庫', 'life-score': '知識庫健康',
 }
 const fmtEvery = (m: number | null) => (m === null ? '有變動才送' : m < 60 ? `每 ${m} 分` : m < 1440 ? `約每 ${Math.round(m / 60)} 小時` : '每天')

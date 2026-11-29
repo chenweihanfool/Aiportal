@@ -15,6 +15,11 @@ describe('yearFromHash', () => {
 })
 
 describe('hhiYear', () => {
+  it('同一年有新公式就不混算舊公式，註明排除幾天；整年舊公式照舊算', () => {
+    const d = (date: string, displayedScore: number, formula: string) => ({ date, displayedScore, formula })
+    expect(hhiYear([d('2026-01-01', 20, 'legacy'), d('2026-11-30', 60, 'v4'), d('2026-10-10', 50, 'v4-recomputed')], 2026)).toMatchObject({ count: 2, excluded: 1, avg: 55 })
+    expect(hhiYear([d('2025-01-01', 20, 'legacy'), d('2025-02-01', 40, 'legacy')], 2025)).toMatchObject({ count: 2, excluded: 0, avg: 30 })
+  })
   it('只算該年、算平均／最高／最低日／各月平均；沒有紀錄的月份是 null', () => {
     const h = [day('2025-12-31', 99), day('2026-01-05', 60), day('2026-01-06', 80), day('2026-03-01', 40), day('2027-01-01', 1)]
     const r = hhiYear(h, 2026)

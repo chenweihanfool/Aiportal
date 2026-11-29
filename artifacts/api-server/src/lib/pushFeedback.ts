@@ -3,7 +3,7 @@
 // routes/pushFeedback.ts 只負責查詢與回應。契約見 docs/push-feedback-api.md。
 import { isObj } from "./search";
 
-export const CARD_KINDS = ["topic", "resume", "recall", "quiet", "brief", "onthisday", "pinned", "nearby", "meeting", "boost", "recipe"] as const;
+export const CARD_KINDS = ["topic", "resume", "recall", "quiet", "brief", "onthisday", "pinned", "nearby", "meeting", "boost", "recipe", "ideaAge", "travelFresh", "circleChange"] as const;
 export type CardKind = (typeof CARD_KINDS)[number];
 
 export const PUSH_ACTIONS = ["shown", "opened", "useful", "useless", "later"] as const;

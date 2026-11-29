@@ -78,6 +78,9 @@ export interface HappinessHistoryPoint {
   finalScore: number
   displayedScore: number
   weakestComponent: string | null
+  /** v4：算分公式（legacy＝舊公式、v4-recomputed＝新公式往回重算）與重算前的原分數；舊後端沒有 */
+  formula?: "v4" | "v4-recomputed" | "legacy"
+  legacyScore?: number | null
 }
 
 export async function apiFetchHappinessHistory(adminPassword: string, days = 30): Promise<HappinessHistoryPoint[]> {

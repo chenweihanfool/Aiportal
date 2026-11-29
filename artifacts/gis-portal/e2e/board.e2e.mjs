@@ -205,7 +205,7 @@ for (const [w, h] of [[1920, 1080], [1920, 900], [1440, 900], [1536, 864], [1366
     await page.waitForSelector('.bd-drawer', { timeout: 5000 })
     await page.waitForTimeout(600)
     const d1 = await page.locator('.bd-drawer').innerText()
-    check('幸福指數抽屜：有趨勢入口、計算明細與六維度子系統', /六維度子系統/.test(d1) && /歷史趨勢圖|近 30 天/.test(d1) && /平滑後/.test(d1), d1.slice(0, 160))
+    check('幸福指數抽屜：有趨勢入口、計算明細與六維度子系統', /六維度子系統/.test(d1) && /歷史趨勢圖|近 30 天/.test(d1) && !/平滑/.test(d1), d1.slice(0, 160))
     await page.screenshot({ path: path.join(SHOTS, 'drawer-hhi.png') })
     await page.keyboard.press('Escape')
     check('ESC 關閉抽屜', (await page.locator('.bd-drawer').count()) === 0)

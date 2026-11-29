@@ -5,6 +5,9 @@ import { MindDetailBody, SUMMARY_BODIES, SocialDetailBody } from './DimensionCar
 import { dimensionOf } from './dimensions'
 import { rawToScoreText } from './dimensionPage'
 import { formatMinutesAgo } from './format'
+import { parseRelation } from './relationView'
+import { parsePlay } from './playView'
+import { PlayPanel, RelationPanel } from './PlayRelationBodies'
 import { type DashboardSummary, type SiteData } from './portalApi'
 
 // ─────────────────────────────────────────────
@@ -29,7 +32,7 @@ export function DimensionDetail({ dimKey, dashboard, pw = null }: { dimKey: stri
           {rawToScoreText(raw, normalized)}
         </div>
         {data['stale'] === true && <div style={{ fontSize: '0.68rem', color: CV.warn, marginBottom: '0.5rem' }}>資料已超過 36 小時未更新</div>}
-        <Body data={data} />
+        <Body data={data} pw={pw} />
         <div style={{ fontFamily: FONT.mono, fontSize: '0.6rem', color: CV.steelDim, marginTop: '0.6rem' }}>{formatMinutesAgo(summary.fetchedAt)}</div>
       </div>
     )
@@ -48,11 +51,12 @@ export function DimensionDetail({ dimKey, dashboard, pw = null }: { dimKey: stri
     if (!summary || !data) return null
     const observed = typeof data['observedDayCount'] === 'number' ? data['observedDayCount'] as number : null
     const names = Array.isArray(data['personNames']) ? (data['personNames'] as unknown[]).filter((v): v is string => typeof v === 'string') : []
-    if (observed === null || observed === 0) return <p className="hm-note">近 14 天沒有日記可供觀測，所以還算不出社交分數。</p>
+    const hasRelation = parseRelation(data) !== null
+    if (!hasRelation && (observed === null || observed === 0)) return <p className="hm-note">近 14 天沒有日記可供觀測，所以還算不出關係分數。</p>
     return (
       <div>
         {data['stale'] === true && <div style={{ fontSize: '0.68rem', color: CV.warn, marginBottom: '0.5rem' }}>資料已超過 36 小時未更新</div>}
-        {names.length > 0 && (
+        {!hasRelation && names.length > 0 && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginBottom: '0.7rem' }} aria-label="近 14 天互動的家人朋友">
             {names.map(n => <span key={n} style={{ fontSize: '0.68rem', color: CV.steel, background: CV.panelDeep, border: `1px solid ${CV.line}`, borderRadius: '999px', padding: '2px 9px' }}>{n}</span>)}
           </div>
@@ -61,6 +65,20 @@ export function DimensionDetail({ dimKey, dashboard, pw = null }: { dimKey: stri
         <div style={{ fontFamily: FONT.mono, fontSize: '0.6rem', color: CV.steelDim, marginTop: '0.6rem' }}>{formatMinutesAgo(summary.fetchedAt)}</div>
       </div>
     )
+  }
+  return null
+}
+
+/** 玩樂、關係面向頁直接看得到的操作區（登記、清單、核心圈）；其他面向、未解鎖、舊後端沒有資料＝null */
+export function DimensionPanel({ dimKey, dashboard, pw }: { dimKey: string; dashboard: DashboardSummary[]; pw: string | null }) {
+  if (!pw) return null
+  if (dimKey === 'travel') {
+    const play = parsePlay(dashboard.find(d => d.subsystemId === 'travel')?.data)
+    return play ? <PlayPanel play={play} pw={pw} /> : null
+  }
+  if (dimKey === 'social') {
+    const relation = parseRelation(dashboard.find(d => d.subsystemId === 'social-index')?.data)
+    return relation ? <RelationPanel relation={relation} pw={pw} /> : null
   }
   return null
 }

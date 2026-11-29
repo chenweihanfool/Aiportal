@@ -25,7 +25,7 @@ export function useIsMobile(): boolean {
 
 export function ReportDialogFrame(props: {
   detail: TimelineDetail | null; detailError: boolean; ref_: Ref; isMobile: boolean; canBack: boolean; password: string | null
-  /** 僅日報：每日評分（80% 成果＋20% AI 自評） */
+  /** 僅日報：今日活動量（80% 成果＋20% AI 自評） */
   score: DailyScore | null
   older: TimelineItem | null; newer: TimelineItem | null
   /** 標題列最左邊的額外按鈕（例如「‹ 回到心得」） */
@@ -75,7 +75,7 @@ export function ReportDialogFrame(props: {
                 {d.startDate === d.endDate ? d.startDate : `${d.startDate} ~ ${d.endDate}`}
                 {d.rangeInferred && <span style={{ color: CV.warn }}>　（涵蓋區間為推算）</span>}
                 {!d.hasReport && <span style={{ color: CV.warn }}>　（無報告，以下為降級內容）</span>}
-                {score && <span data-testid="detail-report-score" title={d.reportScore ? `AI 自評 ${reportScoreLine(d.reportScore)}` : undefined}>　每日評分 {dailyScoreLine(score)}</span>}
+                {score && <span data-testid="detail-report-score" title={d.reportScore ? `AI 自評 ${reportScoreLine(d.reportScore)}` : undefined}>　今日活動量 {dailyScoreLine(score)}</span>}
               </div>
             )}
           </div>

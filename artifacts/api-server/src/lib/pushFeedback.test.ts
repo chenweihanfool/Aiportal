@@ -125,6 +125,9 @@ describe("buildPushStats", () => {
       { kind: "meeting", shown: 0, opened: 0, useless: 0 },
       { kind: "boost", shown: 0, opened: 0, useless: 0 },
       { kind: "recipe", shown: 0, opened: 0, useless: 0 },
+      { kind: "ideaAge", shown: 0, opened: 0, useless: 0 },
+      { kind: "travelFresh", shown: 0, opened: 0, useless: 0 },
+      { kind: "circleChange", shown: 0, opened: 0, useless: 0 },
     ]);
   });
 });

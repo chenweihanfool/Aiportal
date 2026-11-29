@@ -239,6 +239,13 @@
       "when": 1795189098447,
       "tag": "0033_insight_weave_verdicts",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1795902723165,
+      "tag": "0034_square_ogun",
+      "breakpoints": true
     }
   ]
 }

@@ -333,7 +333,7 @@ const DIM_EXPECT = {
   calm: { name: '從容', score: '74', detail: ['逾期壓力', '近期負荷', '停滯程度'] },
   mind: { name: '心智', score: '79', detail: ['想法分數', '日報分數'] },
   social: { name: '社交', score: '77', detail: ['廣度', '互動強度', '規律'] },  // 社交 v2 起「連結率」改「規律」
-  travel: { name: '旅遊', score: '55', detail: ['Recency', 'Frequency', '距上次旅行'] },
+  travel: { name: '玩樂', score: '55', detail: ['Recency', 'Frequency', '距上次旅行'] },
 }
 {
   // 7a 從首頁點面向小格 → 進該面向的頁（網址變 #dim/<key>），不是同一個抽屜
@@ -385,7 +385,7 @@ for (const [key, ex] of Object.entries(DIM_EXPECT)) {
   await page.locator('[data-testid="dp-nav-social"]').click(); await page.waitForTimeout(300)
   check('面向頁：點頁首「社交」→ #dim/social，內容換成社交的', (await page.evaluate(() => location.hash)) === '#dim/social' && /廣度/.test(await page.locator('[data-testid="dp-detail"]').innerText()))
   await page.locator('[data-testid="dp-next"]').click(); await page.waitForTimeout(300)
-  check('面向頁：「下一個」→ 旅遊；再下一個回到財務自由（循環）', (await page.evaluate(() => location.hash)) === '#dim/travel')
+  check('面向頁：「下一個」→ 玩樂；再下一個回到財務自由（循環）', (await page.evaluate(() => location.hash)) === '#dim/travel')
   await page.locator('[data-testid="dp-next"]').click(); await page.waitForTimeout(300)
   check('面向頁：循環到財務自由', (await page.evaluate(() => location.hash)) === '#dim/lifeFreedom')
   const before = await page.locator('[data-testid="dp-chart"]').innerHTML()

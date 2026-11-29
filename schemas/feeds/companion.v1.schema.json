@@ -103,6 +103,68 @@
         }
       }
     },
+    "relationSince": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "relationDays": {
+      "type": "array",
+      "maxItems": 3000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "date",
+          "name",
+          "type",
+          "nature",
+          "quality",
+          "category"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "type": {
+            "enum": [
+              "face_to_face",
+              "call",
+              "text"
+            ]
+          },
+          "nature": {
+            "enum": [
+              "social",
+              "mixed"
+            ]
+          },
+          "quality": {
+            "enum": [
+              "deep",
+              "together",
+              "help",
+              "none"
+            ]
+          },
+          "category": {
+            "enum": [
+              "family",
+              "colleague",
+              "other"
+            ]
+          }
+        }
+      }
+    },
     "socialDays": {
       "type": "array",
       "maxItems": 130,

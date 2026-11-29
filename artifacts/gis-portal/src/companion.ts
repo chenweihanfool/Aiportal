@@ -147,7 +147,7 @@ const INSIGHT_KEYS: Array<{ key: string; label: string; has: (l: DailyLife[strin
  */
 export function activityInsight(history: readonly HhiHistoryPoint[], life: DailyLife | null): ActivityInsight {
   if (!life) return { ready: false, lines: [], pending: '資料累積中。' }
-  const score = new Map(history.filter((h) => h.date >= SCALE_SINCE).map((h) => [h.date.slice(0, 10), h.displayedScore]))
+  const score = new Map(history.filter((h) => h.date >= SCALE_SINCE && h.formula !== 'legacy').map((h) => [h.date.slice(0, 10), h.displayedScore]))
   const avg = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length
   const done: Array<{ label: string; diff: number }> = []
   const waiting: string[] = []
@@ -191,7 +191,7 @@ export function prevMonth(today: string): string {
  */
 export function monthlyRecipe(history: readonly HhiHistoryPoint[], life: DailyLife | null, ym: string): MonthlyRecipe {
   if (!life) return { ym, items: [], pending: [] }
-  const score = new Map(history.filter((h) => h.date >= SCALE_SINCE).map((h) => [h.date.slice(0, 10), h.displayedScore]))
+  const score = new Map(history.filter((h) => h.date >= SCALE_SINCE && h.formula !== 'legacy').map((h) => [h.date.slice(0, 10), h.displayedScore]))
   const avg = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length
   const done: RecipeItem[] = []
   const pending: string[] = []

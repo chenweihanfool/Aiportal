@@ -31,10 +31,6 @@ export interface HappinessConfig {
   // specifically so old happiness_index_history rows aren't misread as
   // comparable to rows produced under a different scoring meaning.
   scoringMode: string;
-  // 日分修正（2026-10-30，見 lib/dailyScore.ts）：(今日分 − 近 dayBaselineDays 天平均) × dayAdjustFactor，上下限 ±dayAdjustCap
-  dayAdjustFactor: number;
-  dayAdjustCap: number;
-  dayBaselineDays: number;
 }
 
 // 2026-08-09: added mindWeight (心智指標). Existing three weights scaled down
@@ -76,20 +72,25 @@ export interface HappinessConfig {
 // 2026-10-30：統一成固定校準的絕對分，取代 v3 的滾動百分位（見 happinessDimensionHistory.ts 的 calibrateDimension）。
 // 排名的問題：長期維持高水準，分數也會掉回中間，看不出成長；有遞減天性的面向（旅遊）天天墊底；
 // 一跌就大幅跳動，再被短板修正放大。權重不變；另加日分修正，讓當天的成果動得了幸福指數。
+//
+// 2026-11-29（HHI v4，使用者 2026-11-28「照你的權重調 開始做」）：
+//   - 旅遊擴充成「玩樂」（key 仍是 travel，見 playScore.ts）、社交改成「關係」（key 仍是 social，見 relationScore.ts）、
+//     心智加進心得（mindCombined.ts）。三者都是「事件池＋衰減」：當天做的事當天就推高對應面向。
+//   - 單一指標：拿掉日分修正。每日評分不再另外連到幸福指數，首頁的「今天 ▲」就是幸福值本身今天的變化。
+//   - 權重：使用者選「甲」（2026-11-29）：底盤組（財務、身體、從容）40%、近況組（心智、玩樂、關係）60%，
+//     組內比例照核定的 25/18/15 與 15/15/12 → 17.2／12.4／10.4 與 21.4／21.4／17.2。
+//   - 日對日平滑 0.7／0.3 拿掉（1／0）：事件池本身會慢慢退，當天的事要當天全額反映。
 export const HAPPINESS_CONFIG: HappinessConfig = {
-  lifeFreedomWeight: 0.27,
-  fitnessWeight: 0.18,
-  calmWeight: 0.15,
-  mindWeight: 0.15,
-  travelWeight: 0.12,
-  socialWeight: 0.13,
+  lifeFreedomWeight: 0.172,
+  fitnessWeight: 0.124,
+  calmWeight: 0.104,
+  mindWeight: 0.214,
+  travelWeight: 0.214,
+  socialWeight: 0.172,
   weakestLinkWeight: 0.15,
-  smoothingTodayWeight: 0.70,
-  smoothingYesterdayWeight: 0.30,
-  scoringMode: "calibrated-v1+mind-combined-v1",
-  dayAdjustFactor: 0.15,
-  dayAdjustCap: 6,
-  dayBaselineDays: 28,
+  smoothingTodayWeight: 1,
+  smoothingYesterdayWeight: 0,
+  scoringMode: "v4-40/60-pools(play,relation,mind-insights)",
 };
 
 if (
@@ -113,8 +114,9 @@ if (
   throw new Error("HAPPINESS_CONFIG smoothing weights must sum to 1.0");
 }
 
-export function getHappinessConfigVersion(config: HappinessConfig = HAPPINESS_CONFIG): string {
-  const serialized = JSON.stringify(config, Object.keys(config).sort());
+/** retired：退休模式改了關係面向的算法，版本也要跟著變（規格 §D12） */
+export function getHappinessConfigVersion(config: HappinessConfig = HAPPINESS_CONFIG, retired = false): string {
+  const serialized = JSON.stringify(config, Object.keys(config).sort()) + (retired ? "|retired" : "");
   return createHash("sha256").update(serialized).digest("hex").slice(0, 12);
 }
 
@@ -137,8 +139,8 @@ export interface HappinessInputs {
   fitnessHabitScore: number | null;
   busynessScore: number | null; // lower is better; converted to calmScore below
   mindScore: number | null; // 合成版心智分數（0.8×想法＋0.2×日報，2026-10-10 起），0-100，higher is better
-  travelScore: number | null; // 遊記＋美食地圖的 recency+頻率+美食+期待加分換算，0-100，higher is better
-  socialScore: number | null; // 近 7 天廣度/互動強度/連結率換算，0-100，higher is better
+  travelScore: number | null; // 玩樂（v4：旅行＋新店＋作品的體驗池，見 playScore.ts），0-100，higher is better
+  socialScore: number | null; // 關係（v4：核心圈照顧率＋好時光，見 relationScore.ts），0-100，higher is better
 }
 
 interface Dimension {
@@ -161,8 +163,6 @@ export interface HappinessComponents {
 export interface HappinessResult {
   finalScore: number | null; // null when all inputs are missing — "資料準備中", never a fake score
   finalRaw: number | null;
-  /** 算進 finalRaw 的日分修正（分） */
-  dayAdjust: number;
   baseScore: number | null;
   weakestScore: number | null;
   weakestComponent: string | null; // human label, e.g. "生活從容"
@@ -174,16 +174,15 @@ const DIMENSION_LABELS = {
   fitness: "健身習慣",
   calm: "生活從容",
   mind: "心智指標",
-  travel: "旅遊生活",
-  social: "社交指標",
+  travel: "玩樂",
+  social: "關係",
 } as const;
 
 /** Pure calculation — no DB/network access, so it's directly unit-testable
  * against the spec's worked examples without mocking anything. */
 export function computeHappinessComponents(
   inputs: HappinessInputs,
-  config: HappinessConfig = HAPPINESS_CONFIG,
-  dayAdjust: number = 0
+  config: HappinessConfig = HAPPINESS_CONFIG
 ): HappinessResult {
   const calmScore = inputs.busynessScore === null ? null : clamp(100 - inputs.busynessScore, 0, 100);
 
@@ -213,7 +212,6 @@ export function computeHappinessComponents(
     return {
       finalScore: null,
       finalRaw: null,
-      dayAdjust: 0,
       baseScore: null,
       weakestScore: null,
       weakestComponent: null,
@@ -226,13 +224,12 @@ export function computeHappinessComponents(
 
   const weakest = available.reduce((min, d) => (d.value < min.value ? d : min));
 
-  const finalRaw = (1 - config.weakestLinkWeight) * baseScore + config.weakestLinkWeight * weakest.value + dayAdjust;
+  const finalRaw = (1 - config.weakestLinkWeight) * baseScore + config.weakestLinkWeight * weakest.value;
   const finalScore = roundHalfUp(clamp(finalRaw, 0, 100));
 
   return {
     finalScore,
     finalRaw,
-    dayAdjust,
     baseScore,
     weakestScore: weakest.value,
     weakestComponent: weakest.label,

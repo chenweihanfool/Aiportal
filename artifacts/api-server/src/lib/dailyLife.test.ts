@@ -53,6 +53,14 @@ describe("lifeDaysOf", () => {
   });
   it("同一天多項併在一起", () => {
     const m = lifeDaysOf(src({ companion: { socialDays: [{ date: "2026-10-11", people: 1 }] }, places: [place("甲", { visitedAt: "2026-10-11" })], trips: [trip()], workoutDays: [{ date: "2026-10-11", exercises: ["跑步"] }] }), TODAY);
-    expect(m.get("2026-10-11")).toEqual({ date: "2026-10-11", socialPeople: 1, socialNames: [], newPlaces: ["甲"], trip: "花蓮", workouts: ["跑步"] });
+    expect(m.get("2026-10-11")).toEqual({ date: "2026-10-11", socialPeople: 1, socialNames: [], newPlaces: ["甲"], trip: "花蓮", workouts: ["跑步"], works: [], insights: [], coreNames: [], reconnected: [] });
+  });
+  it("作品只收 4★ 以上；心得、核心圈相處、久違重聯", () => {
+    const m = lifeDaysOf(src({
+      works: [{ date: "2026-10-11", title: "神作", stars: 5 }, { date: "2026-10-11", title: "普通", stars: 3 }],
+      insights: [{ date: "2026-10-11", relation: "refine", text: "改觀" }],
+      coreDays: [{ date: "2026-10-11", name: "甲", reconnect: true }, { date: "2026-10-11", name: "甲", reconnect: false }],
+    }), TODAY);
+    expect(m.get("2026-10-11")).toMatchObject({ works: [{ title: "神作", stars: 5 }], insights: [{ text: "改觀", relation: "refine" }], coreNames: ["甲"], reconnected: ["甲"] });
   });
 });

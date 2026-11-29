@@ -5,7 +5,7 @@ import { DIMENSIONS } from './dimensions'
 import { addDays, type DimSeries } from './homeView'
 
 /** 分數的共同說明（使用者 2026-10-30：統一用分數）：六個面向都是公式算出的絕對分 */
-export const SCORE_NOTE = '面向分數是公式算出的絕對分（0–100），滿分條件見下方「分數怎麼來」；做得更好分數就會往上，不會因為維持高水準而掉回中間。和自己近 90 天比的名次在「近況」。'
+export const SCORE_NOTE = '幸福值＝底盤 40%（財務、身體、從容）＋近況 60%（心智、玩樂、關係），最弱面向再修正 15%，事件當天全額反映。面向分數是公式算出的絕對分（0–100），滿分條件見下方「分數怎麼來」；做得更好分數就會往上，不會因為維持高水準而掉回中間。和自己近 90 天比的名次在「近況」。'
 
 /** 詳細數據裡「面向分數的由來」那一行：raw 是子系統的原始欄位（從容的 busyIndex 方向相反，分開標） */
 export function rawToScoreText(raw: number | null, score: number | null): string {

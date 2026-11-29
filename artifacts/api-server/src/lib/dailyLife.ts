@@ -17,6 +17,14 @@ export interface LifeDay {
   newPlaces: string[];
   trip: string | null;
   workouts: string[];
+  /** 當天玩過／看過的 4★ 以上作品 */
+  works: Array<{ title: string; stars: number }>;
+  /** 當天的心得 */
+  insights: Array<{ text: string; relation: string }>;
+  /** 當天好好相處的核心圈成員（日常成員要有品質才算） */
+  coreNames: string[];
+  /** 當天久違重聯的人 */
+  reconnected: string[];
 }
 
 export interface LifeSources {
@@ -26,6 +34,9 @@ export interface LifeSources {
   trips: readonly HermesTrip[];
   /** FitnessForge /api/public/summary 的 workoutDays */
   workoutDays: unknown;
+  works?: ReadonlyArray<{ date: string; title: string; stars: number }>;
+  insights?: ReadonlyArray<{ date: string; relation: string; text: string }>;
+  coreDays?: ReadonlyArray<{ date: string; name: string; reconnect: boolean }>;
 }
 
 const shiftDate = (date: string, days: number): string => {
@@ -56,7 +67,7 @@ export function lifeDaysOf(src: LifeSources, today: string): Map<string, LifeDay
   const dayOf = (date: string): LifeDay | null => {
     if (!DATE.test(date) || date < from || date > today) return null;
     let d = out.get(date);
-    if (!d) out.set(date, (d = { date, socialPeople: 0, socialNames: [], newPlaces: [], trip: null, workouts: [] }));
+    if (!d) out.set(date, (d = { date, socialPeople: 0, socialNames: [], newPlaces: [], trip: null, workouts: [], works: [], insights: [], coreNames: [], reconnected: [] }));
     return d;
   };
 
@@ -93,6 +104,14 @@ export function lifeDaysOf(src: LifeSources, today: string): Map<string, LifeDay
       // 同一動作記兩筆只算 1 項：去空白後非空、去重保序
       if (d) d.workouts = [...new Set(w.exercises.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter(Boolean))];
     }
+  }
+  for (const w of src.works ?? []) if (w.stars >= 4) dayOf(w.date)?.works.push({ title: w.title, stars: w.stars });
+  for (const x of src.insights ?? []) dayOf(x.date)?.insights.push({ text: x.text, relation: x.relation });
+  for (const c of src.coreDays ?? []) {
+    const d = dayOf(c.date);
+    if (!d) continue;
+    if (!d.coreNames.includes(c.name)) d.coreNames.push(c.name);
+    if (c.reconnect && !d.reconnected.includes(c.name)) d.reconnected.push(c.name);
   }
   return out;
 }

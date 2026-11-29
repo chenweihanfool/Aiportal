@@ -26,12 +26,18 @@ export function parseComponents(v: unknown): Record<string, number | null> | und
 export async function fetchHhiHistoryStrict(pw: string, days = 365): Promise<HhiHistoryDay[]> {
   const r = await fetch(`${API_BASE}api/happiness/history?days=${days}`, { headers: { 'x-admin-password': pw } })
   if (!r.ok) throw new Error(`Failed to fetch happiness history (${r.status})`)
-  const d = (await r.json()) as { history?: Array<{ date?: unknown; displayedScore?: unknown; components?: unknown }> }
+  const d = (await r.json()) as { history?: Array<{ date?: unknown; displayedScore?: unknown; components?: unknown; formula?: unknown; legacyScore?: unknown }> }
   const rows = Array.isArray(d.history) ? d.history : []
   return rows
-    .filter((h): h is { date: string; displayedScore: number; components?: unknown } => !!h && typeof h.date === 'string' && typeof h.displayedScore === 'number' && Number.isFinite(h.displayedScore))
+    .filter((h): h is { date: string; displayedScore: number; components?: unknown; formula?: unknown; legacyScore?: unknown } => !!h && typeof h.date === 'string' && typeof h.displayedScore === 'number' && Number.isFinite(h.displayedScore))
     .map((h) => {
       const components = parseComponents(h.components)
-      return components ? { date: h.date, displayedScore: h.displayedScore, components } : { date: h.date, displayedScore: h.displayedScore }
+      const formula = h.formula === 'v4' || h.formula === 'v4-recomputed' || h.formula === 'legacy' ? h.formula : undefined
+      return {
+        date: h.date, displayedScore: h.displayedScore,
+        ...(components ? { components } : {}),
+        ...(formula ? { formula } : {}),
+        ...(typeof h.legacyScore === 'number' ? { legacyScore: h.legacyScore } : {}),
+      }
     })
 }

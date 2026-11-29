@@ -22,17 +22,20 @@ export function createStaleWhileRevalidate<T>(loader: () => Promise<T>, opts: Da
   const now = opts.now ?? Date.now;
   let entry: { value: T; at: number } | null = null;
   let inflight: Promise<T> | null = null;
+  let generation = 0;
 
   const load = (): Promise<T> => {
     if (!inflight) {
-      inflight = loader()
+      const g = generation;
+      const p: Promise<T> = loader()
         .then((value) => {
-          entry = { value, at: now() };
+          if (g === generation) entry = { value, at: now() }; // 清除後才回來的舊抓取不寫回
           return value;
         })
         .finally(() => {
-          inflight = null;
+          if (inflight === p) inflight = null;
         });
+      inflight = p;
     }
     return inflight;
   };
@@ -50,8 +53,10 @@ export function createStaleWhileRevalidate<T>(loader: () => Promise<T>, opts: Da
       const value = await load();
       return { value, ageSec: 0, stale: false };
     },
-    /** 測試與手動清除用 */
+    /** 資料剛被使用者改動（登記、標記）或測試用：下一次請求重抓；進行中的抓取作廢 */
     clear() {
+      generation++;
+      inflight = null;
       entry = null;
     },
   };

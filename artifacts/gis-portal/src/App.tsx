@@ -1,5 +1,6 @@
 // 翰翰儀表板入口：解鎖狀態、網址路由（#dossier／#food／#trips／#dim／#legacy）與全站搜尋（首頁 HomeBoard 的 OmniSearch）。
 import { useCallback, useEffect, useState } from 'react'
+import { HhiChangedContext } from './HhiChanged'
 import { DimensionPage } from './DimensionPage'
 import { FoodMapView } from './FoodMapView'
 import { ArchitectureView } from './ArchitectureView'
@@ -16,7 +17,7 @@ import { yearFromHash } from './yearReview'
 import { CV } from './theme'
 import { AdminPanel } from './Dialogs'
 import { loginHref } from './authView'
-import { DimensionDetail, dimensionLinks } from './DimensionDetail'
+import { DimensionDetail, DimensionPanel, dimensionLinks } from './DimensionDetail'
 import { InstrumentPanelView } from './InstrumentPanelView'
 import { hhiTone } from './format'
 import { apiFetchDashboard, apiFetchSites, clearUnlock, readUnlock, type DashboardSummary, type SiteData } from './portalApi'
@@ -33,6 +34,9 @@ function tripIdFromHash(hash: string): string {
 export default function App() {
   const [sites, setSites] = useState<SiteData[]>([])
   const [dashboard, setDashboard] = useState<DashboardSummary[]>([])
+  // 快速登記、想玩清單、核心圈動作成功後呼叫：重抓 /api/dashboard（後端寫入時已清快取），首頁幸福值當次更新
+  const [dashTick, setDashTick] = useState(0)
+  const reloadDashboard = useCallback(() => { setDashTick((t) => t + 1); window.dispatchEvent(new Event('hhi-changed')) }, [])
   const [unlockedPassword, setUnlockedPassword] = useState<string | null>(() => readUnlock())
   const unlocked = !!unlockedPassword
   const [adminOpen, setAdminOpen] = useState(false)
@@ -82,7 +86,7 @@ export default function App() {
         }
       })
       .catch(() => { /* keep whatever we have */ })
-  }, [unlockedPassword])
+  }, [unlockedPassword, dashTick])
 
   const openUrl = useCallback((url: string, isPrivate: boolean) => {
     if (!isPrivate || unlocked) {
@@ -138,6 +142,7 @@ export default function App() {
   }
 
   return (
+    <HhiChangedContext.Provider value={reloadDashboard}>
     <div style={{ width: '100vw', height: '100vh', background: CV.panelDeep, position: 'relative', overflow: 'hidden' }}>
       <InstrumentPanelView
         sites={sites}
@@ -159,12 +164,13 @@ export default function App() {
           <DimensionPage
             dimKey={dimKey} hhiData={hhi?.data ?? undefined} hhiFetchedAt={hhi?.fetchedAt ?? null} hhiError={hhi?.status === 'error'}
             unlocked={unlocked} unlockedPassword={unlockedPassword} toneOf={hhiTone} onRequestUnlock={handleRequestUnlock}
-            detail={<DimensionDetail dimKey={dimKey} dashboard={dashboard} pw={unlockedPassword} />} links={dimensionLinks(dimKey, sites, handleSiteClick)}
+            panel={<DimensionPanel dimKey={dimKey} dashboard={dashboard} pw={unlockedPassword} />} detail={<DimensionDetail dimKey={dimKey} dashboard={dashboard} pw={unlockedPassword} />} links={dimensionLinks(dimKey, sites, handleSiteClick)}
           />
         )
       })()}
 
       {adminOpen && unlockedPassword && <AdminPanel adminPassword={unlockedPassword} onClose={() => setAdminOpen(false)} />}
     </div>
+    </HhiChangedContext.Provider>
   )
 }

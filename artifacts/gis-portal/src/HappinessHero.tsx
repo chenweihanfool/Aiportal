@@ -5,6 +5,8 @@ import { DIMENSIONS } from './dimensions'
 import { Gauge } from './Gauge'
 import { formatMinutesAgo, hhiTone } from './format'
 import { computeHappinessInsights } from './happinessInsights'
+import { hhiTodayOf, todayComponentsText } from './boardView'
+import { TodayDelta } from './TodayDelta'
 import { LabeledRadarChart, LockedGaugeCard, SubLabel, TrendLineChart } from './panelUi'
 import { apiFetchHappinessHistory, type DashboardSummary, type HappinessHistoryPoint } from './portalApi'
 
@@ -60,10 +62,12 @@ export function HappinessHeroCard({
   }
 
   const tone = hhiTone(displayedScore)
+  const today = hhiTodayOf(data['today'])
+  const todayComps = today ? todayComponentsText(today) : ''
   // 六列由面向註冊表（dimensions.ts）推導：名稱、分數欄位、權重欄位與預設值只寫在那一處
   const contributions: Array<{ label: string; value: number | null; weightPct: number }> = DIMENSIONS.map(d => {
     const v = data[d.scoreKey]
-    return { label: d.label, value: typeof v === 'number' ? v : null, weightPct: Math.round((weights?.[d.weightKey] ?? d.defaultWeight) * 100) }
+    return { label: d.label, value: typeof v === 'number' ? v : null, weightPct: Math.round((weights?.[d.weightKey] ?? d.defaultWeight) * 1000) / 10 }
   })
   const radarAxes = contributions.map(c => ({ label: c.label, value: c.value }))
 
@@ -73,6 +77,12 @@ export function HappinessHeroCard({
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.3rem' }}>
           <Gauge value={displayedScore} size="primary" color={themedColor(tone.color)} />
           <div style={{ fontSize: '0.95rem', fontWeight: 600, color: themedColor(tone.color) }}>{tone.label}</div>
+          {today && (
+            <div style={{ fontFamily: FONT.mono, fontSize: '0.72rem', display: 'flex', alignItems: 'baseline', gap: '0.4rem' }}>
+              <TodayDelta today={today} />
+              {todayComps ? <span style={{ color: CV.steelDim }}>{todayComps}</span> : null}
+            </div>
+          )}
           {!isSnapshotFinal && (
             <span style={{ fontFamily: FONT.mono, fontSize: '0.62rem', color: CV.warn, border: `1px solid ${CV.warn}`, borderRadius: '999px', padding: '1px 8px' }}>今日暫定</span>
           )}
@@ -127,8 +137,7 @@ export function HappinessHeroCard({
         {[
           ['基礎分（加權平均）', baseScore !== null ? baseScore.toFixed(2) : '—'],
           ['最弱項分數', weakestScore !== null ? weakestScore.toFixed(2) : '—'],
-          ['短板修正後（平滑前）', finalScore !== null ? String(finalScore) : '—'],
-          ['平滑後（目前顯示值）', String(displayedScore)],
+          ['最弱面向修正後（目前顯示值）', finalScore !== null ? String(finalScore) : String(displayedScore)],
         ].map(([label, value]) => (
           <div key={label} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.72rem' }}>
             <span style={{ color: CV.steelDim }}>{label}</span>
@@ -155,7 +164,7 @@ export function HappinessHeroCard({
           ) : history === null ? (
             <div style={{ fontSize: '0.72rem', color: CV.steelDim }}>載入中…</div>
           ) : (
-            <TrendLineChart points={history.map(h => ({ date: h.date, value: h.displayedScore }))} color={themedColor(tone.color)} />
+            <TrendLineChart points={history.map(h => ({ date: h.date, value: h.displayedScore, formula: h.formula, legacyScore: h.legacyScore }))} color={themedColor(tone.color)} />
           )}
         </div>
       )}

@@ -36,7 +36,7 @@ describe('面向註冊表', () => {
 describe('各處都由註冊表推導（改一處、全站跟著變）', () => {
   it('幸福指數拆解的六列＝註冊表的順序與名稱；權重缺值時用註冊表的預設', () => {
     const b = buildHhiBreakdown({ displayedScore: 70 })!
-    expect(b.rows.map((r) => [r.key, r.label, r.weightPct])).toEqual(DIMENSIONS.map((d) => [d.key, d.label, Math.round(d.defaultWeight * 100)]))
+    expect(b.rows.map((r) => [r.key, r.label, r.weightPct])).toEqual(DIMENSIONS.map((d) => [d.key, d.label, Math.round(d.defaultWeight * 1000) / 10]))
   })
   it('分數與權重欄位照註冊表讀', () => {
     const data: Record<string, unknown> = { displayedScore: 70, weights: {} }

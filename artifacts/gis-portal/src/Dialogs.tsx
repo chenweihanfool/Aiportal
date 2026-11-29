@@ -35,7 +35,7 @@ export function AdminPanel({ adminPassword, onClose }: { adminPassword: string; 
       <div style={{ width: '420px', maxWidth: '95vw', background: CV.panel, border: `1px solid ${CV.line}`, borderRadius: '8px', padding: '1.8rem 2rem', color: CV.ink, fontFamily: FONT.body }}>
         <div style={{ fontFamily: FONT.mono, fontSize: '0.62rem', color: CV.amberDim, letterSpacing: '0.2em', textTransform: 'uppercase', marginBottom: '6px' }}>⚙ 管理後台</div>
         <div style={{ fontSize: '1.1rem', fontWeight: 600, marginBottom: '1.2rem' }}>資料匯出</div>
-        <p style={{ margin: '0 0 1.2rem', fontSize: '0.78rem', lineHeight: 1.6, color: CV.steel }}>把幸福指數、心智、社交、生活從容的歷史下載成一個 JSON 檔，當作資料庫之外的備份。</p>
+        <p style={{ margin: '0 0 1.2rem', fontSize: '0.78rem', lineHeight: 1.6, color: CV.steel }}>把幸福指數、心智、關係、生活從容的歷史下載成一個 JSON 檔，當作資料庫之外的備份。</p>
         {apiError && (
           <div style={{ marginBottom: '14px', padding: '0.6rem 0.8rem', background: 'color-mix(in srgb, var(--c-crit) 10%, transparent)', border: `1px solid ${CV.crit}`, borderRadius: '4px', fontSize: '0.72rem', color: CV.crit }}>{apiError}</div>
         )}

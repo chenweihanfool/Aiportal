@@ -2,7 +2,11 @@ import { db, pool, busynessIndexHistoryTable, happinessIndexHistoryTable } from 
 import { TASK_ACTIONS_SQL, parseTaskActionsRow } from "./taskActions";
 import { loadCombinedMind } from "./mindCombinedSource";
 import type { CombinedMind } from "./mindCombined";
-import { scoresOfRaws } from "./happinessDimensionHistory";
+import { DIMENSION_KEYS, rawsOfRow, scoresOfRaws, type DimensionKey, type DimensionRaws, type DimensionScores } from "./happinessDimensionHistory";
+import { todayItemsOf, type DimensionToday, type TodayItem } from "./todayItems";
+import { loadRetired } from "./portalSettings";
+import type { PlayResult } from "./playScore";
+import type { HappinessIndexHistoryRow } from "@workspace/db";
 import { loadDayLink } from "./dailyScoreSource";
 import type { DayLink } from "./dailyScore";
 import { desc, eq, lt } from "drizzle-orm";
@@ -16,8 +20,9 @@ import {
   type HappinessResult,
 } from "./happinessIndex";
 import { fetchMindIndex } from "./mindIndex";
-import { fetchTravelIndexFromTrips } from "./travelTrips";
-import { fetchSocialIndex } from "./socialIndex";
+import { fetchPlayIndex } from "./playSource";
+import { fetchRelationIndex } from "./relationSource";
+import type { RelationResult } from "./relationScore";
 
 export interface SummarySource {
   id: string;
@@ -138,15 +143,15 @@ export const SUMMARY_SOURCES: SummarySource[] = [
   },
   {
     id: "travel",
-    name: "旅遊生活",
+    name: "玩樂",
     isPrivate: true,
-    fetch: fetchTravelIndexFromTrips, // 遊記＋美食地圖（AdventureLog 已於 2026-10-16 棄用移除）
+    fetch: () => fetchPlayIndex(), // v4：旅行＋新店＋作品的體驗池（見 playScore.ts）；舊旅遊欄位照舊附上
   },
   {
     id: "social-index",
-    name: "社交指標",
+    name: "關係",
     isPrivate: true,
-    fetch: fetchSocialIndex,
+    fetch: () => fetchRelationIndex(), // v4：核心圈照顧率＋好時光（見 relationScore.ts）；舊社交欄位照舊附上
   },
 ];
 // REAL-TIME FETCH — for /api/dashboard on page load (not cached)
@@ -212,10 +217,12 @@ export async function fetchFreshSummaries(): Promise<Map<string, DashboardSummar
   const results = await fetchRawSummaryResults();
 
   const today = taipeiDateString(new Date());
-  // 今天還沒過完，日分修正只加不扣（見 lib/dailyScore.ts）
-  const dayLink = await loadDayLink(today, false, results.get("fitnessforge")?.data?.workoutDays).catch((): DayLink | null => null);
-  const { result, busynessScore, usingStaleData, mindCombined } = await extractHappinessResult(results, today, dayLink?.adjust ?? 0);
-  const hhiData = await buildHappinessDisplayData(result, busynessScore, usingStaleData, mindCombined, dayLink);
+  // v4 起每日評分只當活動紀錄，不修正幸福指數（見 lib/dailyScore.ts）
+  const dayLink = await loadDayLink(today, results.get("fitnessforge")?.data?.workoutDays).catch((): DayLink | null => null);
+  const { result, busynessScore, usingStaleData, mindCombined } = await extractHappinessResult(results, today);
+  const parts = { travel: (results.get("travel")?.data?.play as PlayResult | undefined)?.today, social: results.get("social-index")?.data?.relationToday as DimensionToday | undefined, mind: mindCombined.today };
+  const retired = await retiredOn();
+  const hhiData = await buildHappinessDisplayData(result, busynessScore, usingStaleData, mindCombined, dayLink, parts, retired);
   const hhiEntry: DashboardSummary = {
     subsystemId: "hhi",
     name: "翰翰仔幸福指數",
@@ -237,8 +244,7 @@ export async function fetchFreshSummaries(): Promise<Map<string, DashboardSummar
  *  then runs computeHappinessComponents. No DB write happens here. */
 async function extractHappinessResult(
   results: Map<string, DashboardSummary>,
-  today: string = taipeiDateString(new Date()),
-  dayAdjust: number = 0
+  today: string = taipeiDateString(new Date())
 ): Promise<{
   result: HappinessResult;
   rawComponents: HappinessInputs;
@@ -292,7 +298,7 @@ async function extractHappinessResult(
     mindScore,
     travelScore,
     socialScore,
-  }, HAPPINESS_CONFIG, dayAdjust);
+  }, HAPPINESS_CONFIG);
 
   const rawComponents: HappinessInputs = {
     lifeFreedomScore: lifeFreedomRaw,
@@ -306,6 +312,9 @@ async function extractHappinessResult(
   return { result, rawComponents, busynessScore, usingStaleData, mindCombined };
 }
 
+/** 讀不到設定就當沒退休（不讓設定表的問題弄壞整張儀表板） */
+const retiredOn = (): Promise<boolean> => loadRetired().then((r) => r.on).catch(() => false);
+
 const HAPPINESS_WEIGHTS = {
   lifeFreedomWeight: HAPPINESS_CONFIG.lifeFreedomWeight,
   fitnessWeight: HAPPINESS_CONFIG.fitnessWeight,
@@ -315,28 +324,69 @@ const HAPPINESS_WEIGHTS = {
   socialWeight: HAPPINESS_CONFIG.socialWeight,
 };
 
+export interface TodayDelta {
+  /** 比較對象（最近一筆快照）的日期與幸福值 */
+  since: string;
+  previous: number;
+  delta: number;
+  /** 各面向今天的分數 − 那一筆的面向分數；任一邊缺＝不列 */
+  components: Partial<Record<"lifeFreedom" | "fitness" | "calm" | "mind" | "travel" | "social", number>>;
+  /** 事件明細（加總＝delta） */
+  items: TodayItem[];
+}
+
+/** 比較對象：v4 的列用當天的分數；舊公式的列有重算值就用重算的；都沒有＝null（不同一把尺不比） */
+export function comparableOf(
+  row: (Pick<HappinessIndexHistoryRow, "date" | "displayedScore" | "configVersion" | "v4Score" | "v4Dims" | "lifeFreedomRaw" | "fitnessHabitRaw" | "calmRaw" | "mindRaw" | "travelRaw" | "socialRaw">) | null,
+  configVersion: string
+): { date: string; score: number; dims: DimensionScores } | null {
+  if (!row) return null;
+  if (row.configVersion === configVersion) return { date: String(row.date), score: row.displayedScore, dims: scoresOfRaws(rawsOfRow({ ...row, date: String(row.date) })) };
+  if (row.v4Score === null || row.v4Dims === null) return null;
+  const dims = scoresOfRaws(Object.fromEntries(DIMENSION_KEYS.map((k) => [k, row.v4Dims![k] ?? null])) as DimensionRaws);
+  return { date: String(row.date), score: row.v4Score, dims };
+}
+
+/** 幸福值今天的變化＋各面向差＋事件明細。純函式。 */
+export function todayDeltaOf(
+  displayedScore: number,
+  result: HappinessResult,
+  prior: { date: string; score: number; dims: DimensionScores } | null,
+  parts: Partial<Record<DimensionKey, DimensionToday>> = {}
+): TodayDelta | null {
+  if (!prior) return null;
+  const c = result.components;
+  const now: DimensionScores = { lifeFreedom: c.lifeFreedomScore, fitness: c.fitnessHabitScore, calm: c.calmScore, mind: c.mindScore, travel: c.travelScore, social: c.socialScore };
+  const components: TodayDelta["components"] = {};
+  for (const k of DIMENSION_KEYS) if (now[k] !== null && prior.dims[k] !== null) components[k] = Math.round(now[k]! - prior.dims[k]!);
+  const delta = displayedScore - prior.score;
+  const cfg = HAPPINESS_CONFIG;
+  const weights = { lifeFreedom: cfg.lifeFreedomWeight, fitness: cfg.fitnessWeight, calm: cfg.calmWeight, mind: cfg.mindWeight, travel: cfg.travelWeight, social: cfg.socialWeight };
+  const items = todayItemsOf({ delta, now, previous: prior.dims, weights, weakestLinkWeight: cfg.weakestLinkWeight, parts });
+  return { since: prior.date, previous: prior.score, delta, components, items };
+}
+
 /** Builds the /api/dashboard display payload — reads happiness_index_history
- *  but never writes it (writing is now exclusively jobs/dailySnapshotJob.ts's
- *  job, once/day at 23:55 Taipei). Before today's row has been snapshotted,
- *  this returns a live recompute (isSnapshotFinal: false, "今日暫定") smoothed
- *  against the most recent already-persisted day; once today's snapshot
- *  exists, it freezes on that exact stored row (isSnapshotFinal: true) so the
- *  number stops moving for the rest of the day and stays byte-identical to
- *  what /api/happiness/history will later show for today. */
+ *  but never writes it (writing is jobs/dailySnapshotJob.ts's job at 23:55 Taipei,
+ *  plus a same-day rewrite after a user change, see dashboardSummary.ts). Always a
+ *  live recompute; isSnapshotFinal only tells whether today's row already exists. */
 async function buildHappinessDisplayData(
   result: HappinessResult,
   busynessScore: number | null,
   usingStaleData: boolean,
   mindCombined: CombinedMind | null = null,
-  dayLink: DayLink | null = null
+  dayLink: DayLink | null = null,
+  parts: Partial<Record<DimensionKey, DimensionToday>> = {},
+  retired = false
 ): Promise<Record<string, unknown>> {
-  const configVersion = getHappinessConfigVersion();
+  const configVersion = getHappinessConfigVersion(HAPPINESS_CONFIG, retired);
 
   if (result.finalScore === null) {
     // All inputs missing — nothing to persist, nothing fake to show.
     return {
       finalScore: null,
       displayedScore: null,
+      today: null,
       baseScore: null,
       weakestScore: null,
       weakestComponent: null,
@@ -358,6 +408,13 @@ async function buildHappinessDisplayData(
   }
 
   const today = taipeiDateString(new Date());
+  // 今天之前最近一筆快照：平滑的基準，也是「今天 ▲」的比較對象（v4 單一指標）
+  const [priorRow] = await db
+    .select()
+    .from(happinessIndexHistoryTable)
+    .where(lt(happinessIndexHistoryTable.date, today))
+    .orderBy(desc(happinessIndexHistoryTable.date))
+    .limit(1);
   const [rawTodayRow] = await db
     .select()
     .from(happinessIndexHistoryTable)
@@ -371,47 +428,17 @@ async function buildHappinessDisplayData(
   // 社交指標）算出來的舊值，兩邊對不上。改版部署後的第一天，直到當晚 23:55
   // 計時器真的用新公式寫入前，都會走下面的即時計算分支，這是預期行為。
   const todayRow =
-    rawTodayRow && rawTodayRow.configVersion === getHappinessConfigVersion() ? rawTodayRow : undefined;
+    rawTodayRow && rawTodayRow.configVersion === configVersion ? rawTodayRow : undefined;
 
-  let finalScore: number;
-  let displayedScore: number;
-  let baseScore: number;
-  let weakestScore: number;
-  let weakestComponent: string;
-  let isSnapshotFinal: boolean;
-  let day: Record<string, unknown> | null = dayLink as unknown as Record<string, unknown> | null;
-
-  if (todayRow) {
-    // 今天 23:55 已經快照過了——直接凍結用已存的那筆，不要再即時重算，這樣
-    // 數字整天不會跳動，也保證跟 /api/happiness/history 之後顯示的今天完全
-    // 一致。這正是「今日暫定」語意的關鍵：一旦快照過，就不再是暫定的。
-    finalScore = todayRow.finalScore;
-    displayedScore = todayRow.displayedScore;
-    baseScore = todayRow.baseScore;
-    weakestScore = todayRow.weakestScore;
-    weakestComponent = todayRow.weakestComponent;
-    isSnapshotFinal = true;
-    // 快照後修正已定案（含扣分），以存下的為準
-    if (todayRow.dayScore !== null) {
-      day = { ...dayLink, total: todayRow.dayScore, achievement: todayRow.dayAchievement, ai: todayRow.dayAi, adjust: todayRow.dayAdjust ?? 0 };
-    }
-  } else {
-    // 今天還沒被快照——這就是「今日暫定」：即時 finalScore，跟「最近一筆已
-    // 存在的 displayedScore」平滑（不是嚴格等於「昨天」日期，見
-    // computeAndPersistDailySnapshot 旁的穩健性說明，這裡是同一個查詢）。
-    const [priorRow] = await db
-      .select({ displayedScore: happinessIndexHistoryTable.displayedScore })
-      .from(happinessIndexHistoryTable)
-      .where(lt(happinessIndexHistoryTable.date, today))
-      .orderBy(desc(happinessIndexHistoryTable.date))
-      .limit(1);
-    finalScore = result.finalScore;
-    displayedScore = computeDisplayedScore(finalScore, priorRow?.displayedScore ?? null);
-    baseScore = result.baseScore!;
-    weakestScore = result.weakestScore!;
-    weakestComponent = result.weakestComponent!;
-    isSnapshotFinal = false;
-  }
+  // 一律即時算，快照後也不凍結：23:55 到午夜之間登記的事當次就要反映（規格 A1）。
+  // 登記會在背景重寫當天快照（lib/dashboardSummary.ts 的 afterUserChange），所以隔天比較的仍是最後的值。
+  const finalScore = result.finalScore;
+  const displayedScore = computeDisplayedScore(finalScore, priorRow?.displayedScore ?? null);
+  const baseScore = result.baseScore!;
+  const weakestScore = result.weakestScore!;
+  const weakestComponent = result.weakestComponent!;
+  const isSnapshotFinal = todayRow !== undefined;
+  const day = dayLink;
 
   return {
     finalScore,
@@ -431,7 +458,9 @@ async function buildHappinessDisplayData(
     usingStaleData,
     configVersion,
     weights: HAPPINESS_WEIGHTS,
-    mindCombined,   // 心智維度的原始分數與組成（想法分數、採用的日報分數與日期），給心智卡片顯示
+    mindCombined,   // 心智維度的原始分數與組成（想法分數、心得分數、採用的日報分數與日期），給心智卡片顯示
+    today: todayDeltaOf(displayedScore, result, comparableOf(priorRow ?? null, configVersion), parts), // 幸福值今天的變化與事件明細；沒有可比的前一筆＝null
+    retired,
     day,            // 今天的每日評分與日分修正（total／achievement／ai／baseline／adjust）；讀不到＝null
   };
 }
@@ -448,13 +477,16 @@ async function buildHappinessDisplayData(
  *  比對「昨天」會找不到任何 row，永久打斷平滑鏈——即使更早之前明明有資料。
  *  `<` + `ORDER BY DESC LIMIT 1` 在正常情況下行為完全一樣，但在計時器偶爾
  *  失敗時更正確。 */
-export async function computeAndPersistDailySnapshot(): Promise<void> {
+export async function computeAndPersistDailySnapshot(keepDims: readonly string[] = []): Promise<void> {
   const results = await fetchRawSummaryResults();
   const today = taipeiDateString(new Date());
-  const dayLink = await loadDayLink(today, true, results.get("fitnessforge")?.data?.workoutDays).catch((): DayLink | null => null);
-  const { result, rawComponents, mindCombined } = await extractHappinessResult(results, today, dayLink?.adjust ?? 0);
+  const dayLink = await loadDayLink(today, results.get("fitnessforge")?.data?.workoutDays).catch((): DayLink | null => null);
+  const { result, rawComponents, mindCombined } = await extractHappinessResult(results, today);
+  const relation = (results.get("social-index")?.data?.relation ?? null) as RelationResult | null;
 
   if (result.finalScore === null) return; // 沒東西可存，維持「資料準備中」
+  // 重寫當天快照時：外部系統剛好連不上、面向比已存的少，就保留原本那列，不把好資料寫壞
+  if (keepDims.some((k) => !result.components.availableComponents.includes(k as never))) return;
 
   const [priorRow] = await db
     .select({ displayedScore: happinessIndexHistoryTable.displayedScore })
@@ -481,7 +513,8 @@ export async function computeAndPersistDailySnapshot(): Promise<void> {
     weakestScore: result.weakestScore!,
     weakestComponent: result.weakestComponent!,
     availableComponents: result.components.availableComponents,
-    configVersion: getHappinessConfigVersion(),
+    configVersion: getHappinessConfigVersion(HAPPINESS_CONFIG, await retiredOn()),
+    formula: "v4",
     lifeFreedomRaw: rawComponents.lifeFreedomScore,
     fitnessHabitRaw: rawComponents.fitnessHabitScore,
     calmRaw,
@@ -493,6 +526,7 @@ export async function computeAndPersistDailySnapshot(): Promise<void> {
     dayAchievement: dayLink?.achievement ?? null,
     dayAi: dayLink?.ai ?? null,
     dayAdjust: dayLink?.adjust ?? null,
+    relationCore: relation ? relation.core.map((m) => ({ name: m.name, outDays: m.outDays })) : null,
   };
 
   await db

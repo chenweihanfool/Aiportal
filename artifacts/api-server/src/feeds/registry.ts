@@ -310,12 +310,45 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
       },
     },
   },
+  // 🎮 玩樂面向的作品（幸福指數 v4，2026-11-29）：HERMES 從日記萃取玩過／看過的作品與評價換算的星數（推送端 kb-pipeline，待做）。
+  // 入口網另有自存的 play_works（使用者手動登記），兩者在 lib/playSource.ts 合併，同日同名以手動為準。
+  works: {
+    version: 1,
+    description: "從日記萃取的作品體驗（遊戲、電影、影集、書、展演）與星數，玩樂面向用",
+    maxBytes: 256 * 1024,
+    schema: {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      title: "works feed v1",
+      type: "object",
+      additionalProperties: false,
+      required: ["computedAt", "works"],
+      properties: {
+        computedAt: { type: "string", minLength: 10, maxLength: 40 },
+        works: {
+          type: "array",
+          maxItems: 1000,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["date", "title", "kind", "stars"],
+            properties: {
+              date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+              title: { type: "string", minLength: 1, maxLength: 80 },
+              kind: { enum: ["game", "movie", "series", "book", "show", "other"] },
+              stars: { type: "integer", minimum: 1, maximum: 5 },
+              quote: { type: "string", maxLength: 120 },
+            },
+          },
+        },
+      },
+    },
+  },
   // 首頁「陪伴」區塊：歷年今天、很久沒聯絡的人、每天有沒有和家人朋友互動。推送端 kb-pipeline scripts/companion-pusher.py
   // （每 10 分鐘，只讀知識庫索引與社交紀錄）。互動沒有列出同事類；socialDays 只列有互動的日子。
   companion: {
     version: 1,
-    description: "首頁陪伴區塊：歷年今天、很久沒聯絡的人、近 120 天每天的家人朋友互動",
-    maxBytes: 128 * 1024,
+    description: "首頁陪伴區塊：歷年今天、很久沒聯絡的人、近 120 天每天的家人朋友互動，近一年逐人互動（性質、品質）",
+    maxBytes: 1024 * 1024,
     schema: {
       $schema: "http://json-schema.org/draft-07/schema#",
       title: "companion feed v1",
@@ -354,6 +387,25 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
               lastEvent: { type: ["string", "null"], maxLength: 120 },
               usualGapDays: { type: ["integer", "null"], minimum: 1, maximum: 3650 },
               overdue: { type: "number", minimum: 0, maximum: 1000 },
+            },
+          },
+        },
+        // 幸福指數 v4（2026-11-29）：逐人逐日互動，公事性質不送；relationSince＝社交紀錄最早的日期。選填，舊推送端不帶也照收
+        relationSince: { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+        relationDays: {
+          type: "array",
+          maxItems: 3000,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["date", "name", "type", "nature", "quality", "category"],
+            properties: {
+              date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+              name: { type: "string", minLength: 1, maxLength: 60 },
+              type: { enum: ["face_to_face", "call", "text"] },
+              nature: { enum: ["social", "mixed"] },
+              quality: { enum: ["deep", "together", "help", "none"] },
+              category: { enum: ["family", "colleague", "other"] },
             },
           },
         },

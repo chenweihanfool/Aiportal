@@ -28,7 +28,7 @@ export function weakestDimension(rows: HhiRow[]): HhiRow | null {
 function lowDays(history: readonly HhiHistoryPoint[], dimKey: string, today: string): Set<string> {
   const scored: Array<{ date: string; score: number }> = []
   for (const h of history) {
-    if (h.date >= today) continue
+    if (h.date >= today || h.formula === 'legacy') continue
     const score = h.components?.[dimKey] ?? h.displayedScore
     if (!Number.isFinite(score)) continue
     scored.push({ date: h.date, score })

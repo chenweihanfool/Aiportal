@@ -4,7 +4,7 @@ import type { CompanionData, PersonAction, QuietPerson } from './companion'
 import { rotateQuiet, visibleQuietPeople } from './companion'
 import type { NudgeMatch, NudgeRecall, TopicNudges } from './topicNudges'
 
-export type CardKind = 'topic' | 'resume' | 'recall' | 'quiet' | 'brief' | 'onthisday' | 'pinned' | 'nearby' | 'meeting' | 'boost' | 'recipe' | 'ideaAge' | 'travelFresh'
+export type CardKind = 'topic' | 'resume' | 'recall' | 'quiet' | 'brief' | 'onthisday' | 'pinned' | 'nearby' | 'meeting' | 'boost' | 'recipe' | 'ideaAge' | 'travelFresh' | 'circleChange'
 export type NowDay = 'today' | 'tomorrow'
 
 export interface NowCard {
@@ -61,7 +61,8 @@ export function cardKeyOf(c: { kind: 'topic'; topicId: string; matchedBy?: strin
   | { kind: 'boost'; dim: string; date: string }
   | { kind: 'recipe'; ym: string }
   | { kind: 'ideaAge'; week: string }
-  | { kind: 'travelFresh'; week: string }): string {
+  | { kind: 'travelFresh'; week: string }
+  | { kind: 'circleChange'; date: string; names: string }): string {
   switch (c.kind) {
     case 'topic': return `topic:${c.topicId}:${c.matchedBy || 'terms'}:${c.caseName || hash(c.firstTrigger)}`
     case 'resume': return `resume:${c.caseName}`
@@ -76,6 +77,8 @@ export function cardKeyOf(c: { kind: 'topic'; topicId: string; matchedBy?: strin
     case 'recipe': return `recipe:${c.ym}`
     case 'ideaAge': return `ideaAge:${c.week}`
     case 'travelFresh': return `travelFresh:${c.week}`
+    // 同一組名單關掉後當天不再出現；名單或日期變了才會再出現
+    case 'circleChange': return `circleChange:${c.date}:${hash(c.names)}`
   }
 }
 
@@ -109,7 +112,7 @@ export function railPos(at: string | number | null | undefined): number | null {
   return Math.round(((c - RAIL_START) / (RAIL_END - RAIL_START)) * 1000) / 10
 }
 
-export const RANK = { topicCase: 0, resume: 1, topicTerms: 2, recall: 3, quiet: 4, onthisday: 5, recipe: 5.5, ideaAge: 5.6, travelFresh: 5.7, brief: 6, boost: 0.5 } as const
+export const RANK = { topicCase: 0, resume: 1, topicTerms: 2, recall: 3, quiet: 4, onthisday: 5, recipe: 5.5, ideaAge: 5.6, travelFresh: 5.7, circleChange: 5.65, brief: 6, boost: 0.5 } as const
 
 function topicCard(m: NudgeMatch): NowCard {
   const first = m.triggers[0]?.title ?? ''
