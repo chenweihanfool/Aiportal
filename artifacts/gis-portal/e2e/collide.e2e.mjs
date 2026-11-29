@@ -91,11 +91,11 @@ try {
     check(`${T}：重試成功`, (await home.locator('.cx-retry').count()) === 0 && /已收下/.test(await home.innerText()))
     check(`${T}：首頁沒有橫向捲動`, await noH(page))
     // 首頁展開來源、跳走再按上一頁：展開狀態與捲動都要還原
-    const scr = () => page.evaluate(() => document.querySelector('.ip-scroll').scrollTop)
+    const scr = () => page.evaluate(() => { const a = document.querySelector('.ip-scroll'); return (/auto|scroll/.test(getComputedStyle(a).overflowY) ? a : document.querySelector('.ip-shell')).scrollTop })
     const src = home.locator('li[data-k="insight"] a'); await src.scrollIntoViewIfNeeded()
     const hs0 = await scr()
     await home.locator('li[data-k="idea"] a').evaluate((e) => e.click()); await page.waitForSelector('.im-page'); await page.goBack(); await home.waitFor(); await page.waitForTimeout(700)
-    check(`${T}：首頁看來源按上一頁仍展開、回原位`, (await home.locator('details.cx-more').evaluate((e) => e.open)) && Math.abs((await scr()) - hs0) < 3, `${hs0} vs ${await scr()}`)
+    check(`${T}：首頁看來源按上一頁仍展開、回原位`, (await home.locator('details.cx-more').evaluate((e) => e.open)) && Math.abs((await scr()) - hs0) < 3 && (w > 860 || hs0 > 100), `${hs0} vs ${await scr()}`)
     await home.locator('.cx-all').click()
     const list = page.locator('[data-testid="cx-list"]')
     await list.waitFor(); await page.waitForTimeout(400)

@@ -69,6 +69,13 @@ function TopBarSearch({ children }: { children: ReactNode }) {
   return slot ? createPortal(children, slot) : <>{children}</>
 }
 
+/** 首頁真正在捲的容器：桌面是 .ip-scroll，手機是外層 .ip-shell */
+function homeScroller(): HTMLElement | null {
+  const inner = document.querySelector<HTMLElement>('.ip-scroll')
+  if (!inner || /auto|scroll/.test(getComputedStyle(inner).overflowY)) return inner
+  return document.querySelector<HTMLElement>('.ip-shell') ?? inner
+}
+
 const fetchHistory365 = (pw: string) => fetchHhiHistoryStrict(pw, 365)
 // 面向小卡的 30 天迷你線：另外要 days=30（後端的 components 欄位只保證在這個呼叫裡；接口還沒部署時沒有該欄位，就不畫線）
 const fetchHistory30 = (pw: string) => fetchHhiHistoryStrict(pw, 30)
@@ -99,7 +106,7 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
   const todayIso = taipeiDate(now)
   const [drawer, setDrawer] = useRestorable<DrawerKey | null>('home.drawer', null)
   // 3.27.0：跳到別頁再回來，首頁捲動位置與抽屜都還原（捲動的是 InstrumentPanelView 的 .ip-scroll）
-  useScrollRestore('home', () => document.querySelector<HTMLElement>('.ip-scroll'))
+  useScrollRestore('home', homeScroller)
   const v3 = layout === 'v3'
   // 最近搜尋的詞帶回搜尋框：n 每點一次加 1（OmniSearch 的 seed 介面）
   const [seed, setSeed] = useState({ q: '', n: 0 })
