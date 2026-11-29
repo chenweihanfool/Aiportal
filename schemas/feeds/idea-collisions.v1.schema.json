@@ -1,0 +1,164 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "idea-collisions v1：可能的想法",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "generatedAt",
+    "cards"
+  ],
+  "definitions": {
+    "idea": {
+      "type": "string",
+      "pattern": "^IDEA-[0-9]{4,}$"
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "short": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "long": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 400
+    }
+  },
+  "properties": {
+    "generatedAt": {
+      "$ref": "#/definitions/date"
+    },
+    "cards": {
+      "type": "array",
+      "maxItems": 3000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "why",
+          "idea",
+          "step",
+          "risk",
+          "since",
+          "accepted",
+          "source",
+          "insight",
+          "kb"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^X-[0-9a-f]{8}$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "why": {
+            "$ref": "#/definitions/long"
+          },
+          "idea": {
+            "$ref": "#/definitions/long"
+          },
+          "step": {
+            "$ref": "#/definitions/short"
+          },
+          "risk": {
+            "$ref": "#/definitions/short"
+          },
+          "since": {
+            "$ref": "#/definitions/date"
+          },
+          "accepted": {
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/definitions/idea"
+          },
+          "ideaId": {
+            "$ref": "#/definitions/idea"
+          },
+          "insight": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "date",
+              "quote",
+              "verbatim"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^INS-[0-9A-Za-z-]+$",
+                "maxLength": 60
+              },
+              "date": {
+                "$ref": "#/definitions/date"
+              },
+              "quote": {
+                "$ref": "#/definitions/short"
+              },
+              "verbatim": {
+                "type": "boolean"
+              }
+            }
+          },
+          "kb": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "quote",
+              "gap"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/definitions/short"
+              },
+              "quote": {
+                "$ref": "#/definitions/short"
+              },
+              "gap": {
+                "type": "boolean"
+              },
+              "topic": {
+                "type": "string",
+                "pattern": "^T[0-9]{8}-[0-9]{2,}$"
+              },
+              "claim": {
+                "type": "string",
+                "pattern": "^c[0-9]{3,}$"
+              },
+              "excerpt": {
+                "$ref": "#/definitions/long"
+              }
+            }
+          },
+          "resurfaced": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "at",
+              "reason"
+            ],
+            "properties": {
+              "at": {
+                "$ref": "#/definitions/date"
+              },
+              "reason": {
+                "$ref": "#/definitions/short"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

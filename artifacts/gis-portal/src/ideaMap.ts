@@ -5,7 +5,7 @@ import { isOpen } from './ideasView'
 import { taipeiDateOf } from './companion'
 
 // ── 網址 ──
-export type IdeasRoute = { kind: 'latest' } | { kind: 'week'; week: string } | { kind: 'idea'; id: string }
+export type IdeasRoute = { kind: 'latest' } | { kind: 'maybe'; card: string | null } | { kind: 'week'; week: string } | { kind: 'idea'; id: string }
 
 /** 某天所在週的週一（YYYY-MM-DD） */
 export function mondayOf(day: string): string {
@@ -17,7 +17,7 @@ export const addDays = (day: string, n: number): string =>
 const dayMs = (d: string): number => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10))
 export const mdText = (d: string): string => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`
 
-/** #ideas／#ideas/w/<日期>／#ideas/IDEA-xxxx；不是想法頁回 null，認不得的尾巴當最近一週 */
+/** #ideas／#ideas/maybe[/X-…]／#ideas/w/<日期>／#ideas/IDEA-xxxx；不是想法頁回 null，認不得的尾巴當最近一週 */
 export function parseIdeasHash(hash: string): IdeasRoute | null {
   let h = hash.startsWith('#') ? hash.slice(1) : hash
   const qi = h.indexOf('?')
@@ -25,6 +25,8 @@ export function parseIdeasHash(hash: string): IdeasRoute | null {
   if (h === 'ideas' || h === 'ideas/') return { kind: 'latest' }
   if (!h.startsWith('ideas/')) return null
   const rest = h.slice('ideas/'.length)
+  const mb = /^maybe(?:\/(X-[0-9a-f]{8}))?\/?$/.exec(rest)
+  if (mb) return { kind: 'maybe', card: mb[1] ?? null }
   const w = /^w\/(\d{4}-\d{2}-\d{2})$/.exec(rest)
   if (w) return Number.isNaN(dayMs(w[1]!)) ? { kind: 'latest' } : { kind: 'week', week: mondayOf(w[1]!) }
   let id = rest

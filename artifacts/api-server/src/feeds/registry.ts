@@ -1007,6 +1007,79 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
       },
     },
   },
+  // 可能的想法（2026-11-29）：一則想法＋一則心得＋一項知識撞出來的卡片。推送端 kb-pipeline idea-collisions-pusher.py；
+  // 使用者只能收下（ok）或取消收下（undo），走 /api/insights/weave/verdicts（項目 id X-…），沒有否決。
+  "idea-collisions": {
+    version: 1,
+    description: "可能的想法：想法×心得×知識撞出來的卡片（kb-pipeline，內容有變才推）",
+    schema: {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      title: "idea-collisions v1：可能的想法",
+      type: "object",
+      additionalProperties: false,
+      required: ["generatedAt", "cards"],
+      definitions: {
+        idea: { type: "string", pattern: "^IDEA-[0-9]{4,}$" },
+        date: { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        short: { type: "string", minLength: 1, maxLength: 200 },
+        long: { type: "string", minLength: 1, maxLength: 400 },
+      },
+      properties: {
+        generatedAt: { $ref: "#/definitions/date" },
+        cards: {
+          type: "array",
+          maxItems: 3000,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["id", "title", "why", "idea", "step", "risk", "since", "accepted", "source", "insight", "kb"],
+            properties: {
+              id: { type: "string", pattern: "^X-[0-9a-f]{8}$" },
+              title: { type: "string", minLength: 1, maxLength: 60 },
+              why: { $ref: "#/definitions/long" },
+              idea: { $ref: "#/definitions/long" },
+              step: { $ref: "#/definitions/short" },
+              risk: { $ref: "#/definitions/short" },
+              since: { $ref: "#/definitions/date" },
+              accepted: { type: "boolean" },
+              source: { $ref: "#/definitions/idea" },
+              ideaId: { $ref: "#/definitions/idea" },
+              insight: {
+                type: "object",
+                additionalProperties: false,
+                required: ["id", "date", "quote", "verbatim"],
+                properties: {
+                  id: { type: "string", pattern: "^INS-[0-9A-Za-z-]+$", maxLength: 60 },
+                  date: { $ref: "#/definitions/date" },
+                  quote: { $ref: "#/definitions/short" },
+                  verbatim: { type: "boolean" },
+                },
+              },
+              kb: {
+                type: "object",
+                additionalProperties: false,
+                required: ["name", "quote", "gap"],
+                properties: {
+                  name: { $ref: "#/definitions/short" },
+                  quote: { $ref: "#/definitions/short" },
+                  gap: { type: "boolean" },
+                  topic: { type: "string", pattern: "^T[0-9]{8}-[0-9]{2,}$" },
+                  claim: { type: "string", pattern: "^c[0-9]{3,}$" },
+                  excerpt: { $ref: "#/definitions/long" },
+                },
+              },
+              resurfaced: {
+                type: "object",
+                additionalProperties: false,
+                required: ["at", "reason"],
+                properties: { at: { $ref: "#/definitions/date" }, reason: { $ref: "#/definitions/short" } },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
   // 心得 AI 編織層（2026-11-20）：燈塔／橋／張力／知識庫交織。推送端 kb-pipeline 每週產生後推送；
   // 使用者的確認／否決另外走 GET／POST /api/insights/weave/verdicts（只新增，管線拉回去套用）。
   // 契約來源：PM 定稿的 insight-weave.v1.schema.json，逐字轉成物件。

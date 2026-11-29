@@ -7,6 +7,7 @@ import {
 } from './ideaMap'
 import type { IdeaMapState } from './ideaMapApi'
 import { STATUS_LABEL, isOpen } from './ideasView'
+import type { Collision } from './collide'
 
 type Votes = Pick<IdeaMapState, 'verdicts' | 'unsent' | 'vote' | 'retry'>
 
@@ -115,7 +116,7 @@ function measure(box: HTMLElement, links: readonly MapLink[], g: Graph): Wire[] 
       const x = A.left + 24 - r0.left, down = A.top < B.top
       d = `M${x},${(down ? A.bottom : A.top) - r0.top}L${x},${(down ? B.top : B.bottom) - r0.top}`
     }
-    out.push({ key: l.id, d, color: isAlt(l) ? 'var(--c-warn)' : threadColor(g.byId.get(l.a)!.thread), dash: isAlt(l) ? '6 3' : undefined })
+    out.push({ key: l.id, d, color: isAlt(l) ? 'var(--c-warn)' : threadColor(g.byId.get(l.a)!.thread), dash: isAlt(l) ? '6 3' : l.b.startsWith('X-') ? '3 5' : undefined })
   }
   return out
 }
@@ -149,7 +150,7 @@ function LinkNote({ l, g, votes, from }: { l: MapLink; g: Graph; votes?: Votes; 
   const bad = votes?.unsent.get(l.id)
   return (
     <div className="im-note" data-link={l.id}>
-      <span className="im-note-t">↳ {from && <span className="im-note-f">「{g.byId.get(l.a)!.idea.title}」</span>}{l.text} <em>{KIND_LABEL[l.kind]}・{SRC_LABEL[l.src]}{st === 'ok' ? '・已確認' : ''}</em></span>
+      <span className="im-note-t">↳ {from && <span className="im-note-f">「{g.byId.get(l.a)!.idea.title}」</span>}{l.text} <em>{KIND_LABEL[l.kind]}・{l.text === '碰撞收下' ? '你收下的' : SRC_LABEL[l.src]}{st === 'ok' ? '・已確認' : ''}</em></span>
       {votes && (
         <span className="im-vote">
           <button type="button" aria-label={`這條關聯對：${l.text}`} title="這條關聯對" aria-pressed={st === 'ok'} data-v="ok" onClick={() => votes.vote(l, 'ok')}>✓</button>
@@ -252,12 +253,18 @@ function WeekView({ g, week, thread, onWeek, onIdea }: { g: Graph; week: string;
 // ─────────────────────────────────────────────
 const stepText = (k: number): string => (k === 0 ? '這一則' : k < 0 ? `往前 ${-k} 步` : `往後 ${k} 步`)
 
-function IdeaStageView({ g, id, votes, onWeek, onIdea, detail }: {
+const MAYBE_LIMIT = 3
+
+function IdeaStageView({ g, id, votes, onWeek, onIdea, detail, maybe, onMaybe }: {
   g: Graph; id: string; votes: Votes; onWeek: (w: string) => void; onIdea: (id: string) => void; detail: (id: string) => ReactNode
+  maybe: (id: string) => readonly Collision[]; onMaybe: (id: string) => void
 }) {
   const [fullFor, setFullFor] = useState<string | null>(null)
   const full = fullFor === id
   const st = useMemo(() => ideaStage(g, id, full), [g, id, full])
+  const cards = maybe(id)
+  const shown = useMemo(() => cards.slice(0, MAYBE_LIMIT), [cards.map((c) => c.id).join()])   // eslint-disable-line react-hooks/exhaustive-deps
+  const wires = useMemo(() => [...(st?.links ?? []), ...shown.map((c): MapLink => ({ id: c.id, a: id, b: c.id, kind: 'grow', text: '', src: 'ai', status: 'proposed' }))], [st, shown, id])
   const box = useRef<HTMLDivElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const nd = g.byId.get(id)!
@@ -271,6 +278,7 @@ function IdeaStageView({ g, id, votes, onWeek, onIdea, detail }: {
   }, [id, wide])
   if (!st) return null
   const links = st.links
+  const cols = shown.length > 0 && !st.cols.some((c) => c.k === 1) ? [...st.cols, { k: 1, ids: [] as string[] }] : st.cols
   const vis = new Set(st.cols.flatMap((c) => c.ids))
   const colOf = new Map(st.cols.flatMap((c) => c.ids.map((x) => [x, c.k] as const)))
   const first = st.cols[0]!.k, last = st.cols[st.cols.length - 1]!.k
@@ -291,12 +299,12 @@ function IdeaStageView({ g, id, votes, onWeek, onIdea, detail }: {
       </div>
       <div className="im-scroll" ref={scroll} data-wide={wide}>
         <div className="im-gr" ref={box} style={wide ? { minWidth: st.cols.length * 235 } : undefined}>
-          <Wires box={box} links={links} g={g} />
+          <Wires box={box} links={wires} g={g} />
           <div className="im-cols" style={{
-            gridTemplateColumns: st.cols.map((c) => (c.k === 0 ? 'minmax(260px,1.5fr)' : 'minmax(150px,1fr)')).join(' '),
-            maxWidth: st.cols.length === 1 ? 620 : st.cols.length === 2 ? 1100 : undefined,
+            gridTemplateColumns: cols.map((c) => (c.k === 0 ? 'minmax(260px,1.5fr)' : 'minmax(150px,1fr)')).join(' '),
+            maxWidth: cols.length === 1 ? 620 : cols.length === 2 ? 1100 : undefined,
           }}>
-            {st.cols.map((c) => (
+            {cols.map((c) => (
               <div className="im-col" key={c.k} data-z={stepText(c.k)}>
                 {c.k === first && st.hiddenUp > 0 && <button type="button" className="im-more" onClick={() => setFullFor(id)}>⋯ 更早還有 {st.hiddenUp} 則</button>}
                 {c.ids.map((x) => {
@@ -304,6 +312,14 @@ function IdeaStageView({ g, id, votes, onWeek, onIdea, detail }: {
                   const ns = n.in.filter((l) => vis.has(l.a))
                   return <Card key={x} nd={n} g={g} me={x === id} notes={ns} multi={ns.length > 1} votes={votes} onIdea={onIdea} />
                 })}
+                {c.k === 1 && shown.map((x) => (
+                  <div key={x.id} className="im-card im-card--maybe" data-card={x.id}>
+                    <button type="button" className="im-card-b" onClick={() => onMaybe(x.id)} aria-label={`可能的想法：${x.title}`}>
+                      <span className="im-card-m">可能的想法</span><span className="im-card-t">{x.title}</span>
+                    </button>
+                  </div>
+                ))}
+                {c.k === 1 && cards.length > shown.length && <button type="button" className="im-more" onClick={() => onMaybe(cards[MAYBE_LIMIT]!.id)}>⋯ 還有 {cards.length - shown.length} 張可能的想法</button>}
                 {skipLinks(links, (x) => colOf.get(x) ?? 0, c.k).map((l) => <div key={l.id} className="im-gap" data-gap={l.id} aria-hidden />)}
                 {c.k === last && st.hiddenDown > 0 && <button type="button" className="im-more" onClick={() => setFullFor(id)}>⋯ 後面還有 {st.hiddenDown} 則</button>}
               </div>
@@ -353,9 +369,11 @@ function ignoreKey(e: KeyboardEvent): boolean {
   return [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].some((d) => d.getClientRects().length > 0)
 }
 
-export function IdeaTimelineMap({ g, route, thread, onThread, onWeek, onIdea, votes, detail }: {
+export function IdeaTimelineMap({ g, route, thread, onThread, onWeek, onIdea, votes, detail, maybe, onMaybe }: {
   g: Graph; route: IdeasRoute; thread: string | null; onThread: (t: string | null) => void
   onWeek: (w: string) => void; onIdea: (id: string) => void; votes: Votes; detail: (id: string) => ReactNode
+  /** 來源是這一則、還沒收下的可能的想法 */
+  maybe: (id: string) => readonly Collision[]; onMaybe: (id: string) => void
 }) {
   const sel = route.kind === 'idea' && g.byId.has(route.id) ? route.id : null
   const missing = route.kind === 'idea' && sel === null ? route.id : null
@@ -390,7 +408,7 @@ export function IdeaTimelineMap({ g, route, thread, onThread, onWeek, onIdea, vo
       <section className="im-stage" aria-label={sel ? '想法的來龍去脈' : '這一週長出來的想法'}>
         {missing && <p className="im-mut" role="status">找不到 {missing}，先看最近一週。</p>}
         {sel
-          ? <IdeaStageView g={g} id={sel} votes={votes} onWeek={onWeek} onIdea={onIdea} detail={detail} />
+          ? <IdeaStageView g={g} id={sel} votes={votes} onWeek={onWeek} onIdea={onIdea} detail={detail} maybe={maybe} onMaybe={onMaybe} />
           : week ? <WeekView g={g} week={week} thread={thread} onWeek={onWeek} onIdea={onIdea} /> : <p className="im-mut">還沒有想法。</p>}
       </section>
     </div>

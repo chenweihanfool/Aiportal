@@ -40,6 +40,7 @@ export function routeLabel(hash: string, names: NavNames = {}): string {
   if (h === '#trips' || h.startsWith('#trips/')) return '遊記'
   if (h === '#architecture') return '知識庫架構'
   if (h === '#ideas') return '想法地圖'
+  if (h === '#ideas/maybe' || h.startsWith('#ideas/maybe/')) return '可能的想法'
   const iw = /^#ideas\/w\/\d{4}-(\d{2})-(\d{2})$/.exec(h)
   if (iw) return `想法地圖 ${Number(iw[1])}/${Number(iw[2])} 那週`
   if (h.startsWith('#ideas/')) { const id = dec(h.slice('#ideas/'.length)); return `想法：${names.idea?.(id) ?? id}` }
@@ -168,15 +169,28 @@ const savedNav = (): AiNavState => asObj(asObj(window.history.state).aiNav) as A
 
 /** 等內容夠高才捲回去（rAF 重試，約 90 幀） */
 function restoreScrollTo(getEl: () => HTMLElement | null, top: number, cancelled: () => boolean): void {
+  // 還原後上方區塊還在陸續載入（橫幅、骨架換成內容），頁面會暫時變矮、捲動錨定也會把位置推走。
+  // 載完的版面和離開時一樣，所以約 1.5 秒內固定在原位並關掉錨定；使用者一有動作就放手。
   let frames = 0
+  let user = false
+  let held: HTMLElement | null = null
+  let prev = ''
+  const EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
+  const onUser = () => { user = true }
+  EVENTS.forEach((n) => window.addEventListener(n, onUser, { passive: true, capture: true }))
+  const done = () => {
+    EVENTS.forEach((n) => window.removeEventListener(n, onUser, { capture: true }))
+    if (held) held.style.overflowAnchor = prev
+  }
   const step = () => {
-    if (cancelled()) return
+    if (cancelled() || user) return done()
     const el = getEl()
     if (el) {
-      el.scrollTop = top
-      if (Math.abs(el.scrollTop - top) < 2) return
-    } else if (top === 0) return
+      if (held !== el) { if (held) held.style.overflowAnchor = prev; held = el; prev = el.style.overflowAnchor; el.style.overflowAnchor = 'none' }
+      if (Math.abs(el.scrollTop - top) >= 2) el.scrollTop = top
+    } else if (top === 0) return done()
     if (++frames < 90) requestAnimationFrame(step)
+    else done()
   }
   step()
 }

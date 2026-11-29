@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { apiFetchHermesGraph } from './hermesGraphApi'
 import { apiFetchRepos } from './repoApi'
@@ -42,6 +42,7 @@ import { scoreByDate } from './hhiBorn'
 import { NowSection } from './NowSection'
 import { InsightIslands } from './InsightIslands'
 import { IdeaBoard } from './IdeaBoard'
+import { CollisionHome } from './CollisionCards'
 import { nowReady } from './nowCards'
 import { goto, useRestorable, useScrollRestore } from './navBack'
 import {
@@ -66,6 +67,13 @@ function TopBarSearch({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(t)
   }, [])
   return slot ? createPortal(children, slot) : <>{children}</>
+}
+
+/** 首頁真正在捲的容器：桌面是 .ip-scroll，手機是外層 .ip-shell */
+function homeScroller(): HTMLElement | null {
+  const inner = document.querySelector<HTMLElement>('.ip-scroll')
+  if (!inner || /auto|scroll/.test(getComputedStyle(inner).overflowY)) return inner
+  return document.querySelector<HTMLElement>('.ip-shell') ?? inner
 }
 
 const fetchHistory365 = (pw: string) => fetchHhiHistoryStrict(pw, 365)
@@ -98,7 +106,7 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
   const todayIso = taipeiDate(now)
   const [drawer, setDrawer] = useRestorable<DrawerKey | null>('home.drawer', null)
   // 3.27.0：跳到別頁再回來，首頁捲動位置與抽屜都還原（捲動的是 InstrumentPanelView 的 .ip-scroll）
-  useScrollRestore('home', () => document.querySelector<HTMLElement>('.ip-scroll'))
+  useScrollRestore('home', homeScroller)
   const v3 = layout === 'v3'
   // 最近搜尋的詞帶回搜尋框：n 每點一次加 1（OmniSearch 的 seed 介面）
   const [seed, setSeed] = useState({ q: '', n: 0 })
@@ -147,6 +155,8 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
   }), [breakdown, histData, insightsForBoost.data, companion.data, personActions.data, todayIso])
   const recipe = useMemo(() => recipeCard({ history: histData, life: dailyLife.data ?? null, today: todayIso }), [histData, dailyLife.data, todayIso])
   // 3.23.0：想法快過期、旅遊新鮮度倒數（資料沒到或讀失敗就不出現，不影響其他卡）
+  const ideaTitles = useMemo(() => new Map((ideas.data?.ideas ?? []).map((i) => [i.id, i.title])), [ideas.data])
+  const ideaTitle = useCallback((id: string) => ideaTitles.get(id), [ideaTitles])
   const ideaAge = useMemo(() => ideaAgeCard({ ideas: ideas.data?.ideas ?? null, today: todayIso }), [ideas.data, todayIso])
   const travelSummary = useMemo(() => {
     const d = dashboard.data?.summaries.find((s) => s.subsystemId === 'travel')?.data
@@ -378,6 +388,7 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
           <div className="st-col st-col--c">
             <QuickLog pw={pw} names={relationNames.core} others={relationNames.others} onLocked={onRequestUnlock} />
             <IdeaBoard st={ideaBoardSt} data={ideasList} top={ideaTop} nowMs={nowMs} hhi={breakdown?.displayed ?? null} onOpenIdeas={openIdeas} onOpenIdea={openIdea} onRequestUnlock={onRequestUnlock} onRetry={ideas.reload} />
+            <CollisionHome pw={pw} today={todayIso} titleOf={ideaTitle} />
             <NowSection corner pw={pw} nowMs={nowMs} todayIso={todayIso} nudges={nudges.data} companion={companion.data} personActions={personActions.data} sourcesSettled={nowReady([nudges, companion, personActions])}
               briefInfo={brief ? { date: brief.date, summary: briefParsed?.tip ?? (briefParsed && briefParsed.tasks.length > 0 ? `${briefParsed.tasks.length} 件要注意的事` : brief.label) } : null}
               boost={boost} recipe={recipe} ideaAge={ideaAge} travelFresh={travelFresh} circleChange={circleChange} onActionsChange={personActions.reload}
