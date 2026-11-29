@@ -54,6 +54,15 @@ describe('首頁輪播', () => {
     expect(todayCard(c, new Map([[X(1), true], [X(2), true]]), EMPTY_SEEN, T)).toBeNull()
     expect(todayCard([], NONE, s, T)).toBeNull()
   })
+  it('同一天一直換，會輪完全部再回頭，不會在兩張之間來回；未來日期的浮現不會一直擋在前面', () => {
+    const c = cards(raw(1), raw(2), raw(3), raw(4, { resurfaced: { at: '2026-12-11', reason: 'x' } }))
+    let s = EMPTY_SEEN, id = todayCard(c, NONE, s, T)!.id
+    const path = [id]
+    s = markSeen(s, id, T)
+    for (let i = 0; i < 7; i++) { id = nextCard(c, NONE, s, T, id)!.id; s = markSeen(s, id, T); path.push(id) }
+    expect(path.slice(0, 4).sort()).toEqual([X(1), X(2), X(3), X(4)])
+    expect(path.slice(4)).toEqual(path.slice(0, 4))
+  })
   it('本機紀錄壞掉當沒看過', () => {
     for (const bad of [null, '', '{', '[]', '{"seen":{"a":"b"},"cur":{"id":"x"}}']) expect(parseSeen(bad)).toEqual(EMPTY_SEEN)
     expect(parseSeen(JSON.stringify(markSeen(EMPTY_SEEN, X(1), T)))).toEqual(markSeen(EMPTY_SEEN, X(1), T))

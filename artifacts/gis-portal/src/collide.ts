@@ -59,7 +59,7 @@ export const isAccepted = (accepts: ReadonlyMap<string, boolean>, c: Pick<Collis
 // ── 首頁輪播 ──
 /** 看過滿這麼多天就可以再輪到 */
 export const AGAIN_DAYS = 60
-/** seen：id → 最後看到的日期；cur：今天停在哪一張 */
+/** seen：id → 最後看到的日期（鍵的順序＝看的先後，最近看的在最後）；cur：今天停在哪一張 */
 export interface Seen { seen: Record<string, string>; cur: { id: string; day: string } | null }
 export const EMPTY_SEEN: Seen = { seen: {}, cur: null }
 
@@ -80,14 +80,17 @@ const days = (a: string, b: string): number => Math.round((Date.parse(b) - Date.
 export function queue(cards: readonly Collision[], accepts: ReadonlyMap<string, boolean>, seen: Record<string, string>, today: string): Collision[] {
   const rank = (c: Collision): number => {
     const s = seen[c.id]
-    if (!s || (c.resurfaced && c.resurfaced.at > s)) return 0
+    // 浮現日期若晚於今天（時區差）就當今天，免得看過還一直算沒看過
+    if (!s || (c.resurfaced && (c.resurfaced.at < today ? c.resurfaced.at : today) > s)) return 0
     return days(s, today) >= AGAIN_DAYS ? 1 : 2
   }
+  const order = new Map(Object.keys(seen).map((id, i) => [id, i]))
   const fresh = (c: Collision): string => c.resurfaced?.at ?? c.since
   return cards.filter((c) => !isAccepted(accepts, c)).sort((a, b) => {
     const r = rank(a) - rank(b)
     if (r !== 0) return r
-    const t = rank(a) === 0 ? fresh(b).localeCompare(fresh(a)) : seen[a.id]!.localeCompare(seen[b.id]!)
+    // 同一天看過好幾張：先看的先輪回來，否則會在兩張之間來回
+    const t = rank(a) === 0 ? fresh(b).localeCompare(fresh(a)) : seen[a.id]!.localeCompare(seen[b.id]!) || order.get(a.id)! - order.get(b.id)!
     return t !== 0 ? t : a.id.localeCompare(b.id)
   })
 }
@@ -98,7 +101,10 @@ export function todayCard(cards: readonly Collision[], accepts: ReadonlyMap<stri
   return cur ?? queue(cards, accepts, s.seen, today)[0] ?? null
 }
 /** 記下停在這一張 */
-export const markSeen = (s: Seen, id: string, today: string): Seen => ({ seen: { ...s.seen, [id]: today }, cur: { id, day: today } })
+export function markSeen(s: Seen, id: string, today: string): Seen {
+  const { [id]: _old, ...rest } = s.seen
+  return { seen: { ...rest, [id]: today }, cur: { id, day: today } }
+}
 /** 換一張：排除目前這張；只剩這張就回 null */
 export function nextCard(cards: readonly Collision[], accepts: ReadonlyMap<string, boolean>, s: Seen, today: string, id: string): Collision | null {
   return queue(cards, accepts, s.seen, today).find((c) => c.id !== id) ?? null
