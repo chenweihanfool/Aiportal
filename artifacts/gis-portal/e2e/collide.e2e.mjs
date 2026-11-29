@@ -114,10 +114,17 @@ try {
     await page.screenshot({ path: path.join(SHOTS, `list-${w}.png`) })
     // 跳到來源想法再回來，回到原位
     const top0 = await page.locator('.im-page').evaluate((e) => e.scrollTop)
-    await page.locator(`[id="${cur}"] li[data-k="idea"] a`).click(); await page.waitForSelector('[data-testid="im-idea"]')
+    await page.locator(`[id="${cur}"] li[data-k="idea"] a`).evaluate((e) => e.click()); await page.waitForSelector('[data-testid="im-idea"]')
     await page.goBack(); await page.waitForTimeout(600)
     const top1 = await page.locator('.im-page').evaluate((e) => e.scrollTop)
     check(`${T}：看來源想法按上一頁回原位`, Math.abs(top1 - top0) < 40, `${top0} vs ${top1}`)
+    // 從下架的卡跳走再回來：仍展開、回原位
+    await list.locator('[data-testid="cx-off"] summary').first().click()
+    const offLink = page.locator(`[id="${X(7)}"] li[data-k="idea"] a`); await offLink.scrollIntoViewIfNeeded()
+    const t2 = await page.locator('.im-page').evaluate((e) => e.scrollTop)
+    await offLink.evaluate((e) => e.click()); await page.waitForSelector('[data-testid="im-idea"]'); await page.goBack(); await page.waitForTimeout(600)
+    const t3 = await page.locator('.im-page').evaluate((e) => e.scrollTop)
+    check(`${T}：從下架的卡跳走再回來，仍展開並回原位`, (await page.locator(`[id="${X(7)}"]`).isVisible()) && Math.abs(t3 - t2) < 40, `${t2} vs ${t3}`)
     // 來源想法後面的虛線框
     await page.evaluate((x) => { location.hash = x }, `#ideas/${I(3)}`); await page.waitForSelector('[data-testid="im-idea"]'); await page.waitForTimeout(300)
     const n = await page.locator('.im-card--maybe').count()

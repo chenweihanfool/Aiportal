@@ -1,6 +1,6 @@
 // 可能的想法（4.2.0）：想法×心得×知識撞出來的卡片。首頁一次一張、想法地圖頁全部。
 // 只有「收下」（可取消），刻意沒有否決、略過、關閉鈕；太久沒收下會自動下架（收在清單最下面，仍可收下）。邏輯在 collide.ts。
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import { SHELF_DAYS, isAccepted, isRetired, listOrder, markSeen, maybeHash, nextCard, parseSeen, todayCard, type Collision, type Seen } from './collide'
 import { useCollisions, type CollisionState } from './collideApi'
 import { ideaHash, mdText } from './ideaMap'
@@ -54,10 +54,15 @@ function Accept({ c, acts }: { c: Collision; acts: Acts }) {
 /** 想法地圖頁：全部卡片 */
 export function CollisionList({ state, titleOf, focus, today }: { state: CollisionState; titleOf: (id: string) => string | undefined; focus: string | null; today: string }) {
   const cards = listOrder(state.cards)
+  // 下架區展開狀態：跳去看來源再按上一頁要還原
+  const [openOff, setOpenOff] = useRestorable('ideas.cxOff', false)
   // 這次進來時就下架的：在這一頁收下後才不會突然跳位
   const off = cards.filter((c) => isRetired(c, today) && !c.accepted)
   const on = cards.filter((c) => !off.includes(c))
   const n = cards.filter((c) => isAccepted(state.accepts, c)).length
+  // 網址指到下架的卡：先展開（父層捲動定位在下一拍）
+  const focusOff = focus !== null && off.some((c) => c.id === focus)
+  useLayoutEffect(() => { if (focusOff) setOpenOff(true) }, [focusOff, focus, setOpenOff])
   if (cards.length === 0) return null
   const item = (c: Collision) => (
     <article key={c.id} id={c.id} className="cx-card" data-on={isAccepted(state.accepts, c)} data-focus={focus === c.id} tabIndex={-1}>
@@ -73,7 +78,7 @@ export function CollisionList({ state, titleOf, focus, today }: { state: Collisi
       <h2 className="im-h">可能的想法：想法、心得、知識撞出來的 <span className="im-mut">{cards.length} 張{n > 0 ? `・收下 ${n}` : ''}</span></h2>
       <div className="cx-grid">{on.map(item)}</div>
       {off.length > 0 && (
-        <details className="cx-off" data-testid="cx-off" open={off.some((c) => c.id === focus) ? true : undefined}>
+        <details className="cx-off" data-testid="cx-off" open={openOff} onToggle={(e) => setOpenOff(e.currentTarget.open)}>
           <summary>已下架 {off.length} 張：放了 {SHELF_DAYS} 天沒收下，不再推，仍可收下；來源有新動靜會再上架</summary>
           <div className="cx-grid">{off.map(item)}</div>
         </details>
