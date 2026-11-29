@@ -110,6 +110,7 @@ try {
     await page.evaluate((x) => { location.hash = x }, `#ideas/${I(3)}`); await page.waitForSelector('[data-testid="im-idea"]'); await page.waitForTimeout(300)
     const n = await page.locator('.im-card--maybe').count()
     check(`${T}：來源想法後接虛線框（沒收下的，最多 3）`, n >= 2 && n <= 3, String(n))
+    check(`${T}：框線是虛線`, (await page.locator('.im-card--maybe').first().evaluate((e) => getComputedStyle(e).borderTopStyle)) === 'dashed')
     if (w > 860) check(`${T}：虛線框有畫點線`, (await page.locator('[data-testid="im-idea"] .im-wires path[stroke-dasharray="3 5"]').count()) === n)
     await page.locator('.im-stage').screenshot({ path: path.join(SHOTS, `stage-${w}.png`) })
     await page.evaluate((x) => { location.hash = x }, `#ideas/${I(6)}`); await page.waitForFunction((x) => document.querySelector('[data-testid="im-idea"]')?.getAttribute('data-id') === x, I(6)); await page.waitForTimeout(200)

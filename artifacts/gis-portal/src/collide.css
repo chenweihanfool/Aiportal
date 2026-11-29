@@ -1,5 +1,5 @@
 /* 可能的想法（4.2.0）：class 一律 .cx- 開頭，只用 --c-* token */
-.cx-home { margin-top: var(--sp-3); display: grid; gap: 8px; }
+.cx-home { display: grid; gap: 8px; }
 .cx-all { margin-left: auto; }
 .cx-t { margin: 0; font-size: 0.98rem; line-height: 1.5; color: var(--c-ink); }
 .cx-idea { margin: 0; font-size: 0.86rem; line-height: 1.7; color: var(--c-ink); overflow-wrap: anywhere; }
@@ -31,5 +31,5 @@
 .cx-card[data-on="true"] { border-style: solid; border-color: var(--c-ok); }
 .cx-card[data-focus="true"] { outline: 2px solid var(--c-accent); }
 .cx-card h3 { margin: 0 0 6px; font-size: 1rem; line-height: 1.5; }
-.im-card--maybe { border-style: dashed; background: transparent; }
+.im-card.im-card--maybe { border-style: dashed; border-color: var(--c-ink-3); background: transparent; }
 @media (max-width: 860px) { .cx-btn { min-height: 44px; } .cx-dl { grid-template-columns: 1fr; gap: 0; } .cx-dl dd { margin-bottom: 6px; } }
