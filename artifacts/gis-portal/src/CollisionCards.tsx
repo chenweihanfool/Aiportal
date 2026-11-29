@@ -5,7 +5,7 @@ import { isAccepted, listOrder, markSeen, maybeHash, nextCard, parseSeen, todayC
 import { useCollisions, type CollisionState } from './collideApi'
 import { ideaHash, mdText } from './ideaMap'
 import { knowledgeHref } from './topicNudges'
-import { goto } from './navBack'
+import { goto, useRestorable } from './navBack'
 import './collide.css'
 
 type Acts = Pick<CollisionState, 'accepts' | 'unsent' | 'accept'>
@@ -82,6 +82,8 @@ const save = (s: Seen): void => { try { window.localStorage.setItem(KEY, JSON.st
 export function CollisionHome({ pw, today, titleOf }: { pw: string | null; today: string; titleOf: (id: string) => string | undefined }) {
   const state = useCollisions(pw)
   const [seen, setSeen] = useState<Seen>(load)
+  // 展開的是哪一張：跳去看來源再按上一頁要還原，否則頁面變矮、捲動位置會跑掉
+  const [openId, setOpenId] = useRestorable<string | null>('home.cxOpen', null)
   const card = state.loaded ? todayCard(state.cards, state.accepts, seen, today) : null
   const put = useCallback((id: string) => { setSeen((s) => { const n = markSeen(s, id, today); save(n); return n }) }, [today])
   const id = card?.id ?? null
@@ -98,7 +100,7 @@ export function CollisionHome({ pw, today, titleOf }: { pw: string | null; today
       {card.resurfaced && <p className="cx-re">又想起它：{card.resurfaced.reason}</p>}
       <h3 className="cx-t">{card.title}</h3>
       <p className="cx-idea">{card.idea}</p>
-      <details className="cx-more" key={card.id}><summary>怎麼撞出來的</summary><Body c={card} titleOf={titleOf} /></details>
+      <details className="cx-more" key={card.id} open={openId === card.id} onToggle={(e) => { const on = e.currentTarget.open; setOpenId((o) => (on ? card.id : o === card.id ? null : o)) }}><summary>怎麼撞出來的</summary><Body c={card} titleOf={titleOf} /></details>
       <div className="cx-act">
         <Accept c={card} acts={state} />
         {next && <button type="button" className="cx-btn" data-act="next" onClick={() => put(next.id)}>換一張</button>}
