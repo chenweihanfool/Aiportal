@@ -349,7 +349,8 @@ function ignoreKey(e: KeyboardEvent): boolean {
   if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return true
   const t = e.target as HTMLElement | null
   if (t?.closest?.('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return true
-  return document.querySelector('[role="dialog"][aria-modal="true"]') !== null
+  // 聊天面板、版本歷程等對話框開著（含焦點掉回 body 時）一律不攔；display:none 的不算
+  return [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].some((d) => d.getClientRects().length > 0)
 }
 
 export function IdeaTimelineMap({ g, route, thread, onThread, onWeek, onIdea, votes, detail }: {

@@ -610,9 +610,6 @@ for (const [key, ex] of Object.entries(DIM_EXPECT)) {
     await page.keyboard.press('Escape'); await page.waitForTimeout(150)
     const sc = await page.locator('[data-testid="st-shortcuts"]').innerText()
     check(`${T}：捷徑列（時間軸、想法地圖、卷宗、知識）在 STATUS 最下面`, /時間軸/.test(sc) && /想法地圖/.test(sc) && /卷宗/.test(sc) && /知識/.test(sc) && await page.evaluate(() => { const f = document.querySelector('[data-testid="st-fun"]'); const s = document.querySelector('[data-testid="st-shortcuts"]'); return !!(f.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING) && s === document.querySelector('.st-aside--right').lastElementChild }))
-    await page.locator('[data-testid="st-shortcuts"] a', { hasText: '想法地圖' }).click(); await page.waitForSelector('[data-testid="idea-map"]')
-    check(`${T}：捷徑「想法地圖」開想法地圖頁`, (await page.evaluate(() => location.hash)) === '#ideas')
-    await page.goBack(); await page.waitForSelector('[data-testid="st-fun"]')
     const fun = await page.locator('[data-testid="st-fun"]').innerText()
     check(`${T}：好玩的小盒四行（想法、想吃、想去、最近遊記）`, /想法/.test(fun) && /想吃/.test(fun) && /想去/.test(fun) && /最近遊記/.test(fun) && /台南三日散步/.test(fun), fun.replace(/\s+/g, ' '))
     // 最近盒：點一個籤 → 搜尋框的值等於該詞
@@ -630,6 +627,10 @@ for (const [key, ex] of Object.entries(DIM_EXPECT)) {
     check(`${T}：今天的一行（趨勢＋建議）在現在用得上標題列上方`, await page.evaluate(() => { const l = document.querySelector('[data-testid="st-today-line"]'); const h = document.querySelector('.nw-head'); return !!l && !!(l.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING) && l.textContent.trim().length > 0 }))
     check(`${T}：沒有橫向捲動、沒有頁面錯誤`, (await noHScroll(page)) && errors.length === 0, errors.join(' | ').slice(0, 300))
     await page.screenshot({ path: path.join(SHOTS, 'home-v3-1440.png') })
+    // 放最後：離開首頁再回來，推播卡會重排（跟去任何一頁都一樣），不要影響前面的檢查
+    await page.locator('[data-testid="st-shortcuts"] a', { hasText: '想法地圖' }).click(); await page.waitForSelector('[data-testid="idea-map"]')
+    check(`${T}：捷徑「想法地圖」開想法地圖頁`, (await page.evaluate(() => location.hash)) === '#ideas')
+    await page.goBack(); await page.waitForSelector('[data-testid="st-fun"]')
     // 3.16.0：附近來回頁面放在這個情境最後（回首頁後部分區塊不會重新出現，放前面會讓後面的檢查找不到元素）
     await page.locator('[data-testid="tb-nearby"]').click(); await page.waitForTimeout(400)
     check(`${T}：點「📍 附近」→ 網址變 #food/nearby`, (await page.evaluate(() => location.hash)) === '#food/nearby')
