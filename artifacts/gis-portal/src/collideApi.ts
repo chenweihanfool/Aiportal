@@ -38,10 +38,9 @@ export function useCollisions(pw: string | null): CollisionState {
     const ctl = new AbortController()
     void (async () => {
       try {
-        const [c, rows] = await Promise.all([
-          apiFetchCollisions(pw, ctl.signal),
-          apiFetchVerdicts(pw, ctl.signal).catch(() => []),   // 讀不到紀錄就照 feed 的 accepted
-        ])
+        const c = await apiFetchCollisions(pw, ctl.signal)
+        // 沒有卡片就不必讀判斷紀錄（首頁的心得島也會讀同一支）；讀不到紀錄就照 feed 的 accepted
+        const rows = c && c.length > 0 ? await apiFetchVerdicts(pw, ctl.signal).catch(() => []) : []
         if (ctl.signal.aborted) return
         ref.current = foldAccepts(rows)
         setAccepts(ref.current)

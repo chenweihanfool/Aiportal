@@ -23,12 +23,13 @@ const IDEAS = Array.from({ length: 12 }, (_, i) => ({
   id: I(i + 1), title: `虛構想法第 ${i + 1} 則`, category: '系統', dimension: null, source: '我', why: '虛構原因', value: 3, effort: 2, status: 'new', bornAt: `2026-11-${String(i + 5).padStart(2, '0')}T08:00:00+08:00`,
   lastMentioned: '2026-11-20T08:00:00+08:00', mentions: 1, backfill: false, days: ['2026-11-20'], history: [{ status: 'new', at: '2026-11-20T08:00:00+08:00' }], score: 9, scoreWhy: [], weakBoost: false,
 }))
+const DAY = (n) => new Date(Date.now() + 8 * 3600e3 + n * 86400e3).toISOString().slice(0, 10)
 const CARD = (n, over = {}) => ({
   id: X(n), title: `虛構的可能想法第 ${n} 張：把兩件事放在一起`, why: '虛構的原因，說明三項怎麼撞在一起，寫長一點看換行。'.repeat(2), idea: '虛構的具體做法，寫長一點看換行會不會壞掉。'.repeat(3), step: '虛構的一步', risk: '虛構的問題',
-  since: '2026-11-29', accepted: false, source: I(3), insight: { id: 'INS-2026-11-01-0a1b2c3d', date: '2026-11-01', quote: '虛構的心得原話', verbatim: true },
+  since: DAY(-1), accepted: false, source: I(3), insight: { id: 'INS-2026-11-01-0a1b2c3d', date: '2026-11-01', quote: '虛構的心得原話', verbatim: true },
   kb: n % 2 ? { name: '虛構題目', quote: '虛構的條目', gap: true, topic: 'T20261105-22', claim: 'c025' } : { name: '虛構概念頁', quote: '虛構的引文', gap: false, excerpt: '虛構的摘錄' }, ...over,
 })
-const CARDS = [CARD(1), CARD(2), CARD(3), CARD(4), CARD(5, { source: I(5), accepted: true, ideaId: I(12) }), CARD(6, { source: I(6), resurfaced: { at: '2026-11-30', reason: '「虛構想法第 6 則」又被想起一次' } })]
+const CARDS = [CARD(1), CARD(2), CARD(3), CARD(4), CARD(5, { source: I(5), accepted: true, ideaId: I(12) }), CARD(6, { source: I(6), resurfaced: { at: DAY(0), reason: '「虛構想法第 6 則」又被想起一次' } }), CARD(7, { source: I(7), since: DAY(-30) })]
 const MAP = { generatedAt: '2026-11-29', threads: [{ id: 'kb', name: '知識庫' }], places: IDEAS.map((x) => ({ idea: x.id, thread: 'kb' })), links: [{ id: 'R-00000001', a: I(3), b: I(8), kind: 'grow', text: '虛構理由', src: 'ai', status: 'proposed', since: '2026-11-29' }, { id: 'R-00000002', a: I(5), b: I(12), kind: 'grow', text: '碰撞收下', src: 'rec', status: 'proposed', since: '2026-11-29' }] }
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, channel: process.env.CHROMIUM_PATH ? undefined : 'chrome', args: ['--no-sandbox'] })
 async function open(viewport, { hash = '', colorScheme = 'dark', cards = CARDS, code = 200, unlocked = true } = {}) {
@@ -101,17 +102,29 @@ try {
     await list.waitFor(); await page.waitForTimeout(400)
     const box = await page.locator(`[id="${cur}"]`).boundingBox()
     check(`${T}：看全部到那一張`, (await hashOf(page)) === `#ideas/maybe/${cur}` && box.y >= 0 && box.y < h, `${await hashOf(page)} y=${Math.round(box.y)}`)
-    check(`${T}：列出 6 張、收下 2`, (await list.locator('article').count()) === 6 && /6 張・收下 2/.test(await list.innerText()))
+    check(`${T}：列出 7 張（1 張下架收起）、收下 2`, (await list.locator('article').count()) === 7 && (await list.locator('article:visible').count()) === 6 && /已下架 1 張/.test(await list.innerText()) && /7 張・收下 2/.test(await list.innerText()))
+    await list.locator('[data-testid="cx-off"] summary').first().click()
+    await list.locator(`[id="${X(7)}"] [data-act="accept"]`).click()
+    check(`${T}：下架的仍可收下、留在原地`, st.posts.at(-1).itemId === X(7) && st.posts.at(-1).verdict === 'ok' && (await list.locator(`[data-testid="cx-off"] [id="${X(7)}"]`).count()) === 1)
+    await list.locator(`[id="${X(7)}"] [data-act="undo"]`).click()
+    await list.locator('[data-testid="cx-off"] summary').first().click()
     check(`${T}：收下且有編號的連到想法`, (await list.locator(`[id="${X(5)}"] .cx-link`).getAttribute('href')) === `#ideas/${I(12)}`)
     check(`${T}：題目連知識頁、概念頁給摘錄、心得連心得`, (await list.locator(`[id="${X(1)}"] li[data-k="kb"] a`).getAttribute('href')) === '#knowledge/T20261105-22' && (await list.locator(`[id="${X(2)}"] li[data-k="kb"] details`).count()) === 1 && /^#insight\/INS-/.test(await list.locator(`[id="${X(1)}"] li[data-k="insight"] a`).getAttribute('href')))
     check(`${T}：清單沒有橫向捲動`, await noH(page))
     await page.screenshot({ path: path.join(SHOTS, `list-${w}.png`) })
     // 跳到來源想法再回來，回到原位
     const top0 = await page.locator('.im-page').evaluate((e) => e.scrollTop)
-    await page.locator(`[id="${cur}"] li[data-k="idea"] a`).click(); await page.waitForSelector('[data-testid="im-idea"]')
+    await page.locator(`[id="${cur}"] li[data-k="idea"] a`).evaluate((e) => e.click()); await page.waitForSelector('[data-testid="im-idea"]')
     await page.goBack(); await page.waitForTimeout(600)
     const top1 = await page.locator('.im-page').evaluate((e) => e.scrollTop)
     check(`${T}：看來源想法按上一頁回原位`, Math.abs(top1 - top0) < 40, `${top0} vs ${top1}`)
+    // 從下架的卡跳走再回來：仍展開、回原位
+    await list.locator('[data-testid="cx-off"] summary').first().click()
+    const offLink = page.locator(`[id="${X(7)}"] li[data-k="idea"] a`); await offLink.scrollIntoViewIfNeeded()
+    const t2 = await page.locator('.im-page').evaluate((e) => e.scrollTop)
+    await offLink.evaluate((e) => e.click()); await page.waitForSelector('[data-testid="im-idea"]'); await page.goBack(); await page.waitForTimeout(600)
+    const t3 = await page.locator('.im-page').evaluate((e) => e.scrollTop)
+    check(`${T}：從下架的卡跳走再回來，仍展開並回原位`, (await page.locator(`[id="${X(7)}"]`).isVisible()) && Math.abs(t3 - t2) < 40, `${t2} vs ${t3}`)
     // 來源想法後面的虛線框
     await page.evaluate((x) => { location.hash = x }, `#ideas/${I(3)}`); await page.waitForSelector('[data-testid="im-idea"]'); await page.waitForTimeout(300)
     const n = await page.locator('.im-card--maybe').count()
@@ -123,6 +136,12 @@ try {
     check(`${T}：沒有後續的想法也接得上虛線框`, (await page.locator('.im-card--maybe').count()) === 1)
     await page.locator('.im-card--maybe button').click(); await page.waitForTimeout(300)
     check(`${T}：點虛線框到那張卡`, (await hashOf(page)) === `#ideas/maybe/${X(6)}`)
+    await page.evaluate((x) => { location.hash = x }, `#ideas/${I(7)}`); await page.waitForFunction((x) => document.querySelector('[data-testid="im-idea"]')?.getAttribute('data-id') === x, I(7))
+    check(`${T}：下架的不再接虛線框`, (await page.locator('.im-card--maybe').count()) === 0)
+    await page.locator('.im-page').evaluate((e) => { e.scrollTop = 0 })
+    await page.evaluate((x) => { location.hash = x }, `#ideas/maybe/${X(7)}`); await page.waitForTimeout(400)
+    const offBox = await page.locator(`[id="${X(7)}"]`).boundingBox()
+    check(`${T}：連到下架的卡會自動展開並捲到`, !!offBox && offBox.y >= 0 && offBox.y < h - 100, `y=${offBox && Math.round(offBox.y)}`)
     await page.evaluate((x) => { location.hash = x }, `#ideas/${I(12)}`); await page.waitForFunction((x) => document.querySelector('[data-testid="im-idea"]')?.getAttribute('data-id') === x, I(12))
     check(`${T}：收下的想法標「你收下的」`, /你收下的/.test(await page.locator('[data-testid="im-idea"]').innerText()))
     check(`${T}：沒有頁面錯誤`, errors.length === 0, errors.join(' | '))
