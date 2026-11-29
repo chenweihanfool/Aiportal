@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EMPTY_SEEN, foldAccepts, isAccepted, listOrder, markSeen, maybeHash, nextCard, parseCollisions, parseSeen, queue, todayCard, type Collision } from './collide'
+import { EMPTY_SEEN, HOME_TIMES, foldAccepts, isAccepted, isRetired, listOrder, markSeen, maybeHash, nextCard, parseCollisions, parseSeen, queue, todayCard, type Collision } from './collide'
 
 const X = (n: number) => `X-${n.toString(16).padStart(8, '0')}`
 const raw = (n: number, over: Record<string, unknown> = {}) => ({
@@ -25,47 +25,73 @@ describe('解析', () => {
   })
 })
 
+describe('下架', () => {
+  it('滿 30 天沒收下就下架；再浮現給 14 天；日期壞掉不下架', () => {
+    const at = (c: Record<string, unknown>, d: string) => isRetired(cards(raw(1, c))[0]!, d)
+    expect([at({}, '2026-12-28'), at({}, '2026-12-29')]).toEqual([false, true])
+    const re = { resurfaced: { at: '2027-02-01', reason: 'x' } }
+    expect([at(re, '2027-02-01'), at(re, '2027-02-14'), at(re, '2027-02-15')]).toEqual([false, false, true])
+    expect(at({ resurfaced: { at: '2026-12-01', reason: 'x' } }, '2026-12-20')).toBe(false)   // 還在原本的 30 天內
+    expect(at({ since: 'x' }, '2027-02-01')).toBe(false)
+  })
+})
+
 describe('首頁輪播', () => {
   const T = '2026-12-10'
-  it('沒看過的先（新的在前），看過又浮現的算沒看過，滿 60 天再輪到，其餘最久沒看的先', () => {
-    const c = cards(raw(1), raw(2, { since: '2026-12-01' }), raw(3, { resurfaced: { at: '2026-12-05', reason: 'x' } }), raw(4), raw(5), raw(6, { resurfaced: { at: '2026-12-02', reason: 'x' } }))
-    const seen = { [X(1)]: '2026-12-09', [X(3)]: '2026-12-04', [X(4)]: '2026-10-01', [X(5)]: '2026-12-08', [X(6)]: '2026-12-02' }
-    expect(queue(c, NONE, seen, T).map((x) => x.id)).toEqual([X(3), X(2), X(4), X(6), X(5), X(1)])
+  const S = (seen: Record<string, string>, times: Record<string, number> = {}) => ({ seen, times })
+  it('沒看過的先（新的在前），看過又浮現的算沒看過，其餘最久沒看的先；下架的不出現', () => {
+    const c = cards(raw(1), raw(2, { since: '2026-12-01' }), raw(3, { resurfaced: { at: '2026-12-05', reason: 'x' } }), raw(5), raw(6, { resurfaced: { at: '2026-12-02', reason: 'x' } }), raw(7, { since: '2026-11-10' }))
+    const seen = { [X(1)]: '2026-12-09', [X(3)]: '2026-12-04', [X(5)]: '2026-12-08', [X(6)]: '2026-12-02' }
+    expect(queue(c, NONE, S(seen), T).map((x) => x.id)).toEqual([X(3), X(2), X(6), X(5), X(1)])
   })
-  it('沒收下的永遠留在輪播裡，不會消失', () => {
-    const c = cards(raw(1), raw(2), raw(3))
-    let s = EMPTY_SEEN
-    const got = new Set<string>()
-    for (let d = 1; d <= 9; d++) {
-      const day = `2026-12-0${d}`
-      const t = todayCard(c, NONE, s, day)!
-      got.add(t.id); s = markSeen(s, t.id, day)
-      expect(queue(c, NONE, s.seen, day)).toHaveLength(3)
-    }
-    expect(got.size).toBe(3)
-  })
-  it('同一天停同一張（剛收下也停住），換一張往下，隔天自動換', () => {
+  it('同一張看滿 3 個不同的日子就不再推，同一天看多次只算一次；輪完就沒有', () => {
     const c = cards(raw(1), raw(2))
-    const s = markSeen(EMPTY_SEEN, X(1), T)
+    let s = EMPTY_SEEN
+    const got: string[] = []
+    for (let d = 1; d <= 8; d++) {
+      const day = `2026-12-0${d}`
+      const t = todayCard(c, NONE, s, day)
+      if (!t) break
+      got.push(t.id); s = markSeen(markSeen(s, t, day), t, day)
+    }
+    expect(got).toHaveLength(2 * HOME_TIMES)
+    expect(got.filter((x) => x === X(1))).toHaveLength(HOME_TIMES)
+    expect(todayCard(c, NONE, s, '2026-12-09')).toBeNull()
+  })
+  it('看滿之後來源有新動靜，會再推並從頭數', () => {
+    const s = { seen: { [X(1)]: '2026-12-05' }, times: { [X(1)]: 3 }, cur: null }
+    expect(queue(cards(raw(1)), NONE, s, T)).toHaveLength(0)
+    const c = cards(raw(1, { resurfaced: { at: '2026-12-08', reason: 'x' } }))
+    expect(queue(c, NONE, s, T)).toHaveLength(1)
+    expect(markSeen(s, c[0]!, T).times[X(1)]).toBe(1)
+  })
+  it('同一天停同一張（剛收下、或剛看滿也停住），換一張往下，隔天自動換', () => {
+    const c = cards(raw(1), raw(2))
+    const s = markSeen(EMPTY_SEEN, c[0]!, T)
     expect(todayCard(c, new Map([[X(1), true]]), s, T)!.id).toBe(X(1))
     expect(nextCard(c, NONE, s, T, X(1))!.id).toBe(X(2))
     expect(todayCard(c, NONE, s, '2026-12-11')!.id).toBe(X(2))
     expect(nextCard(cards(raw(1)), NONE, s, T, X(1))).toBeNull()
     expect(todayCard(c, new Map([[X(1), true], [X(2), true]]), EMPTY_SEEN, T)).toBeNull()
     expect(todayCard([], NONE, s, T)).toBeNull()
+    const full = markSeen({ seen: { [X(1)]: '2026-12-09' }, times: { [X(1)]: 2 }, cur: null }, c[0]!, T)
+    expect([full.times[X(1)], todayCard(c, NONE, full, T)!.id]).toEqual([3, X(1)])
   })
   it('同一天一直換，會輪完全部再回頭，不會在兩張之間來回；未來日期的浮現不會一直擋在前面', () => {
     const c = cards(raw(1), raw(2), raw(3), raw(4, { resurfaced: { at: '2026-12-11', reason: 'x' } }))
-    let s = EMPTY_SEEN, id = todayCard(c, NONE, s, T)!.id
-    const path = [id]
-    s = markSeen(s, id, T)
-    for (let i = 0; i < 7; i++) { id = nextCard(c, NONE, s, T, id)!.id; s = markSeen(s, id, T); path.push(id) }
+    let card = todayCard(c, NONE, EMPTY_SEEN, T)!
+    let s = markSeen(EMPTY_SEEN, card, T)
+    const path = [card.id]
+    for (let i = 0; i < 7; i++) { card = nextCard(c, NONE, s, T, card.id)!; s = markSeen(s, card, T); path.push(card.id) }
     expect(path.slice(0, 4).sort()).toEqual([X(1), X(2), X(3), X(4)])
     expect(path.slice(4)).toEqual(path.slice(0, 4))
   })
-  it('本機紀錄壞掉當沒看過', () => {
+  it('本機紀錄壞掉當沒看過；4.2.0 的舊紀錄沒有 times 當看過 1 天', () => {
     for (const bad of [null, '', '{', '[]', '{"seen":{"a":"b"},"cur":{"id":"x"}}']) expect(parseSeen(bad)).toEqual(EMPTY_SEEN)
-    expect(parseSeen(JSON.stringify(markSeen(EMPTY_SEEN, X(1), T)))).toEqual(markSeen(EMPTY_SEEN, X(1), T))
+    const s = markSeen(EMPTY_SEEN, cards(raw(1))[0]!, T)
+    expect(parseSeen(JSON.stringify(s))).toEqual(s)
+    expect(parseSeen(JSON.stringify({ seen: s.seen, cur: s.cur }))).toEqual(s)
+    expect(parseSeen(JSON.stringify({ ...s, times: { [X(1)]: -2 } })).times[X(1)]).toBe(1)
   })
 })
 

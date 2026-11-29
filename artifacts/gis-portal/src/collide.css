@@ -31,5 +31,8 @@
 .cx-card[data-on="true"] { border-style: solid; border-color: var(--c-ok); }
 .cx-card[data-focus="true"] { outline: 2px solid var(--c-accent); }
 .cx-card h3 { margin: 0 0 6px; font-size: 1rem; line-height: 1.5; }
+.cx-off { margin-top: 16px; }
+.cx-off > summary { cursor: pointer; font-size: 0.86rem; color: var(--c-ink-2); padding: 8px 0; }
+.cx-off .cx-card { opacity: 0.8; }
 .im-card.im-card--maybe { border-style: dashed; border-color: var(--c-ink-3); background: transparent; }
 @media (max-width: 860px) { .cx-btn { min-height: 44px; } .cx-dl { grid-template-columns: 1fr; gap: 0; } .cx-dl dd { margin-bottom: 6px; } }

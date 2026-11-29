@@ -16,7 +16,7 @@ import { useIdeaMap } from './ideaMapApi'
 import { IdeaTimelineMap } from './IdeaTimelineMap'
 import { CollisionList } from './CollisionCards'
 import { useCollisions } from './collideApi'
-import { isAccepted, maybeHash } from './collide'
+import { isAccepted, isRetired, maybeHash } from './collide'
 import './ideaMap.css'
 
 const fetchHistory365 = (pw: string) => fetchHhiHistoryStrict(pw, 365)
@@ -95,8 +95,9 @@ export function IdeasPage({ route, unlockedPassword, onRequestUnlock }: { route:
     el?.scrollIntoView({ block: 'start' })
   }, [route.kind, focusCard, ready])
   const titleOf = useCallback((id: string) => g?.byId.get(id)?.idea.title, [g])
-  // 還沒收下的卡片，掛在來源想法的「往後」
-  const maybe = useCallback((id: string) => collide.cards.filter((c) => c.source === id && !isAccepted(collide.accepts, c)), [collide.cards, collide.accepts])
+  const today = taipeiDateOf(now.toISOString())
+  // 還在架上、還沒收下的卡片，掛在來源想法的「往後」
+  const maybe = useCallback((id: string) => collide.cards.filter((c) => c.source === id && !isAccepted(collide.accepts, c) && !isRetired(c, today)), [collide.cards, collide.accepts, today])
   const onMaybe = useCallback((id: string) => goto(maybeHash(id)), [])
 
   const detail = (id: string) => {
@@ -114,7 +115,7 @@ export function IdeasPage({ route, unlockedPassword, onRequestUnlock }: { route:
       <>
         {links.failed && <p className="im-mut" role="status">想法之間的關聯暫時讀不到，先照時間列出。</p>}
         <IdeaTimelineMap g={g} route={route} thread={thread} onThread={onThread} onWeek={onWeek} onIdea={onIdea} votes={links} detail={detail} maybe={maybe} onMaybe={onMaybe} />
-        <CollisionList state={collide} titleOf={titleOf} focus={focusCard} />
+        <CollisionList state={collide} titleOf={titleOf} focus={focusCard} today={today} />
         <section className="im-list" aria-label="想法庫清單" data-testid="ideas-list">
           <h2 className="im-h">想法庫：全部想法・類別・狀態・優先分</h2>
           <IdeasPanel pw={pw} hhiScores={scores} onMap={onMap} />

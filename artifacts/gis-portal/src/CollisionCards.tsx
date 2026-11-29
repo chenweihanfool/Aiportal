@@ -1,7 +1,7 @@
 // 可能的想法（4.2.0）：想法×心得×知識撞出來的卡片。首頁一次一張、想法地圖頁全部。
-// 只有「收下」（可取消），刻意沒有否決、略過、關閉鈕：沒收下的永遠留著。邏輯在 collide.ts。
+// 只有「收下」（可取消），刻意沒有否決、略過、關閉鈕；太久沒收下會自動下架（收在清單最下面，仍可收下）。邏輯在 collide.ts。
 import { useCallback, useEffect, useState } from 'react'
-import { isAccepted, listOrder, markSeen, maybeHash, nextCard, parseSeen, todayCard, type Collision, type Seen } from './collide'
+import { SHELF_DAYS, isAccepted, isRetired, listOrder, markSeen, maybeHash, nextCard, parseSeen, todayCard, type Collision, type Seen } from './collide'
 import { useCollisions, type CollisionState } from './collideApi'
 import { ideaHash, mdText } from './ideaMap'
 import { knowledgeHref } from './topicNudges'
@@ -52,24 +52,32 @@ function Accept({ c, acts }: { c: Collision; acts: Acts }) {
 }
 
 /** 想法地圖頁：全部卡片 */
-export function CollisionList({ state, titleOf, focus }: { state: CollisionState; titleOf: (id: string) => string | undefined; focus: string | null }) {
+export function CollisionList({ state, titleOf, focus, today }: { state: CollisionState; titleOf: (id: string) => string | undefined; focus: string | null; today: string }) {
   const cards = listOrder(state.cards)
+  // 這次進來時就下架的：在這一頁收下後才不會突然跳位
+  const off = cards.filter((c) => isRetired(c, today) && !c.accepted)
+  const on = cards.filter((c) => !off.includes(c))
   const n = cards.filter((c) => isAccepted(state.accepts, c)).length
   if (cards.length === 0) return null
+  const item = (c: Collision) => (
+    <article key={c.id} id={c.id} className="cx-card" data-on={isAccepted(state.accepts, c)} data-focus={focus === c.id} tabIndex={-1}>
+      <h3>{c.title}</h3>
+      {c.resurfaced && <p className="cx-re">又想起它：{c.resurfaced.reason}（{mdText(c.resurfaced.at)}）</p>}
+      <p className="cx-idea">{c.idea}</p>
+      <Body c={c} titleOf={titleOf} />
+      <div className="cx-act"><Accept c={c} acts={state} /></div>
+    </article>
+  )
   return (
     <section className="im-list cx-list" aria-label="可能的想法" data-testid="cx-list">
       <h2 className="im-h">可能的想法：想法、心得、知識撞出來的 <span className="im-mut">{cards.length} 張{n > 0 ? `・收下 ${n}` : ''}</span></h2>
-      <div className="cx-grid">
-        {cards.map((c) => (
-          <article key={c.id} id={c.id} className="cx-card" data-on={isAccepted(state.accepts, c)} data-focus={focus === c.id} tabIndex={-1}>
-            <h3>{c.title}</h3>
-            {c.resurfaced && <p className="cx-re">又想起它：{c.resurfaced.reason}（{mdText(c.resurfaced.at)}）</p>}
-            <p className="cx-idea">{c.idea}</p>
-            <Body c={c} titleOf={titleOf} />
-            <div className="cx-act"><Accept c={c} acts={state} /></div>
-          </article>
-        ))}
-      </div>
+      <div className="cx-grid">{on.map(item)}</div>
+      {off.length > 0 && (
+        <details className="cx-off" data-testid="cx-off" open={off.some((c) => c.id === focus) ? true : undefined}>
+          <summary>已下架 {off.length} 張：放了 {SHELF_DAYS} 天沒收下，不再推，仍可收下；來源有新動靜會再上架</summary>
+          <div className="cx-grid">{off.map(item)}</div>
+        </details>
+      )}
     </section>
   )
 }
@@ -85,10 +93,10 @@ export function CollisionHome({ pw, today, titleOf }: { pw: string | null; today
   // 展開的是哪一張：跳去看來源再按上一頁要還原，否則頁面變矮、捲動位置會跑掉
   const [openId, setOpenId] = useRestorable<string | null>('home.cxOpen', null)
   const card = state.loaded ? todayCard(state.cards, state.accepts, seen, today) : null
-  const put = useCallback((id: string) => { setSeen((s) => { const n = markSeen(s, id, today); save(n); return n }) }, [today])
+  const put = useCallback((c: Collision) => { setSeen((s) => { const n = markSeen(s, c, today); save(n); return n }) }, [today])
   const id = card?.id ?? null
   const stuck = id !== null && seen.cur?.id === id && seen.cur.day === today
-  useEffect(() => { if (id !== null && !stuck) put(id) }, [id, stuck, put])
+  useEffect(() => { if (card && !stuck) put(card) }, [card, stuck, put])
   if (!card) return null
   const next = nextCard(state.cards, state.accepts, seen, today, card.id)
   return (
@@ -103,7 +111,7 @@ export function CollisionHome({ pw, today, titleOf }: { pw: string | null; today
       <details className="cx-more" key={card.id} open={openId === card.id} onToggle={(e) => { const on = e.currentTarget.open; setOpenId((o) => (on ? card.id : o === card.id ? null : o)) }}><summary>怎麼撞出來的</summary><Body c={card} titleOf={titleOf} /></details>
       <div className="cx-act">
         <Accept c={card} acts={state} />
-        {next && <button type="button" className="cx-btn" data-act="next" onClick={() => put(next.id)}>換一張</button>}
+        {next && <button type="button" className="cx-btn" data-act="next" onClick={() => put(next)}>換一張</button>}
       </div>
     </section>
   )
