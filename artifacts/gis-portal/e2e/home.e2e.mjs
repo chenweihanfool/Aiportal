@@ -609,10 +609,10 @@ for (const [key, ex] of Object.entries(DIM_EXPECT)) {
     check(`${T}：點 STATUS 盒頭開幸福指數抽屜，最上面是活動洞察、後面有成長軌跡熱圖`, await page.evaluate(() => { const b = document.querySelector('.bd-drawer-body'); const i = b.querySelector('[data-testid="activity-insight"]'); const gr = b.querySelector('[data-testid="st-hhi-growth"]'); return !!i && !!gr && b.firstElementChild === i && !!(i.compareDocumentPosition(gr) & Node.DOCUMENT_POSITION_FOLLOWING) && !!gr.querySelector('.hm-cell[data-date]') }))
     await page.keyboard.press('Escape'); await page.waitForTimeout(150)
     const sc = await page.locator('[data-testid="st-shortcuts"]').innerText()
-    check(`${T}：捷徑列（時間軸、想法庫、卷宗、知識）在 STATUS 最下面`, /時間軸/.test(sc) && /想法庫/.test(sc) && /卷宗/.test(sc) && /知識/.test(sc) && await page.evaluate(() => { const f = document.querySelector('[data-testid="st-fun"]'); const s = document.querySelector('[data-testid="st-shortcuts"]'); return !!(f.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING) && s === document.querySelector('.st-aside--right').lastElementChild }))
-    await page.locator('[data-testid="st-shortcuts"] button').click(); await page.waitForSelector('.bd-drawer')
-    check(`${T}：捷徑「想法庫」開想法抽屜`, /想法庫/.test(await page.locator('.bd-drawer-title').innerText()))
-    await page.keyboard.press('Escape'); await page.waitForTimeout(150)
+    check(`${T}：捷徑列（時間軸、想法地圖、卷宗、知識）在 STATUS 最下面`, /時間軸/.test(sc) && /想法地圖/.test(sc) && /卷宗/.test(sc) && /知識/.test(sc) && await page.evaluate(() => { const f = document.querySelector('[data-testid="st-fun"]'); const s = document.querySelector('[data-testid="st-shortcuts"]'); return !!(f.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING) && s === document.querySelector('.st-aside--right').lastElementChild }))
+    await page.locator('[data-testid="st-shortcuts"] a', { hasText: '想法地圖' }).click(); await page.waitForSelector('[data-testid="idea-map"]')
+    check(`${T}：捷徑「想法地圖」開想法地圖頁`, (await page.evaluate(() => location.hash)) === '#ideas')
+    await page.goBack(); await page.waitForSelector('[data-testid="st-fun"]')
     const fun = await page.locator('[data-testid="st-fun"]').innerText()
     check(`${T}：好玩的小盒四行（想法、想吃、想去、最近遊記）`, /想法/.test(fun) && /想吃/.test(fun) && /想去/.test(fun) && /最近遊記/.test(fun) && /台南三日散步/.test(fun), fun.replace(/\s+/g, ' '))
     // 最近盒：點一個籤 → 搜尋框的值等於該詞
@@ -636,19 +636,17 @@ for (const [key, ex] of Object.entries(DIM_EXPECT)) {
     await ctx.close()
   }
 
-  // ── 想法板：聚焦／候選想法的標題可點，直接開想法庫並定位那一張（3.9.1）──
+  // ── 想法板：聚焦／候選想法的標題可點，直接開想法地圖看那一則（3.9.1；4.1.0 起改成全頁）──
   for (const [w, h] of [[1440, 900], [375, 812]]) {
     const T = `v3 想法板卡片 ${w}×${h}`
     const { ctx, page, errors } = await open({ width: w, height: h }, 'v3-otd3', { layout: 'v3' })
     await page.waitForSelector('[data-testid="idea-board-open"]', { timeout: 15000 })
     const cardTitle = (await page.locator('[data-testid="idea-board-open"]').first().innerText()).trim().replace(/^🎯\s*/, '')
     await page.locator('[data-testid="idea-board-open"]').first().click()
-    await page.waitForSelector('.bd-drawer details.bd-idea-item[open]', { timeout: 10000 }); await page.waitForTimeout(300)
-    // 抽屜最上面的「📊 想法儀表」也是展開的 bd-idea-item，要用標題篩
-    const hit = await page.locator('.bd-drawer details.bd-idea-item[open]', { hasText: cardTitle }).count()
-    check(`${T}：點聚焦卡標題 → 想法庫抽屜出現且展開被點的那張`, cardTitle !== '' && hit >= 1, cardTitle)
-    await page.keyboard.press('Escape'); await page.waitForTimeout(200)
-    check(`${T}：關掉抽屜、沒有頁面錯誤、沒有橫向捲動`, (await page.locator('.bd-drawer').count()) === 0 && errors.length === 0 && (await noHScroll(page)), errors.join(' | ').slice(0, 200))
+    await page.waitForSelector('[data-testid="im-idea"]', { timeout: 10000 })
+    check(`${T}：點聚焦卡標題 → 想法地圖、中央是被點的那則`, cardTitle !== '' && (await page.locator('.im-card[data-me="true"]').innerText()).includes(cardTitle), cardTitle)
+    await page.goBack(); await page.waitForSelector('[data-testid="idea-board-open"]')
+    check(`${T}：上一頁回首頁、沒有頁面錯誤、沒有橫向捲動`, errors.length === 0 && (await noHScroll(page)), errors.join(' | ').slice(0, 200))
     await ctx.close()
   }
 

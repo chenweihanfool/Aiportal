@@ -947,6 +947,66 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
       },
     },
   },
+  // 想法地圖（2026-11-29）：每則想法歸哪條脈絡、想法之間的關聯。推送端 kb-pipeline idea-map-pusher.py；
+  // 使用者的 ✓／✕ 走既有的 /api/insights/weave/verdicts（項目 id R-…）。想法本文仍走 /api/hermes-ideas。
+  "idea-map": {
+    version: 1,
+    description: "想法地圖：脈絡、想法歸屬與關聯（kb-pipeline，內容有變才推）",
+    schema: {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      title: "idea-map v1：想法地圖（脈絡／歸屬／關聯）",
+      type: "object",
+      additionalProperties: false,
+      required: ["generatedAt", "threads", "places", "links"],
+      definitions: {
+        idea: { type: "string", pattern: "^IDEA-[0-9]{4,}$" },
+        thread: { type: "string", pattern: "^[a-z][a-z0-9]{1,15}$" },
+        date: { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+      },
+      properties: {
+        generatedAt: { $ref: "#/definitions/date" },
+        threads: {
+          type: "array",
+          maxItems: 40,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["id", "name"],
+            properties: { id: { $ref: "#/definitions/thread" }, name: { type: "string", minLength: 1, maxLength: 20 } },
+          },
+        },
+        places: {
+          type: "array",
+          maxItems: 5000,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["idea", "thread"],
+            properties: { idea: { $ref: "#/definitions/idea" }, thread: { $ref: "#/definitions/thread" } },
+          },
+        },
+        links: {
+          type: "array",
+          maxItems: 6000,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["id", "a", "b", "kind", "text", "src", "status", "since"],
+            properties: {
+              id: { type: "string", pattern: "^R-[0-9a-f]{8}$" },
+              a: { $ref: "#/definitions/idea" },
+              b: { $ref: "#/definitions/idea" },
+              kind: { type: "string", enum: ["grow", "fork", "replace", "merge", "echo"] },
+              text: { type: "string", minLength: 1, maxLength: 60 },
+              src: { type: "string", enum: ["rec", "ai"] },
+              status: { type: "string", enum: ["proposed", "confirmed", "rejected"] },
+              since: { $ref: "#/definitions/date" },
+            },
+          },
+        },
+      },
+    },
+  },
   // 心得 AI 編織層（2026-11-20）：燈塔／橋／張力／知識庫交織。推送端 kb-pipeline 每週產生後推送；
   // 使用者的確認／否決另外走 GET／POST /api/insights/weave/verdicts（只新增，管線拉回去套用）。
   // 契約來源：PM 定稿的 insight-weave.v1.schema.json，逐字轉成物件。

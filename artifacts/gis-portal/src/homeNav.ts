@@ -24,13 +24,13 @@ export const HOME_SECTIONS: readonly HomeSectionDef[] = [
 
 /**
  * 常用入口：不在首頁區塊裡的功能，放在導覽上不用捲動就點得到（使用者 2026-11-01：「這幾個功能又蠻常用」）。
- * 新增一個入口＝加一筆。有 href 是到別的頁；action 是首頁自己處理的動作（想法庫是抽屜，沒有網址）。
+ * 新增一個入口＝加一筆，href 是到別的頁。
  */
-export type HomeShortcutDef = { id: string; label: string; icon: string } & ({ href: `#${string}` } | { action: 'ideas' })
+export type HomeShortcutDef = { id: string; label: string; icon: string; href: `#${string}` }
 
 export const HOME_SHORTCUTS: readonly HomeShortcutDef[] = [
   { id: 'timeline', label: '時間軸', icon: '🕒', href: '#graph/timeline' },
-  { id: 'ideas', label: '想法庫', icon: '💡', action: 'ideas' },
+  { id: 'ideas', label: '想法地圖', icon: '💡', href: '#ideas' },
   { id: 'relations', label: '卷宗', icon: '📇', href: '#dossier' },
   { id: 'knowledge', label: '知識', icon: '📚', href: '#knowledge' },
 ]

@@ -12,7 +12,7 @@ import { apiFetchFood } from './foodApi'
 import { apiFetchTrips } from './tripsApi'
 import { biggestDrag, buildHhiBreakdown } from './boardView'
 import { topIdeas as pickTopIdeas, stageCounts } from './ideasView'
-import { Drawer, FEED_LABEL, IdeasPanel, PusherHealthPanel, pusherSummary } from './DesktopBoard'
+import { Drawer, FEED_LABEL, PusherHealthPanel, pusherSummary } from './DesktopBoard'
 import { dimHash } from './dimensionPage'
 import { fetchHhiHistoryStrict } from './homeApi'
 import { DIMENSIONS, dimensionSiteLinks } from './dimensions'
@@ -53,7 +53,7 @@ import {
 // 獨立元件，props 與 DesktopBoard 類似；2.36.0 起是預設首頁的主區（App.tsx 的 InstrumentPanelView，左側欄的工具連結保留），舊版 DesktopBoard 在 #legacy。
 // 資料全部來自既有 API 與既有型別／函式，沒有任何示範值：拿不到就依 StateFrame 的狀態機顯示（未解鎖／載入中／空／過期／失敗）。
 
-type DrawerKey = 'hhi' | 'ops' | 'ideas' | 'svc' | 'searchStats' | 'pushStats' | 'brief' | 'kbWeek' | 'fixes'
+type DrawerKey = 'hhi' | 'ops' | 'svc' | 'searchStats' | 'pushStats' | 'brief' | 'kbWeek' | 'fixes'
 
 // 3.10.0：把搜尋列放進頂欄的插槽（TopBar 的 #tb-search-slot）。插槽不在（測試、舊版）就退回原位渲染。
 function TopBarSearch({ children }: { children: ReactNode }) {
@@ -195,17 +195,6 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
 
   // ── 各區塊的狀態（§2.4）──
   const on = !!pw
-  // 3.23.0：推播卡的「看看 →」連到 #ideas：打開想法庫抽屜並清掉 hash（App.tsx 不認得 #ideas，會停在首頁）
-  useEffect(() => {
-    const onHash = () => {
-      if (window.location.hash !== '#ideas') return
-      try { window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search) } catch { /* 維持原網址 */ }
-      if (on) setDrawer('ideas'); else onRequestUnlock()
-    }
-    onHash()
-    window.addEventListener('hashchange', onHash)
-    return () => window.removeEventListener('hashchange', onHash)
-  }, [on]) // eslint-disable-line react-hooks/exhaustive-deps
   const hhiSt = blockState({
     unlocked: on, loading: !hhiData && !hhiError, error: !!hhiError, hasData: !!breakdown, nowMs,
     updatedAtMs: hhiFetchedAt ? Date.parse(hhiFetchedAt) : null, expectedEveryMin: EXPECTED_EVERY_MIN.hhi,
@@ -304,10 +293,10 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
 
   const g = greeting(now)
   const dateLabel = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric', weekday: 'short' }).format(now)
-  const [focusIdea, setFocusIdea] = useState<string | null>(null)
-  const closeDrawer = () => { setDrawer(null); setFocusIdea(null) }
-  // 心得卷宗按想法 chip：心得面板由 InsightPanel 先關掉，這裡開想法庫並定位到那一張
-  const openIdeaFromInsight = (id: string) => { setFocusIdea(id); setDrawer('ideas') }
+  const closeDrawer = () => setDrawer(null)
+  // 4.1.0：想法庫抽屜退場，一律到想法地圖；指定某一則就直接看它的來龍去脈
+  const openIdeas = () => { if (on) goto('#ideas'); else onRequestUnlock() }
+  const openIdea = (id: string) => { if (on) goto(`#ideas/${encodeURIComponent(id)}`); else onRequestUnlock() }
 
   // 全站搜尋（2.86.0）：工具連結沿用原指令面板的做法——解鎖後才有 sites，直接開第一個連結
   const openSite = (site: SiteData) => { const url = site.links[0]?.url; if (url) window.open(url, '_blank', 'noopener,noreferrer') }
@@ -320,7 +309,6 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
   const wantLine = (w: typeof wantEat) => (w ? { name: w.place.name, kind: w.place.kind, area: w.place.area, days: w.days } : null)
 
   if (v3) {
-    const openIdeas = () => { if (on) setDrawer('ideas'); else onRequestUnlock() }
     // 3.20.0：知識庫明細抽屜裡點題目 → 關抽屜、到題目頁（大綱三欄，不是島嶼全景）
     const kbTopics = topicsFeed.data?.value?.topics ?? null
     const openKbTopic = (id: string) => { goto(`#knowledge/${encodeURIComponent(id)}`); closeDrawer() }
@@ -389,7 +377,7 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
           </div>
           <div className="st-col st-col--c">
             <QuickLog pw={pw} names={relationNames.core} others={relationNames.others} onLocked={onRequestUnlock} />
-            <IdeaBoard st={ideaBoardSt} data={ideasList} top={ideaTop} nowMs={nowMs} hhi={breakdown?.displayed ?? null} onOpenIdeas={openIdeas} onOpenIdea={(id) => { if (on) openIdeaFromInsight(id); else onRequestUnlock() }} onRequestUnlock={onRequestUnlock} onRetry={ideas.reload} />
+            <IdeaBoard st={ideaBoardSt} data={ideasList} top={ideaTop} nowMs={nowMs} hhi={breakdown?.displayed ?? null} onOpenIdeas={openIdeas} onOpenIdea={openIdea} onRequestUnlock={onRequestUnlock} onRetry={ideas.reload} />
             <NowSection corner pw={pw} nowMs={nowMs} todayIso={todayIso} nudges={nudges.data} companion={companion.data} personActions={personActions.data} sourcesSettled={nowReady([nudges, companion, personActions])}
               briefInfo={brief ? { date: brief.date, summary: briefParsed?.tip ?? (briefParsed && briefParsed.tasks.length > 0 ? `${briefParsed.tasks.length} 件要注意的事` : brief.label) } : null}
               boost={boost} recipe={recipe} ideaAge={ideaAge} travelFresh={travelFresh} circleChange={circleChange} onActionsChange={personActions.reload}
@@ -408,10 +396,9 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
               tripsSt={tripsSt} trip={trip} onOpenIdeas={openIdeas} />
           </div>
           {/* 3.16.0：島嶼圖移到首頁最下方，一般滾輪先捲頁面 */}
-          <InsightIslands pw={pw} now={now} onRequestUnlock={onRequestUnlock} ideas={ideasList?.ideas ?? null} onOpenIdea={openIdeaFromInsight} hhiScores={hhiScores} />
+          <InsightIslands pw={pw} now={now} onRequestUnlock={onRequestUnlock} ideas={ideasList?.ideas ?? null} onOpenIdea={openIdea} hhiScores={hhiScores} />
         </div>
         {drawer === 'hhi' && <Drawer title="幸福指數詳情：活動洞察・雷達・30 天洞察・趨勢・六維度子系統・成長軌跡" onClose={closeDrawer}>{insightBlock}{hhiDetail}{growthBlock}</Drawer>}
-        {drawer === 'ideas' && pw && <Drawer title="想法庫：全部想法・類別・狀態・優先分怎麼算" onClose={closeDrawer}><IdeasPanel pw={pw} focusIdeaId={focusIdea} onClose={closeDrawer} hhiScores={hhiScores} /></Drawer>}
         {drawer === 'svc' && pw && <Drawer title="付費服務：用量與連結・Ollama 更新餘額" onClose={() => { closeDrawer(); usage.reload() }}><PaidServicesPanel pw={pw} usage={usage.data} paid={paid.data} /></Drawer>}
         {drawer === 'searchStats' && pw && <Drawer title="搜尋統計：近 14 天" onClose={closeDrawer}><SearchStatsPanel pw={pw} /></Drawer>}
         {drawer === 'kbWeek' && pw && kbTopics && <Drawer title={`知識庫這週：${knowledgeWeekText(knowledgeWeek(kbTopics, now))}`} onClose={closeDrawer}><KnowledgeWeekPanel topics={kbTopics} now={now} onOpenTopic={openKbTopic} /></Drawer>}
@@ -433,14 +420,14 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
     <>
     <OmniSearch
       pw={pw} sites={sites} onSelectSite={openSite}
-      onOpenIdeas={() => { if (on) setDrawer('ideas'); else onRequestUnlock() }}
+      onOpenIdeas={openIdeas}
       onOpenChat={(text) => { if (on) prefillHermesChat(text ?? ''); else onRequestUnlock() }}
       onRequestUnlock={onRequestUnlock} />
     <NowSection pw={pw} nowMs={nowMs} todayIso={todayIso} nudges={nudges.data} companion={companion.data} personActions={personActions.data} sourcesSettled={nowReady([nudges, companion, personActions])}
       briefInfo={brief ? { date: brief.date, summary: briefParsed?.tip ?? (briefParsed && briefParsed.tasks.length > 0 ? `${briefParsed.tasks.length} 件要注意的事` : brief.label) } : null}
       boost={boost} recipe={recipe} ideaAge={ideaAge} travelFresh={travelFresh} circleChange={circleChange} onActionsChange={personActions.reload} />
     <div className="hm-layout">
-    <HomeNav onOpenIdeas={() => { if (on) setDrawer('ideas'); else onRequestUnlock() }} />
+    <HomeNav />
     <div className="hm-root" data-sys={alert ? 'alert' : 'ok'}>
       <TodaySection greetingText={g.text} part={g.part} dateLabel={dateLabel} st={hhiSt} breakdown={breakdown} trend={trend} trendNote={trendNote} sentence={sentence} move={move}
         year={yearProgress(now)} toneOf={toneOf} onOpen={() => setDrawer('hhi')} onRequestUnlock={onRequestUnlock}
@@ -454,11 +441,10 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
         kbSt={kbSt} kb={kb} milestones={miles} toneOf={toneOf} onRequestUnlock={onRequestUnlock} onRetryHistory={history.reload} onRetryKb={graph.reload} />
       <FunSection ideasSt={ideasSt} ideasCount={ideasList?.ideas.length ?? 0} topIdeas={ideaTop}
         foodSt={foodSt} food={{ wantEat: wantEat ? { name: wantEat.place.name, kind: wantEat.place.kind, area: wantEat.place.area, days: wantEat.days } : null, wantGo: wantGo ? { name: wantGo.place.name, kind: wantGo.place.kind, area: wantGo.place.area, days: wantGo.days } : null, been: placesBeenCount(places), total: places.length }}
-        tripsSt={tripsSt} trip={trip} onOpenIdeas={() => setDrawer('ideas')} onRequestUnlock={onRequestUnlock}
+        tripsSt={tripsSt} trip={trip} onOpenIdeas={openIdeas} onRequestUnlock={onRequestUnlock}
         onRetryIdeas={ideas.reload} onRetryFood={food.reload} onRetryTrips={trips.reload} />
       <ReposSection st={reposSt} data={repos.data} now={now} onRequestUnlock={onRequestUnlock} onRetry={repos.reload} />
       {drawer === 'hhi' && <Drawer title="幸福指數詳情：雷達・30 天洞察・趨勢・六維度子系統" onClose={closeDrawer}>{hhiDetail}</Drawer>}
-      {drawer === 'ideas' && pw && <Drawer title="想法庫：全部想法・類別・狀態・優先分怎麼算" onClose={closeDrawer}><IdeasPanel pw={pw} focusIdeaId={focusIdea} onClose={closeDrawer} hhiScores={hhiScores} /></Drawer>}
       {drawer === 'svc' && pw && <Drawer title="付費服務：用量與連結・Ollama 更新餘額" onClose={() => { closeDrawer(); usage.reload() }}><PaidServicesPanel pw={pw} usage={usage.data} paid={paid.data} /></Drawer>}
       {pw && <ChatDock pw={pw} />}
       {drawer === 'ops' && pw && <Drawer title="HERMES 戰情室：推送健康・關係網路・管線・硬碟・排程・活動・容器・趨勢" onClose={closeDrawer}><PusherHealthPanel pw={pw} />{opsDetail}</Drawer>}

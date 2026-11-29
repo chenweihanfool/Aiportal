@@ -11,9 +11,9 @@ export interface ParsedVerdictBody {
   verdict: WeaveVerdict;
 }
 
-/** 編織層項目 id：L（燈塔）／B（橋）／T（張力）／K（知識庫交織）／S（步驟對應）／J（步驟橋）加 8 位小寫十六進位。 */
-const ITEM_ID = /^[LBTKSJ]-[0-9a-f]{8}$/;
-const ITEM_ID_MESSAGE = "itemId 必須符合 L-、B-、T-、K-、S- 或 J- 加 8 位小寫十六進位的格式";
+/** 編織層項目 id：L（燈塔）／B（橋）／T（張力）／K（知識庫交織）／S（步驟對應）／J（步驟橋）／R（想法地圖的關聯）加 8 位小寫十六進位。 */
+const ITEM_ID = /^[LBTKSJR]-[0-9a-f]{8}$/;
+const ITEM_ID_MESSAGE = "itemId 必須符合 L-、B-、T-、K-、S-、J- 或 R- 加 8 位小寫十六進位的格式";
 const ALLOWED_KEYS = ["itemId", "verdict"] as const;
 
 /**

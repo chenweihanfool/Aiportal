@@ -17,7 +17,7 @@ import { RELATION_LABEL, type Insight, type InsightData } from './insightModel'
 import { describeForecast, formatBytes, storageShares } from './diskView'
 import { balanceChartGeometry, biggestDrag, buildHhiBreakdown, dailyBars, formatCalls, formatEmptyDay, formatUsd, todayComponentsText } from './boardView'
 import { TodayDelta } from './TodayDelta'
-import { goto } from './navBack'
+import { goto, useRestorable } from './navBack'
 
 // 桌面首頁（≥1100px 寬、≥640px 高）的「一個畫面放得下」儀表板，首頁電腦版就只有這一塊，不必捲動。
 // 手機、窄／矮視窗也用同一組卡片（2026-10-12 起），由 portal.css 改成上下堆疊、高度隨內容、抽屜全螢幕。
@@ -538,13 +538,31 @@ function IdeaInsights({ insights, ideaId, onClose }: { insights: InsightData | n
   )
 }
 
-export function IdeasPanel({ pw, focusIdeaId = null, onClose, hhiScores = null }: { pw: string; focusIdeaId?: string | null; onClose?: () => void; hhiScores?: Map<string, number> | null }) {
+/** 一則想法的細節與狀態按鈕：清單展開與想法地圖共用（標題與原因由呼叫端自己放） */
+export function IdeaDetailBody({ it, ideas, nowMs, bornScore, insights, onClose }: {
+  it: IdeaItem; ideas: IdeaItem[]; nowMs: number; bornScore?: number; insights: InsightData | null; onClose?: () => void
+}) {
+  return (
+    <>
+      {it.scoreWhy.length > 0 && <p><b>優先分：</b>{it.scoreWhy.join(' × ')}</p>}
+      <IdeaLifeline idea={it} nowMs={nowMs} />
+      <IdeaLineage ideas={ideas} id={it.id} />
+      <p><b>出現在日記：</b>{it.days.join('、') || '—'}</p>
+      {bornScore !== undefined && <p className="bd-idea-born-score" data-testid="idea-born-score">誕生那天幸福指數：{bornScore}</p>}
+      <p><b>狀態歷程：</b>{it.history.map(h => `${h.at.slice(0, 16).replace('T', ' ')} ${STATUS_LABEL[h.status as keyof typeof STATUS_LABEL] ?? h.status}`).join(' → ')}</p>
+      <IdeaInsights insights={insights} ideaId={it.id} onClose={onClose} />
+      <CopyToHermes idea={it} />
+    </>
+  )
+}
+
+export function IdeasPanel({ pw, focusIdeaId = null, onClose, hhiScores = null, onMap }: { pw: string; focusIdeaId?: string | null; onClose?: () => void; hhiScores?: Map<string, number> | null; onMap?: (id: string) => void }) {
   const { data, error } = useLoad<IdeasData>(pw, apiFetchIdeas)
   const { data: insightData } = useLoad<InsightData>(pw, apiFetchInsights)
-  const [cat, setCat] = useState<string | null>(null)
-  const [st, setSt] = useState<StageFilter>(focusIdeaId ? 'all' : 'candidate')
+  const [cat, setCat] = useRestorable<string | null>('ideas.cat', null)
+  const [st, setSt] = useRestorable<StageFilter>('ideas.st', focusIdeaId ? 'all' : 'candidate')
   const [dashCopied, setDashCopied] = useState<{ text: string; ok: boolean; chat: boolean } | null>(null)
-  const [q, setQ] = useState(focusIdeaId ?? '')
+  const [q, setQ] = useRestorable('ideas.q', focusIdeaId ?? '')
   const cats = useMemo(() => categoryCounts(data?.ideas ?? []), [data])
   const list = useMemo(() => {
     const f = filterByStage(data?.ideas ?? [], cat, st, q)
@@ -617,15 +635,9 @@ export function IdeasPanel({ pw, focusIdeaId = null, onClose, hhiScores = null }
                 <span className="bd-idea-score">{it.score !== null ? it.score.toFixed(1) : '—'}</span>
               </summary>
               <div className="bd-idea-detail">
+                {onMap && <p><button type="button" className="hm-link" data-testid="idea-on-map" onClick={() => onMap(it.id)}>🗺️ 在地圖看來龍去脈</button></p>}
                 {it.why && <p><b>為什麼想做：</b>{it.why}</p>}
-                {it.scoreWhy.length > 0 && <p><b>優先分：</b>{it.scoreWhy.join(' × ')}</p>}
-                <IdeaLifeline idea={it} nowMs={nowMs} />
-                <IdeaLineage ideas={data.ideas} id={it.id} />
-                <p><b>出現在日記：</b>{it.days.join('、') || '—'}</p>
-                {bornScoreOf(it) !== undefined && <p className="bd-idea-born-score" data-testid="idea-born-score">誕生那天幸福指數：{bornScoreOf(it)}</p>}
-                <p><b>狀態歷程：</b>{it.history.map(h => `${h.at.slice(0, 16).replace('T', ' ')} ${STATUS_LABEL[h.status as keyof typeof STATUS_LABEL] ?? h.status}`).join(' → ')}</p>
-                <IdeaInsights insights={insightData ?? null} ideaId={it.id} onClose={onClose} />
-                <CopyToHermes idea={it} />
+                <IdeaDetailBody it={it} ideas={data.ideas} nowMs={nowMs} bornScore={bornScoreOf(it)} insights={insightData ?? null} onClose={onClose} />
               </div>
             </details>
           ))}

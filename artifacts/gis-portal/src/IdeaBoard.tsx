@@ -147,7 +147,7 @@ export function IdeaBoard({ st, data, top, nowMs, hhi = null, onOpenIdeas, onOpe
               <i aria-hidden><u style={{ width: `${Math.round(dash.next.ratio * 100)}%` }} /></i>
             </span>
           )}
-          <button type="button" className="hm-link ib-open" onClick={onOpenIdeas}>打開想法庫 →</button>
+          <button type="button" className="hm-link ib-open" onClick={onOpenIdeas}>打開想法地圖 →</button>
         </div>
       </StateFrame>
     </section>

@@ -12,6 +12,8 @@ import { TripsView } from './TripsView'
 import { DossierView } from './DossierView'
 import { dossierFromHash } from './dossier'
 import { dimKeyFromHash } from './dimensionPage'
+import { IdeasPage } from './IdeasPage'
+import { parseIdeasHash } from './ideaMap'
 import { YearReview } from './YearReview'
 import { yearFromHash } from './yearReview'
 import { CV } from './theme'
@@ -123,6 +125,11 @@ export default function App() {
   // 3.21.0：只有島嶼畫面；進島與網址的對應在 knowledgeRoute.ts／KnowledgeIslands.tsx（島內自己讀 location.hash 並監聽 hashchange）
   if (parseKnowledgeHash(hashRoute) !== null) {
     return <KnowledgeView unlockedPassword={unlockedPassword} onRequestUnlock={handleRequestUnlock} />
+  }
+  // 想法地圖（4.1.0）：#ideas＝最近一週、#ideas/w/<週一>＝某週、#ideas/IDEA-xxxx＝某則；想法庫清單在同頁下方
+  const ideasRoute = parseIdeasHash(hashRoute)
+  if (ideasRoute !== null) {
+    return <IdeasPage route={ideasRoute} unlockedPassword={unlockedPassword} onRequestUnlock={handleRequestUnlock} />
   }
   const timelineRoute = parseTimelineHash(hashRoute)
   if (timelineRoute !== null) {

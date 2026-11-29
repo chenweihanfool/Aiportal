@@ -134,6 +134,22 @@ describe("feed registry", () => {
     expect(validateFeedRequest("insight-weave", body({ ...base, stepBridges: [{ ...stepBridge, id: "S-1a2b3c4d" }] })).ok).toBe(false);
   });
 
+  it("idea-map：合法樣本通過；id／種類／來源不對、多餘欄位被擋", () => {
+    const body = (payload: unknown) => ({ schemaVersion: 1, generatedAt: "2026-11-29", payload });
+    const link = { id: "R-1a2b3c4d", a: "IDEA-0001", b: "IDEA-0002", kind: "grow", text: "往前一步", src: "ai", status: "proposed", since: "2026-11-29" };
+    const ok = {
+      generatedAt: "2026-11-29", threads: [{ id: "kb", name: "知識庫與心得" }, { id: "t1a2b3c", name: "旅行" }],
+      places: [{ idea: "IDEA-0001", thread: "kb" }], links: [link],
+    };
+    const pass = (p: unknown) => validateFeedRequest("idea-map", body(p)).ok;
+    expect(pass(ok)).toBe(true);
+    expect(pass({ ...ok, threads: [], places: [], links: [] })).toBe(true);
+    for (const bad of [{ id: "L-1a2b3c4d" }, { a: "IDEA-1" }, { kind: "love" }, { src: "me" }, { text: "" }, { status: "no" }, { extra: 1 }]) {
+      expect(pass({ ...ok, links: [{ ...link, ...bad }] })).toBe(false);
+    }
+    expect(pass({ ...ok, places: [{ idea: "IDEA-0001", thread: "Bad Id" }] })).toBe(false);
+  });
+
   it("topic-nudges：新選填欄位（why／at／matchedBy／caseName／resumes）通過，舊格式仍合法，壞值或超量被擋", () => {
     const body = (payload: unknown) => ({ schemaVersion: 1, generatedAt: "2026-11-13", payload });
     const match = {
