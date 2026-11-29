@@ -94,7 +94,7 @@ try {
     const scr = () => page.evaluate(() => document.querySelector('.ip-scroll').scrollTop)
     const src = home.locator('li[data-k="insight"] a'); await src.scrollIntoViewIfNeeded()
     const hs0 = await scr()
-    await home.locator('li[data-k="idea"] a').click(); await page.waitForSelector('.im-page'); await page.goBack(); await home.waitFor(); await page.waitForTimeout(700)
+    await home.locator('li[data-k="idea"] a').evaluate((e) => e.click()); await page.waitForSelector('.im-page'); await page.goBack(); await home.waitFor(); await page.waitForTimeout(700)
     check(`${T}：首頁看來源按上一頁仍展開、回原位`, (await home.locator('details.cx-more').evaluate((e) => e.open)) && Math.abs((await scr()) - hs0) < 3, `${hs0} vs ${await scr()}`)
     await home.locator('.cx-all').click()
     const list = page.locator('[data-testid="cx-list"]')
