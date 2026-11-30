@@ -1,0 +1,253 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "insight-principles v1：你的判準",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "generatedAt",
+    "basis",
+    "items",
+    "changed",
+    "pending",
+    "dormant",
+    "lastRun"
+  ],
+  "definitions": {
+    "insId": {
+      "type": "string",
+      "pattern": "^INS-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{8}$"
+    },
+    "pid": {
+      "type": "string",
+      "pattern": "^P[0-9]{1,4}$"
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 10
+    },
+    "main": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "ev": {
+      "type": "array",
+      "maxItems": 60,
+      "items": {
+        "$ref": "#/definitions/insId"
+      }
+    },
+    "face": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "ev"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "ev": {
+          "$ref": "#/definitions/ev"
+        }
+      }
+    }
+  },
+  "properties": {
+    "generatedAt": {
+      "$ref": "#/definitions/date"
+    },
+    "basis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "insights",
+        "used"
+      ],
+      "properties": {
+        "insights": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "used": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "items": {
+      "type": "array",
+      "maxItems": 9,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "state",
+          "text",
+          "rounds",
+          "bridge",
+          "tension",
+          "use"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/definitions/pid"
+          },
+          "name": {
+            "$ref": "#/definitions/name"
+          },
+          "state": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "text": {
+            "$ref": "#/definitions/main"
+          },
+          "rounds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 60,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "date",
+                "act",
+                "text",
+                "why",
+                "ev",
+                "by"
+              ],
+              "properties": {
+                "date": {
+                  "$ref": "#/definitions/date"
+                },
+                "act": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 10
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 60
+                },
+                "why": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "ev": {
+                  "$ref": "#/definitions/ev"
+                },
+                "by": {
+                  "type": "string",
+                  "maxLength": 10
+                }
+              }
+            }
+          },
+          "bridge": {
+            "$ref": "#/definitions/face"
+          },
+          "tension": {
+            "$ref": "#/definitions/face"
+          },
+          "use": {
+            "type": "string",
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "changed": {
+      "type": "array",
+      "maxItems": 9,
+      "items": {
+        "$ref": "#/definitions/pid"
+      }
+    },
+    "pending": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "principleId",
+          "text"
+        ],
+        "properties": {
+          "principleId": {
+            "$ref": "#/definitions/pid"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    "dormant": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "text"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/definitions/pid"
+          },
+          "name": {
+            "$ref": "#/definitions/name"
+          },
+          "text": {
+            "$ref": "#/definitions/main"
+          }
+        }
+      }
+    },
+    "lastRun": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "at",
+            "notes"
+          ],
+          "properties": {
+            "at": {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$"
+            },
+            "notes": {
+              "type": "array",
+              "maxItems": 30,
+              "items": {
+                "type": "string",
+                "maxLength": 200
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

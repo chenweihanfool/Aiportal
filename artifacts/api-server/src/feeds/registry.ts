@@ -1080,6 +1080,114 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
       },
     },
   },
+  // 你的判準（2026-11-30）：心得收成最多 9 條、每輪只因新心得或使用者的「說歪了」改字，取代燈塔／橋／張力／交織。
+  // 「說歪了」另外走 GET／POST /api/insights/principles/notes（只新增，管線拉回去套用）。契約見 docs/insight-principles-api.md。
+  "insight-principles": {
+    version: 1,
+    description: "你的判準：心得一輪輪精煉成最多 9 條（kb-pipeline 每天）",
+    schema: {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      title: "insight-principles v1：你的判準",
+      type: "object",
+      additionalProperties: false,
+      required: ["generatedAt", "basis", "items", "changed", "pending", "dormant", "lastRun"],
+      definitions: {
+        insId: { type: "string", pattern: "^INS-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{8}$" },
+        pid: { type: "string", pattern: "^P[0-9]{1,4}$" },
+        date: { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        name: { type: "string", minLength: 1, maxLength: 10 },
+        main: { type: "string", minLength: 1, maxLength: 60 },
+        ev: { type: "array", maxItems: 60, items: { $ref: "#/definitions/insId" } },
+        face: {
+          type: "object",
+          additionalProperties: false,
+          required: ["text", "ev"],
+          properties: { text: { type: "string", maxLength: 200 }, ev: { $ref: "#/definitions/ev" } },
+        },
+      },
+      properties: {
+        generatedAt: { $ref: "#/definitions/date" },
+        basis: {
+          type: "object",
+          additionalProperties: false,
+          required: ["insights", "used"],
+          properties: { insights: { type: "integer", minimum: 0 }, used: { type: "integer", minimum: 0 } },
+        },
+        items: {
+          type: "array",
+          maxItems: 9,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["id", "name", "state", "text", "rounds", "bridge", "tension", "use"],
+            properties: {
+              id: { $ref: "#/definitions/pid" },
+              name: { $ref: "#/definitions/name" },
+              state: { type: "string", maxLength: 20 },
+              text: { $ref: "#/definitions/main" },
+              // 一輪：text 空字串＝這輪沒有改字（印證）；by 空字串＝起始時的試寫，非空＝實際跑出來的模型
+              rounds: {
+                type: "array",
+                minItems: 1,
+                maxItems: 60,
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["date", "act", "text", "why", "ev", "by"],
+                  properties: {
+                    date: { $ref: "#/definitions/date" },
+                    act: { type: "string", minLength: 1, maxLength: 10 },
+                    text: { type: "string", maxLength: 60 },
+                    why: { type: "string", maxLength: 300 },
+                    ev: { $ref: "#/definitions/ev" },
+                    by: { type: "string", maxLength: 10 },
+                  },
+                },
+              },
+              bridge: { $ref: "#/definitions/face" },
+              tension: { $ref: "#/definitions/face" },
+              use: { type: "string", maxLength: 200 },
+            },
+          },
+        },
+        changed: { type: "array", maxItems: 9, items: { $ref: "#/definitions/pid" } },
+        pending: {
+          type: "array",
+          maxItems: 50,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["principleId", "text"],
+            properties: { principleId: { $ref: "#/definitions/pid" }, text: { type: "string", minLength: 1, maxLength: 200 } },
+          },
+        },
+        dormant: {
+          type: "array",
+          maxItems: 20,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["id", "name", "text"],
+            properties: { id: { $ref: "#/definitions/pid" }, name: { $ref: "#/definitions/name" }, text: { $ref: "#/definitions/main" } },
+          },
+        },
+        lastRun: {
+          anyOf: [
+            { type: "null" },
+            {
+              type: "object",
+              additionalProperties: false,
+              required: ["at", "notes"],
+              properties: {
+                at: { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$" },
+                notes: { type: "array", maxItems: 30, items: { type: "string", maxLength: 200 } },
+              },
+            },
+          ],
+        },
+      },
+    },
+  },
   // 心得 AI 編織層（2026-11-20）：燈塔／橋／張力／知識庫交織。推送端 kb-pipeline 每週產生後推送；
   // 使用者的確認／否決另外走 GET／POST /api/insights/weave/verdicts（只新增，管線拉回去套用）。
   // 契約來源：PM 定稿的 insight-weave.v1.schema.json，逐字轉成物件。

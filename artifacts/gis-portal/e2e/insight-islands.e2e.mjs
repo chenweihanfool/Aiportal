@@ -130,10 +130,23 @@ const WEAVE_PAYLOAD = {
   ],
   kbLinks: [{ id: 'K-00000001', kind: 'apply', topic: '虛構知識主題', insights: ['I-01', 'I-09'], text: '虛構：可用在某個流程', confidence: 'high', status: 'proposed', since: tpDate(-3) }],
 }
+// 4.3.0 判準假資料（全部虛構）：PX 橫跨 K01、K02 三輪，PY 只在 K01 一輪
+const PRINCIPLES = {
+  generatedAt: tpDate(0), basis: { insights: INSIGHTS.length, used: 4 }, changed: ['P2'], pending: [], dormant: [{ id: 'P9', name: '舊的', text: '虛構沉潛句' }],
+  lastRun: { at: `${tpDate(0)} 23:00`, notes: ['P1 改寫：虛構'] },
+  items: [
+    { id: 'P1', name: '先講清楚', state: '成熟', text: '要一起做的事先講清楚，自己的事先做再說。', use: '虛構用途', bridge: { text: '虛構：另一座島也成立', ev: ['I-08'] }, tension: { text: '虛構：講太久會怎樣？', ev: [] },
+      rounds: [
+        { date: tpDate(-40), act: '立', text: '做事前先講清楚。', why: '虛構第一次', ev: ['I-01'], by: '' },
+        { date: tpDate(-20), act: '印證', text: '', why: '虛構印證', ev: ['I-02'], by: 'GLM' },
+        { date: tpDate(-5), act: '改寫', text: '要一起做的事先講清楚，自己的事先做再說。', why: '虛構改寫', ev: ['I-08'], by: 'GLM' }] },
+    { id: 'P2', name: '節奏', state: '剛立', text: '虛構：節奏比速度重要。', use: '', bridge: { text: '', ev: [] }, tension: { text: '', ev: [] }, rounds: [{ date: tpDate(-1), act: '立', text: '虛構：節奏比速度重要。', why: '', ev: ['I-03'], by: 'GLM' }] },
+  ],
+}
 const newWeaveState = () => ({ rows: [], posts: [], failNext: false, feedHits: 0, verdictGets: 0 })
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, channel: process.env.CHROMIUM_PATH ? undefined : 'chrome', args: ['--no-sandbox'] })
-async function open(viewport, { unlocked = true, hash = '', mode = 'ok', colorScheme = 'dark', reducedMotion = 'no-preference', weave = null } = {}) {
+async function open(viewport, { unlocked = true, hash = '', mode = 'ok', colorScheme = 'dark', reducedMotion = 'no-preference', weave = null, principles = null } = {}) {
   const ctx = await browser.newContext({ viewport, colorScheme, reducedMotion })
   if (unlocked) await ctx.addInitScript((k) => localStorage.setItem('portal_unlocked', k), PWD)
   await ctx.addInitScript(() => { try { localStorage.setItem('hm-layout', 'v3') } catch { /* 略過 */ } })
@@ -154,6 +167,13 @@ async function open(viewport, { unlocked = true, hash = '', mode = 'ok', colorSc
       return json(modeBody(mode))
     }
     const m = /^\/api\/insights\/(.+)$/.exec(p)
+    if (p === '/api/feed/insight-principles') return principles ? json({ available: true, payload: PRINCIPLES }) : json({ message: 'none' }, 404)
+    if (p === '/api/insights/principles/notes' && route.request().method() === 'POST') {
+      if (!principles) return json({ message: 'none' }, 404)
+      principles.posts.push(JSON.parse(route.request().postData() || '{}'))
+      if (principles.failNext) { principles.failNext = false; return json({ message: 'boom' }, 500) }
+      return json({ id: principles.posts.length }, 201)
+    }
     if (p === '/api/feed/insight-weave') { if (weave) weave.feedHits++; return weave ? json({ available: true, payload: WEAVE_PAYLOAD }) : json({ message: 'none' }, 404) }
     if (p === '/api/insights/weave/verdicts') {
       if (!weave) return json({ message: 'none' }, 404)
@@ -448,6 +468,69 @@ try {
     await m.ctx.close()
   }
 
+
+  // ── 6b. 4.3.0 你的判準（有判準時不出現編織層） ──
+  for (const colorScheme of ['dark', 'light']) {
+    const T = `判準（${colorScheme}）`
+    const ps = { posts: [], failNext: false }
+    const ws = newWeaveState()
+    const { ctx, page, errors } = await open({ width: 1440, height: 900 }, { principles: ps, weave: ws, colorScheme })
+    const q = (id) => page.locator(`[data-testid="${id}"]`)
+    await page.waitForSelector('[data-testid="ii-island"]', { timeout: 10000 })
+    await q('ii-pr-entry').waitFor()
+    check(`${T}：入口寫 2 條`, (await q('ii-pr-entry').innerText()).includes('2 條'))
+    check(`${T}：沒有抓編織層`, ws.feedHits === 0)
+    await page.locator('[data-testid="insight-islands"]').scrollIntoViewIfNeeded()
+    await page.locator('[data-testid="ii-island-label"][data-id="K01"]').hover()
+    await page.waitForSelector('[data-testid="ii-wv-bridge"]', { timeout: 3000 })
+    check(`${T}：滑過島是 ✦ 2 與跨島弧「先講清楚」`, (await q('ii-wv-lh').first().innerText()).includes('✦ 2') && (await q('ii-wv-bridge').first().innerText()).includes('先講清楚'))
+    await q('ii-pr-entry').click()
+    await q('ii-pr-panel').waitFor()
+    check(`${T}：預設停在最近改寫的那條`, (await page.locator('[data-testid="ii-pr-tab"][aria-pressed="true"]').getAttribute('data-id')) === 'P2')
+    await page.locator('[data-testid="ii-pr-tab"][data-id="P1"]').click()
+    check(`${T}：主句與上一版`, (await q('ii-pr-main').innerText()).includes('自己的事先做再說') && (await q('ii-pr-prev').innerText()).includes('做事前先講清楚。'))
+    await page.screenshot({ path: path.join(SHOTS, `principles-${colorScheme}.png`) })
+    await q('ii-pr-dot').nth(1).click()
+    check(`${T}：印證輪沿用前一句並註明沒改字`, (await q('ii-pr-main').innerText()) === '做事前先講清楚。' && (await q('ii-pr-prev').innerText()).includes('沒有改字'))
+    await page.keyboard.press('ArrowRight')
+    check(`${T}：面板開著時方向鍵不動底下`, (await q('ii-timeline').count()) === 0)
+    await q('ii-pr-input').fill('  ')
+    check(`${T}：空白不能送`, await q('ii-pr-send').isDisabled())
+    ps.failNext = true
+    await q('ii-pr-input').fill('其實只有對外的事')
+    await q('ii-pr-send').click()
+    await page.waitForFunction(() => document.querySelector('[data-testid="ii-pr-sent"]').textContent.includes('沒送出'))
+    check(`${T}：失敗保留輸入`, (await q('ii-pr-input').inputValue()) === '其實只有對外的事')
+    await q('ii-pr-send').click()
+    await page.waitForFunction(() => document.querySelector('[data-testid="ii-pr-sent"]').textContent.includes('等下一輪改'))
+    check(`${T}：送出內容`, ps.posts.length === 2 && JSON.stringify(ps.posts[1]) === JSON.stringify({ principleId: 'P1', text: '其實只有對外的事' }))
+    await page.locator('[data-testid="ii-pr-why"] [data-testid="ii-pr-ev"]').first().click()
+    await waitTl(page)
+    check(`${T}：點依據→關面板、開到那則`, (await q('ii-pr-panel').count()) === 0 && (await selId(page)) === 'I-02')
+    check(`${T}：詳情列出動過的判準、沒有舊 AI 欄與 ✓／✕`, (await page.locator('[data-testid="ii-pr-hit"][data-id="P1"]').count()) === 1 && (await q('ii-wv-col').count()) === 0 && (await q('ii-wv-ok').count()) === 0 && (await q('ii-wv-toggle').count()) === 0)
+    await page.screenshot({ path: path.join(SHOTS, `principles-detail-${colorScheme}.png`) })
+    await q('ii-pr-backto').click()
+    check(`${T}：回到判準停在原條原輪`, (await page.locator('[data-testid="ii-pr-tab"][aria-pressed="true"]').getAttribute('data-id')) === 'P1' && (await q('ii-pr-dot').nth(1).getAttribute('aria-pressed')) === 'true')
+    await page.keyboard.press('Escape')
+    check(`${T}：Esc 只關面板、時間軸還在`, (await q('ii-pr-panel').count()) === 0 && (await q('ii-timeline').count()) === 1)
+    await q('ii-pr-island').click()
+    check(`${T}：島標題列可開`, (await q('ii-pr-panel').count()) === 1)
+    await q('ii-pr-close').click()
+    check(`${T}：沒有執行錯誤`, errors.length === 0, errors.join('|'))
+    await ctx.close()
+  }
+  for (const w of [360, 375]) {
+    const ps = { posts: [] }
+    const { ctx, page, errors } = await open({ width: w, height: 800 }, { principles: ps })
+    await page.locator('[data-testid="ii-pr-entry"]').click()
+    await page.locator('[data-testid="ii-pr-tab"][data-id="P1"]').click()
+    const over = await page.evaluate(() => { const c = document.querySelector('[data-testid="ii-pr-panel"]'); return [c.scrollWidth - c.clientWidth, document.documentElement.scrollWidth - window.innerWidth] })
+    check(`判準（手機 ${w}）：沒有橫向捲動、面板滿版`, over[0] <= 1 && over[1] <= 1, JSON.stringify(over))
+    await page.screenshot({ path: path.join(SHOTS, `principles-m${w}.png`) })
+    await page.locator('[data-testid="ii-pr-ev"]').first().click()
+    check(`判準（手機 ${w}）：點依據開到那則`, (await page.locator('[data-testid="ii-m-sheet"]').count()) === 1 && errors.length === 0, errors.join('|'))
+    await ctx.close()
+  }
 
   // ── 7. 3.17.0 AI 編織層 ──
   {
