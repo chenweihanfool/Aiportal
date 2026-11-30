@@ -18,6 +18,8 @@ import { dossierHref } from './dossier'
 import type { IdeaItem } from './boardApi'
 import { HIGH, LOW, insightsByBand } from './hhiBorn'
 import { weaveIndex } from './insightWeave'
+import { IslandPrinciples, PrincipleColumn, PrincipleEntry, PrinciplePanel, PrincipleProvider, usePrinciples, type PrincipleCtx, type PrinciplePos } from './InsightPrinciples'
+import { principleWeave } from './principleModel'
 import { IslandDrawer, WeaveColumn, WeaveProvider, WeaveToggle, paintWeave, useWeaveData, type IslandGeom, type WeaveCtx } from './InsightWeave'
 
 // 首頁「我的心得」（3.15.0）：島嶼全景（每個主題一座島，語意縮放）→ 點島飛入 → 橫向時間軸（左舊右新，選到的置中、正下方顯示內容）。
@@ -165,6 +167,7 @@ function DetailBody({ ins, pw, siblings, onSelect, ideas, onOpenIdea, onDossier,
         <button type="button" className="ii-btn" data-testid="ii-dossier" onClick={() => onDossier(ins.id)}>全文與脈絡</button>
       </div>
       <WeaveColumn ins={ins} />
+      <PrincipleColumn ins={ins} />
     </div>
   )
 }
@@ -636,6 +639,7 @@ function TimelinePanel({ cid, name, color, items, sel, on, origin, fresh, prev, 
           <span className="ii-tl-ct">{items.length} 則 · {ym(items[0]!.date)} ～ {ym(items[items.length - 1]!.date)}{fresh > 0 && <span className="ii-ln-new"> · 近 30 天 +{fresh}</span>}</span>
         </div>
         <WeaveToggle cid={cid} open={drawerOpen} onToggle={() => onDrawer(!drawerOpen)} />
+        <IslandPrinciples cid={cid} />
         <span className="ii-sp" />
         <span className="ii-keys">← → 切換心得 · 拖曳或 Shift＋滾輪橫移 · Esc 回全景</span>
         <button type="button" className="ii-isw" data-testid="ii-island-prev" aria-label={`上一座島：${prev.name}`} onClick={() => onIsland(prev.id)}><i style={{ background: colorOf(prev.id) }} aria-hidden />‹ {prev.name}</button>
@@ -784,7 +788,12 @@ function Body({ pw, now, data, ideas, onOpenIdea, hhiScores }: {
   const [dossier, setDossier] = useState<string | null>(null)
   // 3.17.0：本島編織抽屜開在哪座島（預設關；換島、跳到別則、回全景就關）
   const [drawer, setDrawer] = useState<string | null>(null)
-  const wd = useWeaveData(pw, data.insights)
+  // 4.3.0：有判準就不抓編織層（讀取中也不顯示，免得閃一下舊的）；沒有判準才照舊
+  const prData = usePrinciples(pw)
+  const wd = useWeaveData(prData === null ? pw : null, data.insights)
+  const [prPos, setPrPos] = useState<PrinciplePos | null>(null)   // 面板停在哪條哪輪（關掉後保留，重開回到原位）
+  const [prOpen, setPrOpen] = useState(false)
+  const [prBack, setPrBack] = useState(false)   // 從面板點依據跳過來：給「回到判準」
   const pano = useRef<PanoApi>(null)
   const closeTimer = useRef(0)
   useEffect(() => () => window.clearTimeout(closeTimer.current), [])
@@ -838,6 +847,23 @@ function Body({ pw, now, data, ideas, onOpenIdea, hhiScores }: {
   const jump = useCallback((id: string) => jumpRef.current(id), [])
   const wctx = useMemo<WeaveCtx | null>(() => (wd ? { ...wd, byId, colorOf, nameOf, jump } : null), [wd, byId, colorOf, nameOf, jump])
 
+  const pctx = useMemo<PrincipleCtx | null>(() => (prData ? {
+    data: prData, byId, colorOf,
+    open: (pid, round) => {
+      setPrBack(false); setPrOpen(true)
+      setPrPos((cur) => {
+        const items = prData.items
+        const id = pid ?? cur?.pid ?? prData.changed[0] ?? items[0]!.id
+        const p = items.find((x) => x.id === id) ?? items[0]!
+        return { pid: p.id, round: round ?? (pid === undefined && cur?.pid === p.id ? cur.round : p.rounds.length - 1) }
+      })
+    },
+  } : null), [prData, byId, colorOf])
+  // 全景滑過島的圖層沿用編織的畫法，資料換成判準（只有 ✦ 章與跨島弧，沒有 ✓／✕）
+  const panoCtx = useMemo<WeaveCtx | null>(() => (prData
+    ? { index: principleWeave(prData.items, data.insights), verdicts: new Map(), failed: new Map(), vote: () => undefined, byId, colorOf, nameOf, jump, badge: '✦' }
+    : wctx), [prData, data.insights, byId, colorOf, nameOf, jump, wctx])
+
   const order = world.islands.map((i) => i.id)
   const openIdx = open ? order.indexOf(open) : -1
   const nameAt = (i: number): { id: string; name: string } => { const id = order[(i + order.length) % order.length]!; return { id, name: nameOf(id) } }
@@ -851,9 +877,11 @@ function Body({ pw, now, data, ideas, onOpenIdea, hhiScores }: {
   )
 
   return (
+    <PrincipleProvider value={pctx}>
     <WeaveProvider value={wctx}>
     <div className="ii-body" ref={wrapRef}>
       <div className="ii-metrics" data-testid="ii-stats">
+        {pctx && <div className="ii-pr-row"><PrincipleEntry />{prBack && <button type="button" className="ii-btn" data-testid="ii-pr-backto" onClick={() => { setPrBack(false); setPrOpen(true) }}>‹ 回到判準</button>}</div>}
         <p className="ii-stats-line">
           心得 {stats.total} 則・本月 +{stats.thisMonth}・演變 {evolved} 次
           <span className="ii-30"> ｜ 近 30 天：新生 {recent.new}・印證 {recent.reinforce}・修正 {recent.refine}・推翻 {recent.overturn}</span>
@@ -880,7 +908,7 @@ function Body({ pw, now, data, ideas, onOpenIdea, hhiScores }: {
 
       {w > 0 && !mobile && (
         <div className="ii-stage" data-testid="ii-stage">
-          <Panorama ref={pano} world={world} byId={byId} colorOf={colorOf} nameOf={nameOf} todayN={todayN} startIsland={startIsland} onEnter={enter} weave={wctx} hoverOff={open !== null} />
+          <Panorama ref={pano} world={world} byId={byId} colorOf={colorOf} nameOf={nameOf} todayN={todayN} startIsland={startIsland} onEnter={enter} weave={panoCtx} hoverOff={open !== null} />
           {open && openIsland && selIns && openItems.length > 0 && (
             <TimelinePanel
               cid={open} name={nameOf(open)} color={colorOf(open)} items={openItems} sel={selIns.id} on={!closing} origin={origin} fresh={openIsland.fresh}
@@ -914,6 +942,7 @@ function Body({ pw, now, data, ideas, onOpenIdea, hhiScores }: {
                 <button type="button" className="ii-btn" data-testid="ii-back" onClick={closeTl}>‹ 主題</button>
                 <h3 style={{ color: colorOf(open) }}>{nameOf(open)}</h3><span className="ii-m-ct">{openItems.length} 則</span>
                 <WeaveToggle cid={open} open={drawer === open} onToggle={() => setDrawer(drawer === open ? null : open)} />
+                <IslandPrinciples cid={open} />
               </div>
               <MiniBars bins={monthBins(openItems, now)} color={colorOf(open)} />
               <MobileTimeline items={openItems} onPick={(id) => { setDrawer(null); select(id) }} />
@@ -932,8 +961,10 @@ function Body({ pw, now, data, ideas, onOpenIdea, hhiScores }: {
         <InsightPanel pw={pw} id={dossier} fallback={dossierIns} onClose={() => setDossier(null)} onSelect={(id) => { if (byId.has(id)) { setDossier(null); enter(byId.get(id)!.cluster, id) } else setDossier(id) }}
           ideas={ideas} onOpenIdea={onOpenIdea ? (iid) => { setDossier(null); onOpenIdea(iid) } : undefined} hhiScores={hhiScores} />
       )}
+      {prOpen && prPos && pctx && <PrinciplePanel pw={pw} pos={prPos} onPos={setPrPos} onClose={() => setPrOpen(false)} onJump={(id) => { setPrOpen(false); setPrBack(true); jump(id) }} />}
     </div>
     </WeaveProvider>
+    </PrincipleProvider>
   )
 }
 

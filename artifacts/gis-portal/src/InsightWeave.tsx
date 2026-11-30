@@ -26,6 +26,8 @@ export interface WeaveCtx {
   nameOf: (cid: string) => string
   /** 跳到某則心得（同島就選它，不同島就切島並選它，並關抽屜） */
   jump: (id: string) => void
+  /** 全景章的圖示（預設 🗼；判準用 ✦） */
+  badge?: string
 }
 
 const Ctx = createContext<WeaveCtx | null>(null)
@@ -300,7 +302,7 @@ export interface IslandGeom { cx: number; cy: number; L: number; T: number; R: n
 const NS = 'http://www.w3.org/2000/svg'
 const overlap = (a: Box, b: Box): boolean => a.x < b.x + b.w + 4 && b.x < a.x + a.w + 4 && a.y < b.y + b.h + 3 && b.y < a.y + a.h + 3
 
-export function paintWeave(o: { layer: HTMLElement; svg: SVGSVGElement; hover: string | null; ctx: Pick<WeaveCtx, 'index' | 'verdicts'>; geom: ReadonlyMap<string, IslandGeom> }): void {
+export function paintWeave(o: { layer: HTMLElement; svg: SVGSVGElement; hover: string | null; ctx: Pick<WeaveCtx, 'index' | 'verdicts' | 'badge'>; geom: ReadonlyMap<string, IslandGeom> }): void {
   const { layer, svg, hover, ctx, geom } = o
   if (!hover) { if (layer.childElementCount > 0) layer.replaceChildren(); if (svg.childElementCount > 0) svg.replaceChildren(); return }
   const g0 = geom.get(hover)
@@ -332,7 +334,7 @@ export function paintWeave(o: { layer: HTMLElement; svg: SVGSVGElement; hover: s
   // 燈塔章：島名右側
   const lv = c.lighthouses.length === 0 ? null : c.lighthouses.every((l) => verdictOf(ctx.verdicts, l) === 'no') ? 'no' : c.lighthouses.some((l) => verdictOf(ctx.verdicts, l) === 'ok') ? 'ok' : null
   if (c.lighthouses.length > 0 || c.insufficient) {
-    const e = add(`ii-wv-lh${c.lighthouses.length === 0 ? ' ii-none' : ''}`, c.lighthouses.length > 0 ? `🗼 ${c.lighthouses.length}` : '🗼 證據不足', 'ii-wv-lh', lv)
+    const e = add(`ii-wv-lh${c.lighthouses.length === 0 ? ' ii-none' : ''}`, c.lighthouses.length > 0 ? `${ctx.badge ?? '🗼'} ${c.lighthouses.length}` : '🗼 證據不足', 'ii-wv-lh', lv)
     const lx = g0.lab.x + g0.lab.w + 4
     const ly = g0.lab.y + g0.lab.h / 2
     e.style.left = `${lx}px`; e.style.top = `${ly}px`
