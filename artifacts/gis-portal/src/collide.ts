@@ -150,10 +150,11 @@ export function parseMarks(raw: string | null): NewMarks {
     return { base: DAY.test(str(o?.base)) ? str(o?.base) : null, opened }
   } catch { return EMPTY_MARKS }
 }
-/** 第一次使用：以目前最新一班當起點；已有起點或沒有卡片就原樣回傳 */
-export function withBase(m: NewMarks, cards: readonly Pick<Collision, 'since'>[]): NewMarks {
-  if (m.base !== null) return m
-  const last = cards.map((c) => c.since).filter((d) => DAY.test(d)).sort().at(-1)
+/** 第一次使用：以目前最新一班當起點；已有起點或沒有卡片就原樣回傳。壞日期、未來日期不能當起點（否則之後的卡永遠不算新） */
+export function withBase(m: NewMarks, cards: readonly Pick<Collision, 'since'>[], today: string): NewMarks {
+  const ok = (d: string): boolean => DAY.test(d) && days(d, today) >= 0
+  if (m.base !== null && ok(m.base)) return m
+  const last = cards.map((c) => c.since).filter(ok).sort().at(-1)
   return last ? { ...m, base: last } : m
 }
 /** 記下點開過；順手清掉太久的（標記最多影響 14 天，留 60 天綽綽有餘） */

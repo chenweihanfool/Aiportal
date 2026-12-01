@@ -106,12 +106,15 @@ describe('新卡標記', () => {
   const c = cards(raw(1), raw(2, { since: '2026-12-01' }), raw(3, { since: '2026-12-01', accepted: true }), raw(4, { since: '2026-10-01' }))
   const ids = (m: Parameters<typeof freshOf>[1], list = c, day = T) => list.filter((x) => freshOf(x, m, NONE, day) === 'new').map((x) => x.id)
   it('第一次用：只有最新一班算新，收下的不算；之後起點固定', () => {
-    const m = withBase(EMPTY_MARKS, c)
+    const m = withBase(EMPTY_MARKS, c, T)
     expect(m.base).toBe('2026-12-01')
     expect(ids(m)).toEqual([X(2)])
-    expect(withBase(m, cards(raw(9, { since: '2026-12-03' })))).toBe(m)
-    expect(withBase(EMPTY_MARKS, [])).toBe(EMPTY_MARKS)
+    expect(withBase(m, cards(raw(9, { since: '2026-12-03' })), T)).toBe(m)
+    expect(withBase(EMPTY_MARKS, [], T)).toBe(EMPTY_MARKS)
     expect(ids(EMPTY_MARKS)).toEqual([])
+    // 壞日期、未來日期不當起點；存檔裡已經是壞的也會改回來
+    const odd = [...c, ...cards(raw(8, { since: '2026-13-45' }), raw(9, { since: '2099-01-01' }))]
+    for (const base of [null, '2026-13-45', '2099-01-01']) expect(withBase({ base, opened: {} }, odd, T).base).toBe('2026-12-01')
   })
   it('隔幾班沒來，中間每一班沒點開的都算新；點開就不算', () => {
     const list = cards(raw(2, { since: '2026-12-01' }), raw(5, { since: '2026-12-03' }), raw(6, { since: '2026-12-05' }))

@@ -63,11 +63,11 @@ const mergeMarks = (m: NewMarks): NewMarks => { const l = loadMarks(); return { 
 
 function useMarks(cards: readonly Collision[], today: string): { marks: NewMarks; opened: (ids: readonly string[]) => void } {
   const [raw, setRaw] = useState<NewMarks>(loadMarks)
-  const marks = useMemo(() => withBase(raw, cards), [raw, cards])
-  useEffect(() => { if (raw.base === null && marks.base !== null) { const n = mergeMarks(marks); saveMarks(n); setRaw(n) } }, [raw, marks])
+  const marks = useMemo(() => withBase(raw, cards, today), [raw, cards, today])
+  useEffect(() => { if (raw.base !== marks.base) { const n = { ...mergeMarks(marks), base: marks.base }; saveMarks(n); setRaw(n) } }, [raw, marks])
   const opened = useCallback((ids: readonly string[]) => {
     if (ids.length === 0) return
-    setRaw((r) => { const n = markOpened(mergeMarks(withBase(r, cards)), ids, today); saveMarks(n); return n })
+    setRaw((r) => { const n = markOpened(mergeMarks(withBase(r, cards, today)), ids, today); saveMarks(n); return n })
   }, [cards, today])
   return { marks, opened }
 }
