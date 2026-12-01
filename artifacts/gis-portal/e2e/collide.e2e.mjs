@@ -32,10 +32,11 @@ const CARD = (n, over = {}) => ({
 const CARDS = [CARD(1), CARD(2), CARD(3), CARD(4), CARD(5, { source: I(5), accepted: true, ideaId: I(12) }), CARD(6, { source: I(6), resurfaced: { at: DAY(0), reason: '「虛構想法第 6 則」又被想起一次' } }), CARD(7, { source: I(7), since: DAY(-30) })]
 const MAP = { generatedAt: '2026-11-29', threads: [{ id: 'kb', name: '知識庫' }], places: IDEAS.map((x) => ({ idea: x.id, thread: 'kb' })), links: [{ id: 'R-00000001', a: I(3), b: I(8), kind: 'grow', text: '虛構理由', src: 'ai', status: 'proposed', since: '2026-11-29' }, { id: 'R-00000002', a: I(5), b: I(12), kind: 'grow', text: '碰撞收下', src: 'rec', status: 'proposed', since: '2026-11-29' }] }
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, channel: process.env.CHROMIUM_PATH ? undefined : 'chrome', args: ['--no-sandbox'] })
-async function open(viewport, { hash = '', colorScheme = 'dark', cards = CARDS, code = 200, unlocked = true } = {}) {
+async function open(viewport, { hash = '', colorScheme = 'dark', cards = CARDS, code = 200, unlocked = true, initScript = null } = {}) {
   const ctx = await browser.newContext({ viewport, colorScheme })
   if (unlocked) await ctx.addInitScript((x) => localStorage.setItem('portal_unlocked', x), PWD)
   await ctx.addInitScript(() => localStorage.setItem('hm-layout', 'v3'))
+  if (initScript) await ctx.addInitScript(initScript)
   const page = await ctx.newPage(), errors = [], st = { rows: [], posts: [], failNext: false }
   page.on('pageerror', (e) => errors.push(String(e.stack || e).slice(0, 400)))
   await page.route('**/api/**', async (route) => {
@@ -102,24 +103,40 @@ try {
     await list.waitFor(); await page.waitForTimeout(400)
     const box = await page.locator(`[id="${cur}"]`).boundingBox()
     check(`${T}：看全部到那一張`, (await hashOf(page)) === `#ideas/maybe/${cur}` && box.y >= 0 && box.y < h, `${await hashOf(page)} y=${Math.round(box.y)}`)
-    check(`${T}：列出 7 張（1 張下架收起）、收下 2`, (await list.locator('article').count()) === 7 && (await list.locator('article:visible').count()) === 6 && /已下架 1 張/.test(await list.innerText()) && /7 張・收下 2/.test(await list.innerText()))
-    await list.locator('[data-testid="cx-off"] summary').first().click()
+    check(`${T}：列出 4 張新的、收下 2 與下架 1 收起`, (await list.locator('article:visible').count()) === 6 && /已收下 2 張/.test(await list.innerText()) && /已下架 1 張/.test(await list.innerText()) && /新 4 張/.test(await list.locator('[data-testid="cx-new-count"]').innerText()), await list.locator('.is-head').innerText())
+    check(`${T}：只有指到的那張攤開全文`, (await list.locator('.cx-body').count()) === 1 && (await list.locator(`[id="${cur}"] .cx-body`).count()) === 1)
+    const expand = async (id) => { const b = list.locator(`[id="${id}"] .is-row`); if ((await b.getAttribute('aria-expanded')) === 'false') await b.click() }
+    const off = list.locator('[data-testid="cx-off"]')
+    await off.locator('.is-fold-b').click(); await expand(X(7))
     await list.locator(`[id="${X(7)}"] [data-act="accept"]`).click()
-    check(`${T}：下架的仍可收下、留在原地`, st.posts.at(-1).itemId === X(7) && st.posts.at(-1).verdict === 'ok' && (await list.locator(`[data-testid="cx-off"] [id="${X(7)}"]`).count()) === 1)
+    check(`${T}：下架的仍可收下、留在原地`, st.posts.at(-1).itemId === X(7) && st.posts.at(-1).verdict === 'ok' && (await off.locator(`[id="${X(7)}"]`).count()) === 1)
     await list.locator(`[id="${X(7)}"] [data-act="undo"]`).click()
-    await list.locator('[data-testid="cx-off"] summary').first().click()
+    await off.locator('.is-fold-b').click()
+    await expand(X(5))
     check(`${T}：收下且有編號的連到想法`, (await list.locator(`[id="${X(5)}"] .cx-link`).getAttribute('href')) === `#ideas/${I(12)}`)
+    await expand(X(1)); await expand(X(2))
+    check(`${T}：點開後留在原位、改標剛看過、新的剩 2 張`, (await list.locator('[data-testid="cx-new-count"]').innerText()) === '新 2 張' && /剛看過/.test(await list.locator(`[id="${X(1)}"]`).innerText()) && (await list.locator('[data-testid="cx-rest"]').count()) === 0)
     check(`${T}：題目連知識頁、概念頁給摘錄、心得連心得`, (await list.locator(`[id="${X(1)}"] li[data-k="kb"] a`).getAttribute('href')) === '#knowledge/T20261105-22' && (await list.locator(`[id="${X(2)}"] li[data-k="kb"] details`).count()) === 1 && /^#insight\/INS-/.test(await list.locator(`[id="${X(1)}"] li[data-k="insight"] a`).getAttribute('href')))
+    check(`${T}：清單沒有否決／略過／刪除`, !/沒感覺|不要|略過|關閉|否決|刪除|✕/.test(await list.innerText()))
     check(`${T}：清單沒有橫向捲動`, await noH(page))
     await page.screenshot({ path: path.join(SHOTS, `list-${w}.png`) })
-    // 跳到來源想法再回來，回到原位
+    // 跳到來源想法再回來，回到原位、卡片還開著、還在原來那一組
+    const srcLink = page.locator(`[id="${X(1)}"] li[data-k="idea"] a`); await srcLink.scrollIntoViewIfNeeded()
     const top0 = await page.locator('.im-page').evaluate((e) => e.scrollTop)
-    await page.locator(`[id="${cur}"] li[data-k="idea"] a`).evaluate((e) => e.click()); await page.waitForSelector('[data-testid="im-idea"]')
+    await srcLink.evaluate((e) => e.click()); await page.waitForSelector('[data-testid="im-idea"]')
+    await page.waitForTimeout(150)
+    const mb = await page.locator('[data-testid="is-map"]').boundingBox()
+    check(`${T}：看來源想法會捲到來龍去脈`, mb.y > -60 && mb.y < h * 0.5, String(Math.round(mb.y)))
     await page.goBack(); await page.waitForTimeout(600)
     const top1 = await page.locator('.im-page').evaluate((e) => e.scrollTop)
-    check(`${T}：看來源想法按上一頁回原位`, Math.abs(top1 - top0) < 40, `${top0} vs ${top1}`)
+    check(`${T}：看來源想法按上一頁回原位、仍攤開`, Math.abs(top1 - top0) < 40 && (await page.locator(`[id="${X(1)}"] .cx-body`).count()) === 1, `${top0} vs ${top1}`)
+    // 跳到別頁（心得）再回來：整頁重新掛載，分組、攤開、捲動都要照舊
+    const insLink = page.locator(`[id="${X(2)}"] li[data-k="insight"] a`); await insLink.scrollIntoViewIfNeeded()
+    const t4 = await page.locator('.im-page').evaluate((e) => e.scrollTop)
+    await insLink.evaluate((e) => e.click()); await page.waitForFunction(() => !document.querySelector('.im-page')); await page.goBack(); await list.waitFor(); await page.waitForTimeout(900)
+    check(`${T}：跳到心得再回來，仍攤開、沒跑到「之前的」、回原位`, (await page.locator(`[id="${X(2)}"] .cx-body`).count()) === 1 && (await list.locator('[data-testid="cx-rest"]').count()) === 0 && Math.abs((await page.locator('.im-page').evaluate((e) => e.scrollTop)) - t4) < 40, `${t4} vs ${await page.locator('.im-page').evaluate((e) => e.scrollTop)}`)
     // 從下架的卡跳走再回來：仍展開、回原位
-    await list.locator('[data-testid="cx-off"] summary').first().click()
+    await off.locator('.is-fold-b').click(); await expand(X(7))
     const offLink = page.locator(`[id="${X(7)}"] li[data-k="idea"] a`); await offLink.scrollIntoViewIfNeeded()
     const t2 = await page.locator('.im-page').evaluate((e) => e.scrollTop)
     await offLink.evaluate((e) => e.click()); await page.waitForSelector('[data-testid="im-idea"]'); await page.goBack(); await page.waitForTimeout(600)
@@ -150,7 +167,59 @@ try {
   for (const [name, opt] of [['404', { code: 404 }], ['500', { code: 500 }], ['空', { cards: [] }]]) {
     const { ctx, page, errors } = await open({ width: 1280, height: 800 }, { ...opt, hash: '#ideas' })
     await page.waitForSelector('[data-testid="idea-map"]'); await page.waitForTimeout(300)
-    check(`${name}：想法地圖照常、不出現卡片區`, (await page.locator('[data-testid="cx-list"]').count()) === 0 && errors.length === 0)
+    check(`${name}：想法庫照常、不出現卡片區`, (await page.locator('[data-testid="cx-list"]').count()) === 0 && errors.length === 0)
+    await ctx.close()
+  }
+  // 新卡標記：起點、退標記、下一班
+  for (const [w, h] of [[1280, 800], [390, 844]]) {
+    const T = `新卡 ${w}`
+    const C = [CARD(1, { since: DAY(-3) }), CARD(2, { since: DAY(-3) }), CARD(3), CARD(4), CARD(5, { accepted: true, ideaId: I(12) })]
+    const { ctx, page, errors, st } = await open({ width: w, height: h }, { hash: '#ideas', cards: C })
+    const list = page.locator('[data-testid="cx-list"]'), count = () => list.locator('[data-testid="cx-new-count"]').allInnerTexts().then((x) => x.join())
+    await list.locator('article').first().waitFor()
+    check(`${T}：預設一張都不攤開，只列最新一班 2 張，之前的與已收下收起`, (await list.locator('.cx-body').count()) === 0 && (await list.locator('article').count()) === 2 && (await count()) === '新 2 張' && /之前的 2 張/.test(await list.innerText()) && /已收下 1 張/.test(await list.innerText()), await list.innerText())
+    const bx = await list.locator('article').last().boundingBox()
+    check(`${T}：新卡不用捲就看得到`, bx.y + bx.height < h, String(Math.round(bx.y + bx.height)))
+    await list.locator(`[id="${X(3)}"] .is-row`).click()
+    await list.locator(`[id="${X(3)}"] .is-row`).click()
+    check(`${T}：收回去就是一列`, (await list.locator('.cx-body').count()) === 0 && (await count()) === '新 1 張')
+    await list.locator(`[id="${X(4)}"] .is-row`).click(); await list.locator(`[id="${X(4)}"] [data-act="accept"]`).click()
+    check(`${T}：收下後留在原位`, (await list.locator('article').count()) === 2 && (await count()) === '' && st.posts.at(-1).itemId === X(4))
+    await page.reload(); await list.locator('.is-fold').first().waitFor()
+    check(`${T}：下次進頁：看過的到「之前的 3 張」、收下的到「已收下 2 張」`, (await list.locator('article').count()) === 0 && /之前的 3 張/.test(await list.innerText()) && /已收下 2 張/.test(await list.innerText()) && /目前沒有新卡/.test(await list.innerText()), await list.innerText())
+    C.push(CARD(8, { since: DAY(0) }), CARD(9, { since: DAY(0) }))
+    await page.reload(); await list.locator('article').first().waitFor()
+    check(`${T}：下一班的 2 張是新的`, (await count()) === '新 2 張' && (await list.locator('article').count()) === 2)
+    await list.locator('[data-testid="cx-seen-all"]').click()
+    check(`${T}：都看過了只退標記，卡片都在`, (await count()) === '' && (await list.locator('article').count()) === 2 && st.posts.length === 1)
+    await list.locator('.is-tg').click()
+    check(`${T}：整段可收合`, (await list.locator('article').count()) === 0)
+    await list.locator('.is-tg').click()
+    // 搜尋找得到折疊裡的卡，也能點開
+    await page.locator('[data-testid="idea-search"]').fill('第 2 張')
+    check(`${T}：搜尋找得到折疊裡的卡`, (await page.locator(`[data-testid="is-search"] [id="${X(2)}"]`).count()) === 1)
+    await page.locator(`[id="${X(2)}"] .is-row`).click()
+    await page.locator(`[id="${X(2)}"] li[data-k="idea"] a`).evaluate((e) => e.click()); await page.waitForSelector('[data-testid="im-idea"]')
+    await page.goBack(); await page.locator('[data-testid="is-search"]').waitFor()
+    check(`${T}：從搜尋結果跳走再回來，搜尋還在、卡還開著`, (await page.locator('[data-testid="idea-search"]').inputValue()) === '第 2 張' && (await page.locator(`[id="${X(2)}"] .cx-body`).count()) === 1)
+    check(`${T}：沒有橫向捲動、沒有頁面錯誤`, (await noH(page)) && errors.length === 0, errors.join(' | '))
+    await ctx.close()
+  }
+  {
+    // 首頁標新、展開就退
+    const { ctx, page } = await open({ width: 1280, height: 800 }, { cards: [CARD(1), CARD(2, { since: DAY(-9) })] })
+    const home = page.locator('[data-testid="cx-home"]'); await home.waitFor()
+    check('首頁：新卡標「新」、連結寫新 1', (await home.locator('.cx-tag[data-k="new"]').count()) === 1 && /看全部 2 張・新 1/.test(await home.innerText()))
+    await home.locator('summary').first().click(); await page.waitForTimeout(100)
+    check('首頁：展開怎麼撞出來的就退標記', (await home.locator('.cx-tag[data-k="new"]').count()) === 0 && !/・新/.test(await home.locator('.cx-all').innerText()))
+    await ctx.close()
+  }
+  {
+    // localStorage 壞掉也照常
+    const { ctx, page, errors } = await open({ width: 1280, height: 800 }, { hash: '#ideas', initScript: () => { const g = Storage.prototype.getItem, s = Storage.prototype.setItem; Storage.prototype.getItem = function (k) { if (k === 'collide-new') throw new Error('x'); return g.call(this, k) }; Storage.prototype.setItem = function (k, v) { if (k === 'collide-new') throw new Error('x'); return s.call(this, k, v) } } })
+    const list = page.locator('[data-testid="cx-list"]'); await list.locator('article').first().waitFor()
+    await list.locator('.is-row').first().click()
+    check('存不了標記：仍標新、點開仍退、不報錯', /新 4 張/.test(await list.locator('[data-testid="cx-new-count"]').innerText()) && errors.length === 0, await list.locator('.is-head').innerText())
     await ctx.close()
   }
   const { ctx, page, errors } = await open({ width: 1280, height: 800 }, { unlocked: false })

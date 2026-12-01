@@ -26,13 +26,18 @@
 .cx-retry { border-color: var(--c-warn); }
 .cx-done { font-size: 0.84rem; color: var(--c-ok); }
 .cx-link { font-size: 0.84rem; color: var(--c-accent-ink); }
-.cx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 14px; align-items: start; }
-.cx-card { min-width: 0; border: 1px dashed var(--c-line-strong); border-radius: 10px; padding: 14px 16px; scroll-margin-top: 220px; }
-.cx-card[data-on="true"] { border-style: solid; border-color: var(--c-ok); }
-.cx-card[data-focus="true"] { outline: 2px solid var(--c-accent); }
-.cx-card h3 { margin: 0 0 6px; font-size: 1rem; line-height: 1.5; }
-.cx-off { margin-top: 16px; }
-.cx-off > summary { cursor: pointer; font-size: 0.86rem; color: var(--c-ink-2); padding: 8px 0; }
-.cx-off .cx-card { opacity: 0.8; }
+/* 想法庫頁：一列一張（4.4.0） */
+.cx-card { min-width: 0; scroll-margin-top: 16px; }
+.cx-card[data-focus="true"] { outline: 2px solid var(--c-accent); outline-offset: -2px; }
+.cx-card[data-fresh="new"], .cx-card[data-fresh="again"] { background: var(--c-accent-soft); }
+.cx-card h3 { margin: 0; font-size: 0.92rem; }
+.cx-body { padding: 2px 6px 14px 22px; }
+.cx-card > .cx-re { padding: 0 6px 8px 22px; }
+.cx-tag { flex: none; font-size: 0.74rem; font-weight: 400; line-height: 1.6; white-space: nowrap; border: 1px solid var(--c-line-strong); border-radius: 999px; padding: 0 9px; color: var(--c-ink-2); }
+.cx-tag[data-k="new"] { background: var(--c-accent); border-color: var(--c-accent); color: var(--c-bg); font-weight: 700; }
+.cx-tag[data-k="again"] { border-color: var(--c-warn); color: var(--c-warn); }
+.cx-tag[data-k="seen"] { border-style: dashed; }
+.cx-tag[data-k="ok"] { border-color: var(--c-ok); color: var(--c-ok); }
+.cx-t .cx-tag { margin-right: 8px; vertical-align: 1px; }
 .im-card.im-card--maybe { border-style: dashed; border-color: var(--c-ink-3); background: transparent; }
-@media (max-width: 860px) { .cx-btn { min-height: 44px; } .cx-dl { grid-template-columns: 1fr; gap: 0; } .cx-dl dd { margin-bottom: 6px; } }
+@media (max-width: 860px) { .cx-btn { min-height: 44px; } .cx-body { padding-left: 6px; } .cx-dl { grid-template-columns: 1fr; gap: 0; } .cx-dl dd { margin-bottom: 6px; } }

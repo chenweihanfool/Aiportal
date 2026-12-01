@@ -133,3 +133,49 @@ export const listOrder = (cards: readonly Collision[]): Collision[] =>
   [...cards].sort((a, b) => (b.resurfaced?.at ?? b.since).localeCompare(a.resurfaced?.at ?? a.since) || a.id.localeCompare(b.id))
 
 export const maybeHash = (id?: string): string => (id ? `#ideas/maybe/${id}` : '#ideas/maybe')
+
+// ── 新卡標記（4.4.0）──────────────────────────────────────
+// feed 沒有班次欄，用 since（與 Vault 的 batch 同值）。各裝置分開記（localStorage），退標記不影響推播、配對與下架。
+/** 新卡最多標這麼多天 */
+export const NEW_DAYS = 14
+/** base：這台裝置第一次看到時最新一班的日期，之前的班不算新；opened：id → 最後點開的日期 */
+export interface NewMarks { base: string | null; opened: Record<string, string> }
+export const EMPTY_MARKS: NewMarks = { base: null, opened: {} }
+
+export function parseMarks(raw: string | null): NewMarks {
+  try {
+    const o = obj(JSON.parse(raw ?? 'null'))
+    const opened: Record<string, string> = {}
+    for (const [k, v] of Object.entries(obj(o?.opened) ?? {})) if (ID.test(k) && DAY.test(str(v))) opened[k] = str(v)
+    return { base: DAY.test(str(o?.base)) ? str(o?.base) : null, opened }
+  } catch { return EMPTY_MARKS }
+}
+/** 第一次使用：以目前最新一班當起點；已有起點或沒有卡片就原樣回傳 */
+export function withBase(m: NewMarks, cards: readonly Pick<Collision, 'since'>[]): NewMarks {
+  if (m.base !== null) return m
+  const last = cards.map((c) => c.since).filter((d) => DAY.test(d)).sort().at(-1)
+  return last ? { ...m, base: last } : m
+}
+/** 記下點開過；順手清掉太久的（標記最多影響 14 天，留 60 天綽綽有餘） */
+export function markOpened(m: NewMarks, ids: readonly string[], today: string): NewMarks {
+  const opened: Record<string, string> = {}
+  for (const [k, v] of Object.entries(m.opened)) if (!(days(v, today) > 60)) opened[k] = v
+  for (const id of ids) opened[id] = today
+  return { ...m, opened }
+}
+/** new＝新撞出來、這台裝置還沒點開；again＝來源有新動靜又想起、還沒再點開；其餘 null。收下、下架的都是 null */
+export function freshOf(c: Pick<Collision, 'id' | 'accepted' | 'since' | 'resurfaced'>, marks: NewMarks, accepts: ReadonlyMap<string, boolean>, today: string): 'new' | 'again' | null {
+  if (isAccepted(accepts, c) || isRetired(c, today)) return null
+  const seen = marks.opened[c.id]
+  const within = (d: string, n: number): boolean => { const x = days(d, today); return Number.isFinite(x) && x < n }
+  if (!seen && marks.base !== null && c.since >= marks.base && within(c.since, NEW_DAYS)) return 'new'
+  if (c.resurfaced && within(c.resurfaced.at, AGAIN_DAYS) && (!seen || seen < c.resurfaced.at)) return 'again'
+  return null
+}
+export type CxGroup = 'new' | 'again' | 'rest' | 'acc' | 'off'
+/** 清單分組：進頁時算一次，之後凍結（點開、收下不會跳位，下次進頁才歸位） */
+export function groupOf(c: Collision, marks: NewMarks, accepts: ReadonlyMap<string, boolean>, today: string): CxGroup {
+  if (isAccepted(accepts, c)) return 'acc'
+  if (isRetired(c, today)) return 'off'
+  return freshOf(c, marks, accepts, today) ?? 'rest'
+}

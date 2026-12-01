@@ -1,4 +1,4 @@
-// 想法地圖畫面（4.1.0）：時間軸索引（置頂）＋週檢視／想法檢視的關聯圖。純邏輯在 ideaMap.ts；路由與資料由 IdeasPage 傳進來。
+// 想法地圖畫面（4.1.0；4.4.0 起關聯圖點了才展開）：時間軸索引（置頂）＋週檢視／想法檢視的關聯圖。純邏輯在 ideaMap.ts；路由與資料由 IdeasPage 傳進來。
 // 檔名刻意不叫 IdeaMap.tsx：Windows 不分大小寫，會和 ideaMap.ts 撞名。
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import {
@@ -41,7 +41,7 @@ function Axis({ g, week, sel, thread, onWeek, onIdea }: {
     return { line, echo: new Set(me.echo.flatMap((l) => [l.a, l.b])), me }
   }, [g, sel])
   // 目前那一週（或那一則）捲進視野；第一次直接停到最新
-  const cur = sel ? g.byId.get(sel)?.week ?? null : week
+  const cur = sel ? g.byId.get(sel)?.week ?? null : week ?? lay.cols[lay.cols.length - 1]?.week ?? null
   useEffect(() => {
     const el = box.current
     const c = lay.cols.find((x) => x.week === cur)
@@ -187,7 +187,9 @@ function Card({ nd, g, me = false, old = false, showThread = false, notes = [], 
 // ─────────────────────────────────────────────
 // 週檢視
 // ─────────────────────────────────────────────
-function WeekView({ g, week, thread, onWeek, onIdea }: { g: Graph; week: string; thread: string | null; onWeek: (w: string) => void; onIdea: (id: string) => void }) {
+const Fold = ({ onFold }: { onFold: () => void }) => <button type="button" data-testid="im-fold" onClick={onFold}>收起</button>
+
+function WeekView({ g, week, thread, onWeek, onIdea, onFold }: { g: Graph; week: string; thread: string | null; onWeek: (w: string) => void; onIdea: (id: string) => void; onFold: () => void }) {
   const st = useMemo(() => weekStage(g, week, thread), [g, week, thread])
   const box = useRef<HTMLDivElement>(null)
   const links = useMemo(() => st.comps.flatMap((c) => c.links), [st])
@@ -206,6 +208,7 @@ function WeekView({ g, week, thread, onWeek, onIdea }: { g: Graph; week: string;
         <span className="im-sp" />
         <button type="button" data-testid="im-prev" disabled={!st.prev} onClick={() => { if (st.prev) onWeek(st.prev) }}>← 前一週</button>
         <button type="button" data-testid="im-next" disabled={!st.next} onClick={() => { if (st.next) onWeek(st.next) }}>後一週 →</button>
+        <Fold onFold={onFold} />
       </div>
       {st.comps.length > 0 && (
         <div className="im-cols im-zones" style={tpl} aria-hidden>
@@ -255,8 +258,8 @@ const stepText = (k: number): string => (k === 0 ? '這一則' : k < 0 ? `往前
 
 const MAYBE_LIMIT = 3
 
-function IdeaStageView({ g, id, votes, onWeek, onIdea, detail, maybe, onMaybe }: {
-  g: Graph; id: string; votes: Votes; onWeek: (w: string) => void; onIdea: (id: string) => void; detail: (id: string) => ReactNode
+function IdeaStageView({ g, id, votes, onWeek, onIdea, onFold, detail, maybe, onMaybe }: {
+  onFold: () => void; g: Graph; id: string; votes: Votes; onWeek: (w: string) => void; onIdea: (id: string) => void; detail: (id: string) => ReactNode
   maybe: (id: string) => readonly Collision[]; onMaybe: (id: string) => void
 }) {
   const [fullFor, setFullFor] = useState<string | null>(null)
@@ -296,6 +299,7 @@ function IdeaStageView({ g, id, votes, onWeek, onIdea, detail, maybe, onMaybe }:
         {(full || st.hiddenUp + st.hiddenDown > 0) && (
           <button type="button" data-testid="im-full" aria-pressed={full} onClick={() => setFullFor(full ? null : id)}>{full ? '只看前後兩步' : `展開整支（還有 ${st.hiddenUp + st.hiddenDown} 則）`}</button>
         )}
+        <Fold onFold={onFold} />
       </div>
       <div className="im-scroll" ref={scroll} data-wide={wide}>
         <div className="im-gr" ref={box} style={wide ? { minWidth: st.cols.length * 235 } : undefined}>
@@ -369,15 +373,17 @@ function ignoreKey(e: KeyboardEvent): boolean {
   return [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].some((d) => d.getClientRects().length > 0)
 }
 
-export function IdeaTimelineMap({ g, route, thread, onThread, onWeek, onIdea, votes, detail, maybe, onMaybe }: {
-  g: Graph; route: IdeasRoute; thread: string | null; onThread: (t: string | null) => void
+export function IdeaTimelineMap({ g, route, thread, chips, onThread, onWeek, onIdea, onFold, votes, detail, maybe, onMaybe }: {
+  /** 要不要列出脈絡篩選 */
+  chips: boolean; onFold: () => void; g: Graph; route: IdeasRoute; thread: string | null; onThread: (t: string | null) => void
   onWeek: (w: string) => void; onIdea: (id: string) => void; votes: Votes; detail: (id: string) => ReactNode
   /** 來源是這一則、還沒收下的可能的想法 */
   maybe: (id: string) => readonly Collision[]; onMaybe: (id: string) => void
 }) {
   const sel = route.kind === 'idea' && g.byId.has(route.id) ? route.id : null
   const missing = route.kind === 'idea' && sel === null ? route.id : null
-  const week = sel ? null : pickWeek(g, route.kind === 'week' ? route.week : null, thread)
+  // 沒指定週或則：只有時間軸，關聯圖不展開（指到不存在的編號時看最近一週）
+  const week = sel ? null : route.kind === 'week' || missing ? pickWeek(g, route.kind === 'week' ? route.week : null, thread) : null
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -392,25 +398,25 @@ export function IdeaTimelineMap({ g, route, thread, onThread, onWeek, onIdea, vo
   }, [g, sel, onWeek])
   return (
     <div ref={root} data-testid="idea-map">
-      <div className="im-chips" role="group" aria-label="脈絡" data-testid="im-chips">
+      {chips && <div className="im-chips" role="group" aria-label="脈絡" data-testid="im-chips">
         <button type="button" aria-pressed={thread === null} onClick={() => onThread(null)}>全部脈絡</button>
         {g.threads.map((t) => (
           <button key={t.id} type="button" aria-pressed={thread === t.id} data-thread={t.id} onClick={() => onThread(thread === t.id ? null : t.id)}>
             <i aria-hidden style={{ background: t.color }} />{t.name}<span className="im-mut">{t.count}</span>
           </button>
         ))}
-      </div>
+      </div>}
       <Axis g={g} week={week} sel={sel} thread={thread} onWeek={onWeek} onIdea={onIdea} />
-      <p className="im-legend" aria-hidden>
+      {(sel || week) && <p className="im-legend" aria-hidden>
         <span><i className="im-k im-k--done" />已完成</span><span><i className="im-k im-k--open" />候選</span><span><i className="im-k im-k--end" />封存</span>
         <span><i className="im-k im-k--alt" />改走別條路／併入</span><span><i className="im-k im-k--echo" />呼應</span>
-      </p>
-      <section className="im-stage" aria-label={sel ? '想法的來龍去脈' : '這一週長出來的想法'}>
+      </p>}
+      {(sel || week) && <section className="im-stage" aria-label={sel ? '想法的來龍去脈' : '這一週長出來的想法'}>
         {missing && <p className="im-mut" role="status">找不到 {missing}，先看最近一週。</p>}
         {sel
-          ? <IdeaStageView g={g} id={sel} votes={votes} onWeek={onWeek} onIdea={onIdea} detail={detail} maybe={maybe} onMaybe={onMaybe} />
-          : week ? <WeekView g={g} week={week} thread={thread} onWeek={onWeek} onIdea={onIdea} /> : <p className="im-mut">還沒有想法。</p>}
-      </section>
+          ? <IdeaStageView g={g} id={sel} votes={votes} onWeek={onWeek} onIdea={onIdea} onFold={onFold} detail={detail} maybe={maybe} onMaybe={onMaybe} />
+          : week ? <WeekView g={g} week={week} thread={thread} onWeek={onWeek} onIdea={onIdea} onFold={onFold} /> : null}
+      </section>}
     </div>
   )
 }

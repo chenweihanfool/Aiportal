@@ -126,7 +126,7 @@ export default function App() {
   if (parseKnowledgeHash(hashRoute) !== null) {
     return <KnowledgeView unlockedPassword={unlockedPassword} onRequestUnlock={handleRequestUnlock} />
   }
-  // 想法地圖（4.1.0）：#ideas＝最近一週、#ideas/w/<週一>＝某週、#ideas/IDEA-xxxx＝某則；想法庫清單在同頁下方
+  // 想法庫（4.1.0；4.4.0 改版）：#ideas＝總覽、#ideas/w/<週一>＝某週、#ideas/IDEA-xxxx＝某則、#ideas/maybe[/X-…]＝碰撞卡
   const ideasRoute = parseIdeasHash(hashRoute)
   if (ideasRoute !== null) {
     return <IdeasPage route={ideasRoute} unlockedPassword={unlockedPassword} onRequestUnlock={handleRequestUnlock} />

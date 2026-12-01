@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EMPTY_SEEN, HOME_TIMES, foldAccepts, isAccepted, isRetired, listOrder, markSeen, maybeHash, nextCard, parseCollisions, parseSeen, queue, todayCard, type Collision } from './collide'
+import { EMPTY_MARKS, EMPTY_SEEN, HOME_TIMES, NEW_DAYS, foldAccepts, freshOf, groupOf, isAccepted, isRetired, listOrder, markOpened, markSeen, maybeHash, nextCard, parseCollisions, parseMarks, parseSeen, queue, todayCard, withBase, type Collision } from './collide'
 
 const X = (n: number) => `X-${n.toString(16).padStart(8, '0')}`
 const raw = (n: number, over: Record<string, unknown> = {}) => ({
@@ -99,4 +99,45 @@ it('清單順序與網址', () => {
   expect(listOrder(cards(raw(1), raw(2, { since: '2026-12-01' }), raw(3, { resurfaced: { at: '2026-12-05', reason: 'x' } }))).map((x) => x.id)).toEqual([X(3), X(2), X(1)])
   expect(maybeHash()).toBe('#ideas/maybe')
   expect(maybeHash(X(1))).toBe(`#ideas/maybe/${X(1)}`)
+})
+
+describe('新卡標記', () => {
+  const T = '2026-12-02'
+  const c = cards(raw(1), raw(2, { since: '2026-12-01' }), raw(3, { since: '2026-12-01', accepted: true }), raw(4, { since: '2026-10-01' }))
+  const ids = (m: Parameters<typeof freshOf>[1], list = c, day = T) => list.filter((x) => freshOf(x, m, NONE, day) === 'new').map((x) => x.id)
+  it('第一次用：只有最新一班算新，收下的不算；之後起點固定', () => {
+    const m = withBase(EMPTY_MARKS, c)
+    expect(m.base).toBe('2026-12-01')
+    expect(ids(m)).toEqual([X(2)])
+    expect(withBase(m, cards(raw(9, { since: '2026-12-03' })))).toBe(m)
+    expect(withBase(EMPTY_MARKS, [])).toBe(EMPTY_MARKS)
+    expect(ids(EMPTY_MARKS)).toEqual([])
+  })
+  it('隔幾班沒來，中間每一班沒點開的都算新；點開就不算', () => {
+    const list = cards(raw(2, { since: '2026-12-01' }), raw(5, { since: '2026-12-03' }), raw(6, { since: '2026-12-05' }))
+    const m = { base: '2026-12-01', opened: {} }
+    expect(ids(m, list, '2026-12-06')).toEqual([X(2), X(5), X(6)])
+    expect(ids(markOpened(m, [X(5)], '2026-12-06'), list, '2026-12-06')).toEqual([X(2), X(6)])
+  })
+  it('滿 14 天不再算新；收下立刻不算', () => {
+    const m = { base: '2026-12-01', opened: {} }
+    expect([ids(m, c, '2026-12-14'), ids(m, c, '2026-12-15')]).toEqual([[X(2)], []])
+    expect(NEW_DAYS).toBe(14)
+    expect(freshOf(c[1]!, m, new Map([[X(2), true]]), T)).toBeNull()
+    expect(freshOf(c[1]!, m, new Map([[X(2), false]]), T)).toBe('new')
+  })
+  it('又想起：浮現後沒再點開、14 天內；點開日早於浮現日才算', () => {
+    const r = cards(raw(1, { since: '2026-11-20', resurfaced: { at: '2026-12-01', reason: 'x' } }))[0]!
+    const at = (opened: Record<string, string>, day = T) => freshOf(r, { base: '2026-12-01', opened }, NONE, day)
+    expect([at({}), at({ [X(1)]: '2026-11-25' }), at({ [X(1)]: '2026-12-01' }), at({}, '2026-12-15')]).toEqual(['again', 'again', null, null])
+  })
+  it('分組：收下、下架、新、又想起、其餘', () => {
+    const list = [...c, ...cards(raw(7, { resurfaced: { at: '2026-12-01', reason: 'x' } }))]
+    expect(list.map((x) => groupOf(x, { base: '2026-12-01', opened: {} }, NONE, T))).toEqual(['rest', 'new', 'acc', 'off', 'again'])
+  })
+  it('存檔寬容解析；太久以前的點開紀錄會清掉', () => {
+    for (const bad of [null, 'x', '[]', '{"base":1,"opened":[]}']) expect(parseMarks(bad)).toEqual({ base: null, opened: {} })
+    expect(parseMarks(JSON.stringify({ base: '2026-12-01', opened: { [X(1)]: '2026-12-01', bad: '2026-12-01', [X(2)]: 1 } }))).toEqual({ base: '2026-12-01', opened: { [X(1)]: '2026-12-01' } })
+    expect(markOpened({ base: null, opened: { [X(1)]: '2026-09-01' } }, [X(2)], T).opened).toEqual({ [X(2)]: T })
+  })
 })
