@@ -39,10 +39,10 @@ export function routeLabel(hash: string, names: NavNames = {}): string {
   if (h === '#food' || h.startsWith('#food/')) return '美食地圖'
   if (h === '#trips' || h.startsWith('#trips/')) return '遊記'
   if (h === '#architecture') return '知識庫架構'
-  if (h === '#ideas') return '想法地圖'
+  if (h === '#ideas') return '想法庫'
   if (h === '#ideas/maybe' || h.startsWith('#ideas/maybe/')) return '可能的想法'
   const iw = /^#ideas\/w\/\d{4}-(\d{2})-(\d{2})$/.exec(h)
-  if (iw) return `想法地圖 ${Number(iw[1])}/${Number(iw[2])} 那週`
+  if (iw) return `想法庫 ${Number(iw[1])}/${Number(iw[2])} 那週`
   if (h.startsWith('#ideas/')) { const id = dec(h.slice('#ideas/'.length)); return `想法：${names.idea?.(id) ?? id}` }
   return '上一頁'
 }
@@ -228,6 +228,11 @@ export function useScrollRestore(key: string, getEl: () => HTMLElement | null): 
     if (typeof top === 'number' && top > 0) restoreScrollTo(() => ref.current(), top, () => dead)
     return () => { dead = true; scrollGetters.delete(key) }
   }, [key])
+}
+
+/** 這一筆歷史是按上一頁／下一頁或重新整理回來的（離開時存過還原值） */
+export function navRestored(): boolean {
+  try { return savedNav().restore !== undefined } catch { return false }
 }
 
 /** 像 useState，但初值優先讀 history.state 裡存的還原值，並登記給 goto 收集 */

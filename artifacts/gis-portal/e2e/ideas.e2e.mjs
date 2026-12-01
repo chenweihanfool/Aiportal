@@ -47,7 +47,7 @@ const MAP = {
 }
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, channel: process.env.CHROMIUM_PATH ? undefined : 'chrome', args: ['--no-sandbox'] })
-async function open(viewport, { hash = '#ideas', unlocked = true, colorScheme = 'dark', map = MAP, ideas = IDEAS_BODY, mapCode = 200, wait = '[data-testid="idea-map"]' } = {}) {
+async function open(viewport, { hash = '#ideas', unlocked = true, colorScheme = 'dark', map = MAP, ideas = IDEAS_BODY, mapCode = 200, latest = false, wait = '[data-testid="idea-map"]' } = {}) {
   const ctx = await browser.newContext({ viewport, colorScheme })
   if (unlocked) await ctx.addInitScript((x) => localStorage.setItem('portal_unlocked', x), PWD)
   await ctx.addInitScript(() => { try { localStorage.setItem('hm-layout', 'v3') } catch { /* 略過 */ } })
@@ -79,6 +79,7 @@ async function open(viewport, { hash = '#ideas', unlocked = true, colorScheme = 
   })
   await page.goto(BASE + '/' + hash)
   if (wait) await page.waitForSelector(wait, { timeout: 15000 })
+  if (latest) await page.locator('[data-testid="im-latest"]').click()
   return { ctx, page, errors, st }
 }
 const noHScroll = (page) => page.evaluate(() => { const r = document.querySelector('.im-page'); return document.documentElement.scrollWidth <= innerWidth + 1 && (!r || r.scrollWidth <= r.clientWidth + 1) })
@@ -106,7 +107,13 @@ try {
   for (const [w, h, scheme] of [[1920, 1000, 'dark'], [1280, 800, 'light']]) {
     const T = `${w} ${scheme}`
     const { ctx, page, errors, st } = await open({ width: w, height: h }, { colorScheme: scheme })
-    check(`${T}：預設最近一週、週欄 12 個、圓點 40 顆`, /11\/23–11\/29 這週長出 \d+ 則/.test(await page.locator('[data-testid="im-week"] h2').innerText()) && (await page.locator('.im-dot').count()) === 40, String(await page.locator('.im-wk').count()))
+    const act = page.locator('[data-testid="is-active"]')
+    check(`${T}：第一屏只列進行中 8 則、全部收著`, (await act.locator('[data-idea]').count()) === 8 && (await page.locator('.is-detail').count()) === 0 && /8 則/.test(await act.locator('.is-head').innerText()), await act.locator('.is-head').innerText())
+    check(`${T}：已完成／封存與統計收著、關聯圖沒展開`, (await page.locator('[data-testid="is-archive"] [data-idea]').count()) === 0 && (await page.locator('[data-testid="idea-dashboard"]').count()) === 0 && (await page.locator('.im-stage').count()) === 0)
+    check(`${T}：標題列寫已完成 24、封存 8`, /已完成 24・封存 8/.test(await page.locator('[data-testid="is-archive"]').innerText()), await page.locator('[data-testid="is-archive"]').innerText())
+    await page.screenshot({ path: path.join(SHOTS, `home-${w}-${scheme}.png`) })
+    await page.locator('[data-testid="im-latest"]').click(); await page.waitForSelector('[data-testid="im-week"]'); await page.waitForTimeout(150)
+    check(`${T}：看最近一週、週欄 12 個、圓點 40 顆`, /11\/23–11\/29 這週長出 \d+ 則/.test(await page.locator('[data-testid="im-week"] h2').innerText()) && (await page.locator('.im-dot').count()) === 40, String(await page.locator('.im-wk').count()))
     check(`${T}：長空白壓縮成 ⋯`, (await page.locator('.im-brk').count()) >= 2)
     check(`${T}：沒有自動播放按鈕`, (await page.getByText('看它長出來').count()) === 0)
     await page.locator('[data-testid="im-prev"]').click()
@@ -160,20 +167,41 @@ try {
     check(`${T}：送出失敗可重試`, (await page.locator('.im-retry').count()) === 0 && st.posts.at(-1).verdict === 'ok')
     // 狀態按鈕與清單
     check(`${T}：想法檢視有狀態按鈕與生命線`, (await page.locator('[data-testid="im-detail"] .bd-idea-copy button').count()) > 0 && (await page.locator('[data-testid="im-detail"] [data-testid="idea-lifeline"]').count()) === 1)
-    check(`${T}：清單、搜尋、儀表、散佈圖都在下方`, (await page.locator('[data-testid="ideas-list"] [data-testid="idea-search"]').count()) === 1 && (await page.locator('[data-testid="ideas-list"] [data-testid="idea-dashboard"]').count()) === 1 && (await page.locator('[data-testid="ideas-list"] [data-testid="idea-scatter-box"]').count()) === 1)
-    const row = page.locator('[data-testid="ideas-list"] .bd-idea-list details').last()
-    await row.locator('summary').click()
+    await page.locator('[data-testid="is-stats"] .is-tg').click()
+    check(`${T}：統計與說明有儀表、散佈圖、優先分公式`, (await page.locator('[data-testid="is-stats"] [data-testid="idea-dashboard"]').count()) === 1 && (await page.locator('[data-testid="is-stats"] [data-testid="idea-scatter-box"]').count()) === 1 && /優先分＝/.test(await page.locator('[data-testid="is-stats"]').innerText()))
+    await page.locator('[data-testid="is-stats"] .is-tg').click()
+    await page.goto(BASE + '/#ideas'); await page.waitForSelector('[data-testid="is-archive"]')
+    await page.locator('[data-testid="is-archive"] .is-tg').click()
+    check(`${T}：翻舊的一次 20 則、可再看`, (await page.locator('[data-testid="is-archive"] [data-idea]').count()) === 20 && /再看 4 則/.test(await page.locator('[data-testid="is-more"]').innerText()))
+    await page.locator('[data-testid="is-more"]').click(); await page.locator('[data-tab="archived"]').click()
+    check(`${T}：切到封存 8 則`, (await page.locator('[data-testid="is-archive"] [data-idea]').count()) === 8)
+    const row = page.locator('[data-testid="is-archive"] [data-idea]').last()
+    await row.locator('.is-row').click(); await row.locator('[data-testid="idea-on-map"]').scrollIntoViewIfNeeded()
     const top0 = await page.locator('.im-page').evaluate((e) => e.scrollTop)
     await row.locator('[data-testid="idea-on-map"]').click(); await page.waitForTimeout(250)
-    check(`${T}：清單「在地圖看」捲回地圖`, (await page.locator('.im-page').evaluate((e) => e.scrollTop)) < 120 && top0 > 300)
+    const mapY = await page.locator('[data-testid="is-map"]').boundingBox()
+    check(`${T}：清單「看來龍去脈」捲回地圖`, mapY.y > -60 && mapY.y < h * 0.4 && top0 > 300, `${Math.round(mapY.y)} ${top0}`)
     await page.goBack(); await page.waitForTimeout(400)
     check(`${T}：上一頁回到清單原位`, Math.abs((await page.locator('.im-page').evaluate((e) => e.scrollTop)) - top0) < 30, `${top0} vs ${await page.locator('.im-page').evaluate((e) => e.scrollTop)}`)
+    check(`${T}：回來後還在封存、那列還開著`, (await page.locator('[data-tab="archived"]').getAttribute('aria-pressed')) === 'true' && (await page.locator('[data-testid="is-archive"] .is-detail').count()) === 1)
+    // 收起關聯圖回到原位
+    await row.locator('[data-testid="idea-on-map"]').click(); await page.waitForSelector('[data-testid="im-idea"]'); await page.locator('[data-testid="im-fold"]').click(); await page.waitForTimeout(500)
+    check(`${T}：收起關聯圖回到清單原位`, (await hashOf(page)) === '#ideas' && (await page.locator('.im-stage').count()) === 0 && Math.abs((await page.locator('.im-page').evaluate((e) => e.scrollTop)) - top0) < 30)
+    // 搜尋查得到已完成與封存
+    await page.locator('[data-testid="idea-search"]').fill('第 9 則')
+    check(`${T}：搜尋查得到封存的`, (await page.locator(`[data-testid="is-search"] [data-idea="${I(9)}"]`).count()) === 1 && (await page.locator('[data-testid="idea-map"]').count()) === 0)
+    await page.locator(`[data-idea="${I(9)}"] .is-row`).click(); await page.locator('[data-testid="idea-on-map"]').click(); await page.waitForSelector('[data-testid="im-idea"]')
+    check(`${T}：從搜尋結果看來龍去脈，搜尋清空`, (await page.locator('[data-testid="idea-search"]').inputValue()) === '')
+    await page.goBack(); await page.waitForSelector('[data-testid="is-search"]')
+    check(`${T}：上一頁回到搜尋結果`, (await page.locator('[data-testid="idea-search"]').inputValue()) === '第 9 則')
     // 時間軸置頂
-    await page.locator('.im-page').evaluate((e) => { e.scrollTop = 400 }); await page.waitForTimeout(100)
+    await page.goto(BASE + '/#ideas/' + I(20)); await page.waitForSelector('[data-testid="im-idea"]'); await page.waitForTimeout(200)
+    await page.locator('.im-page').evaluate((e) => { e.scrollTop = document.querySelector('[data-testid="idea-map"]').offsetTop + 120 }); await page.waitForTimeout(100)
     const ay = await page.locator('.im-axis').boundingBox()
     check(`${T}：捲動後時間軸仍在最上面`, ay.y >= -1 && ay.y < 10, String(ay.y))
     // 脈絡
-    await page.goto(BASE + '/#ideas'); await page.waitForSelector('[data-testid="im-week"]')
+    await page.goto(BASE + '/#ideas'); await page.waitForSelector('[data-testid="im-latest"]'); await page.locator('[data-testid="im-latest"]').click(); await page.waitForSelector('[data-testid="im-week"]')
+    await page.locator('[data-testid="im-chips-open"]').click()
     await page.locator('[data-thread="life"]').click()
     check(`${T}：脈絡篩選標示、其他圓點變淡`, /只看人生/.test(await page.locator('[data-testid="im-week"]').innerText()) && (await page.locator('.im-dot[data-dim="true"]').count()) > 20)
     let clicks = 0; while (clicks < 20 && await page.locator('[data-testid="im-prev"]').isEnabled()) { await page.locator('[data-testid="im-prev"]').click(); clicks++; if (!/這週長出 [1-9]/.test(await page.locator('[data-testid="im-week"] h2').innerText())) { clicks = 99; break } }
@@ -192,6 +220,9 @@ try {
   for (const w of [390, 360]) {
     const T = `手機 ${w}`
     const { ctx, page, errors } = await open({ width: w, height: 844 })
+    check(`${T}：第一屏沒有橫向捲動`, await noHScroll(page))
+    await page.screenshot({ path: path.join(SHOTS, `home-${w}.png`), fullPage: true })
+    await page.locator('[data-testid="im-latest"]').click(); await page.locator('[data-testid="im-chips-open"]').click(); await page.waitForTimeout(150)
     check(`${T}：週檢視沒有整頁橫向捲動、脈絡單行`, (await noHScroll(page)) && (await page.locator('.im-chips').evaluate((e) => e.clientHeight)) < 48)
     check(`${T}：時間軸停在最新一週`, await page.evaluate(() => { const b = document.querySelector('.im-axis').getBoundingClientRect(), c = document.querySelector('.im-wk[data-cur="true"]').getBoundingClientRect(); return c.left >= b.left - 2 && c.right <= b.right + 30 }))
     await page.goto(BASE + '/#ideas/' + I(20)); await page.waitForSelector('[data-testid="im-idea"]')
@@ -204,7 +235,7 @@ try {
 
   // 沒有 feed、feed 失敗、想法失敗、未登入、不存在的編號
   for (const [code, name] of [[404, '沒有 feed'], [500, 'feed 失敗']]) {
-    const { ctx, page, errors } = await open({ width: 1280, height: 800 }, { mapCode: code })
+    const { ctx, page, errors } = await open({ width: 1280, height: 800 }, { mapCode: code, latest: true })
     check(`${name}：時間軸與卡片照列、0 條關聯、不報錯`, (await page.locator('.im-dot').count()) === 40 && (await page.locator('[data-testid="im-lone"] .im-card').count()) > 0 && /0 條關聯/.test(await page.locator('[data-testid="im-count"]').innerText()) && errors.length === 0, errors.join(' | '))
     if (code === 500) check(`${name}：有提示一句`, (await page.getByText('關聯暫時讀不到').count()) === 1)
     await ctx.close()
@@ -220,11 +251,11 @@ try {
   // 首頁 → 想法地圖 → 回到首頁
   {
     const { ctx, page, errors } = await open({ width: 1440, height: 900 }, { hash: '', wait: '.st-home' })
-    await page.locator('[data-testid="st-shortcuts"] a', { hasText: '想法地圖' }).click()
+    await page.locator('[data-testid="st-shortcuts"] a', { hasText: '想法庫' }).click()
     await page.waitForSelector('[data-testid="idea-map"]')
     await page.locator(`.im-dot[data-id="${I(26)}"]`).click(); await page.waitForSelector('[data-testid="im-idea"]')
-    check('想法檢視的回到鈕寫「想法地圖」', /回到 想法地圖/.test(await page.locator('[data-testid="back-origin"]').innerText()), await page.locator('[data-testid="back-origin"]').innerText())
-    await page.locator('[data-testid="back-origin"]').click(); await page.waitForSelector('[data-testid="im-week"]')
+    check('想法檢視的回到鈕寫「想法庫」', /回到 想法庫/.test(await page.locator('[data-testid="back-origin"]').innerText()), await page.locator('[data-testid="back-origin"]').innerText())
+    await page.locator('[data-testid="back-origin"]').click(); await page.waitForSelector('[data-testid="im-idea"]', { state: 'detached' })
     check('再按回到首頁', /回到 首頁/.test(await page.locator('[data-testid="back-origin"]').innerText()))
     await page.locator('[data-testid="back-origin"]').click(); await page.waitForSelector('.st-home')
     check('首頁沒有頁面錯誤', errors.length === 0, errors.join(' | '))

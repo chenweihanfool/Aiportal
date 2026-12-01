@@ -28,7 +28,7 @@ import { goto, useRestorable } from './navBack'
 const levelColor = (l: 'ok' | 'warn' | 'crit') => (l === 'crit' ? CV.crit : l === 'warn' ? CV.warn : CV.ok)
 const pctColor = (p: number | null) => (p === null ? CV.steelDim : p >= 90 ? CV.crit : p >= 75 ? CV.warn : CV.ok)
 
-function minutesAgo(ts: number | null): string {
+export function minutesAgo(ts: number | null): string {
   if (ts === null) return '—'
   const m = Math.max(0, Math.round((Date.now() - ts) / 60000))
   if (m < 1) return '剛剛'
@@ -357,7 +357,7 @@ function OllamaMiniCard({ pw, refreshKey }: { pw: string; refreshKey: number }) 
 // ── 💡 想法庫（2026-10-09）─────────────────────────────
 // 日記管線萃取、HERMES 推上來，入口網只顯示。前三名由 kb-pipeline 的公式算（價值×可行×新鮮度×被想起×聚焦），
 // api-server 再乘「補短板」；系統／工作改善類也一起排，只用徽章標出類別（使用者 2026-10-09 裁定）。
-const CatBadge = ({ category }: { category: string | null }) => {
+export const CatBadge = ({ category }: { category: string | null }) => {
   const c = categoryColor(category)
   return <span className="bd-cat" style={{ color: inkMix(c), borderColor: c, background: alpha(c, 10) }}>{category ?? '未分類'}</span>
 }
@@ -471,7 +471,7 @@ function CopyToHermes({ idea }: { idea: IdeaItem }) {
 }
 
 /** 心智分數（幸福指數的心智維度）：合成算式、想法分數的組成、採用的日報分數，與近 30 天曲線 */
-function IdeasMindSection({ mind, combined, shadow }: { mind: IdeasMind; combined: MindCombined | null; shadow: IdeasData['mindShadow'] }) {
+export function IdeasMindSection({ mind, combined, shadow }: { mind: IdeasMind; combined: MindCombined | null; shadow: IdeasData['mindShadow'] }) {
   const [ref, box] = useBox(240, 70)
   const pts = shadow.filter(d => d.ideas !== null || d.combined != null)
   const line = (key: 'ideas' | 'combined') => {
@@ -538,7 +538,7 @@ function IdeaInsights({ insights, ideaId, onClose }: { insights: InsightData | n
   )
 }
 
-/** 一則想法的細節與狀態按鈕：清單展開與想法地圖共用（標題與原因由呼叫端自己放） */
+/** 一則想法的細節與狀態按鈕：清單展開與想法庫頁共用（標題與原因由呼叫端自己放） */
 export function IdeaDetailBody({ it, ideas, nowMs, bornScore, insights, onClose }: {
   it: IdeaItem; ideas: IdeaItem[]; nowMs: number; bornScore?: number; insights: InsightData | null; onClose?: () => void
 }) {
@@ -556,7 +556,7 @@ export function IdeaDetailBody({ it, ideas, nowMs, bornScore, insights, onClose 
   )
 }
 
-export function IdeasPanel({ pw, focusIdeaId = null, onClose, hhiScores = null, onMap }: { pw: string; focusIdeaId?: string | null; onClose?: () => void; hhiScores?: Map<string, number> | null; onMap?: (id: string) => void }) {
+export function IdeasPanel({ pw, focusIdeaId = null, onClose, hhiScores = null }: { pw: string; focusIdeaId?: string | null; onClose?: () => void; hhiScores?: Map<string, number> | null }) {
   const { data, error } = useLoad<IdeasData>(pw, apiFetchIdeas)
   const { data: insightData } = useLoad<InsightData>(pw, apiFetchInsights)
   const [cat, setCat] = useRestorable<string | null>('ideas.cat', null)
@@ -635,7 +635,6 @@ export function IdeasPanel({ pw, focusIdeaId = null, onClose, hhiScores = null, 
                 <span className="bd-idea-score">{it.score !== null ? it.score.toFixed(1) : '—'}</span>
               </summary>
               <div className="bd-idea-detail">
-                {onMap && <p><button type="button" className="hm-link" data-testid="idea-on-map" onClick={() => onMap(it.id)}>🗺️ 在地圖看來龍去脈</button></p>}
                 {it.why && <p><b>為什麼想做：</b>{it.why}</p>}
                 <IdeaDetailBody it={it} ideas={data.ideas} nowMs={nowMs} bornScore={bornScoreOf(it)} insights={insightData ?? null} onClose={onClose} />
               </div>
@@ -648,7 +647,7 @@ export function IdeasPanel({ pw, focusIdeaId = null, onClose, hhiScores = null, 
 }
 
 /** 想法卡的階段徽章：聚焦者顯示 🎯 聚焦，封存者後面小字附原因（放棄／併入） */
-function StageBadge({ status }: { status: IdeaItem['status'] }) {
+export function StageBadge({ status }: { status: IdeaItem['status'] }) {
   const focus = isFocus(status)
   const stage = stageOf(status)
   const color = focus ? FOCUS_COLOR : STAGE_COLOR[stage]

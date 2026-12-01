@@ -90,7 +90,7 @@ export interface OmniCommand { id: string; label: string; hint: string; keywords
 
 export const COMMANDS: readonly OmniCommand[] = [
   { id: 'timeline', label: '時間軸', hint: '日／週／月／季／年報', keywords: ['時間軸', '日報', '週報', '月報', '報告', 'timeline'], action: { type: 'hash', hash: 'graph/timeline' } },
-  { id: 'ideas', label: '想法地圖', hint: '來龍去脈、全部想法與狀態', keywords: ['想法', '想法庫', '想法地圖', 'ideas'], action: { type: 'ideas' } },
+  { id: 'ideas', label: '想法庫', hint: '來龍去脈、全部想法與狀態', keywords: ['想法', '想法庫', '想法地圖', 'ideas'], action: { type: 'ideas' } },
   { id: 'relations', label: '卷宗', hint: '案件／人物卷宗', keywords: ['關係', '人', '案件', '卷宗'], action: { type: 'hash', hash: 'dossier' } },
   { id: 'knowledge', label: '知識', hint: '知識頁與全樹', keywords: ['知識', '知識頁', 'knowledge'], action: { type: 'hash', hash: 'knowledge' } },
   { id: 'repos', label: '倉庫', hint: '最近更新的 10 個 GitHub 倉庫', keywords: ['倉庫', 'github', 'gh', 'repo', 'repos'], action: { type: 'repoList' } },

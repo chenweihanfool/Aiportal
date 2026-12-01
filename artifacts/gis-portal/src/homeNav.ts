@@ -30,7 +30,7 @@ export type HomeShortcutDef = { id: string; label: string; icon: string; href: `
 
 export const HOME_SHORTCUTS: readonly HomeShortcutDef[] = [
   { id: 'timeline', label: '時間軸', icon: '🕒', href: '#graph/timeline' },
-  { id: 'ideas', label: '想法地圖', icon: '💡', href: '#ideas' },
+  { id: 'ideas', label: '想法庫', icon: '💡', href: '#ideas' },
   { id: 'relations', label: '卷宗', icon: '📇', href: '#dossier' },
   { id: 'knowledge', label: '知識', icon: '📚', href: '#knowledge' },
 ]

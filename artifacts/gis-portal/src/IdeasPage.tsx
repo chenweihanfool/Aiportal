@@ -1,4 +1,5 @@
-// 想法地圖頁（#ideas，4.1.0）：上方時間軸＋關聯圖，下方是原本想法庫的搜尋、篩選、儀表與清單。
+// 想法庫頁（#ideas，4.1.0 想法地圖；4.4.0 改版）：第一屏只有進行中的想法與新碰撞卡，來龍去脈（時間軸＋關聯圖）在下，
+// 已完成／封存收在「翻舊的」、儀表與公式收在「統計與說明」。每一段、每一列都能收合，跳走再按上一頁回原樣。
 // 週 → 則用 goto（可回上一頁），則 → 則、週 → 週用 gotoLateral（不堆歷史，「‹ 回到」仍回最初的來源）。
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { apiFetchIdeas } from './boardApi'
@@ -7,14 +8,15 @@ import { fetchHhiHistoryStrict } from './homeApi'
 import { scoreByDate } from './hhiBorn'
 import { apiFetchInsights } from './insightApi'
 import { taipeiDateOf } from './companion'
-import { IdeaDetailBody, IdeasPanel } from './DesktopBoard'
+import { IdeaDetailBody } from './DesktopBoard'
 import { ChatDock } from './ChatPanel'
 import { BackToOrigin } from './BackToOrigin'
-import { goBack, goto, gotoLateral, setNavNames, useRestorable, useScrollRestore, type AiNavState } from './navBack'
+import { aiFromOf, goBack, goto, gotoLateral, navRestored, setNavNames, useRestorable, useScrollRestore, type AiNavState } from './navBack'
 import { buildGraph, ideaHash, pickWeek, weekHash, type IdeasRoute } from './ideaMap'
 import { useIdeaMap } from './ideaMapApi'
 import { IdeaTimelineMap } from './IdeaTimelineMap'
-import { CollisionList } from './CollisionCards'
+import { CollisionList, useCxBoard } from './CollisionCards'
+import { ActiveSection, ArchiveSection, SearchResults, Section, StatsSection, type RowState } from './IdeasSections'
 import { useCollisions } from './collideApi'
 import { isAccepted, isRetired, maybeHash } from './collide'
 import './ideaMap.css'
@@ -41,6 +43,8 @@ function usePopScroll(get: () => HTMLElement | null): void {
   }, [get])
 }
 
+type SecId = 'active' | 'cx' | 'map' | 'archive' | 'stats'
+
 export function IdeasPage({ route, unlockedPassword, onRequestUnlock }: { route: IdeasRoute; unlockedPassword: string | null; onRequestUnlock: () => void }) {
   const pw = unlockedPassword
   const ideas = useAsync(pw, apiFetchIdeas)
@@ -50,6 +54,10 @@ export function IdeasPage({ route, unlockedPassword, onRequestUnlock }: { route:
   const collide = useCollisions(pw)
   const now = useNow()
   const [threadRaw, setThread] = useRestorable<string | null>('ideas.thread', null)
+  const [chips, setChips] = useRestorable('ideas.chips', false)
+  const [secs, setSecs] = useRestorable<SecId[]>('ideas.secs', ['active', 'cx', 'map'])
+  const [openRows, setOpenRows] = useRestorable<string[]>('ideas.rows', [])
+  const [q, setQ] = useRestorable('ideas.q', '')
   const root = useRef<HTMLDivElement>(null)
   const getRoot = useCallback(() => root.current, [])
   useScrollRestore('ideas', getRoot)
@@ -58,6 +66,7 @@ export function IdeasPage({ route, unlockedPassword, onRequestUnlock }: { route:
   const list = ideas.data?.ideas ?? null
   const g = useMemo(() => (list ? buildGraph(list, links.map, links.verdicts) : null), [list, links.map, links.verdicts])
   const thread = g && threadRaw !== null && g.threads.some((t) => t.id === threadRaw) ? threadRaw : null
+  const threadName = thread ? g?.threads.find((t) => t.id === thread)?.name : null
   const scores = useMemo(() => scoreByDate(history.data ?? []), [history.data])
   // 從這頁跳出去時，「‹ 回到 想法：<標題>」顯示標題而不是編號
   useEffect(() => {
@@ -65,65 +74,97 @@ export function IdeasPage({ route, unlockedPassword, onRequestUnlock }: { route:
     return () => setNavNames(() => ({}))
   }, [g])
 
-  const toTop = useCallback(() => {
-    const el = root.current
-    const map = el?.querySelector<HTMLElement>('[data-testid="idea-map"]')
-    if (el && map && el.scrollTop > map.offsetTop + 40) el.scrollTop = Math.max(0, map.offsetTop - 8)
+  const toggleSec = useCallback((k: SecId) => setSecs((x) => (x.includes(k) ? x.filter((i) => i !== k) : [...x, k])), [setSecs])
+  const openSec = useCallback((k: SecId) => setSecs((x) => (x.includes(k) ? x : [...x, k])), [setSecs])
+  /** 地圖沒在視野上半部才捲過去（等一幀：可能剛從搜尋結果切回來） */
+  const toMap = useCallback(() => {
+    requestAnimationFrame(() => {
+      const el = root.current
+      const map = el?.querySelector<HTMLElement>('[data-testid="is-map"]')
+      if (!el || !map) return
+      const d = map.offsetTop - el.scrollTop
+      if (d < -40 || d > el.clientHeight * 0.35) el.scrollTop = Math.max(0, map.offsetTop - 8)
+    })
   }, [])
-  const onWeek = useCallback((w: string) => { gotoLateral(weekHash(w)); toTop() }, [toTop])
+  const onWeek = useCallback((w: string) => { gotoLateral(weekHash(w)); toMap() }, [toMap])
   const onIdea = useCallback((id: string) => {
     if (window.location.hash.startsWith('#ideas/IDEA-')) gotoLateral(ideaHash(id)); else goto(ideaHash(id))
-    toTop()
-  }, [toTop])
-  // 從清單點「在地圖看」一律進歷史，按上一頁才回得到清單原位
-  const onMap = useCallback((id: string) => { goto(ideaHash(id)); toTop() }, [toTop])
+    toMap()
+  }, [toMap])
+  // 從清單點「看來龍去脈」一律進歷史，按上一頁才回得到清單原位
+  const onMap = useCallback((id: string) => { goto(ideaHash(id)); setQ(''); openSec('map'); toMap() }, [openSec, setQ, toMap])
+  // 收起：從想法庫點進來的就回到原位，其他情況只收起
+  const onFold = useCallback(() => {
+    if (aiFromOf(window.history.state)?.hash === '#ideas') goBack('#ideas'); else gotoLateral('#ideas')
+  }, [])
   const onThread = useCallback((t: string | null) => {
     setThread(t)
     // 正在看某一則時換脈絡：回到週檢視（那條脈絡最近有內容的一週）
     if (g && route.kind === 'idea') { const w = pickWeek(g, null, t); if (w) gotoLateral(weekHash(w)) }
   }, [g, route.kind, setThread])
 
-  // #ideas/maybe[/X-…]：捲到可能的想法；按上一頁回來的由 useScrollRestore 還原，不搶
+  // 進到某一則、某一週、某張卡：展開那一段並捲過去；按上一頁回來的由 useScrollRestore 還原，不搶
   const focusCard = route.kind === 'maybe' ? route.card : null
   const ready = !!g && collide.loaded && !(links.loading && !links.map)
+  const routeKey = route.kind === 'idea' ? route.id : route.kind === 'week' ? route.week : route.kind === 'maybe' ? `maybe:${route.card ?? ''}` : ''
   useEffect(() => {
-    if (route.kind !== 'maybe' || !ready) return
-    let back: number | undefined
-    try { back = (window.history.state as { aiNav?: AiNavState } | null)?.aiNav?.scroll?.ideas } catch { back = undefined }
-    if (typeof back === 'number') return
-    // 等一幀：指到下架的卡時，下架區要先展開才捲得到
-    const raf = requestAnimationFrame(() => {
-      const el = root.current?.querySelector<HTMLElement>(focusCard ? `[id="${focusCard}"]` : '[data-testid="cx-list"]') ?? root.current?.querySelector<HTMLElement>('[data-testid="cx-list"]')
-      el?.scrollIntoView({ block: 'start' })
+    if (!ready || routeKey === '' || navRestored()) return
+    setQ('')
+    if (!routeKey.startsWith('maybe:')) { openSec('map'); toMap(); return }
+    openSec('cx')
+    // 等兩幀：卡片所在的段落與折疊要先展開才捲得到
+    let raf = requestAnimationFrame(() => {
+      raf = requestAnimationFrame(() => {
+        const el = root.current?.querySelector<HTMLElement>(focusCard ? `[id="${focusCard}"]` : '[data-testid="cx-list"]') ?? root.current?.querySelector<HTMLElement>('[data-testid="cx-list"]')
+        el?.scrollIntoView({ block: 'start' })
+      })
     })
     return () => cancelAnimationFrame(raf)
-  }, [route.kind, focusCard, ready])
+  }, [routeKey, focusCard, ready, openSec, setQ, toMap])
   const titleOf = useCallback((id: string) => g?.byId.get(id)?.idea.title, [g])
   const today = taipeiDateOf(now.toISOString())
+  const board = useCxBoard(collide, today, titleOf)
   // 還在架上、還沒收下的卡片，掛在來源想法的「往後」
   const maybe = useCallback((id: string) => collide.cards.filter((c) => c.source === id && !isAccepted(collide.accepts, c) && !isRetired(c, today)), [collide.cards, collide.accepts, today])
   const onMaybe = useCallback((id: string) => goto(maybeHash(id)), [])
 
+  const nowMs = now.getTime()
   const detail = (id: string) => {
     const it = g?.byId.get(id)?.idea
-    return it ? <IdeaDetailBody key={id} it={it} ideas={list ?? []} nowMs={now.getTime()} bornScore={scores.get(taipeiDateOf(it.bornAt))} insights={insights.data ?? null} /> : null
+    return it ? <IdeaDetailBody key={id} it={it} ideas={list ?? []} nowMs={nowMs} bornScore={scores.get(taipeiDateOf(it.bornAt))} insights={insights.data ?? null} /> : null
   }
+  const top = useMemo(() => new Set(ideas.data?.top ?? []), [ideas.data])
+  const open = useMemo(() => new Set(openRows), [openRows])
+  const toggleRow = useCallback((id: string) => setOpenRows((x) => (x.includes(id) ? x.filter((i) => i !== id) : [...x, id])), [setOpenRows])
+  const rows: RowState = { open, toggle: toggleRow, top, detail, onMap }
 
   let body
-  if (!pw) body = <div className="im-note-box"><p>想法地圖是私人內容，登入後才看得到。</p><button type="button" onClick={onRequestUnlock}>登入解鎖</button></div>
+  if (!pw) body = <div className="im-note-box"><p>想法庫是私人內容，登入後才看得到。</p><button type="button" onClick={onRequestUnlock}>登入解鎖</button></div>
   else if (!list && ideas.error) body = <div className="im-note-box"><p>想法庫暫時無法取得。</p><button type="button" onClick={ideas.reload}>重試</button></div>
-  else if (!list || !g || (links.loading && !links.map)) body = <p className="im-mut">讀取中…</p>
+  else if (!ideas.data || !list || !g || (links.loading && !links.map)) body = <p className="im-mut">讀取中…</p>
   else if (list.length === 0) body = <p className="im-mut">還沒有想法。HERMES 在日記寫下 💡 標題後，會出現在這裡。</p>
+  else if (q.trim()) body = <SearchResults ideas={list} q={q} rows={rows} board={board} onClear={() => setQ('')} />
   else {
+    const latest = pickWeek(g, null, thread)
+    const on = (k: SecId) => secs.includes(k)
     body = (
       <>
-        {links.failed && <p className="im-mut" role="status">想法之間的關聯暫時讀不到，先照時間列出。</p>}
-        <IdeaTimelineMap g={g} route={route} thread={thread} onThread={onThread} onWeek={onWeek} onIdea={onIdea} votes={links} detail={detail} maybe={maybe} onMaybe={onMaybe} />
-        <CollisionList state={collide} titleOf={titleOf} focus={focusCard} today={today} />
-        <section className="im-list" aria-label="想法庫清單" data-testid="ideas-list">
-          <h2 className="im-h">想法庫：全部想法・類別・狀態・優先分</h2>
-          <IdeasPanel pw={pw} hhiScores={scores} onMap={onMap} />
-        </section>
+        <div className="is-two">
+          <ActiveSection ideas={list} nowMs={nowMs} rows={rows} open={on('active')} onToggle={() => toggleSec('active')} />
+          <CollisionList board={board} focus={focusCard} open={on('cx')} onToggle={() => toggleSec('cx')} />
+        </div>
+        <Section id="map" title="來龍去脈" note={<span data-testid="im-count">{g.nodes.length} 則・{g.linkCount} 條關聯，點圓點看前後</span>} open={on('map')} onToggle={() => toggleSec('map')}
+          tools={on('map') && (
+            <>
+              <button type="button" className="is-lk" data-testid="im-chips-open" aria-expanded={chips} onClick={() => setChips((c) => !c)}>{threadName ?? '脈絡'} {chips ? '▴' : '▾'}</button>
+              {latest && <button type="button" className="is-lk" data-testid="im-latest" onClick={() => onWeek(latest)}>看最近一週</button>}
+            </>
+          )}>
+          {links.failed && <p className="im-mut" role="status">想法之間的關聯暫時讀不到，先照時間列出。</p>}
+          <IdeaTimelineMap g={g} route={route} thread={thread} chips={chips} onThread={onThread} onWeek={onWeek} onIdea={onIdea} onFold={onFold} votes={links} detail={detail} maybe={maybe} onMaybe={onMaybe} />
+        </Section>
+        <ArchiveSection ideas={list} rows={rows} open={on('archive')} onToggle={() => toggleSec('archive')} />
+        <StatsSection data={ideas.data} nowMs={nowMs} open={on('stats')} onToggle={() => toggleSec('stats')} />
       </>
     )
   }
@@ -132,8 +173,8 @@ export function IdeasPage({ route, unlockedPassword, onRequestUnlock }: { route:
       <div className="im-wrap">
       <header className="im-head">
         <BackToOrigin fallback={<button type="button" className="nav-back" onClick={() => goBack('')}>← 首頁</button>} />
-        <h1>💡 想法地圖</h1>
-        {g && <span className="im-mut" data-testid="im-count">{g.nodes.length} 則・{g.linkCount} 條關聯</span>}
+        <h1>💡 想法庫</h1>
+        {list && list.length > 0 && <input type="search" className="is-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜尋全部想法（含已完成、封存）與碰撞卡" aria-label="搜尋全部想法" data-testid="idea-search" />}
       </header>
       {body}
       </div>
