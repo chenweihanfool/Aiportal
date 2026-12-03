@@ -5,6 +5,10 @@ import { DesktopBoard } from './DesktopBoard'
 import { HomeBoard } from './HomeBoard'
 import { CV } from './theme'
 import { DimensionGauge, MindIndexCard, SUMMARY_BODIES, SocialIndexCard } from './DimensionCards'
+import { gaugeEntries } from './dimensionGauges'
+import { dimensionBySubsystem } from './dimensions'
+import { dimHash } from './dimensionPage'
+import { goto } from './navBack'
 import { HappinessHeroCard } from './HappinessHero'
 import { TopBar } from './TopBar'
 import { HermesWarRoomSection } from './WarRoom'
@@ -48,12 +52,8 @@ export function InstrumentPanelView({
 
   // 有摘要的四個子系統（pf-cwh 等）在「六維度」卡上顯示儀表，連結（人生進度、健身追蹤、任務追蹤）
   // 2026-10-22 起也放在首頁六個面向卡上；工具連結區已拿掉。
-  const richSites = privateSites.filter(s => {
-    const summary = s.subsystemId ? dashboard.find(d => d.subsystemId === s.subsystemId) : undefined
-    return !!(summary && SUMMARY_BODIES[summary.subsystemId])
-  })
-  const HHI_SITE_PRIORITY: Record<string, number> = { 'pf-cwh': 0, fitnessforge: 1, vikunja: 2, travel: 3 }
-  richSites.sort((a, b) => (HHI_SITE_PRIORITY[a.subsystemId ?? ''] ?? 99) - (HHI_SITE_PRIORITY[b.subsystemId ?? ''] ?? 99))
+  // 沒有站台列的子系統（玩樂：AdventureLog 退場後就沒有）補虛擬站台，點了開面向頁（4.5.2）
+  const gauges = gaugeEntries(privateSites, dashboard, Object.keys(SUMMARY_BODIES))
   const hhiSummary = dashboard.find(d => d.subsystemId === 'hhi')
   // 電腦版儀表板要一個畫面放得下，頁尾只在手機、窄／矮視窗（頁面本來就要捲動）顯示
   // 新首頁改成可捲動（2026-10-22），頁尾一律顯示；只有舊版 #legacy 仍是一個畫面不捲動
@@ -61,9 +61,12 @@ export function InstrumentPanelView({
 
   const dimsGrid = (
     <div className="ip-dim-row" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '1rem' }}>
-      {richSites.map(s => {
-        const summary = dashboard.find(d => d.subsystemId === s.subsystemId)!
-        return <DimensionGauge key={s.id} site={s} summary={summary} hhiSummary={hhiSummary} unlocked={unlocked} onSelect={onSiteSelect} />
+      {gauges.map(({ site, summary, virtual }) => {
+        const dim = dimensionBySubsystem(summary.subsystemId)
+        const onSelect = virtual
+          ? () => { if (!unlocked) onRequestUnlock(); else if (dim) goto(dimHash(dim.key)) }
+          : onSiteSelect
+        return <DimensionGauge key={site.id} site={site} summary={summary} hhiSummary={hhiSummary} unlocked={unlocked} onSelect={onSelect} />
       })}
       <MindIndexCard
         summary={dashboard.find(d => d.subsystemId === 'mind-index')}
