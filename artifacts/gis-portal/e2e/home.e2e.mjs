@@ -710,7 +710,7 @@ for (const [key, ex] of Object.entries(DIM_EXPECT)) {
       } else {
         // 首頁自己算的卡（3.4.0 最弱面向、3.23.0 想法快過期／旅遊新鮮度）不靠推送，所以沒有推送卡時只剩這幾種，最弱面向排第一
         const kinds = await page.locator('[data-testid="now-card"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-kind')))
-        check(`${T}：沒有推送卡時只剩首頁自己算的卡（最弱面向排第一）`, kinds[0] === 'boost' && kinds.every((k) => ['boost', 'ideaAge', 'travelFresh'].includes(k)) && /今天最弱的一面/.test(await page.locator('[data-testid="now-card"]').first().innerText()), kinds.join(','))
+        check(`${T}：沒有推送卡時只剩首頁自己算的卡（最弱面向排第一）`, kinds[0] === 'boost' && kinds.every((k) => ['boost', 'ideaAge', 'travelFresh', 'recipe'].includes(k)) && /今天最弱的一面/.test(await page.locator('[data-testid="now-card"]').first().innerText()), kinds.join(','))
       }
       await ctx.close()
     }

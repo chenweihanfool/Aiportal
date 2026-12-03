@@ -52,7 +52,7 @@ function useNarrow(): boolean {
 
 const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-export function NowSection({ pw, nowMs, todayIso, nudges, companion, personActions, sourcesSettled, briefInfo, boost, recipe, ideaAge, travelFresh, circleChange, onActionsChange, todayLine, onOpenBrief, corner = false }: {
+export function NowSection({ pw, nowMs, todayIso, nudges, companion, personActions, sourcesSettled, briefInfo, boost, recipe, yearAgo, ideaAge, travelFresh, circleChange, onActionsChange, todayLine, onOpenBrief, onOpenDay, onOpenMonth, corner = false }: {
   /** null＝未解鎖：整個區塊不顯示 */
   pw: string | null
   nowMs: number
@@ -69,6 +69,12 @@ export function NowSection({ pw, nowMs, todayIso, nudges, companion, personActio
   boost?: NowCard | null
   /** 3.6.0：每月幸福配方卡（只併進「今天」）；沒給就沒有 */
   recipe?: NowCard | null
+  /** 4.5.0：一年前今天卡（只併進「今天」）；有它時不再顯示 companion 的舊版歷年今天卡 */
+  yearAgo?: NowCard | null
+  /** 4.5.0：「看那天」開那天的抽屜；沒給就不顯示按鈕 */
+  onOpenDay?: (date: string) => void
+  /** 4.5.0：「看精華」開月度精華抽屜；沒給就不顯示按鈕 */
+  onOpenMonth?: (ym: string) => void
   /** 3.23.0：想法快過期卡（只併進「今天」）；沒給就沒有 */
   ideaAge?: NowCard | null
   /** 3.23.0：旅遊新鮮度倒數卡（只併進「今天」）；沒給就沒有 */
@@ -153,17 +159,20 @@ export function NowSection({ pw, nowMs, todayIso, nudges, companion, personActio
       ...pinnedCards((pins.data ?? []).filter((p) => !donePins.includes(p.id)), todayIso),
       ...(matcher.data ? meetingCards(calendar.data, clock, matcher.data.match) : []),
       ...(boost ? [boost] : []),
+      ...(yearAgo ? [yearAgo] : []),
       ...(recipe ? [recipe] : []),
       ...(ideaAge ? [ideaAge] : []),
       ...(travelFresh ? [travelFresh] : []),
       ...(circleChange ? [circleChange] : []),
     ]
     if (extra.length === 0) return base
+    // 一年前今天取代舊版歷年今天卡（MAX_ONTHISDAY＝1，舊卡會先排到）
+    const baseCards = yearAgo ? base.filter((c) => c.kind !== 'onthisday') : base
     // boost 點名的人可能和「很久沒聯絡」卡同一人：只留在 boost 那張，免得一天推兩次同一個人
     const person = boost?.person
-    const merged = person ? [...base, ...extra].filter((c) => !(c.kind === 'quiet' && c.person === person)) : [...base, ...extra]
+    const merged = person ? [...baseCards, ...extra].filter((c) => !(c.kind === 'quiet' && c.person === person)) : [...baseCards, ...extra]
     return orderTriggerFirst(sortCards(merged))
-  }, [base, day, pins.data, donePins, matcher.data, calendar.data, clock, todayIso, boost, recipe, ideaAge, travelFresh, circleChange])
+  }, [base, day, pins.data, donePins, matcher.data, calendar.data, clock, todayIso, boost, recipe, yearAgo, ideaAge, travelFresh, circleChange])
   const fb: FeedbackState = useMemo(() => {
     const server = feedback.data ?? NO_FEEDBACK
     return {
@@ -294,7 +303,7 @@ export function NowSection({ pw, nowMs, todayIso, nudges, companion, personActio
               onHot={(on) => setHot(on ? c.key : null)} onShown={onShown}
               onOpened={() => send(c, 'opened')} onUseful={() => useful(c)} onLater={() => later(c)} onUseless={() => useless(c)}
               onContacted={() => void quietAct(c, { action: 'contacted' })} onSnooze={() => void snooze(c)} onNever={() => void never(c)}
-              onOpenBrief={onOpenBrief} onDonePin={() => void donePin(c)} />
+              onOpenBrief={onOpenBrief} onDonePin={() => void donePin(c)} onOpenDay={onOpenDay} onOpenMonth={onOpenMonth} />
           ))}
           {collapsed && (
             <button type="button" className="nw-more" data-testid="now-more" onClick={() => setExpanded(true)}>再看 {cards.length - COLLAPSED_CARDS} 則</button>
@@ -306,7 +315,7 @@ export function NowSection({ pw, nowMs, todayIso, nudges, companion, personActio
   )
 }
 
-function NowCardView({ card, hot, gone, setRef, onHot, onShown, onOpened, onUseful, onLater, onUseless, onContacted, onSnooze, onNever, onOpenBrief, onDonePin }: {
+function NowCardView({ card, hot, gone, setRef, onHot, onShown, onOpened, onUseful, onLater, onUseless, onContacted, onSnooze, onNever, onOpenBrief, onDonePin, onOpenDay, onOpenMonth }: {
   card: NowCard
   hot: boolean
   gone: boolean
@@ -322,6 +331,8 @@ function NowCardView({ card, hot, gone, setRef, onHot, onShown, onOpened, onUsef
   onNever: () => void
   onOpenBrief?: () => void
   onDonePin: () => void
+  onOpenDay?: (date: string) => void
+  onOpenMonth?: (ym: string) => void
 }) {
   const ref = useRef<HTMLElement | null>(null)
   useEffect(() => {
@@ -375,7 +386,13 @@ function NowCardView({ card, hot, gone, setRef, onHot, onShown, onOpened, onUsef
           ) : null
         ) : card.kind === 'ideaAge' || card.kind === 'travelFresh' || card.kind === 'circleChange' ? (
           card.href ? <a className="nw-cta" href={card.href} onClick={onOpened}>看看 →</a> : null
-        ) : card.kind === 'onthisday' || card.kind === 'recipe' ? null : (
+        ) : card.kind === 'onthisday' || card.kind === 'recipe' ? (
+          card.dayDate && onOpenDay ? (
+            <button type="button" className="nw-cta" data-testid="now-open-day" onClick={() => { onOpened(); onOpenDay(card.dayDate!) }}>看那天</button>
+          ) : card.digestYm && onOpenMonth ? (
+            <button type="button" className="nw-cta" data-testid="now-open-month" onClick={() => { onOpened(); onOpenMonth(card.digestYm!) }}>看精華</button>
+          ) : null
+        ) : (
           <>
             <button type="button" className="nw-cta" onClick={onContacted} aria-label={`已聯絡：${card.person}`}>已聯絡</button>
             <button type="button" className="nw-gh" onClick={onSnooze} aria-label={`暫緩 30 天：${card.person}`}>暫緩 30 天</button>
