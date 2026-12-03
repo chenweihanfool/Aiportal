@@ -1080,6 +1080,128 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
       },
     },
   },
+  // 我的人生觀（2026-12-03）：判準往上收成幾個人生面向，每個面向一句主張；主張只在使用者按 ✓ 後才換字。
+  // ✓／✕ 另外走 GET／POST /api/insights/views/verdicts（只新增，管線拉回去套用）。契約見 docs/insight-views-api.md。
+  "insight-views": {
+    version: 1,
+    description: "我的人生觀：判準收成的人生面向主張與待判新版（kb-pipeline 每天）",
+    schema: {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      title: "insight-views v1：我的人生觀",
+      type: "object",
+      additionalProperties: false,
+      required: ["generatedAt", "basis", "faces", "thin", "notView", "unassigned", "lastRun"],
+      definitions: {
+        insId: { type: "string", pattern: "^INS-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{8}$" },
+        pid: { type: "string", pattern: "^P[0-9]{1,4}$" },
+        date: { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        main: { type: "string", minLength: 1, maxLength: 60 },
+        ev: { type: "array", maxItems: 80, items: { $ref: "#/definitions/insId" } },
+        round: {
+          type: "object",
+          additionalProperties: false,
+          required: ["date", "act", "text", "why", "ev", "by"],
+          properties: {
+            date: { $ref: "#/definitions/date" },
+            act: { type: "string", minLength: 1, maxLength: 10 },
+            text: { type: "string", maxLength: 60 },
+            why: { type: "string", maxLength: 300 },
+            ev: { $ref: "#/definitions/ev" },
+            by: { type: "string", maxLength: 10 },
+          },
+        },
+        tension: {
+          type: "object",
+          additionalProperties: false,
+          required: ["title", "text", "ev"],
+          properties: { title: { type: "string", maxLength: 20 }, text: { type: "string", maxLength: 200 }, ev: { $ref: "#/definitions/ev" } },
+        },
+        principle: {
+          type: "object",
+          additionalProperties: false,
+          required: ["id", "name", "text"],
+          properties: { id: { $ref: "#/definitions/pid" }, name: { type: "string", minLength: 1, maxLength: 10 }, text: { $ref: "#/definitions/main" } },
+        },
+      },
+      properties: {
+        generatedAt: { $ref: "#/definitions/date" },
+        basis: {
+          type: "object",
+          additionalProperties: false,
+          required: ["insights", "used"],
+          properties: { insights: { type: "integer", minimum: 0 }, used: { type: "integer", minimum: 0 } },
+        },
+        faces: {
+          type: "array",
+          maxItems: 12,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["id", "name", "sub", "state", "claim", "rounds", "tension", "principles", "ev", "proposal"],
+            properties: {
+              id: { type: "string", pattern: "^V[0-9]{1,3}$" },
+              name: { type: "string", minLength: 1, maxLength: 6 },
+              sub: { type: "string", maxLength: 16 },
+              state: { type: "string", maxLength: 10 },
+              claim: { $ref: "#/definitions/main" },
+              // 一輪：text 空字串＝這輪沒有改字；by＝「你點頭」是使用者 ✓ 後換上的，空字串是起始時的試寫
+              rounds: { type: "array", minItems: 1, maxItems: 40, items: { $ref: "#/definitions/round" } },
+              tension: { $ref: "#/definitions/tension" },
+              principles: { type: "array", maxItems: 9, items: { $ref: "#/definitions/principle" } },
+              ev: { $ref: "#/definitions/ev" },
+              // 待使用者判斷的新版：只有 ✓ 之後才會成為主張
+              proposal: {
+                anyOf: [
+                  { type: "null" },
+                  {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["id", "date", "act", "text", "why", "ev", "by", "tension"],
+                    properties: {
+                      id: { type: "string", pattern: "^[a-z0-9]{6,16}$" },
+                      date: { $ref: "#/definitions/date" },
+                      act: { type: "string", minLength: 1, maxLength: 10 },
+                      text: { $ref: "#/definitions/main" },
+                      why: { type: "string", maxLength: 300 },
+                      ev: { $ref: "#/definitions/ev" },
+                      by: { type: "string", maxLength: 10 },
+                      tension: { anyOf: [{ type: "null" }, { $ref: "#/definitions/tension" }] },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+        thin: {
+          type: "array",
+          maxItems: 20,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["name", "note", "ev"],
+            properties: { name: { type: "string", minLength: 1, maxLength: 6 }, note: { type: "string", maxLength: 200 }, ev: { $ref: "#/definitions/ev" } },
+          },
+        },
+        notView: { $ref: "#/definitions/ev" },
+        unassigned: { type: "array", maxItems: 12, items: { $ref: "#/definitions/principle" } },
+        lastRun: {
+          anyOf: [
+            { type: "null" },
+            {
+              type: "object",
+              additionalProperties: false,
+              required: ["at", "notes"],
+              properties: {
+                at: { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$" },
+                notes: { type: "array", maxItems: 30, items: { type: "string", maxLength: 200 } },
+              },
+            },
+          ],
+        },
+      },
+    },
+  },
   // 你的判準（2026-11-30）：心得收成最多 9 條、每輪只因新心得或使用者的「說歪了」改字，取代燈塔／橋／張力／交織。
   // 「說歪了」另外走 GET／POST /api/insights/principles/notes（只新增，管線拉回去套用）。契約見 docs/insight-principles-api.md。
   "insight-principles": {

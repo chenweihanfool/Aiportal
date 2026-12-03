@@ -25,6 +25,7 @@ export * from "./pushFeedback";
 export * from "./pushPin";
 export * from "./insightWeaveVerdicts";
 export * from "./insightPrincipleNotes";
+export * from "./insightViewVerdicts";
 export * from "./playWorks";
 export * from "./playWishes";
 export * from "./relation";

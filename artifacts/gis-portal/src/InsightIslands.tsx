@@ -18,6 +18,8 @@ import { dossierHref } from './dossier'
 import type { IdeaItem } from './boardApi'
 import { HIGH, LOW, insightsByBand } from './hhiBorn'
 import { weaveIndex } from './insightWeave'
+import { LifeViewGrid, useLifeViews } from './LifeViews'
+import type { LifeViewsPayload } from './lifeViewModel'
 import { IslandPrinciples, PrincipleColumn, PrincipleEntry, PrinciplePanel, PrincipleProvider, usePrinciples, type PrincipleCtx, type PrinciplePos } from './InsightPrinciples'
 import { principleWeave } from './principleModel'
 import { IslandDrawer, WeaveColumn, WeaveProvider, WeaveToggle, paintWeave, useWeaveData, type IslandGeom, type WeaveCtx } from './InsightWeave'
@@ -722,23 +724,27 @@ export function InsightIslands({ pw, now, onRequestUnlock, ideas, onOpenIdea, hh
   const data: InsightData | null = ins.data
   const nowMs = now.getTime()
   const st = blockState({ unlocked: !!pw, loading: ins.loading, error: ins.error, hasData: !!data, empty: !!data && data.insights.length === 0, nowMs })
+  // 4.6.0：有人生觀資料時區塊改叫「我的人生觀」，面向卡在島嶼上方；沒有就和以前一模一樣
+  const lv = useLifeViews(pw)
+  const title = lv ? '我的人生觀' : '我的心得'
   return (
     <section className="ii-root" aria-labelledby="ii-h" data-testid="insight-islands">
-      <div className="ii-head"><h2 id="ii-h" className="ii-title">我的心得</h2></div>
+      <div className="ii-head"><h2 id="ii-h" className="ii-title">{title}</h2></div>
       <StateFrame
-        status={st} source="我的心得" onRequestUnlock={onRequestUnlock} onRetry={ins.reload} className="ii-frame"
+        status={st} source={title} onRequestUnlock={onRequestUnlock} onRetry={ins.reload} className="ii-frame"
         empty={<span data-testid="ii-empty">心得累積中：HERMES 每晚會從日記抽出你的體會，長成一座座島</span>}
         errorText="心得暫時讀不到"
         skeleton={<div className="ii-skel" data-testid="ii-skeleton" aria-hidden />}
       >
-        {data && data.insights.length > 0 && <Body pw={pw} now={now} data={data} ideas={ideas ?? null} onOpenIdea={onOpenIdea} hhiScores={hhiScores} />}
+        {data && data.insights.length > 0 && <Body pw={pw} now={now} data={data} ideas={ideas ?? null} onOpenIdea={onOpenIdea} hhiScores={hhiScores} lv={lv ?? null} />}
       </StateFrame>
     </section>
   )
 }
 
-function Body({ pw, now, data, ideas, onOpenIdea, hhiScores }: {
+function Body({ pw, now, data, ideas, onOpenIdea, hhiScores, lv }: {
   pw: string | null; now: Date; data: InsightData; ideas: IdeaItem[] | null; onOpenIdea?: (id: string) => void; hhiScores: Map<string, number> | null
+  lv: LifeViewsPayload | null
 }) {
   const theme = useTheme()
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -794,6 +800,10 @@ function Body({ pw, now, data, ideas, onOpenIdea, hhiScores }: {
   const [prPos, setPrPos] = useState<PrinciplePos | null>(null)   // 面板停在哪條哪輪（關掉後保留，重開回到原位）
   const [prOpen, setPrOpen] = useState(false)
   const [prBack, setPrBack] = useState(false)   // 從面板點依據跳過來：給「回到判準」
+  // 4.6.0 人生觀：抽屜開在哪個面向；從抽屜點心得跳到島上時記住面向，給「回到人生觀」；從抽屜開判準面板，關掉面板回到原面向
+  const [lvOpen, setLvOpen] = useState<string | null>(null)
+  const [lvBack, setLvBack] = useState<string | null>(null)
+  const lvFromPr = useRef<string | null>(null)
   const pano = useRef<PanoApi>(null)
   const closeTimer = useRef(0)
   useEffect(() => () => window.clearTimeout(closeTimer.current), [])
@@ -845,6 +855,10 @@ function Body({ pw, now, data, ideas, onOpenIdea, hhiScores }: {
     pano.current?.flyIsland(it.cluster, true)
   }
   const jump = useCallback((id: string) => jumpRef.current(id), [])
+  const lvJump = (id: string) => {
+    setLvBack(lvOpen); setLvOpen(null); jump(id)
+    wrapRef.current?.querySelector('.ii-metrics')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' })
+  }
   const wctx = useMemo<WeaveCtx | null>(() => (wd ? { ...wd, byId, colorOf, nameOf, jump } : null), [wd, byId, colorOf, nameOf, jump])
 
   const pctx = useMemo<PrincipleCtx | null>(() => (prData ? {
@@ -859,6 +873,7 @@ function Body({ pw, now, data, ideas, onOpenIdea, hhiScores }: {
       })
     },
   } : null), [prData, byId, colorOf])
+  const lvPrinciple = pctx ? (pid: string) => { lvFromPr.current = lvOpen; setLvOpen(null); pctx.open(pid) } : undefined
   // 全景滑過島的圖層沿用編織的畫法，資料換成判準（只有 ✦ 章與跨島弧，沒有 ✓／✕）
   const panoCtx = useMemo<WeaveCtx | null>(() => (prData
     ? { index: principleWeave(prData.items, data.insights), verdicts: new Map(), failed: new Map(), vote: () => undefined, byId, colorOf, nameOf, jump, badge: '✦' }
@@ -880,8 +895,10 @@ function Body({ pw, now, data, ideas, onOpenIdea, hhiScores }: {
     <PrincipleProvider value={pctx}>
     <WeaveProvider value={wctx}>
     <div className="ii-body" ref={wrapRef}>
+      {lv && <LifeViewGrid data={lv} byId={byId} pw={pw} open={lvOpen} onOpen={(id) => { setLvOpen(id); if (id) setLvBack(null) }} onPrinciple={lvPrinciple} onJump={lvJump} />}
       <div className="ii-metrics" data-testid="ii-stats">
-        {pctx && <div className="ii-pr-row"><PrincipleEntry />{prBack && <button type="button" className="ii-btn" data-testid="ii-pr-backto" onClick={() => { setPrBack(false); setPrOpen(true) }}>‹ 回到判準</button>}</div>}
+        {lv && <h3 className="lv-raw-h">心得原料：每一則都留著，人生觀的每句主張都從這裡長出來</h3>}
+        {(pctx || lvBack) && <div className="ii-pr-row">{pctx && <PrincipleEntry />}{prBack && <button type="button" className="ii-btn" data-testid="ii-pr-backto" onClick={() => { setPrBack(false); setPrOpen(true) }}>‹ 回到判準</button>}{lvBack && <button type="button" className="ii-btn" data-testid="lv-backto" onClick={() => { setLvOpen(lvBack); setLvBack(null) }}>‹ 回到人生觀</button>}</div>}
         <p className="ii-stats-line">
           心得 {stats.total} 則・本月 +{stats.thisMonth}・演變 {evolved} 次
           <span className="ii-30"> ｜ 近 30 天：新生 {recent.new}・印證 {recent.reinforce}・修正 {recent.refine}・推翻 {recent.overturn}</span>
@@ -961,7 +978,9 @@ function Body({ pw, now, data, ideas, onOpenIdea, hhiScores }: {
         <InsightPanel pw={pw} id={dossier} fallback={dossierIns} onClose={() => setDossier(null)} onSelect={(id) => { if (byId.has(id)) { setDossier(null); enter(byId.get(id)!.cluster, id) } else setDossier(id) }}
           ideas={ideas} onOpenIdea={onOpenIdea ? (iid) => { setDossier(null); onOpenIdea(iid) } : undefined} hhiScores={hhiScores} />
       )}
-      {prOpen && prPos && pctx && <PrinciplePanel pw={pw} pos={prPos} onPos={setPrPos} onClose={() => setPrOpen(false)} onJump={(id) => { setPrOpen(false); setPrBack(true); jump(id) }} />}
+      {prOpen && prPos && pctx && <PrinciplePanel pw={pw} pos={prPos} onPos={setPrPos}
+        onClose={() => { setPrOpen(false); if (lvFromPr.current) { setLvOpen(lvFromPr.current); lvFromPr.current = null } }}
+        onJump={(id) => { setPrOpen(false); setPrBack(true); lvFromPr.current = null; jump(id) }} />}
     </div>
     </WeaveProvider>
     </PrincipleProvider>
