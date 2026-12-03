@@ -556,12 +556,15 @@ router.get("/hermes-activity", async (req: Request, res: Response) => {
 // 原本 L1 取 6（閾值 12h）在每天早上 08:30～10:30 會誤轉紅、L2 取 9（閾值 18h）每天約 6 小時誤轉紅，
 // 改為 L1 8（16h）、L2 13（26h）：都涵蓋最長合法班距，漏一班仍會轉紅。
 // 2026-11-01：L4 改每日 17:35 一班，取 13（26h），同 L2。
+// 2026-12-03（管線審視）：L3、L5 原本取 24（閾值 48h）——每日一班卻要整整漏掉兩天才轉紅，
+// L3 主班＋補跑班都沒產出的那一天在面板上是綠的。改 L3 13（26h，與 kb-pipeline 推送端 layer_cfg 一致）、
+// L5 14（28h：L5 是長時間 agent 班，輸出檔 mtime＝班次結束時間，前後兩天的跑時差多留 2 小時）。
 const PIPELINE_CADENCE_HOURS: Record<"l1" | "l2" | "l3" | "l4" | "l5", number> = {
   l1: 8,
   l2: 13,
-  l3: 24,
+  l3: 13,
   l4: 13,
-  l5: 24,
+  l5: 14,
 };
 
 const EMPTY_PIPELINE_LAYER: HermesPipelineLayerStatus = {
