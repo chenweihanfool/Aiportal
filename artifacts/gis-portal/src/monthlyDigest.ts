@@ -200,13 +200,29 @@ export function buildDigest({ ym, history, ideas, places, principles, socialDays
   }
 }
 
+/** 4.5.1 近 N 天（含今天）至少要幾天分數才整理「什麼事讓你變好」 */
+export const MIN_RECENT_DAYS = 7
+
+/** 幸福指數抽屜「近 30 天什麼事讓你變好」：同月度精華的連續上升＋單日跳升，範圍改成 today 往前 n 天；分數不足回 null */
+export function recentBetter(history: readonly HhiHistoryPoint[], today: string, n = 30): { streak: DigestStreak | null; jumps: DigestJump[]; days: number } | null {
+  const scores = scoreMap(history)
+  const from = shiftDate(today, -(n - 1))
+  const days = [...scores].filter(([d]) => d >= from && d <= today).sort(([a], [b]) => (a < b ? -1 : 1)).map(([date, v]) => ({ date, v }))
+  if (days.length < MIN_RECENT_DAYS) return null
+  return { ...riseAndJumps(days, scores), days: days.length }
+}
+
+/** 要讀日記的日子：連續上升每一天、跳升那天與前一天（去重、排序） */
+export function betterDates(r: { streak: DigestStreak | null; jumps: DigestJump[] }): string[] {
+  const s = new Set<string>()
+  for (const x of r.streak?.days ?? []) s.add(x.date)
+  for (const j of r.jumps) { s.add(j.date); s.add(shiftDate(j.date, -1)) }
+  return [...s].sort()
+}
+
 /** 抽屜要讀日記的日子：連續上升每一天、跳升那天與前一天、精選那天（去重、排序） */
 export function diaryDatesFor(d: MonthlyDigest): string[] {
-  const s = new Set<string>()
-  for (const x of d.streak?.days ?? []) s.add(x.date)
-  for (const j of d.jumps) { s.add(j.date); s.add(shiftDate(j.date, -1)) }
-  for (const p of d.picks) s.add(p.date)
-  return [...s].sort()
+  return [...new Set([...betterDates(d), ...d.picks.map((p) => p.date)])].sort()
 }
 
 /** 每月 1～7 日的首頁卡；上個月資料不足回 null */

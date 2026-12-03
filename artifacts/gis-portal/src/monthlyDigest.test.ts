@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { HhiHistoryPoint, IdeaItem } from './boardApi'
 import type { FoodPlace } from './foodMap'
 import type { Principle } from './principleModel'
-import { MIN_DIGEST_DAYS, buildDigest, diaryDatesFor, digestCard, longestRise, pickDays, principleChanges, riseAndJumps, scoreMap, taipeiDay, topJumps } from './monthlyDigest'
+import { MIN_DIGEST_DAYS, buildDigest, diaryDatesFor, digestCard, betterDates, longestRise, pickDays, principleChanges, recentBetter, riseAndJumps, scoreMap, taipeiDay, topJumps } from './monthlyDigest'
 
 const nov = (d: number) => `2026-11-${String(d).padStart(2, '0')}`
 const hist = (scores: number[], month = nov, formula: HhiHistoryPoint['formula'] = 'v4'): HhiHistoryPoint[] =>
@@ -134,5 +134,25 @@ describe('buildDigest / digestCard / diaryDatesFor', () => {
     expect(ds).toEqual([...new Set(ds)].sort())
     for (const x of d.streak!.days) expect(ds).toContain(x.date)
     for (const p of d.picks) expect(ds).toContain(p.date)
+  })
+})
+
+describe('recentBetter / betterDates（4.5.1 幸福指數抽屜近 30 天）', () => {
+  const dec = (d: number) => `2026-12-${String(d).padStart(2, '0')}`
+  it('只看 today 往前 30 天（含今天）；連續上升與跳升不重列', () => {
+    // 11/1～11/3 在 30 天外（today＝12/3 → 範圍 11/4～12/3）
+    const h = [...hist([90, 10, 95]), ...hist([60, 61, 62, 63, 55, 70, 60, 61], (i) => nov(i + 3))]
+    const r = recentBetter(h, dec(3))!
+    expect(r.days).toBe(8)
+    expect(r.streak).toMatchObject({ from: nov(4), to: nov(7), gain: 3 })
+    expect(r.jumps.map((j) => [j.date, j.delta])).toEqual([[nov(9), 15], [nov(11), 1]])
+  })
+  it('不到 7 天回 null；legacy 不算', () => {
+    expect(recentBetter(hist([60, 61, 62, 63, 64, 65]), nov(30))).toBeNull()
+    expect(recentBetter(hist([60, 61, 62, 63, 64, 65, 66], nov, 'legacy'), nov(30))).toBeNull()
+  })
+  it('要讀的日記：連續上升每天＋跳升當天與前一天，去重排序', () => {
+    const r = { streak: longestRise(days([60, 61, 62])), jumps: [{ date: nov(6), v: 70, delta: 5 }, { date: nov(3), v: 62, delta: 1 }] }
+    expect(betterDates(r)).toEqual([nov(1), nov(2), nov(3), nov(5), nov(6)])
   })
 })
