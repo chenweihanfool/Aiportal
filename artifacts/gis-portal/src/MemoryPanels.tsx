@@ -102,7 +102,7 @@ function BetterList({ streak, jumps, itemsOf, loading, onOpenDay, emptyText }: {
       {jumps.map((j) => (
         <div key={j.date} className="od-jump">
           <button type="button" className="od-link" onClick={() => onOpenDay(j.date)}><em className="od-tag od-tag--h">+{j.delta}</em><b>{md(j.date)}</b>　分數到 {Math.round(j.v)}</button>
-          {evList([...itemsOf(shiftDate(j.date, -1)), ...itemsOf(j.date)])}
+          {evList([...itemsOf(j.date), ...itemsOf(shiftDate(j.date, -1))])}
         </div>
       ))}
     </>
