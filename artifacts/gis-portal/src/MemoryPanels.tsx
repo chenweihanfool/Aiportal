@@ -7,7 +7,7 @@ import { SCALE_SINCE, prevMonth } from './companion'
 import { dimensionOf } from './dimensions'
 import { digestDiary, md, shiftDate, type DiaryDigest } from './diaryDigest'
 import type { FoodPlace } from './foodMap'
-import { buildDigest, diaryDatesFor, type DayScore, type MonthlyDigest } from './monthlyDigest'
+import { betterDates, buildDigest, diaryDatesFor, recentBetter, type DayScore, type DigestJump, type DigestStreak, type MonthlyDigest } from './monthlyDigest'
 import type { Principle } from './principleModel'
 import { apiFetchDiary, comparableScore, eventsOn, peopleOn } from './yearAgo'
 
@@ -23,15 +23,16 @@ function Empty({ children }: { children: string }) {
 }
 
 // ── 那天 ──
-export function DayPanel({ pw, date, today, companion, history, onGo, onBack }: {
+export function DayPanel({ pw, date, today, companion, history, onGo, onBack, backLabel = '← 回精華' }: {
   pw: string
   date: string
   today: string
   companion: CompanionData | null
   history: readonly HhiHistoryPoint[]
   onGo: (date: string) => void
-  /** 從月度精華點進來時才有：「← 回精華」 */
+  /** 從月度精華或幸福指數抽屜點進來時才有 */
   onBack?: () => void
+  backLabel?: string
 }) {
   const [doc, setDoc] = useState<Load<DiaryDigest | null>>({ state: 'loading' })
   useEffect(() => {
@@ -50,7 +51,7 @@ export function DayPanel({ pw, date, today, companion, history, onGo, onBack }: 
   const next = shiftDate(date, 1)
   return (
     <div className="od-panel" data-testid="day-panel" data-date={date}>
-      {onBack && <button type="button" className="od-link" onClick={onBack}>← 回精華</button>}
+      {onBack && <button type="button" className="od-link" onClick={onBack} data-testid="day-back">{backLabel}</button>}
       <section className="od-sec">
         <h3 className="od-h">那天的日記</h3>
         {doc.state === 'loading' ? <Empty>讀取中…</Empty>
@@ -73,6 +74,70 @@ export function DayPanel({ pw, date, today, companion, history, onGo, onBack }: 
         <button type="button" className="od-link" onClick={() => onGo(prev)} data-testid="day-prev">← {md(prev)}</button>
         {next < today && <button type="button" className="od-link" onClick={() => onGo(next)} data-testid="day-next">{md(next)} →</button>}
       </nav>
+    </div>
+  )
+}
+
+/** 「什麼事讓你變好」：連續上升逐天的事＋單日跳升（前一天＋當天的事），月度精華與幸福指數抽屜共用 */
+function BetterList({ streak, jumps, itemsOf, loading, onOpenDay, emptyText }: {
+  streak: DigestStreak | null
+  jumps: DigestJump[]
+  itemsOf: (date: string) => string[]
+  loading: boolean
+  onOpenDay: (date: string) => void
+  emptyText: string
+}) {
+  const evList = (xs: string[]) => xs.length > 0 ? <ul className="od-ev">{xs.slice(0, 3).map((e, i) => <li key={i}>{e}</li>)}</ul> : <p className="od-empty">{loading ? '讀取日記中…' : '日記裡沒有記到事'}</p>
+  if (!streak && jumps.length === 0) return <Empty>{emptyText}</Empty>
+  return (
+    <>
+      {streak && (
+        <div className="od-streak">
+          <p className="od-meta">一連串：{md(streak.from)}～{md(streak.to)} 連續上升 <em className="od-up">+{streak.gain}</em></p>
+          {streak.days.map((d) => (
+            <div key={d.date} className="od-sd"><button type="button" className="od-sdd" onClick={() => onOpenDay(d.date)}>{md(d.date)}<b>{Math.round(d.v)}</b></button>{evList(itemsOf(d.date))}</div>
+          ))}
+        </div>
+      )}
+      {jumps.map((j) => (
+        <div key={j.date} className="od-jump">
+          <button type="button" className="od-link" onClick={() => onOpenDay(j.date)}><em className="od-tag od-tag--h">+{j.delta}</em><b>{md(j.date)}</b>　分數到 {Math.round(j.v)}</button>
+          {evList([...itemsOf(j.date), ...itemsOf(shiftDate(j.date, -1))])}
+        </div>
+      ))}
+    </>
+  )
+}
+
+/** 讀一批日子的日記，回 日期→那天的事；讀不到的當空。dates 要是穩定的參照（useMemo） */
+function useDiaryItems(pw: string, dates: readonly string[]): Record<string, string[]> | null {
+  const [diaries, setDiaries] = useState<Record<string, string[]> | null>(null)
+  useEffect(() => {
+    if (dates.length === 0) { setDiaries({}); return }
+    const ac = new AbortController()
+    setDiaries(null)
+    Promise.all(dates.map((d) => apiFetchDiary(pw, d, ac.signal).then((b) => [d, digestDiary(b).items] as const, () => [d, [] as string[]] as const)))
+      .then((pairs) => { if (!ac.signal.aborted) setDiaries(Object.fromEntries(pairs)) })
+    return () => ac.abort()
+  }, [pw, dates])
+  return diaries
+}
+
+/** 4.5.1 幸福指數抽屜：近 30 天什麼事讓你變好（取代「見人的日子隔天多幾分」那種分組平均） */
+export function RecentBetter({ pw, history, today, onOpenDay }: {
+  pw: string
+  history: readonly HhiHistoryPoint[]
+  today: string
+  onOpenDay: (date: string) => void
+}) {
+  const r = useMemo(() => recentBetter(history, today), [history, today])
+  const dates = useMemo(() => (r ? betterDates(r) : []), [r])
+  const diaries = useDiaryItems(pw, dates)
+  if (!r) return <p className="od-empty" data-testid="recent-better">近 30 天的幸福指數還不到 7 天，再過幾天就看得到。</p>
+  return (
+    <div className="od-sec" data-testid="recent-better">
+      <p className="od-meta">近 30 天分數往上的那幾天發生了什麼（點日期看那天）</p>
+      <BetterList streak={r.streak} jumps={r.jumps} itemsOf={(d) => diaries?.[d] ?? []} loading={diaries === null} onOpenDay={onOpenDay} emptyText="近 30 天沒有明顯往上的日子。" />
     </div>
   )
 }
@@ -128,15 +193,7 @@ export function MonthDigestPanel({ pw, ym, today, sources, onOpenDay, onGo }: {
     ym, history: sources.history, ideas: sources.ideas, places: sources.places, principles: sources.principles, socialDays: sources.companion?.socialDays ?? [],
   }), [ym, sources])
   const dates = useMemo(() => (digest ? diaryDatesFor(digest) : []), [digest])
-  const [diaries, setDiaries] = useState<Record<string, string[]> | null>(null)
-  useEffect(() => {
-    if (dates.length === 0) { setDiaries({}); return }
-    const ac = new AbortController()
-    setDiaries(null)
-    Promise.all(dates.map((d) => apiFetchDiary(pw, d, ac.signal).then((b) => [d, digestDiary(b).items] as const, () => [d, [] as string[]] as const)))
-      .then((pairs) => { if (!ac.signal.aborted) setDiaries(Object.fromEntries(pairs)) })
-    return () => ac.abort()
-  }, [pw, dates])
+  const diaries = useDiaryItems(pw, dates)
   const itemsOf = (d: string): string[] => diaries?.[d] ?? []
   const m = Number(ym.slice(5, 7))
   const canPrev = prevMonth(`${ym}-01`) >= SCALE_SINCE.slice(0, 7)
@@ -150,7 +207,6 @@ export function MonthDigestPanel({ pw, ym, today, sources, onOpenDay, onGo }: {
   if (!digest) return <div className="od-panel" data-testid="digest-panel"><Empty>{`${m} 月的幸福指數不到 10 天，還整理不出精華。`}</Empty>{nav}</div>
   const diff = digest.prevAvg !== null ? Math.round((digest.avg - digest.prevAvg) * 10) / 10 : null
   const swing = digest.swing ? dimensionOf(digest.swing.key) : null
-  const evList = (xs: string[]) => xs.length > 0 ? <ul className="od-ev">{xs.slice(0, 3).map((e, i) => <li key={i}>{e}</li>)}</ul> : <p className="od-empty">{diaries === null ? '讀取日記中…' : '日記裡沒有記到事'}</p>
   return (
     <div className="od-panel" data-testid="digest-panel" data-ym={ym}>
       <div className="od-kpis">
@@ -165,21 +221,7 @@ export function MonthDigestPanel({ pw, ym, today, sources, onOpenDay, onGo }: {
       </section>
       <section className="od-sec" data-testid="digest-better">
         <h3 className="od-h">什麼事讓你變好（分數往上的那幾天發生了什麼）</h3>
-        {!digest.streak && digest.jumps.length === 0 ? <Empty>這個月沒有明顯往上的日子。</Empty> : null}
-        {digest.streak && (
-          <div className="od-streak">
-            <p className="od-meta">一連串：{md(digest.streak.from)}～{md(digest.streak.to)} 連續上升 <em className="od-up">+{digest.streak.gain}</em></p>
-            {digest.streak.days.map((d) => (
-              <div key={d.date} className="od-sd"><button type="button" className="od-sdd" onClick={() => onOpenDay(d.date)}>{md(d.date)}<b>{Math.round(d.v)}</b></button>{evList(itemsOf(d.date))}</div>
-            ))}
-          </div>
-        )}
-        {digest.jumps.map((j) => (
-          <div key={j.date} className="od-jump">
-            <button type="button" className="od-link" onClick={() => onOpenDay(j.date)}><em className="od-tag od-tag--h">+{j.delta}</em><b>{md(j.date)}</b>　分數到 {Math.round(j.v)}</button>
-            {evList([...itemsOf(shiftDate(j.date, -1)), ...itemsOf(j.date)])}
-          </div>
-        ))}
+        <BetterList streak={digest.streak} jumps={digest.jumps} itemsOf={itemsOf} loading={diaries === null} onOpenDay={onOpenDay} emptyText="這個月沒有明顯往上的日子。" />
       </section>
       {digest.picks.length > 0 && (
         <section className="od-sec">

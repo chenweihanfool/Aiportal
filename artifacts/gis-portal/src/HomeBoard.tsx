@@ -37,7 +37,7 @@ import { boostCard } from './hhiBoost'
 import { apiFetchPrinciples } from './principleApi'
 import { buildDigest, digestCard } from './monthlyDigest'
 import { yearAgoCard, yearAgoFetcher } from './yearAgo'
-import { DayPanel, MonthDigestPanel, type DigestSources } from './MemoryPanels'
+import { DayPanel, MonthDigestPanel, RecentBetter, type DigestSources } from './MemoryPanels'
 import { circleChangeNowCard, ideaAgeCard, travelFreshCard } from './nowPushesC'
 import { parseRelation } from './relationView'
 import { QuickLog } from './QuickLog'
@@ -58,7 +58,7 @@ import {
 // 資料全部來自既有 API 與既有型別／函式，沒有任何示範值：拿不到就依 StateFrame 的狀態機顯示（未解鎖／載入中／空／過期／失敗）。
 
 type DrawerKey = 'hhi' | 'ops' | 'svc' | 'searchStats' | 'pushStats' | 'brief' | 'kbWeek' | 'fixes' | 'day' | 'month'
-/** 4.5.0：那天／月度精華抽屜的參數；back＝從哪個月的精華點進那天（「← 回精華」用） */
+/** 4.5.0：那天／月度精華抽屜的參數；back＝從哪個月的精華（YYYY-MM）或幸福指數抽屜（'hhi'）點進那天 */
 type MemoryArg = { date?: string; ym?: string; back?: string }
 
 // 3.10.0：把搜尋列放進頂欄的插槽（TopBar 的 #tb-search-slot）。插槽不在（測試、舊版）就退回原位渲染。
@@ -337,7 +337,8 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
       {drawer === 'day' && memArg.date && (
         <Drawer title={`那天：${memArg.date}`} onClose={closeDrawer}>
           <DayPanel pw={pw} date={memArg.date} today={todayIso} companion={companion.data} history={histData}
-            onGo={(d) => setMemArg({ ...memArg, date: d })} onBack={memArg.back ? () => openMonth(memArg.back!) : undefined} />
+            onGo={(d) => setMemArg({ ...memArg, date: d })} onBack={memArg.back === 'hhi' ? () => setDrawer('hhi') : memArg.back ? () => openMonth(memArg.back!) : undefined}
+            backLabel={memArg.back === 'hhi' ? '← 回幸福指數' : '← 回精華'} />
         </Drawer>
       )}
       {drawer === 'month' && memArg.ym && (
@@ -355,8 +356,7 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
     const insightBlock = (
       <div className="st-dsec" data-testid="activity-insight">
         <h3 className="hm-h3">🔍 什麼事讓你變好</h3>
-        {insight.lines.length > 0 && <ul className="hm-comp-list">{insight.lines.map((l) => <li key={l}>{l}</li>)}</ul>}
-        {insight.pending !== '' && <p className="hm-muted">{insight.pending}</p>}
+        {pw && <RecentBetter pw={pw} history={histData} today={todayIso} onOpenDay={(d) => openDay(d, 'hhi')} />}
         <div className="st-dsec" data-testid="hhi-recipe">
           <div className="hm-sub">🗓️ 月度精華</div>
           <button type="button" className="od-link" data-testid="hhi-open-digest" onClick={() => openMonth(prevMonth(todayIso))}>看 {Number(prevMonth(todayIso).slice(5))} 月精華 →</button>
