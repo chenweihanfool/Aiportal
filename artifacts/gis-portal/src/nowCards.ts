@@ -30,6 +30,10 @@ export interface NowCard {
   href?: string
   /** pinned 的釘選編號（按「好了」用） */
   pinId?: number
+  /** 4.5.0 一年前今天：「看那天」要開的日期 */
+  dayDate?: string
+  /** 4.5.0 月度精華：「看精華」要開的月份 YYYY-MM */
+  digestYm?: string
 }
 
 export interface FeedbackState {

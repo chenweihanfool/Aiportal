@@ -27,14 +27,17 @@ import { PushStatsPanel, SearchStatsPanel } from './StatsDrawers'
 import { apiFetchTopicsData, fetchPushStats14, fetchRecentSearches, fetchReportCatalog, fetchSearchStats7 } from './statsApi'
 import { knowledgeWeek, knowledgeWeekText, serviceSummary, todayLine, userCorrections } from './statusAside'
 import type { HomeLayout } from './homeLayout'
-import { activityInsight, apiFetchCompanion, apiFetchPersonActions, bestMove, monthlyRecipe, prevMonth, recipeLine } from './companion'
+import { activityInsight, apiFetchCompanion, apiFetchPersonActions, bestMove, prevMonth } from './companion'
 import { apiFetchDailyLife } from './milestones'
 import { apiFetchReports, crowdOf, parseBrief, pickBrief } from './briefView'
 import { apiFetchGantt } from './taskGantt'
 import { apiFetchTopicNudges } from './topicNudges'
 import { apiFetchInsights } from './insightApi'
 import { boostCard } from './hhiBoost'
-import { recipeCard } from './hhiRecipe'
+import { apiFetchPrinciples } from './principleApi'
+import { buildDigest, digestCard } from './monthlyDigest'
+import { yearAgoCard, yearAgoFetcher } from './yearAgo'
+import { DayPanel, MonthDigestPanel, type DigestSources } from './MemoryPanels'
 import { circleChangeNowCard, ideaAgeCard, travelFreshCard } from './nowPushesC'
 import { parseRelation } from './relationView'
 import { QuickLog } from './QuickLog'
@@ -54,7 +57,9 @@ import {
 // 獨立元件，props 與 DesktopBoard 類似；2.36.0 起是預設首頁的主區（App.tsx 的 InstrumentPanelView，左側欄的工具連結保留），舊版 DesktopBoard 在 #legacy。
 // 資料全部來自既有 API 與既有型別／函式，沒有任何示範值：拿不到就依 StateFrame 的狀態機顯示（未解鎖／載入中／空／過期／失敗）。
 
-type DrawerKey = 'hhi' | 'ops' | 'svc' | 'searchStats' | 'pushStats' | 'brief' | 'kbWeek' | 'fixes'
+type DrawerKey = 'hhi' | 'ops' | 'svc' | 'searchStats' | 'pushStats' | 'brief' | 'kbWeek' | 'fixes' | 'day' | 'month'
+/** 4.5.0：那天／月度精華抽屜的參數；back＝從哪個月的精華點進那天（「← 回精華」用） */
+type MemoryArg = { date?: string; ym?: string; back?: string }
 
 // 3.10.0：把搜尋列放進頂欄的插槽（TopBar 的 #tb-search-slot）。插槽不在（測試、舊版）就退回原位渲染。
 function TopBarSearch({ children }: { children: ReactNode }) {
@@ -105,6 +110,7 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
   const nowMs = now.getTime()
   const todayIso = taipeiDate(now)
   const [drawer, setDrawer] = useRestorable<DrawerKey | null>('home.drawer', null)
+  const [memArg, setMemArg] = useRestorable<MemoryArg>('home.memArg', {})
   // 3.27.0：跳到別頁再回來，首頁捲動位置與抽屜都還原（捲動的是 InstrumentPanelView 的 .ip-scroll）
   useScrollRestore('home', homeScroller)
   const v3 = layout === 'v3'
@@ -153,7 +159,20 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
     rows: breakdown?.rows ?? [], history: histData, insights: insightsForBoost.data?.insights ?? null,
     companion: companion.data, personActions: personActions.data, today: todayIso,
   }), [breakdown, histData, insightsForBoost.data, companion.data, personActions.data, todayIso])
-  const recipe = useMemo(() => recipeCard({ history: histData, life: dailyLife.data ?? null, today: todayIso }), [histData, dailyLife.data, todayIso])
+  // 4.5.0：月度精華取代每月 1～7 日的幸福配方卡；一年前今天取代舊版歷年今天卡
+  const principles = useAsync(pw, apiFetchPrinciples)
+  const digestSources: DigestSources = useMemo(() => ({
+    history: histData, ideas: ideas.data?.ideas ?? [], places: food.data?.places ?? [], principles: principles.data?.items ?? [], companion: companion.data,
+  }), [histData, ideas.data, food.data, principles.data, companion.data])
+  const recipe = useMemo(() => {
+    const ym = prevMonth(todayIso)
+    return digestCard(todayIso, buildDigest({ ym, ...digestSources, socialDays: digestSources.companion?.socialDays ?? [] }))
+  }, [digestSources, todayIso])
+  const fetchYearAgo = useMemo(() => yearAgoFetcher(todayIso), [todayIso])
+  const yearAgoHit = useAsync(pw, fetchYearAgo)
+  const yearAgo = useMemo(() => yearAgoCard({ hit: yearAgoHit.data, today: todayIso, history: histData, companion: companion.data }), [yearAgoHit.data, todayIso, histData, companion.data])
+  const openDay = useCallback((date: string, back?: string) => { setMemArg({ date, back }); setDrawer('day') }, [setMemArg, setDrawer])
+  const openMonth = useCallback((ym: string) => { setMemArg({ ym }); setDrawer('month') }, [setMemArg, setDrawer])
   // 3.23.0：想法快過期、旅遊新鮮度倒數（資料沒到或讀失敗就不出現，不影響其他卡）
   const ideaTitles = useMemo(() => new Map((ideas.data?.ideas ?? []).map((i) => [i.id, i.title])), [ideas.data])
   const ideaTitle = useCallback((id: string) => ideaTitles.get(id), [ideaTitles])
@@ -190,11 +209,6 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
     window.addEventListener('hhi-changed', h)
     return () => window.removeEventListener('hhi-changed', h)
   }, [dashboard.reload])
-  const recipeMonth = useMemo(
-    () => monthlyRecipe(histData, dailyLife.data, prevMonth(todayIso)),
-    [histData, dailyLife.data, todayIso],
-  )
-
   // ── 每面向 30 天迷你線：失敗、沒有 components、有效點不到 2 個，都靜靜地維持數值條（沒有錯誤提示）──
   const sparkSeries = useMemo(() => {
     if (!history30.data) return null
@@ -318,6 +332,22 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
   const svc = serviceSummary({ usage: usage.data, paid: paid.data, usageError: usage.error, paidError: paid.error })
   const wantLine = (w: typeof wantEat) => (w ? { name: w.place.name, kind: w.place.kind, area: w.place.area, days: w.days } : null)
 
+  const memoryDrawers = pw ? (
+    <>
+      {drawer === 'day' && memArg.date && (
+        <Drawer title={`那天：${memArg.date}`} onClose={closeDrawer}>
+          <DayPanel pw={pw} date={memArg.date} today={todayIso} companion={companion.data} history={histData}
+            onGo={(d) => setMemArg({ ...memArg, date: d })} onBack={memArg.back ? () => openMonth(memArg.back!) : undefined} />
+        </Drawer>
+      )}
+      {drawer === 'month' && memArg.ym && (
+        <Drawer title={`${Number(memArg.ym.slice(5, 7))} 月精華`} onClose={closeDrawer}>
+          <MonthDigestPanel pw={pw} ym={memArg.ym} today={todayIso} sources={digestSources} onOpenDay={(d) => openDay(d, memArg.ym)} onGo={openMonth} />
+        </Drawer>
+      )}
+    </>
+  ) : null
+
   if (v3) {
     // 3.20.0：知識庫明細抽屜裡點題目 → 關抽屜、到題目頁（大綱三欄，不是島嶼全景）
     const kbTopics = topicsFeed.data?.value?.topics ?? null
@@ -328,12 +358,8 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
         {insight.lines.length > 0 && <ul className="hm-comp-list">{insight.lines.map((l) => <li key={l}>{l}</li>)}</ul>}
         {insight.pending !== '' && <p className="hm-muted">{insight.pending}</p>}
         <div className="st-dsec" data-testid="hhi-recipe">
-          <div className="hm-sub">🧪 上個月的配方（{Number(prevMonth(todayIso).slice(5))} 月）</div>
-          {recipeMonth.items.length > 0
-            ? <ul className="hm-comp-list">{recipeMonth.items.map((it) => <li key={it.label}>{recipeLine(it)}</li>)}</ul>
-            : recipeMonth.pending.length > 0
-              ? <p className="hm-muted">樣本還不夠：{recipeMonth.pending.join('、')}</p>
-              : <p className="hm-muted">上個月還沒有資料</p>}
+          <div className="hm-sub">🗓️ 月度精華</div>
+          <button type="button" className="od-link" data-testid="hhi-open-digest" onClick={() => openMonth(prevMonth(todayIso))}>看 {Number(prevMonth(todayIso).slice(5))} 月精華 →</button>
         </div>
       </div>
     )
@@ -391,7 +417,7 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
             <CollisionHome pw={pw} today={todayIso} titleOf={ideaTitle} />
             <NowSection corner pw={pw} nowMs={nowMs} todayIso={todayIso} nudges={nudges.data} companion={companion.data} personActions={personActions.data} sourcesSettled={nowReady([nudges, companion, personActions])}
               briefInfo={brief ? { date: brief.date, summary: briefParsed?.tip ?? (briefParsed && briefParsed.tasks.length > 0 ? `${briefParsed.tasks.length} 件要注意的事` : brief.label) } : null}
-              boost={boost} recipe={recipe} ideaAge={ideaAge} travelFresh={travelFresh} circleChange={circleChange} onActionsChange={personActions.reload}
+              boost={boost} recipe={recipe} yearAgo={yearAgo} onOpenDay={openDay} onOpenMonth={openMonth} ideaAge={ideaAge} travelFresh={travelFresh} circleChange={circleChange} onActionsChange={personActions.reload}
               todayLine={on && breakdown ? todayLine(sentence, move) : null} onOpenBrief={() => setDrawer('brief')} />
           </div>
           <div className="st-col st-col--r">
@@ -415,6 +441,7 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
         {drawer === 'kbWeek' && pw && kbTopics && <Drawer title={`知識庫這週：${knowledgeWeekText(knowledgeWeek(kbTopics, now))}`} onClose={closeDrawer}><KnowledgeWeekPanel topics={kbTopics} now={now} onOpenTopic={openKbTopic} /></Drawer>}
         {drawer === 'fixes' && pw && kbTopics && <Drawer title={`你的更正：${userCorrections(kbTopics)} 筆已生效`} onClose={closeDrawer}><CorrectionsPanel topics={kbTopics} onOpenTopic={openKbTopic} /></Drawer>}
         {drawer === 'pushStats' && pw && <Drawer title="推送統計：近 14 天" onClose={closeDrawer}><PushStatsPanel pw={pw} /></Drawer>}
+        {memoryDrawers}
         {drawer === 'brief' && pw && <Drawer title="明日報告" onClose={closeDrawer}><BriefSection st={briefSt} brief={brief} parsed={briefParsed} crowd={briefCrowd} onRequestUnlock={onRequestUnlock} onRetry={reports.reload} /></Drawer>}
         {pw && <ChatDock pw={pw} />}
         {drawer === 'ops' && pw && (
@@ -436,7 +463,7 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
       onRequestUnlock={onRequestUnlock} />
     <NowSection pw={pw} nowMs={nowMs} todayIso={todayIso} nudges={nudges.data} companion={companion.data} personActions={personActions.data} sourcesSettled={nowReady([nudges, companion, personActions])}
       briefInfo={brief ? { date: brief.date, summary: briefParsed?.tip ?? (briefParsed && briefParsed.tasks.length > 0 ? `${briefParsed.tasks.length} 件要注意的事` : brief.label) } : null}
-      boost={boost} recipe={recipe} ideaAge={ideaAge} travelFresh={travelFresh} circleChange={circleChange} onActionsChange={personActions.reload} />
+      boost={boost} recipe={recipe} yearAgo={yearAgo} onOpenDay={openDay} onOpenMonth={openMonth} ideaAge={ideaAge} travelFresh={travelFresh} circleChange={circleChange} onActionsChange={personActions.reload} />
     <div className="hm-layout">
     <HomeNav />
     <div className="hm-root" data-sys={alert ? 'alert' : 'ok'}>
@@ -456,6 +483,7 @@ export function HomeBoard({ unlocked, unlockedPassword, hhiData, hhiFetchedAt, h
         onRetryIdeas={ideas.reload} onRetryFood={food.reload} onRetryTrips={trips.reload} />
       <ReposSection st={reposSt} data={repos.data} now={now} onRequestUnlock={onRequestUnlock} onRetry={repos.reload} />
       {drawer === 'hhi' && <Drawer title="幸福指數詳情：雷達・30 天洞察・趨勢・六維度子系統" onClose={closeDrawer}>{hhiDetail}</Drawer>}
+      {memoryDrawers}
       {drawer === 'svc' && pw && <Drawer title="付費服務：用量與連結・Ollama 更新餘額" onClose={() => { closeDrawer(); usage.reload() }}><PaidServicesPanel pw={pw} usage={usage.data} paid={paid.data} /></Drawer>}
       {pw && <ChatDock pw={pw} />}
       {drawer === 'ops' && pw && <Drawer title="HERMES 戰情室：推送健康・關係網路・管線・硬碟・排程・活動・容器・趨勢" onClose={closeDrawer}><PusherHealthPanel pw={pw} />{opsDetail}</Drawer>}
