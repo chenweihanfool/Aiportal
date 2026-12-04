@@ -13,6 +13,8 @@ import { IdeaDashboard } from './IdeaDashboard'
 import { IdeaLifeSummary, IdeaScatter } from './IdeaViz'
 import { CollisionCard, type CxBoard } from './CollisionCards'
 import { listOrder } from './collide'
+import { ViewTags } from './LifeViews'
+import type { FaceRef } from './lifeViewModel'
 
 /** 可收合的一段 */
 export function Section({ id, title, note, tools, open, onToggle, className = '', children }: {
@@ -30,7 +32,11 @@ export function Section({ id, title, note, tools, open, onToggle, className = ''
 }
 
 /** 哪些想法展開著：進行中、翻舊的、搜尋結果共用一份 */
-export interface RowState { open: ReadonlySet<string>; toggle: (id: string) => void; top: ReadonlySet<string>; detail: (id: string) => ReactNode; onMap: (id: string) => void }
+export interface RowState {
+  open: ReadonlySet<string>; toggle: (id: string) => void; top: ReadonlySet<string>; detail: (id: string) => ReactNode; onMap: (id: string) => void
+  /** 4.7.0：想法相關的人生觀面向（經由它撞出的可能的想法卡） */
+  views?: (id: string) => FaceRef[]
+}
 
 function IdeaRow({ it, rows }: { it: IdeaItem; rows: RowState }) {
   const on = rows.open.has(it.id), ended = stageOf(it.status) !== 'candidate'
@@ -55,6 +61,7 @@ function IdeaRow({ it, rows }: { it: IdeaItem; rows: RowState }) {
             {ended && it.score !== null && <span>優先分 {it.score.toFixed(1)}</span>}
             {it.mentions > 1 && <span>想起 {it.mentions} 次</span>}{it.source && <span>來源 {it.source}</span>}{it.backfill && <span>舊日記回補</span>}
           </p>
+          <ViewTags refs={rows.views?.(it.id) ?? []} />
           <p><button type="button" className="cx-btn" data-testid="idea-on-map" onClick={() => rows.onMap(it.id)}>看來龍去脈</button></p>
           {rows.detail(it.id)}
         </div>

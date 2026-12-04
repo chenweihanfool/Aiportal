@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dimensionsYear, hhiYear, placesYear, tripsYear, yearFromHash } from './yearReview'
+import { dimensionsYear, hhiYear, placesYear, tripsYear, yearFromHash } from './yearReviewModel'
 import { buildDimensionHeatmap, buildHeatmap } from './homeView'
 import type { FoodPlace } from './foodMap'
 import type { Trip } from './tripsApi'

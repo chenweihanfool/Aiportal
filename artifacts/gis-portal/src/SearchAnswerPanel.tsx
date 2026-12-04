@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { dossierHref } from './dossier'
-import type { Topic } from './knowledgeView'
+import type { Topic } from './knowledgeViewModel'
 import { answerFor, findTemplateUses } from './searchAnswer'
 import { apiFetchTemplateFile, saveBlob } from './templateApi'
 

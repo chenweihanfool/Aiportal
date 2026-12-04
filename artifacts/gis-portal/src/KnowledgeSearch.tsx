@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { apiSearchHermesDocs, type HermesSearchResult } from './hermesDocApi'
 import { sourceBadge, splitByRanges } from './knowledgeSource'
-import { highlightRanges } from './knowledgeView'
+import { highlightRanges } from './knowledgeViewModel'
 
 // 左欄「原文」搜尋（2.77.0）：停止輸入 300ms 後才打 API，q 空白不打。
 

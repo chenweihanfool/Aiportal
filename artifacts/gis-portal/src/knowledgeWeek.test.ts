@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { cleanClaimText, knowledgeWeekDetail, userCorrectionDetail } from './knowledgeWeek'
-import { knowledgeWeek, userCorrections } from './statusAside'
-import type { Topic, TopicClaim } from './knowledgeView'
+import { knowledgeWeek, userCorrections } from './statusAsideModel'
+import type { Topic, TopicClaim } from './knowledgeViewModel'
 
 const TODAY = '2026-11-14'
 const day = (n: number) => new Date(Date.parse(`${TODAY}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10)

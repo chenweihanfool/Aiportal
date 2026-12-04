@@ -2,7 +2,7 @@
 // 使用者 2026-10-30：「前一天晚上就整理明天要注意的報告給我 早上沒空看 要前一晚看才有用」。
 // 使用者 2026-10-30：「明日報告這樣不易閱讀 跟日報一樣設計成視覺化元件 或更具創意的呈現方式」：
 // 報告文字拆成優先卡、進度、建議；未來 21 天的擠壓條直接由 feed vikunja-gantt 算，不靠 AI 文字。認不出格式就退回原文。
-import { addDays, dayDiff, type GanttData } from './taskGantt'
+import { addDays, dayDiff, type GanttData } from './taskGanttModel'
 
 const API_BASE = import.meta.env.BASE_URL ?? '/'
 

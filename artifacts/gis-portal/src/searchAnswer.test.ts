@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Topic } from './knowledgeView'
-import type { StepDoc, TopicStep } from './knowledgeSteps'
+import type { Topic } from './knowledgeViewModel'
+import type { StepDoc, TopicStep } from './knowledgeStepsModel'
 import { answerFor, findTemplateUses } from './searchAnswer'
 
 const doc = (templateId: string, family: string): StepDoc => ({ templateId, family, docType: '函', role: '公文', score: 0.9, others: 0, evidence: [] })

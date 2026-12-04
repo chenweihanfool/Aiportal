@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { KnowledgeSourcePanel } from './KnowledgeSourcePanel'
-import { topIndexScale } from './knowledgeIslands'
+import { topIndexScale } from './knowledgeIslandsModel'
 import { apiFetchVerdicts, apiFetchWeave, apiPostVerdict } from './insightWeaveApi'
 import { apiFetchInsights } from './insightApi'
 import { paletteColor, type PaletteTheme } from './insightPalette'
@@ -9,17 +9,17 @@ import {
   aiBridgesAt, analyzeTopic, bridgesAt, buildIslandModel, cardMark, cardRect, chipGroups, computeBridges, defaultSelection, fitView, groupBullets, groupOfSel, isValidSelection, islandSize, islandStats,
   islandView, kbLinksFor, latestTopicId, layoutSea, nodeOrder, orphanSteps, resolveStepBridges, stationCoverage, stationForNode, zoomAt,
   CARD_H, CARD_W, DOMAIN_HEAD_H, ISL_LABEL_H, type AiBridge, type Bridge, type IslandModelIsland, type Placed, type Station, type TopicAnalysis, type View,
-} from './knowledgeIslands'
-import { buildTree, kindLabel, recentChangeOf, stripMarks, type Bullet, type Topic, type TopicDiagram, type TopicsData } from './knowledgeView'
+} from './knowledgeIslandsModel'
+import { buildTree, kindLabel, recentChangeOf, stripMarks, type Bullet, type Topic, type TopicDiagram, type TopicsData } from './knowledgeViewModel'
 import { KnowledgeReader, ReaderSide } from './KnowledgeReader'
 import { KnowledgeDiagram, DiagramNodeDetail, diagramNodeInfo } from './KnowledgeDiagram'
 import { KnowledgeSteps } from './KnowledgeSteps'
 import { KnowledgeFork } from './KnowledgeFork'
-import { fallbackFlow, forkFromFlow, forkFromText } from './knowledgeFork'
+import { fallbackFlow, forkFromFlow, forkFromText } from './knowledgeForkModel'
 import { useTopicQuotes } from './KnowledgeTrace'
 import { quoteQueryFor } from './knowledgeDiagramLayout'
 import { formatKnowledgeHash, parseKnowledgeHash, type KnowledgeRoute } from './knowledgeRoute'
-import { RELATION_TEXT, foldVerdicts, verdictOf, type KbLink, type KbStep } from './insightWeave'
+import { RELATION_TEXT, foldVerdicts, verdictOf, type KbLink, type KbStep } from './insightWeaveModel'
 import type { Insight } from './insightModel'
 import { goto } from './navBack'
 

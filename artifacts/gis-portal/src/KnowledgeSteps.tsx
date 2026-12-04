@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { postCorrection } from './knowledgeCorrections'
 import { apiFetchTemplateFile, saveBlob } from './templateApi'
-import { caseSourcePosition, showsDocs, unlinkText, type StepDoc, type TopicStep } from './knowledgeSteps'
-import type { Topic } from './knowledgeView'
+import { caseSourcePosition, showsDocs, unlinkText, type StepDoc, type TopicStep } from './knowledgeStepsModel'
+import type { Topic } from './knowledgeViewModel'
 
 // 方法頁步驟卡（3.13.0）：每一步要用的公文範本（⬇ 直接下載）、為什麼（規定依據／你的心得／踩過的坑）、用過的案件。
 // 每條連結旁的小 ✕ 送出 unlink 更正：成功後這條立刻變灰劃線並顯示「已記下」，重新整理後由下一輪 feed 決定。

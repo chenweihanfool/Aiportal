@@ -8,7 +8,7 @@ import {
 import {
   ISLAND, TIMELINE, centerScroll, fitCamera, islandCamera, layoutIslands, layoutTimeline, monthBins, zoomAt, zoomLevel,
   type Camera, type Island, type IslandWorld,
-} from './insightIslands'
+} from './insightIslandsModel'
 import { clusterSlots, paletteColor, type PaletteTheme } from './insightPalette'
 import { useAsync } from './homeHooks'
 import { blockState } from './homeView'
@@ -17,9 +17,9 @@ import { InsightPanel } from './InsightPanel'
 import { dossierHref } from './dossier'
 import type { IdeaItem } from './boardApi'
 import { HIGH, LOW, insightsByBand } from './hhiBorn'
-import { weaveIndex } from './insightWeave'
+import { weaveIndex } from './insightWeaveModel'
 import { LifeViewGrid, useLifeViews } from './LifeViews'
-import type { LifeViewsPayload } from './lifeViewModel'
+import { viewIdFromHash, type LifeViewsPayload } from './lifeViewModel'
 import { IslandPrinciples, PrincipleColumn, PrincipleEntry, PrinciplePanel, PrincipleProvider, usePrinciples, type PrincipleCtx, type PrinciplePos } from './InsightPrinciples'
 import { principleWeave } from './principleModel'
 import { IslandDrawer, WeaveColumn, WeaveProvider, WeaveToggle, paintWeave, useWeaveData, type IslandGeom, type WeaveCtx } from './InsightWeave'
@@ -801,7 +801,8 @@ function Body({ pw, now, data, ideas, onOpenIdea, hhiScores, lv }: {
   const [prOpen, setPrOpen] = useState(false)
   const [prBack, setPrBack] = useState(false)   // 從面板點依據跳過來：給「回到判準」
   // 4.6.0 人生觀：抽屜開在哪個面向；從抽屜點心得跳到島上時記住面向，給「回到人生觀」；從抽屜開判準面板，關掉面板回到原面向
-  const [lvOpen, setLvOpen] = useState<string | null>(null)
+  // 4.7.0：#view/V3（想法、可能的想法上的人生觀標籤）直接開那個面向
+  const [lvOpen, setLvOpen] = useState<string | null>(() => (typeof window === 'undefined' ? null : viewIdFromHash(window.location.hash)))
   const [lvBack, setLvBack] = useState<string | null>(null)
   const lvFromPr = useRef<string | null>(null)
   const pano = useRef<PanoApi>(null)
@@ -832,6 +833,20 @@ function Body({ pw, now, data, ideas, onOpenIdea, hhiScores, lv }: {
     setOpen(cid); setSel(id); writeHash(id)
     pano.current?.flyIsland(cid, true)
   }, [groups]) // eslint-disable-line react-hooks/exhaustive-deps
+  // #view/V3：開抽屜並捲到人生觀；關抽屜時把網址的 #view 清掉，免得重整又打開
+  useEffect(() => {
+    const f = () => { const v = viewIdFromHash(window.location.hash); if (v) { setLvOpen(v); setLvBack(null) } }
+    window.addEventListener('hashchange', f)
+    return () => window.removeEventListener('hashchange', f)
+  }, [])
+  useEffect(() => {
+    if (lvOpen && viewIdFromHash(window.location.hash) === lvOpen) wrapRef.current?.scrollIntoView?.({ block: 'start' })
+  }, [lvOpen])
+  const openLv = useCallback((id: string | null) => {
+    setLvOpen(id)
+    if (id) setLvBack(null)
+    if (!id && viewIdFromHash(window.location.hash)) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
+  }, [])
   // 外部改 hash（搜尋結果、釘選、上一頁）
   useEffect(() => {
     const f = () => {
@@ -895,7 +910,7 @@ function Body({ pw, now, data, ideas, onOpenIdea, hhiScores, lv }: {
     <PrincipleProvider value={pctx}>
     <WeaveProvider value={wctx}>
     <div className="ii-body" ref={wrapRef}>
-      {lv && <LifeViewGrid data={lv} byId={byId} pw={pw} open={lvOpen} onOpen={(id) => { setLvOpen(id); if (id) setLvBack(null) }} onPrinciple={lvPrinciple} onJump={lvJump} />}
+      {lv && <LifeViewGrid data={lv} byId={byId} pw={pw} open={lvOpen} onOpen={openLv} onPrinciple={lvPrinciple} onJump={lvJump} />}
       <div className="ii-metrics" data-testid="ii-stats">
         {lv && <h3 className="lv-raw-h">心得原料：每一則都留著，人生觀的每句主張都從這裡長出來</h3>}
         {(pctx || lvBack) && <div className="ii-pr-row">{pctx && <PrincipleEntry />}{prBack && <button type="button" className="ii-btn" data-testid="ii-pr-backto" onClick={() => { setPrBack(false); setPrOpen(true) }}>‹ 回到判準</button>}{lvBack && <button type="button" className="ii-btn" data-testid="lv-backto" onClick={() => { setLvOpen(lvBack); setLvBack(null) }}>‹ 回到人生觀</button>}</div>}

@@ -3,7 +3,7 @@
 import { addDays, cardKeyOf, type NowCard } from './nowCards'
 import { knowledgeHref } from './topicNudges'
 import { dossierHref, type DossierKind } from './dossier'
-import { openAction, type SearchKind } from './omniSearch'
+import { openAction, type SearchKind } from './omniSearchModel'
 
 const TPE_OFFSET_MS = 8 * 3_600_000
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/

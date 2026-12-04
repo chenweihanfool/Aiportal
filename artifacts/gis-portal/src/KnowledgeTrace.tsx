@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState } from 
 import { apiFetchHermesDoc, type HermesTopicQuote } from './hermesDocApi'
 import { openSourceRaw } from './KnowledgeSourcePanel'
 import { sourceBadge, quoteFor } from './knowledgeSource'
-import { caseTimeline, commonTitlePrefix, groupSourcesByCase, type Topic } from './knowledgeView'
+import { caseTimeline, commonTitlePrefix, groupSourcesByCase, type Topic } from './knowledgeViewModel'
 
 // 知識頁「來源可追溯」（2.77.0）：腳註小卡、來源清單／卷宗時間線。資料契約見 hermesDocApi.ts 的 source／topic。
 

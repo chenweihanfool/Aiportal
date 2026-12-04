@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { KIND_ORDER, kindLabel, type SearchKind, type SearchResponse } from './omniSearch'
+import { KIND_ORDER, kindLabel, type SearchKind, type SearchResponse } from './omniSearchModel'
 import { kindSegments, monthBuckets } from './searchViz'
 
 // 搜尋結果最上方的總覽條（2.92.0）：類別分布橫條＋按月直方圖，點了就篩選。狀態在 OmniSearch.tsx，這裡只畫。

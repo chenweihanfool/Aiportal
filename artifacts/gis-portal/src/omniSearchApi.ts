@@ -1,5 +1,5 @@
 // /api/search 的 fetcher（後端：api-server routes/search.ts；契約見 docs/search-api.md）。純邏輯在 omniSearch.ts。
-import { parsePreview, parseSearchResponse, type SearchKind, type SearchPreview, type SearchResponse } from './omniSearch'
+import { parsePreview, parseSearchResponse, type SearchKind, type SearchPreview, type SearchResponse } from './omniSearchModel'
 
 const API_BASE = import.meta.env.BASE_URL ?? '/'
 

@@ -10,8 +10,8 @@ import { dossierHref } from './dossier'
 import { FOCUS_ICON, STAGE_COLOR, STAGE_ICON, STAGE_LABEL, isFocus, stageOf } from './ideasView'
 import type { IdeaItem } from './boardApi'
 import { bornBand } from './hhiBorn'
-import { insightUsages } from './knowledgeSteps'
-import { parseTopics, type Topic } from './knowledgeView'
+import { insightUsages } from './knowledgeStepsModel'
+import { parseTopics, type Topic } from './knowledgeViewModel'
 import { BackToOrigin } from './BackToOrigin'
 
 // 心得側邊面板：一則心得的詳情（原文、那一天、連結的人／想法／知識、後來怎麼變）。樣式 it- 前綴在 portal.css。

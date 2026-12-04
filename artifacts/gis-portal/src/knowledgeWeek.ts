@@ -1,7 +1,7 @@
 // 知識庫這週的明細（3.20.0）：把 STATUS 列上的「+N 頁・+M 句」與「你的更正」攤成可看的清單。
 // 純邏輯、無 React；數字規則必須與 statusAside 的 knowledgeWeek／userCorrections 一致，抽屜內容在 KnowledgeWeekPanel.tsx。
-import { changesByDay, isFresh, type Topic } from './knowledgeView'
-import { userCorrections } from './statusAside'
+import { changesByDay, isFresh, type Topic } from './knowledgeViewModel'
+import { userCorrections } from './statusAsideModel'
 
 /** 畫面上顯示的句子：去掉開頭的項目符號、⟦n⟧ 來源標記，前後 trim */
 export function cleanClaimText(text: string): string {

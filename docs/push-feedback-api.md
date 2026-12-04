@@ -40,14 +40,14 @@ body：`{ cardKey, cardKind, action, forDate }`，必須是物件、不認得的
 {
   "days": 14, "shown": 10, "opened": 5, "openRate": 0.5,
   "useful": 3, "useless": 1, "uselessRate": 0.1,
-  "byKind": [{ "kind": "topic", "shown": 4, "opened": 2, "useless": 0 }],
+  "byKind": [{ "kind": "topic", "shown": 4, "opened": 2, "useful": 1, "useless": 0 }],
   "daysWithCards": 7
 }
 ```
 
 - `shown`／`opened`／`useful`／`useless`＝範圍內各 action 筆數（shown 本來就同一 `(cardKey, forDate)` 只一筆）。
 - `openRate`＝opened÷shown、`uselessRate`＝useless÷shown：0～1、四捨五入到小數 3 位；分母 0 時為 0；大於 1 截為 1。
-- `byKind`：十一種 kind 固定順序 `topic, resume, recall, quiet, brief, onthisday, pinned, nearby, meeting, boost, recipe` 全列（0 也列）。
+- `byKind`：每種 kind 各一列，欄位 `shown`、`opened`、`useful`（4.7.0 新增）、`useless`。kind 固定順序 `topic, resume, recall, quiet, brief, onthisday, pinned, nearby, meeting, boost, recipe` 全列（0 也列）。
 - `daysWithCards`：範圍內有 shown 的不同 `for_date` 數。
 
 ## cardKey 組法
@@ -140,3 +140,8 @@ body：`{ targetKind, targetId, title, href, dueDate }`，必須是物件、只�
 
 ## 部署
 新增資料表 `push_feedback`（migration `0030_*`），部署要先跑 db-migrate，再重建 api-server。feed `topic-nudges` 只是新增選填欄位、v1 不升版；推送端（kb-pipeline）送新欄位前要先上 api-server。釘選另新增資料表 `push_pin`（migration `0032_*`），同樣先跑 db-migrate 再重建 api-server。
+
+## 自動少推（4.7.0，前端）
+首頁「現在用得上」另外讀 `GET /api/push/stats?days=30`：某種卡近 30 天顯示 ≥ 10 次，而且（點開＋有用）÷ 顯示 < 5%，就算「冷門」——
+這種卡排到其他卡之後，而且一天最多留 1 張（不是不推）。釘選（`pinned`）與行事曆會議（`meeting`）不受影響。
+冷門的卡顯示得少，30 天後顯示次數自然掉到 10 以下就會回到原位，等於定期重新試一次。邏輯在前端 `nowCards.ts` 的 `coldKinds`／`visibleCards`。

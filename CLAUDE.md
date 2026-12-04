@@ -42,10 +42,10 @@ pnpm workspace（Node 22、TypeScript 5.9）。細節以程式碼為準；這段
 - 改 schema 欄位只增不改；不相容就升 `version`，舊版推送會被 409 擋下，所以**推送端要跟著上線**（部署順序：先 api-server，再 kb-pipeline 腳本）。
 
 ### 前端擴充點
-- 首頁區塊：在 `homeNav.ts` 的 `HOME_SECTIONS` 加一筆，再用 `<HomeCard id="…">` 包內容；導覽與標題自動帶上。不是區塊的常用功能加在同檔的 `HOME_SHORTCUTS`。
+- 首頁區塊：在 `homeNavModel.ts` 的 `HOME_SECTIONS` 加一筆，再用 `<HomeCard id="…">` 包內容；導覽與標題自動帶上。不是區塊的常用功能加在同檔的 `HOME_SHORTCUTS`。
 - 六個生活面向：註冊表是 `dimensions.ts`（頁面 `DimensionPage.tsx`）。
 - 色彩與主題 token：`portal.css` 的 `:root` 與 `theme.ts` 的 `CSS_TOKENS` 必須一致，有測試比對。
-- 版本歷程在 `versionHistory.ts`；每個使用者看得到的變更都要升版號並補一筆。
+- 版本歷程在 `versionHistoryModel.ts`；每個使用者看得到的變更都要升版號並補一筆。
 
 ### 指令（在 repo 根目錄）
 - `pnpm install --frozen-lockfile`、`pnpm run typecheck`、`pnpm run test`（vitest）。這三個就是 CI（`.github/workflows/ci.yml`）跑的檢查，另外會 build gis-portal 與 api-server。
@@ -53,6 +53,7 @@ pnpm workspace（Node 22、TypeScript 5.9）。細節以程式碼為準；這段
 - 沒有 `DATABASE_URL` 與 `ADMIN_PASSWORD` 時 api-server 載入會失敗；CI 用假值，測試不會真的連資料庫。
 
 ### 容易踩的地方
+- 前端 `src/` 的元件（`Xxx.tsx`）與純邏輯檔不可只差大小寫：Windows 不分大小寫，`./omniSearch` 會被解析成 `OmniSearch.tsx`，本機 tsc／vite 都會拿錯檔。純邏輯檔一律叫 `xxxModel.ts`（4.7.0 起，16 個舊檔已改名），測試是 `xxxModel.test.ts`。
 - 主要分支是 `master`（不是 main）。
 - `package.json` 的 `preinstall` 會刪 `package-lock.json`／`yarn.lock`，只用 pnpm；`pnpm-workspace.yaml` 的 minimum release age 不要關。
 - 會動到資料表或 feed 契約的 PR，合併後要請 HERMES 依序重建（見上面部署順序），交接寫法照控制頻道 §6。

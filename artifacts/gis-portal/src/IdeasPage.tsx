@@ -19,6 +19,8 @@ import { CollisionList, useCxBoard } from './CollisionCards'
 import { ActiveSection, ArchiveSection, SearchResults, Section, StatsSection, type RowState } from './IdeasSections'
 import { useCollisions } from './collideApi'
 import { isAccepted, isRetired, maybeHash } from './collide'
+import { useLifeFaces } from './LifeViews'
+import { facesOfIdea } from './lifeViewModel'
 import './ideaMap.css'
 
 const fetchHistory365 = (pw: string) => fetchHhiHistoryStrict(pw, 365)
@@ -52,6 +54,7 @@ export function IdeasPage({ route, unlockedPassword, onRequestUnlock }: { route:
   const history = useAsync(pw, fetchHistory365)
   const links = useIdeaMap(pw)
   const collide = useCollisions(pw)
+  const faces = useLifeFaces(pw)
   const now = useNow()
   const [threadRaw, setThread] = useRestorable<string | null>('ideas.thread', null)
   const [chips, setChips] = useRestorable('ideas.chips', false)
@@ -123,7 +126,7 @@ export function IdeasPage({ route, unlockedPassword, onRequestUnlock }: { route:
   }, [routeKey, focusCard, ready, openSec, setQ, toMap])
   const titleOf = useCallback((id: string) => g?.byId.get(id)?.idea.title, [g])
   const today = taipeiDateOf(now.toISOString())
-  const board = useCxBoard(collide, today, titleOf)
+  const board = useCxBoard(collide, today, titleOf, faces)
   // 還在架上、還沒收下的卡片，掛在來源想法的「往後」
   const maybe = useCallback((id: string) => collide.cards.filter((c) => c.source === id && !isAccepted(collide.accepts, c) && !isRetired(c, today)), [collide.cards, collide.accepts, today])
   const onMaybe = useCallback((id: string) => goto(maybeHash(id)), [])
@@ -136,7 +139,8 @@ export function IdeasPage({ route, unlockedPassword, onRequestUnlock }: { route:
   const top = useMemo(() => new Set(ideas.data?.top ?? []), [ideas.data])
   const open = useMemo(() => new Set(openRows), [openRows])
   const toggleRow = useCallback((id: string) => setOpenRows((x) => (x.includes(id) ? x.filter((i) => i !== id) : [...x, id])), [setOpenRows])
-  const rows: RowState = { open, toggle: toggleRow, top, detail, onMap }
+  const views = useCallback((id: string) => facesOfIdea(id, collide.cards, faces), [collide.cards, faces])
+  const rows: RowState = { open, toggle: toggleRow, top, detail, onMap, views }
 
   let body
   if (!pw) body = <div className="im-note-box"><p>想法庫是私人內容，登入後才看得到。</p><button type="button" onClick={onRequestUnlock}>登入解鎖</button></div>

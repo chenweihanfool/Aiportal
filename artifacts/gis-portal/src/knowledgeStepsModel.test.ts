@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { caseSourcePosition, insightUsages, parseSteps, showsDocs, stepForNode, unlinkText, type TopicStep } from './knowledgeSteps'
+import { caseSourcePosition, insightUsages, parseSteps, showsDocs, stepForNode, unlinkText, type TopicStep } from './knowledgeStepsModel'
 
 const doc = {
   templateId: 'tpl_ab12cd34ef',

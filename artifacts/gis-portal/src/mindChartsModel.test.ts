@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { IdeaItem } from './boardApi'
-import { FORCE_LABELS, buildForces, buildFunnel, funnelPopulation, median, type ScoreRow } from './mindCharts'
+import { FORCE_LABELS, buildForces, buildFunnel, funnelPopulation, median, type ScoreRow } from './mindChartsModel'
 
 const TODAY = '2026-11-22'
 const idea = (o: Partial<IdeaItem> & { id: string }): IdeaItem => ({

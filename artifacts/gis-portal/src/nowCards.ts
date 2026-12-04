@@ -215,18 +215,56 @@ export function sortCards(cards: readonly NowCard[]): NowCard[] {
 /** 歷年今天最多留 1 張 */
 export const MAX_ONTHISDAY = 1
 
-/** 濾掉 suppressed、尚未到期的 later、本機暫存的「沒用」，歷年今天最多留 1 張，再取前 MAX_CARDS 則 */
-export function visibleCards(cards: readonly NowCard[], feedback: FeedbackState | null, nowMs: number, pendingUseless: readonly string[] = []): NowCard[] {
+// ── 自動少推（4.7.0）：近 30 天顯示夠多次卻幾乎沒人點開或標有用的種類 ──
+/** 顯示至少這麼多次才判斷 */
+export const COLD_MIN_SHOWN = 10
+/** （點開＋有用）÷ 顯示低於這個比例算冷門 */
+export const COLD_MAX_RATE = 0.05
+/** 使用者自己釘的、行事曆會議，不受影響 */
+export const COLD_EXEMPT: ReadonlySet<string> = new Set<CardKind>(['pinned', 'meeting'])
+
+export interface KindStat { kind: string; shown: number; opened: number; useful: number }
+
+/** 冷門的種類。統計拿不到時傳 null，回空集合（照舊推）。 */
+export function coldKinds(byKind: readonly KindStat[] | null | undefined): Set<string> {
+  const out = new Set<string>()
+  for (const k of byKind ?? []) {
+    if (COLD_EXEMPT.has(k.kind) || k.shown < COLD_MIN_SHOWN) continue
+    if ((k.opened + k.useful) / k.shown < COLD_MAX_RATE) out.add(k.kind)
+  }
+  return out
+}
+
+/**
+ * 濾掉 suppressed、尚未到期的 later、本機暫存的「沒用」，歷年今天最多留 1 張；
+ * 冷門種類排到最後、每種最多 1 張（少推，不是不推）；再取前 MAX_CARDS 則。
+ */
+export function visibleCards(
+  cards: readonly NowCard[],
+  feedback: FeedbackState | null,
+  nowMs: number,
+  pendingUseless: readonly string[] = [],
+  cold: ReadonlySet<string> = new Set(),
+): NowCard[] {
   const gone = new Set([...(feedback?.suppressed ?? []), ...pendingUseless])
   const later = new Map((feedback?.later ?? []).map((l) => [l.cardKey, Date.parse(l.until)]))
   let onThisDay = 0
-  return cards.filter((c) => {
+  const kept = cards.filter((c) => {
     if (gone.has(c.key)) return false
     const until = later.get(c.key)
     if (until !== undefined && !Number.isNaN(until) && nowMs < until) return false
     if (c.kind === 'onthisday' && ++onThisDay > MAX_ONTHISDAY) return false
     return true
-  }).slice(0, MAX_CARDS)
+  })
+  if (cold.size === 0) return kept.slice(0, MAX_CARDS)
+  const warm = kept.filter((c) => !cold.has(c.kind))
+  const coldSeen = new Set<string>()
+  const coldOnes = kept.filter((c) => {
+    if (!cold.has(c.kind) || coldSeen.has(c.kind)) return false
+    coldSeen.add(c.kind)
+    return true
+  })
+  return [...warm, ...coldOnes].slice(0, MAX_CARDS)
 }
 
 /** 標題列右側的「NN / 05」 */

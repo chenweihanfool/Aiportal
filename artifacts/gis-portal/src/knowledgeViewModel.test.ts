@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseDiagram, bulletId, bulletsCiting, buildTree, checkKey, cleanGrowthText, changesByDay, recentChangeOf, loadChecks, relatedByKind, saveChecks, caseTimeline, commonTitlePrefix, groupSourcesByCase, highlightRanges, markerOrdinals, parseBodyWithMarkers, stageOf, filterTopics, groupTopics, isStale, kindLabel, monthSeries, parseBody, parseTopics, STALE_MIN, type Topic } from './knowledgeView'
+import { parseDiagram, bulletId, bulletsCiting, buildTree, checkKey, cleanGrowthText, changesByDay, recentChangeOf, loadChecks, relatedByKind, saveChecks, caseTimeline, commonTitlePrefix, groupSourcesByCase, highlightRanges, markerOrdinals, parseBodyWithMarkers, stageOf, filterTopics, groupTopics, isStale, kindLabel, monthSeries, parseBody, parseTopics, STALE_MIN, type Topic } from './knowledgeViewModel'
 
 const feed = (payload: unknown, available = true) => ({ available, payload })
 

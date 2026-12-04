@@ -4,7 +4,7 @@ import type { HhiBreakdown } from './boardView'
 import type { IdeaItem } from './boardApi'
 import { categoryColor, isFocus } from './ideasView'
 import { KIND_ICON, statusLabelFor } from './foodMap'
-import { TRIP_STATUS_LABEL } from './tripsView'
+import { TRIP_STATUS_LABEL } from './tripsViewModel'
 import { DIMENSION_FALLBACK_COLOR, dimensionOf } from './dimensions'
 import { useCountUp } from './homeHooks'
 import { Skeleton, StateFrame } from './StateFrame'
@@ -17,11 +17,11 @@ import { TodayDelta } from './TodayDelta'
 import { apiDeletePersonAction, apiPutPersonAction, rotateQuiet, visibleQuietPeople, type ActivityInsight, type CompanionData, type PersonAction, type PersonActionBody, type QuietPerson } from './companion'
 import type { Brief, Crowd, ParsedBrief } from './briefView'
 import { BriefBoard } from './BriefBoard'
-import { dimHref } from './dimensionPage'
+import { dimHref } from './dimensionPageModel'
 import { HomeCard } from './HomeCard'
 
 // 新首頁（HomeBoard）五個區塊的呈現元件。資料與狀態判定都由 HomeBoard.tsx 傳進來，這裡只負責畫。
-// 樣式在 portal.css 的 hm-* 類別；每個區塊外框是 HomeCard（id、標題、圖示來自 homeNav.ts 的註冊表）。
+// 樣式在 portal.css 的 hm-* 類別；每個區塊外框是 HomeCard（id、標題、圖示來自 homeNavModel.ts 的註冊表）。
 
 type Tone = (score: number) => { color: string; label: string }
 

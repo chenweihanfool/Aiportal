@@ -7,7 +7,7 @@ import { apiFetchTrips, taipeiTodayIso } from './tripsApi'
 import { goto } from './navBack'
 import {
   COUNTIES, COUNTY_GRID, buildCalendar, buildFootprint, daysSinceLastTrip, footprintLevel, monthLabels, nextTrip,
-} from './travelCharts'
+} from './travelChartsModel'
 
 // 旅遊面向頁（#dim/travel）的兩張主圖：年度旅行日曆、足跡縣市方格圖（純函式在 travelCharts.ts）。
 // 資料來自既有的遊記（apiFetchTrips）與地點（apiFetchFood），不新增接口。

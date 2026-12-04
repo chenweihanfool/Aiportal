@@ -2474,6 +2474,7 @@ a.st-row:hover, button.st-row:hover { background: var(--c-raised); }
 .st-table th, .st-table td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--c-line); font-weight: 400; }
 .st-table thead th { color: var(--c-ink-2); font-size: 0.72rem; }
 .st-table thead th:first-child, .st-table tbody th { text-align: left; }
+.st-cold { margin-left: 6px; padding: 1px 6px; font-size: 0.68rem; color: var(--c-ink-2); background: var(--c-warn-soft); border-radius: 999px; white-space: nowrap; }
 
 /* 現在用得上：v3 在標題列上方多一行今天的話；手機先收成前 2 張 */
 .nw-line1 { margin: 0 0 8px; font-size: 0.9rem; color: var(--c-ink-2); overflow-wrap: anywhere; }
@@ -3352,6 +3353,11 @@ a.it-chip:hover, button.it-chip:hover { border-color: var(--c-accent); backgroun
 .lv-ten b { color: var(--weave-tension); }
 .lv-pr { display: flex; gap: 10px; align-items: baseline; width: 100%; text-align: left; font: inherit; font-size: 14px; color: var(--c-ink); background: none; border: 0; border-bottom: 1px solid var(--c-line); padding: 7px 0; cursor: pointer; }
 .lv-pr:disabled { cursor: default; } .lv-pr code { font-size: 12px; background: var(--c-raised-2); border-radius: var(--r-sm); padding: 0 6px; } .lv-pr b { white-space: nowrap; }
+/* 4.7.0 想法、可能的想法上的「相關人生觀」標籤 */
+.lv-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 0; font-size: 12.5px; }
+.lv-tags-k { color: var(--c-ink-2); }
+.lv-tag { padding: 1px 9px; border-radius: var(--r-pill); color: var(--c-accent-ink); background: var(--c-accent-soft); text-decoration: none; }
+.lv-tag:hover, .lv-tag:focus-visible { text-decoration: underline; }
 .lv-ev { padding: 9px 0; border-bottom: 1px solid var(--c-line); } .lv-ten-ev { background: var(--c-wash); }
 .lv-ev-h { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--c-ink-2); }
 .lv-ev-t { display: block; text-align: left; font: inherit; font-size: 14.5px; line-height: 1.6; color: var(--c-ink); background: none; border: 0; padding: 2px 0 0; cursor: pointer; }

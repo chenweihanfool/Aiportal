@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { apiFetchHermesDoc, apiFetchHermesRaw, type HermesSourceDoc } from './hermesDocApi'
 import { rawOpenMode, sourceBadge, splitByRanges } from './knowledgeSource'
-import { highlightRanges } from './knowledgeView'
+import { highlightRanges } from './knowledgeViewModel'
 
 // 原文面板（2.77.0）：來源全文、原檔檔名與路徑、引用它的題目、開原檔。
 

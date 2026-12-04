@@ -1,6 +1,6 @@
 // 知識頁「來源可追溯」的小工具（2.77.0）：型別徽章、腳註摘錄對位、命中分段、原檔開法。純函式，有測試（knowledgeSource.test.ts）。
 import type { HermesTopicQuote } from './hermesDocApi'
-import type { SourceType } from './knowledgeView'
+import type { SourceType } from './knowledgeViewModel'
 
 export interface SourceBadge { icon: string; label: string }
 

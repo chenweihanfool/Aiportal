@@ -1,10 +1,10 @@
 // 知識島（3.18.0）的純邏輯：知識樹→群島／島／卡、題目頁→SOP 站、心得對應到站、橋、盲點統計、島嶼版面。
 // 不碰 DOM、不發請求；畫面在 KnowledgeIslands.tsx，測試在 knowledgeIslands.test.ts。
-// 只讀 knowledgeView.ts／knowledgeSteps.ts／insightWeave.ts 已匯出的型別與函式。
+// 只讀 knowledgeViewModel.ts／knowledgeStepsModel.ts／insightWeaveModel.ts 已匯出的型別與函式。
 
-import { matchClaims, parseBodyWithMarkers, type Bullet, type BuiltTree, type ParsedBody, type Topic, type TopicDiagram } from './knowledgeView'
-import type { StepDoc, StepInsight, StepRule, TopicStep } from './knowledgeSteps'
-import type { Confidence, KbLink, KbStep, StepBridge, WeaveStatus } from './insightWeave'
+import { matchClaims, parseBodyWithMarkers, type Bullet, type BuiltTree, type ParsedBody, type Topic, type TopicDiagram } from './knowledgeViewModel'
+import type { StepDoc, StepInsight, StepRule, TopicStep } from './knowledgeStepsModel'
+import type { Confidence, KbLink, KbStep, StepBridge, WeaveStatus } from './insightWeaveModel'
 
 /* ───────── 島模型 ───────── */
 

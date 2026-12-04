@@ -2,7 +2,7 @@
 import { useCallback, useState } from 'react'
 import { VersionHistoryDialog } from './VersionHistoryDialog'
 import { CV, FONT } from './theme'
-import { VERSION_HISTORY } from './versionHistory'
+import { VERSION_HISTORY } from './versionHistoryModel'
 
 // 2.53.0：頂欄壓成單列，按鈕高度與帳號、⚙ 對齊（不再 marginTop）。
 // Trigger lives in the header's right-hand block (see InstrumentPanelView) —

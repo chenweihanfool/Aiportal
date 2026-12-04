@@ -9,6 +9,8 @@ import { useCollisions, type CollisionState } from './collideApi'
 import { ideaHash, mdText } from './ideaMap'
 import { knowledgeHref } from './topicNudges'
 import { goto, navRestored, useRestorable } from './navBack'
+import { ViewTags, useLifeFaces } from './LifeViews'
+import { facesOfInsights, type FaceRef, type LifeFace } from './lifeViewModel'
 import './collide.css'
 
 type Acts = Pick<CollisionState, 'accepts' | 'unsent' | 'accept'>
@@ -85,10 +87,12 @@ export interface CxBoard {
   show: (id: string) => void
   seenAll: () => void
   acts: Acts
+  /** 4.7.0：這張卡的心得撐住哪些人生觀面向（沒有人生觀資料是空陣列） */
+  facesOf: (c: Collision) => FaceRef[]
 }
 
 /** 想法庫頁的碰撞卡狀態：分組凍結、點開與退標記。清單與搜尋結果共用 */
-export function useCxBoard(state: CollisionState, today: string, titleOf: (id: string) => string | undefined): CxBoard {
+export function useCxBoard(state: CollisionState, today: string, titleOf: (id: string) => string | undefined, faces: readonly LifeFace[] = []): CxBoard {
   const { cards, loaded, accepts, unsent, accept } = state
   const { marks, opened } = useMarks(cards, today)
   // 展開的卡與進頁時的分組：跳去看來源再按上一頁要還原，否則卡片換了位置、捲動也跑掉
@@ -109,7 +113,8 @@ export function useCxBoard(state: CollisionState, today: string, titleOf: (id: s
   const show = useCallback((id: string) => { opened([id]); setOpenIds((x) => (x.includes(id) ? x : [...x, id])) }, [opened, setOpenIds])
   const seenAll = useCallback(() => opened(cards.filter((c) => freshOf(c, marks, accepts, today)).map((c) => c.id)), [cards, marks, accepts, today, opened])
   const acts = useMemo<Acts>(() => ({ accepts, unsent, accept: (c, on) => { if (on) opened([c.id]); accept(c, on) } }), [accepts, unsent, accept, opened])
-  return { state, titleOf, groups, fresh, open, toggle, show, seenAll, acts }
+  const facesOf = useCallback((c: Collision) => facesOfInsights([c.insight.id], faces), [faces])
+  return { state, titleOf, groups, fresh, open, toggle, show, seenAll, acts, facesOf }
 }
 
 /** 一張卡：平常一列，點開才有全文與「收下」 */
@@ -131,6 +136,7 @@ export function CollisionCard({ c, board, focus = false }: { c: Collision; board
         <div className="cx-body">
           {c.resurfaced && <p className="cx-re">又想起它：{c.resurfaced.reason}（{mdText(c.resurfaced.at)}）</p>}
           <p className="cx-idea">{c.idea}</p>
+          <ViewTags refs={board.facesOf(c)} />
           <Body c={c} titleOf={titleOf} />
           <div className="cx-act"><Accept c={c} acts={board.acts} /></div>
         </div>
@@ -202,6 +208,7 @@ const save = (s: Seen): void => { try { window.localStorage.setItem(KEY, JSON.st
 /** 首頁：一天停在一張，按「換一張」才往下 */
 export function CollisionHome({ pw, today, titleOf }: { pw: string | null; today: string; titleOf: (id: string) => string | undefined }) {
   const state = useCollisions(pw)
+  const faces = useLifeFaces(pw)
   const { marks, opened } = useMarks(state.cards, today)
   const [seen, setSeen] = useState<Seen>(load)
   // 展開的是哪一張：跳去看來源再按上一頁要還原，否則頁面變矮、捲動位置會跑掉
@@ -225,6 +232,7 @@ export function CollisionHome({ pw, today, titleOf }: { pw: string | null; today
       {card.resurfaced && <p className="cx-re">又想起它：{card.resurfaced.reason}</p>}
       <h3 className="cx-t">{isNew && <span className="cx-tag" data-k="new">新</span>}{card.title}</h3>
       <p className="cx-idea">{card.idea}</p>
+      <ViewTags refs={facesOfInsights([card.insight.id], faces)} />
       <details className="cx-more" key={card.id} open={openId === card.id} onToggle={(e) => { const on = e.currentTarget.open; if (on && openId !== card.id) opened([card.id]); setOpenId((o) => (on ? card.id : o === card.id ? null : o)) }}><summary>怎麼撞出來的</summary><Body c={card} titleOf={titleOf} /></details>
       <div className="cx-act">
         <Accept c={card} acts={acts} />

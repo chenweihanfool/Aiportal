@@ -7,8 +7,8 @@ import { buildTimelineDayLink } from './timelineLink'
 import { PinButton } from './PinButton'
 import { pinTargetFor } from './pushTriggers'
 import { TemplateAnswer, TopicAnswer } from './SearchAnswerPanel'
-import type { Topic } from './knowledgeView'
-import { CTX_H, CTX_W, contextLayout, ctxLabel, highlightSegments, kindLabel, openAction, type PreviewRelated, type SearchKind, type SearchPreview } from './omniSearch'
+import type { Topic } from './knowledgeViewModel'
+import { CTX_H, CTX_W, contextLayout, ctxLabel, highlightSegments, kindLabel, openAction, type PreviewRelated, type SearchKind, type SearchPreview } from './omniSearchModel'
 import { goto } from './navBack'
 
 // 全站搜尋的右側閱讀面板（類型、標題、一句話、重點、脈絡圖、出處、開啟）。狀態都由 OmniSearch.tsx 傳進來。

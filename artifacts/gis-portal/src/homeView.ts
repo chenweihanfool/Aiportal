@@ -7,7 +7,7 @@ import { describeForecast } from './diskView'
 import { isBeen, type FoodPlace } from './foodMap'
 import type { HermesGraphMetrics } from './hermesGraphApi'
 import type { Trip } from './tripsApi'
-import { dayDiff, tripSpanDays } from './tripsView'
+import { dayDiff, tripSpanDays } from './tripsViewModel'
 
 const DAY_MS = 86_400_000
 const isoMs = (iso: string) => Date.parse(`${iso}T00:00:00Z`)

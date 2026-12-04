@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { kindLabel, type Topic } from './knowledgeView'
+import { kindLabel, type Topic } from './knowledgeViewModel'
 import { knowledgeWeekDetail, userCorrectionDetail, type WeekClaimGroup, type WeekTopicRow } from './knowledgeWeek'
 
 // STATUS 右欄兩個抽屜的內容（3.20.0）：「知識庫這週」明細、你的更正明細。

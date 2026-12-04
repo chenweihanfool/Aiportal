@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { MarkdownView } from './MarkdownView'
 import { ReportBody } from './ReportBody'
-import { DIARY_EVENTS_MAX, isDiaryDate } from './omniSearch'
+import { DIARY_EVENTS_MAX, isDiaryDate } from './omniSearchModel'
 import { buildTimelineDayLink } from './timelineLink'
 import { apiFetchTimelineDetail, type TimelineDetail } from './timelineApi'
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { foldVerdicts, parseWeave, verdictOf, weaveIndex } from './insightWeave'
+import { foldVerdicts, parseWeave, verdictOf, weaveIndex } from './insightWeaveModel'
 
 // 全部虛構資料
 const lh = (id: string, cluster: string, evidence: string[], extra: Record<string, unknown> = {}) => ({ id, cluster, text: `原則 ${id}`, evidence, confidence: 'high', status: 'proposed', since: '2026-11-01', ...extra })

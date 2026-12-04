@@ -2,7 +2,7 @@
 // 無 React、無 DOM、無網路；網路在 statsApi.ts，畫面在 StatusAside.tsx。
 import { buildServiceRows, type PaidServicesData } from './paidServicesView'
 import type { UsageData } from './boardApi'
-import { changesByDay, isFresh, type Topic } from './knowledgeView'
+import { changesByDay, isFresh, type Topic } from './knowledgeViewModel'
 
 // ── 面向：今天分數與 7 天平均的差、7 天迷你線 ──
 export const WEEK_DAYS = 7
@@ -84,7 +84,7 @@ export function pctText(rate: number | null | undefined): string {
 
 // ── 搜尋／推送統計（GET /api/search/stats、/api/push/stats、/api/search/recent）的寬容解析 ──
 export interface SearchStats { days: number; searches: number; zero: number; zeroRate: number; clicked: number; clickRate: number; topZero: Array<{ q: string; count: number }> }
-export interface PushKindStat { kind: string; shown: number; opened: number; useless: number }
+export interface PushKindStat { kind: string; shown: number; opened: number; useful: number; useless: number }
 export interface PushStats {
   days: number; shown: number; opened: number; openRate: number; useful: number; useless: number; uselessRate: number
   byKind: PushKindStat[]; daysWithCards: number
@@ -106,7 +106,7 @@ export function parsePushStats(raw: unknown): PushStats | null {
   const r = raw as Record<string, unknown> | null
   if (!r || typeof r !== 'object' || !isNum(r.shown) || !isNum(r.openRate)) return null
   const byKind = Array.isArray(r.byKind)
-    ? r.byKind.filter((x): x is PushKindStat => !!x && typeof (x as { kind?: unknown }).kind === 'string').map((x) => ({ kind: x.kind, shown: num(x.shown), opened: num(x.opened), useless: num(x.useless) }))
+    ? r.byKind.filter((x): x is PushKindStat => !!x && typeof (x as { kind?: unknown }).kind === 'string').map((x) => ({ kind: x.kind, shown: num(x.shown), opened: num(x.opened), useful: num(x.useful), useless: num(x.useless) }))
     : []
   return {
     days: num(r.days), shown: r.shown, opened: num(r.opened), openRate: r.openRate, useful: num(r.useful), useless: num(r.useless),
@@ -130,6 +130,7 @@ export function parseRecent(raw: unknown, limit = 5): string[] {
 
 export const KIND_LABEL: Record<string, string> = {
   topic: '主題知識', resume: '案件回頭做', recall: '想起來', quiet: '很久沒聯絡', brief: '明日報告', onthisday: '歷年今天',
+  pinned: '釘選提醒', nearby: '就在附近', meeting: '會前看', ideaAge: '想法快過期', travelFresh: '該出門了', circleChange: '核心圈變動',
 }
 
 // ── 付費服務一句話 ──

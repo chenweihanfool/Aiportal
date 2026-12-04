@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HOME_SECTIONS, HOME_SHORTCUTS, activeSection, sectionDef } from './homeNav'
+import { HOME_SECTIONS, HOME_SHORTCUTS, activeSection, sectionDef } from './homeNavModel'
 
 const order = HOME_SECTIONS.map((s) => s.id)
 

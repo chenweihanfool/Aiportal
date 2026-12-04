@@ -1,7 +1,7 @@
 // STATUS 右欄（2.88.0）用的三個讀取：搜尋統計、推送統計、最近搜尋，加上知識頁 feed（算「知識庫這週」與「你的更正」）。
 // fetcher 都是模組層級常數／函式，給 useAsync 用（避免每次 render 重抓）。解析在 statusAside.ts。
-import { parseTopics, type TopicsData } from './knowledgeView'
-import { parsePushStats, parseRecent, parseReportCatalog, parseSearchStats, type PushStats, type ReportCatalog, type SearchStats } from './statusAside'
+import { parseTopics, type TopicsData } from './knowledgeViewModel'
+import { parsePushStats, parseRecent, parseReportCatalog, parseSearchStats, type PushStats, type ReportCatalog, type SearchStats } from './statusAsideModel'
 
 const API_BASE = import.meta.env.BASE_URL ?? '/'
 /** 包一層：後端還沒部署（404）或內容不合法時 value 是 null——這跟「還在載入」（useAsync 的 data 是 null）要分得開 */
@@ -51,5 +51,7 @@ export async function apiFetchReportCatalog(pw: string): Promise<Maybe<ReportCat
 export const fetchSearchStats7 = (pw: string) => apiFetchSearchStats(pw, 7)
 export const fetchSearchStats14 = (pw: string) => apiFetchSearchStats(pw, 14)
 export const fetchPushStats14 = (pw: string) => apiFetchPushStats(pw, 14)
+/** 自動少推用的 30 天統計 */
+export const fetchPushStats30 = (pw: string) => apiFetchPushStats(pw, 30)
 export const fetchRecentSearches = (pw: string) => apiFetchRecentSearches(pw, 5)
 export const fetchReportCatalog = (pw: string) => apiFetchReportCatalog(pw)

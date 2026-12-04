@@ -4,7 +4,7 @@ import type { Insight, InsightRelation } from './insightModel'
 import {
   ISLAND, TIMELINE, centerScroll, fitCamera, islandCamera, islandOrder, layoutIslands, layoutTimeline, monthBins, threadOrder, worldToScreen, zoomAt, zoomLevel,
   type Island,
-} from './insightIslands'
+} from './insightIslandsModel'
 
 /** 台北 2026-11-20（UTC 04:00 已是當天中午） */
 const NOW = new Date('2026-11-20T04:00:00Z')

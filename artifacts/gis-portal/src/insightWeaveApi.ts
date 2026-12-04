@@ -1,5 +1,5 @@
 // AI 編織層的 fetcher（3.17.0）：feed insight-weave v1、確認／否決紀錄。純邏輯在 insightWeave.ts。
-import { parseWeave, type Verdict, type VerdictRow, type WeavePayload } from './insightWeave'
+import { parseWeave, type Verdict, type VerdictRow, type WeavePayload } from './insightWeaveModel'
 
 const API_BASE = import.meta.env.BASE_URL ?? '/'
 const PAGE = 500

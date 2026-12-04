@@ -28,6 +28,7 @@ export function routeLabel(hash: string, names: NavNames = {}): string {
     return `知識：${names.topic?.(id) ?? id}`
   }
   if (h === '#insight' || h.startsWith('#insight/')) return '心得'
+  if (h.startsWith('#view/')) return '人生觀'
   if (h.startsWith('#dim/')) {
     const d = dimensionOf(h.slice('#dim/'.length))
     return d ? d.label : '上一頁'

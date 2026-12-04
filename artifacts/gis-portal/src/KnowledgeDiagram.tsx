@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import type { HermesTopicQuote } from './hermesDocApi'
-import type { FlowDiagram, MapDiagram, Topic, TopicDiagram, TimelineDiagram } from './knowledgeView'
+import type { FlowDiagram, MapDiagram, Topic, TopicDiagram, TimelineDiagram } from './knowledgeViewModel'
 import {
   FLOW_CONST, STRENGTH_TEXT, layoutFlow, layoutMap, layoutTimeline, quoteQueryFor, strengthOf,
   type Strength,

@@ -11,7 +11,7 @@ import { cardModel, taipeiYm, type CardCtx, type CardModel } from './searchViz'
 import {
   KIND_ORDER, PREFIX_HINTS, addRecent, commandAnswer, filterCommands, flattenHits, isAbandoned, isRepoListQuery, kindLabel, loadRecent, logKey, moveIndex,
   keepKnownTools, openAction, parseQuery, quickAnswer, recentRepoHits, saveRecent, shouldLog, type OmniCommand, type OpenAction, type PreviewRelated, type SearchKind, type SearchResponse,
-} from './omniSearch'
+} from './omniSearchModel'
 import { apiFetchRepos, type RepoItem } from './repoApi'
 import { apiFetchTemplateFile, saveBlob } from './templateApi'
 import { dossierHref } from './dossier'

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   dayDiff, dayHeading, dayNumber, dayRouteNames, dayRouteText, formatDateRange, isEmptyTrip, photoSummary, tripMapPlaces, tripSpanDays, tripStats, weekdayZh,
-} from './tripsView'
+} from './tripsViewModel'
 import type { FoodPlace } from './foodMap'
 import type { Trip } from './tripsApi'
 
@@ -84,7 +84,7 @@ describe('route and map places', () => {
 })
 
 
-import { defaultOpenDays, dayDigest, dayPhotoCount, entryPreview, isEntryExpandable, splitEntryText } from './tripsView'
+import { defaultOpenDays, dayDigest, dayPhotoCount, entryPreview, isEntryExpandable, splitEntryText } from './tripsViewModel'
 
 const ent = (text: string, photos = 0, pending = 0) => ({
   time: '09:00', text,

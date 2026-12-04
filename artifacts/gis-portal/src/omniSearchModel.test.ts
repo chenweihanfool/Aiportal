@@ -3,7 +3,7 @@ import {
   ABANDON_MS, COMMANDS, CTX_H, CTX_W, KIND_ORDER, RECENT_KEY, REPO_LIST_MAX, addRecent, cleanSnippet, commandAnswer, contextLayout, ctxLabel, filterCommands, flattenHits, keepKnownTools,
   highlightSegments, isAbandoned, isRepoListQuery, kindLabel, loadRecent, logKey, moveIndex, openAction, parsePreview, parseQuery, parseSearchResponse, recentRepoHits,
   quickAnswer, saveRecent, shouldLog, type SearchGroup, type SearchHit,
-} from './omniSearch'
+} from './omniSearchModel'
 import type { RepoItem } from './repoApi'
 
 const hit = (kind: SearchHit['kind'], id: string, title = id, snippet = ''): SearchHit => ({ kind, id, title, snippet, date: null })
