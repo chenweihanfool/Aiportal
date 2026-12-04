@@ -95,7 +95,7 @@ describe("buildPushStats", () => {
     const s = buildPushStats(14, [], [], 0);
     expect(s).toEqual({
       days: 14, shown: 0, opened: 0, openRate: 0, useful: 0, useless: 0, uselessRate: 0,
-      byKind: CARD_KINDS.map((kind) => ({ kind, shown: 0, opened: 0, useless: 0 })),
+      byKind: CARD_KINDS.map((kind) => ({ kind, shown: 0, opened: 0, useful: 0, useless: 0 })),
       daysWithCards: 0,
     });
   });
@@ -109,25 +109,26 @@ describe("buildPushStats", () => {
     const s = buildPushStats(7, [], [
       { kind: "topic", action: "shown", n: 4 },
       { kind: "topic", action: "opened", n: 1 },
+      { kind: "topic", action: "useful", n: 2 },
       { kind: "resume", action: "shown", n: 2 },
       { kind: "resume", action: "useless", n: 1 },
       { kind: "zzz", action: "shown", n: 9 },
     ], 3);
     expect(s.byKind).toEqual([
-      { kind: "topic", shown: 4, opened: 1, useless: 0 },
-      { kind: "resume", shown: 2, opened: 0, useless: 1 },
-      { kind: "recall", shown: 0, opened: 0, useless: 0 },
-      { kind: "quiet", shown: 0, opened: 0, useless: 0 },
-      { kind: "brief", shown: 0, opened: 0, useless: 0 },
-      { kind: "onthisday", shown: 0, opened: 0, useless: 0 },
-      { kind: "pinned", shown: 0, opened: 0, useless: 0 },
-      { kind: "nearby", shown: 0, opened: 0, useless: 0 },
-      { kind: "meeting", shown: 0, opened: 0, useless: 0 },
-      { kind: "boost", shown: 0, opened: 0, useless: 0 },
-      { kind: "recipe", shown: 0, opened: 0, useless: 0 },
-      { kind: "ideaAge", shown: 0, opened: 0, useless: 0 },
-      { kind: "travelFresh", shown: 0, opened: 0, useless: 0 },
-      { kind: "circleChange", shown: 0, opened: 0, useless: 0 },
+      { kind: "topic", shown: 4, opened: 1, useful: 2, useless: 0 },
+      { kind: "resume", shown: 2, opened: 0, useful: 0, useless: 1 },
+      { kind: "recall", shown: 0, opened: 0, useful: 0, useless: 0 },
+      { kind: "quiet", shown: 0, opened: 0, useful: 0, useless: 0 },
+      { kind: "brief", shown: 0, opened: 0, useful: 0, useless: 0 },
+      { kind: "onthisday", shown: 0, opened: 0, useful: 0, useless: 0 },
+      { kind: "pinned", shown: 0, opened: 0, useful: 0, useless: 0 },
+      { kind: "nearby", shown: 0, opened: 0, useful: 0, useless: 0 },
+      { kind: "meeting", shown: 0, opened: 0, useful: 0, useless: 0 },
+      { kind: "boost", shown: 0, opened: 0, useful: 0, useless: 0 },
+      { kind: "recipe", shown: 0, opened: 0, useful: 0, useless: 0 },
+      { kind: "ideaAge", shown: 0, opened: 0, useful: 0, useless: 0 },
+      { kind: "travelFresh", shown: 0, opened: 0, useful: 0, useless: 0 },
+      { kind: "circleChange", shown: 0, opened: 0, useful: 0, useless: 0 },
     ]);
   });
 });

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Insight } from './insightModel'
-import { apiFetchLifeViews, apiPostViewVerdict } from './lifeViewApi'
-import { facesByEvidence, lastDate, revisions, sharedWith, timeScale, type LifeFace, type LifeViewsPayload } from './lifeViewModel'
+import { apiFetchLifeViews, apiPostViewVerdict, fetchLifeViewsShared } from './lifeViewApi'
+import { facesByEvidence, lastDate, revisions, sharedWith, timeScale, viewHash, type FaceRef, type LifeFace, type LifeViewsPayload } from './lifeViewModel'
 
 // 首頁「我的人生觀」（4.6.0）：判準往上收成幾個人生面向，每個面向一句主張。主張只在使用者按 ✓ 後才換字（管線下一輪套用）。
 // 卡片格在心得島嶼上方；點卡開右側抽屜。沒有 insight-views 資料時這裡全部不出現，區塊照舊叫「我的心得」。樣式 lv- 前綴在 portal.css。
@@ -20,6 +20,30 @@ export function useLifeViews(pw: string | null): LifeViewsPayload | null | undef
     return () => ctl.abort()
   }, [pw])
   return data
+}
+
+/** 標註用：人生觀的面向清單；沒解鎖、沒資料、讀不到都回空陣列（不顯示標籤）。 */
+export function useLifeFaces(pw: string | null): readonly LifeFace[] {
+  const [faces, setFaces] = useState<readonly LifeFace[]>([])
+  useEffect(() => {
+    setFaces([])
+    if (!pw) return
+    let off = false
+    fetchLifeViewsShared(pw).then((p) => { if (!off) setFaces(p?.faces ?? []) }).catch(() => { /* 標註是加分，讀不到就不標 */ })
+    return () => { off = true }
+  }, [pw])
+  return faces
+}
+
+/** 「人生觀：家人觀、工作觀」標籤；點了開首頁那個面向的抽屜。 */
+export function ViewTags({ refs }: { refs: readonly FaceRef[] }) {
+  if (refs.length === 0) return null
+  return (
+    <p className="lv-tags" data-testid="lv-tags">
+      <span className="lv-tags-k">相關人生觀</span>
+      {refs.map((r) => <a key={r.id} className="lv-tag" href={viewHash(r.id)} data-face={r.id}>{r.name}</a>)}
+    </p>
+  )
 }
 
 type Sent = { state: 'sending' | 'ok' | 'fail'; verdict: 'yes' | 'no' }

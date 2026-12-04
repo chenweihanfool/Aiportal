@@ -1,6 +1,6 @@
 // 「我的人生觀」純邏輯測試。資料全是虛構的。
 import { describe, expect, it } from 'vitest'
-import { facesByEvidence, lastDate, parseLifeViews, revisions, sharedWith, timeScale } from './lifeViewModel'
+import { facesByEvidence, facesOfIdea, facesOfInsights, lastDate, parseLifeViews, revisions, sharedWith, timeScale, viewHash, viewIdFromHash } from './lifeViewModel'
 
 const A = 'INS-2026-01-02-0000000a', B = 'INS-2026-03-04-0000000b', C = 'INS-2025-05-06-0000000c'
 const face = (id: string, ev: string[], extra: Record<string, unknown> = {}) => ({
@@ -45,5 +45,37 @@ describe('面向的衍生值', () => {
     expect(t.pos('2025-01-01')).toBe(0)
     expect(t.pos('2026-12-31')).toBe(1)
     expect(t.pos('2030-01-01')).toBe(1)
+  })
+})
+
+describe('4.7.0 人生觀標註', () => {
+  const faces = parseLifeViews({ faces: [face('V1', [A]), face('V2', [B, C]), face('V3', [A, C])] })!.faces
+  it('facesOfInsights：依面向原順序、不重複；空輸入與沒對到回空', () => {
+    expect(facesOfInsights([C, A], faces)).toEqual([{ id: 'V1', name: '面向V1' }, { id: 'V2', name: '面向V2' }, { id: 'V3', name: '面向V3' }])
+    expect(facesOfInsights([B], faces).map((f) => f.id)).toEqual(['V2'])
+    expect(facesOfInsights([], faces)).toEqual([])
+    expect(facesOfInsights([''], faces)).toEqual([])
+    expect(facesOfInsights(['INS-2026-12-31-ffffffff'], faces)).toEqual([])
+    expect(facesOfInsights([A], [])).toEqual([])
+  })
+  it('facesOfIdea：來源想法或收下後的想法編號都算；別的想法的卡不算', () => {
+    const cards = [
+      { source: 'IDEA-0001', ideaId: null, insight: { id: A } },
+      { source: 'IDEA-0002', ideaId: 'IDEA-0009', insight: { id: B } },
+      { source: 'IDEA-0003', ideaId: null, insight: { id: C } },
+    ]
+    expect(facesOfIdea('IDEA-0001', cards, faces).map((f) => f.id)).toEqual(['V1', 'V3'])
+    expect(facesOfIdea('IDEA-0009', cards, faces).map((f) => f.id)).toEqual(['V2'])
+    expect(facesOfIdea('IDEA-0002', cards, faces).map((f) => f.id)).toEqual(['V2'])
+    expect(facesOfIdea('IDEA-0404', cards, faces)).toEqual([])
+  })
+  it('viewHash／viewIdFromHash 來回；格式不對回 null', () => {
+    expect(viewHash('V3')).toBe('#view/V3')
+    expect(viewIdFromHash('#view/V3')).toBe('V3')
+    expect(viewIdFromHash('#view/V12')).toBe('V12')
+    expect(viewIdFromHash('#view/')).toBeNull()
+    expect(viewIdFromHash('#view/X3')).toBeNull()
+    expect(viewIdFromHash('#view/V3/x')).toBeNull()
+    expect(viewIdFromHash('#insight/V3')).toBeNull()
   })
 })

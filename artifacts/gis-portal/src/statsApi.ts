@@ -51,5 +51,7 @@ export async function apiFetchReportCatalog(pw: string): Promise<Maybe<ReportCat
 export const fetchSearchStats7 = (pw: string) => apiFetchSearchStats(pw, 7)
 export const fetchSearchStats14 = (pw: string) => apiFetchSearchStats(pw, 14)
 export const fetchPushStats14 = (pw: string) => apiFetchPushStats(pw, 14)
+/** 自動少推用的 30 天統計 */
+export const fetchPushStats30 = (pw: string) => apiFetchPushStats(pw, 30)
 export const fetchRecentSearches = (pw: string) => apiFetchRecentSearches(pw, 5)
 export const fetchReportCatalog = (pw: string) => apiFetchReportCatalog(pw)

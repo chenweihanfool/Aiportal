@@ -1,5 +1,6 @@
 import { useAsync } from './homeHooks'
-import { fetchPushStats14, fetchSearchStats14 } from './statsApi'
+import { fetchPushStats14, fetchPushStats30, fetchSearchStats14 } from './statsApi'
+import { COLD_MAX_RATE, COLD_MIN_SHOWN, coldKinds } from './nowCards'
 import { KIND_LABEL, pctText } from './statusAsideModel'
 
 // STATUS 右欄兩個小抽屜的內容（2.88.0）：搜尋統計、推送統計，都是近 14 天，打開時才讀。
@@ -42,7 +43,9 @@ export function SearchStatsPanel({ pw }: { pw: string }) {
 
 export function PushStatsPanel({ pw }: { pw: string }) {
   const s = useAsync(pw, fetchPushStats14)
+  const s30 = useAsync(pw, fetchPushStats30)
   const d = s.data?.value ?? null
+  const cold = coldKinds(s30.data?.value?.byKind)
   if (s.error && !s.data) return <p className="hm-note hm-note--bad" role="status">推送統計暫時無法取得。</p>
   if (s.loading) return <p className="hm-note">載入中…</p>
   if (!d) return <p className="hm-note">後端還沒提供推送統計。</p>
@@ -59,14 +62,26 @@ export function PushStatsPanel({ pw }: { pw: string }) {
       <h3 className="hm-h3">各種類</h3>
       {d.byKind.length === 0 ? <p className="hm-muted">這段時間還沒有推送紀錄。</p> : (
         <table className="st-table">
-          <thead><tr><th scope="col">種類</th><th scope="col">顯示</th><th scope="col">點開</th><th scope="col">沒用</th></tr></thead>
+          <thead><tr><th scope="col">種類</th><th scope="col">顯示</th><th scope="col">點開</th><th scope="col">有用</th><th scope="col">沒用</th></tr></thead>
           <tbody>
             {d.byKind.map((k) => (
-              <tr key={k.kind}><th scope="row">{KIND_LABEL[k.kind] ?? EXTRA_KIND_LABEL[k.kind] ?? k.kind}</th><td>{k.shown}</td><td>{k.opened}</td><td>{k.useless}</td></tr>
+              <tr key={k.kind}>
+                <th scope="row">
+                  {KIND_LABEL[k.kind] ?? EXTRA_KIND_LABEL[k.kind] ?? k.kind}
+                  {cold.has(k.kind) && <span className="st-cold" data-testid="push-cold-tag"> 少推中</span>}
+                </th>
+                <td>{k.shown}</td><td>{k.opened}</td><td>{k.useful}</td><td>{k.useless}</td>
+              </tr>
             ))}
           </tbody>
         </table>
       )}
+      <p className="hm-note">
+        {cold.size > 0
+          ? `少推中：${[...cold].map((k) => KIND_LABEL[k] ?? EXTRA_KIND_LABEL[k] ?? k).join('、')}。`
+          : '目前沒有少推的種類。'}
+        近 30 天顯示 {COLD_MIN_SHOWN} 次以上、點開加有用不到 {Math.round(COLD_MAX_RATE * 100)}% 的種類，會排到其他卡後面、一天最多 1 張；顯示變少後 30 天內次數掉下來就會回到原位。釘選提醒與會前看不受影響。
+      </p>
     </div>
   )
 }

@@ -3,12 +3,13 @@ import { apiPutPersonAction, type PersonAction, type CompanionData, type PersonA
 import { useAsync } from './homeHooks'
 import { apiFetchFeedback, apiPostFeedback, type FeedbackAction, type FeedbackBody } from './nowCardsApi'
 import {
-  RAIL_TICKS, addDays, atHours, buildCards, sortCards, countLabel, defaultDay, nowReady, railPos, remainingPending, visibleCards, type FeedbackState, type NowCard, type NowDay,
+  RAIL_TICKS, addDays, atHours, buildCards, coldKinds, sortCards, countLabel, defaultDay, nowReady, railPos, remainingPending, visibleCards, type FeedbackState, type NowCard, type NowDay,
 } from './nowCards'
 import { knowledgeHref, type TopicNudges } from './topicNudges'
 import { dossierHref } from './dossier'
 import { apiDonePin, apiFetchCalendarToday, apiFetchMeetingMatcher, apiFetchPinsDue } from './pushTriggersApi'
 import { meetingCards, orderTriggerFirst, pinnedCards } from './pushTriggers'
+import { fetchPushStats30 } from './statsApi'
 
 // 首頁「現在用得上」（2.87.0）：搜尋區正下方的時間軌＋最多 5 張推送卡，每張說得出「為什麼是現在」。
 // 純邏輯在 nowCards.ts；樣式 nw- 前綴在 portal.css，顏色變數只定義在 .nw-root。
@@ -136,6 +137,9 @@ export function NowSection({ pw, nowMs, todayIso, nudges, companion, personActio
 
   // 4-4：釘選卡、會前卡（只在「今天」）
   const pins = useAsync(pw, apiFetchPinsDue)
+  // 自動少推：近 30 天幾乎沒人點開的種類排到最後、每種最多 1 張；統計拿不到就照舊
+  const pushStats = useAsync(pw, fetchPushStats30)
+  const cold = useMemo(() => coldKinds(pushStats.data?.value?.byKind), [pushStats.data])
   const calendar = useAsync(pw, apiFetchCalendarToday)
   const hasTimedEvents = !!calendar.data?.events.some((e) => !e.allDay)
   const matcher = useAsync(hasTimedEvents ? pw : null, apiFetchMeetingMatcher)
@@ -180,8 +184,8 @@ export function NowSection({ pw, nowMs, todayIso, nudges, companion, personActio
       later: [...server.later, ...localLater.map((cardKey) => ({ cardKey, until: LATER_FOREVER }))],
     }
   }, [feedback.data, localSuppressed, localLater])
-  const ready = sourcesSettled && flushDone && nowReady([feedback, pins, calendar])
-  const cards = useMemo(() => (ready ? visibleCards(all, fb, nowMs, pending.map((p) => p.cardKey)) : []), [ready, all, fb, nowMs, pending])
+  const ready = sourcesSettled && flushDone && nowReady([feedback, pins, calendar, pushStats])
+  const cards = useMemo(() => (ready ? visibleCards(all, fb, nowMs, pending.map((p) => p.cardKey), cold) : []), [ready, all, fb, nowMs, pending, cold])
 
   const send = useCallback((card: NowCard, action: FeedbackAction) => {
     if (!pw) return

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  addDays, atHours, buildCards, cardKeyOf, countLabel, defaultDay, hash, nowReady, railPos, remainingPending, settled, sortCards, visibleCards, type NowCard,
+  addDays, atHours, buildCards, cardKeyOf, coldKinds, countLabel, defaultDay, hash, nowReady, railPos, remainingPending, settled, sortCards, visibleCards, type NowCard,
 } from './nowCards'
 import type { CompanionData, PersonAction } from './companion'
 import type { NudgeMatch, TopicNudges } from './topicNudges'
@@ -135,6 +135,37 @@ describe('visibleCards', () => {
     const fb = { suppressed: [], later: [{ cardKey: 'k0', until: '2026-11-13T20:00:00+08:00' }] }
     expect(visibleCards(many, fb, Date.parse('2026-11-13T11:59:00Z')).map((x) => x.key)).not.toContain('k0')
     expect(visibleCards(many, fb, Date.parse('2026-11-13T12:00:00Z')).map((x) => x.key)).toContain('k0')
+  })
+})
+
+describe('自動少推（coldKinds＋visibleCards）', () => {
+  const card = (key: string, kind: NowCard['kind'], rank: number): NowCard => ({ key, kind, forDate: TODAY, at: null, why: '', title: key, lines: [], point: '', rank })
+  const now = Date.parse('2026-11-13T05:00:00Z')
+  it('顯示 ≥ 10 次且（點開＋有用）÷ 顯示 < 5% 才算冷門；釘選與會議豁免；沒統計回空', () => {
+    const cold = coldKinds([
+      { kind: 'quiet', shown: 20, opened: 0, useful: 0 }, // 冷門
+      { kind: 'recall', shown: 20, opened: 1, useful: 0 }, // 剛好 5% 不算
+      { kind: 'topic', shown: 9, opened: 0, useful: 0 }, // 次數不夠
+      { kind: 'onthisday', shown: 40, opened: 0, useful: 1 }, // 2.5% 冷門
+      { kind: 'pinned', shown: 30, opened: 0, useful: 0 }, // 豁免
+      { kind: 'meeting', shown: 30, opened: 0, useful: 0 }, // 豁免
+    ])
+    expect([...cold].sort()).toEqual(['onthisday', 'quiet'])
+    expect(coldKinds(null).size).toBe(0)
+    expect(coldKinds(undefined).size).toBe(0)
+  })
+  it('冷門種類排到最後、每種最多 1 張；不冷門的照原順序', () => {
+    const cards = [card('q1', 'quiet', 0), card('q2', 'quiet', 1), card('t1', 'topic', 2), card('r1', 'recall', 3), card('b1', 'brief', 4)]
+    expect(visibleCards(cards, null, now, [], new Set(['quiet'])).map((x) => x.key)).toEqual(['t1', 'r1', 'b1', 'q1'])
+  })
+  it('冷門的卡被前面的擠出前 5 則就不顯示；沒有冷門時跟舊行為一樣', () => {
+    const cards = [card('q1', 'quiet', 0), ...Array.from({ length: 5 }, (_, i) => card(`t${i}`, 'topic', i + 1))]
+    expect(visibleCards(cards, null, now, [], new Set(['quiet'])).map((x) => x.key)).toEqual(['t0', 't1', 't2', 't3', 't4'])
+    expect(visibleCards(cards, null, now).map((x) => x.key)).toEqual(['q1', 't0', 't1', 't2', 't3'])
+  })
+  it('suppressed 的冷門卡不會被當成那一種的唯一名額', () => {
+    const cards = [card('q1', 'quiet', 0), card('q2', 'quiet', 1), card('t1', 'topic', 2)]
+    expect(visibleCards(cards, { suppressed: ['q1'], later: [] }, now, [], new Set(['quiet'])).map((x) => x.key)).toEqual(['t1', 'q2'])
   })
 })
 

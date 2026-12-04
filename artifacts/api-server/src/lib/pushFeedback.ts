@@ -124,7 +124,7 @@ export interface PushStats {
   useful: number;
   useless: number;
   uselessRate: number;
-  byKind: Array<{ kind: CardKind; shown: number; opened: number; useless: number }>;
+  byKind: Array<{ kind: CardKind; shown: number; opened: number; useful: number; useless: number }>;
   daysWithCards: number;
 }
 
@@ -157,6 +157,7 @@ export function buildPushStats(
     kind,
     shown: kindCount(kind, "shown"),
     opened: kindCount(kind, "opened"),
+    useful: kindCount(kind, "useful"),
     useless: kindCount(kind, "useless"),
   }));
   return {

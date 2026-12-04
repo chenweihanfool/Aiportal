@@ -133,9 +133,9 @@ describe('統計解析', () => {
     expect(parseSearchStats({ searches: '3', zeroRate: 0 })).toBeNull()
   })
   it('push stats：契約的實際 payload', () => {
-    const p = parsePushStats({ days: 14, shown: 10, opened: 5, openRate: 0.5, useful: 3, useless: 2, uselessRate: 0.2, byKind: [{ kind: 'topic', shown: 6, opened: 4, useless: 1 }, { shown: 1 }], daysWithCards: 7 })!
+    const p = parsePushStats({ days: 14, shown: 10, opened: 5, openRate: 0.5, useful: 3, useless: 2, uselessRate: 0.2, byKind: [{ kind: 'topic', shown: 6, opened: 4, useful: 2, useless: 1 }, { kind: 'quiet', shown: 3, opened: 0, useless: 0 }, { shown: 1 }], daysWithCards: 7 })!
     expect(p).toMatchObject({ days: 14, shown: 10, opened: 5, openRate: 0.5, useful: 3, useless: 2, uselessRate: 0.2, daysWithCards: 7 })
-    expect(p.byKind).toEqual([{ kind: 'topic', shown: 6, opened: 4, useless: 1 }])
+    expect(p.byKind).toEqual([{ kind: 'topic', shown: 6, opened: 4, useful: 2, useless: 1 }, { kind: 'quiet', shown: 3, opened: 0, useful: 0, useless: 0 }]) // 舊後端沒有 useful → 0
   })
   it('push stats：缺必要欄位回 null', () => {
     expect(parsePushStats({ shown: 1 })).toBeNull()

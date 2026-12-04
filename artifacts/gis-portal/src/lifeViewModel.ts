@@ -89,3 +89,30 @@ export function timeScale(dates: readonly string[]): { pos: (d: string) => numbe
   const t1 = Date.parse(`${y1}-12-31T00:00:00Z`)
   return { pos: (d) => Math.min(1, Math.max(0, (Date.parse(`${d}T00:00:00Z`) - t0) / (t1 - t0))), from: String(y0), to: String(y1) }
 }
+
+// ── 4.7.0 人生觀標註：想法、可能的想法標出相關的人生面向 ──
+export interface FaceRef { id: string; name: string }
+
+/** 這些心得撐住了哪些面向（依面向原本順序、不重複）。 */
+export function facesOfInsights(insightIds: readonly string[], faces: readonly LifeFace[]): FaceRef[] {
+  const want = new Set(insightIds.filter(Boolean))
+  if (want.size === 0) return []
+  return faces.filter((f) => f.ev.some((e) => want.has(e))).map((f) => ({ id: f.id, name: f.name }))
+}
+
+/** 想法相關的面向：經由「這個想法撞出、或收下後變成這個想法」的可能的想法卡，取卡上的心得。 */
+export function facesOfIdea(
+  ideaId: string,
+  collisions: ReadonlyArray<{ source: string; ideaId: string | null; insight: { id: string } }>,
+  faces: readonly LifeFace[],
+): FaceRef[] {
+  const ids = collisions.filter((c) => c.source === ideaId || c.ideaId === ideaId).map((c) => c.insight.id)
+  return facesOfInsights(ids, faces)
+}
+
+/** #view/V3：開首頁人生觀的那個面向抽屜 */
+export const viewHash = (faceId: string): string => `#view/${faceId}`
+export function viewIdFromHash(hash: string): string | null {
+  const m = /^#view\/(V[0-9]{1,3})$/.exec(hash)
+  return m ? m[1]! : null
+}

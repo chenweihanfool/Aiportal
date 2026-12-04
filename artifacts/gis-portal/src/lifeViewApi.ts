@@ -14,6 +14,17 @@ export async function apiFetchLifeViews(pw: string, signal?: AbortSignal): Promi
   return o.available === false || o.payload == null ? null : parseLifeViews(o.payload)
 }
 
+// 標註用的共用快取：想法庫頁、首頁碰撞卡各自要面向名稱，同一個密碼只抓一次（10 分鐘內）；失敗不快取
+const SHARED_TTL_MS = 10 * 60 * 1000
+const shared = new Map<string, { at: number; p: Promise<LifeViewsPayload | null> }>()
+export function fetchLifeViewsShared(pw: string): Promise<LifeViewsPayload | null> {
+  const hit = shared.get(pw)
+  if (hit && Date.now() - hit.at < SHARED_TTL_MS) return hit.p
+  const p = apiFetchLifeViews(pw).catch((e: unknown) => { shared.delete(pw); throw e })
+  shared.set(pw, { at: Date.now(), p })
+  return p
+}
+
 /** 成功是 201；其他狀態丟例外 */
 export async function apiPostViewVerdict(pw: string, faceId: string, proposalId: string, verdict: 'yes' | 'no'): Promise<void> {
   const r = await fetch(`${API_BASE}api/insights/views/verdicts`, {
