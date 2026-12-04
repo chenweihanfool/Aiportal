@@ -3,7 +3,7 @@ import type { FoodPlace } from './foodMap'
 import type { Trip } from './tripsApi'
 import {
   COUNTIES, buildCalendar, buildFootprint, countyOf, daysSinceLastTrip, footprintLevel, nextTrip, sameDayLastYear, travelDayMap,
-} from './travelCharts'
+} from './travelChartsModel'
 
 const trip = (id: string, start: string, end: string, status: Trip['status'] = 'done', placeIds: string[] = []): Trip => ({
   id, name: `趟${id}`, start, end, status, area: null, summary: null, cover: null, placeIds, days: [],

@@ -5,7 +5,7 @@ import { apiFetchVerdicts, apiFetchWeave, apiPostVerdict } from './insightWeaveA
 import {
   CONF_TEXT, KB_KIND_TEXT, foldVerdicts, verdictOf, weaveIndex,
   type Bridge, type Insufficient, type KbLink, type Lighthouse, type Tension, type Verdict, type WeaveIndex, type WeavePayload,
-} from './insightWeave'
+} from './insightWeaveModel'
 
 // 首頁心得島嶼的「AI 編織層」（3.17.0）：燈塔（原則）、橋（跨島呼應）、張力、知識庫交織。
 // 全景只在滑鼠滑過一座島時畫它的編織；進島後從時間軸標題列的「✦ 本島編織」抽屜看；選到一則心得時詳情下方有「✦ AI 編織」欄。

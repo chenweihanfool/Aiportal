@@ -1,7 +1,7 @@
 // 知識頁圖解（2.81.0）的版面計算：純函式，不碰 DOM。元件在 KnowledgeDiagram.tsx，資料型別與解析在 knowledgeView.ts。
 // 三種圖：flow（泳道×階段）、timeline（多軌時間軸＋推估下一次＋數值折線）、map（觀察→框架→判斷）。
 
-import type { DiagramNodeBase, DiagramTimelineItem, FlowDiagram, FlowNode, MapDiagram, TimelineDiagram } from './knowledgeView'
+import type { DiagramNodeBase, DiagramTimelineItem, FlowDiagram, FlowNode, MapDiagram, TimelineDiagram } from './knowledgeViewModel'
 import type { HermesTopicQuote } from './hermesDocApi'
 
 /* ───────── 共用：證據強度、矩形 ───────── */

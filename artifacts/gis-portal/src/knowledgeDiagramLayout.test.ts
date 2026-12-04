@@ -3,7 +3,7 @@ import {
   forecastTracks, layoutFlow, layoutMap, layoutTimeline, medianDays, quoteQueryFor, rectsOverlap, strengthOf, weakerStrength, taipeiToday,
   type Rect,
 } from './knowledgeDiagramLayout'
-import type { FlowDiagram, MapDiagram, TimelineDiagram } from './knowledgeView'
+import type { FlowDiagram, MapDiagram, TimelineDiagram } from './knowledgeViewModel'
 
 const NOW = new Date('2026-11-08T12:00:00+08:00')
 

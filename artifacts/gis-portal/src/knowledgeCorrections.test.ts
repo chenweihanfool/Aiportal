@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { claimState, isStuck, isWrongNow, loadPending, overlay, PENDING_KEY, postCorrection, savePending, settle, type PendingItem } from './knowledgeCorrections'
-import type { TopicClaim } from './knowledgeView'
+import type { TopicClaim } from './knowledgeViewModel'
 
 const item = (over: Partial<PendingItem> & { id: number }): PendingItem => ({ topicId: 't1', claimId: 'c001', kind: 'wrong', section: null, text: null, at: 1_000_000, ...over })
 const claim = (over: Partial<TopicClaim> = {}): TopicClaim => ({ id: 'c001', section: '步驟', status: 'active', origin: 'model', pinned: false, firstSeen: '2026-01-01', lastChanged: '2026-01-01', text: '- x', ...over })

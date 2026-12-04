@@ -1,7 +1,7 @@
 // 搜尋直達答案（3.14.0）的純邏輯：範本命中時找出它用在哪些方法頁／哪一步，以及閱讀面板要顯示的路線與「為什麼」。
 // 不碰 React／網路；元件在 SearchAnswerPanel.tsx，測試在 searchAnswer.test.ts。
-import type { Topic } from './knowledgeView'
-import type { StepCase, StepDoc, StepInsight, StepPitfall, StepRule } from './knowledgeSteps'
+import type { Topic } from './knowledgeViewModel'
+import type { StepCase, StepDoc, StepInsight, StepPitfall, StepRule } from './knowledgeStepsModel'
 
 export interface TemplateUse { topic: Topic; stepIndex: number }
 

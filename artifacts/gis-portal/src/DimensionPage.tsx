@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { biggestDrag, buildHhiBreakdown } from './boardView'
-import { SCORE_NOTE, deltaText, dimHash, dimHref, dimNeighbors, dimOverview, rangeStats, recentDigest } from './dimensionPage'
+import { SCORE_NOTE, deltaText, dimHash, dimHref, dimNeighbors, dimOverview, rangeStats, recentDigest } from './dimensionPageModel'
 import { fetchHhiHistoryStrict } from './homeApi'
 import { DIMENSIONS, DIMENSION_FALLBACK_COLOR, dimensionOf } from './dimensions'
 import { useAsync, useNow } from './homeHooks'

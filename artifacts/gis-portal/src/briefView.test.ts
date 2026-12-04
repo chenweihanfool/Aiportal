@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { crowdOf, dueDate, dueLabel, parseBrief, systemTextOk, parseReports, pickBrief, type Report } from './briefView'
-import type { GanttData } from './taskGantt'
+import type { GanttData } from './taskGanttModel'
 
 const r = (date: string, key = 'tomorrow'): Report => ({ key, title: '明日報告', date, bodyMd: `內容 ${date}`, createdAt: 't' })
 

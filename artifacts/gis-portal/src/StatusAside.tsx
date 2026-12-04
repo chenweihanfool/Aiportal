@@ -4,17 +4,17 @@ import { TodayDelta } from './TodayDelta'
 import type { IdeaItem } from './boardApi'
 import type { AsyncState } from './homeHooks'
 import { DIMENSION_FALLBACK_COLOR, dimensionOf } from './dimensions'
-import { dimHash } from './dimensionPage'
+import { dimHash } from './dimensionPageModel'
 import { KIND_ICON } from './foodMap'
-import { HOME_SHORTCUTS } from './homeNav'
+import { HOME_SHORTCUTS } from './homeNavModel'
 import { formatDuration, type BlockStatus, type LatestTrip, type SystemLight } from './homeView'
-import type { TopicsData } from './knowledgeView'
+import type { TopicsData } from './knowledgeViewModel'
 import { Skeleton, StateFrame } from './StateFrame'
 import type { Maybe } from './statsApi'
 import {
   deltaText, dimCell, knowledgeWeek, knowledgeWeekText, pctText, reportDateText, reportFileHref, userCorrections,
   type PushStats, type ReportCatalog, type SearchStats, type ServiceSummary,
-} from './statusAside'
+} from './statusAsideModel'
 import type { FoodPlace } from './foodMap'
 import { goto } from './navBack'
 

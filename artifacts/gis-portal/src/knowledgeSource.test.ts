@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { quoteFor, rawOpenMode, sourceBadge, splitByRanges } from './knowledgeSource'
-import { highlightRanges } from './knowledgeView'
+import { highlightRanges } from './knowledgeViewModel'
 
 const quotes = [
   { k: 0, ref: 2, text: '第一句', fromOriginal: true, weak: false },

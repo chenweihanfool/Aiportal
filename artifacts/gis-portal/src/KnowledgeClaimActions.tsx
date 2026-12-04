@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { claimState, isStuck, loadPending, MAX_CORRECTION_CHARS, overlay, postCorrection, savePending, settle, type ClaimOverlay, type CorrectionBody, type PendingItem, type PendingStore } from './knowledgeCorrections'
-import { matchClaims, SECTION_LABEL, type Bullet, type BulletSection, type ParsedBody, type Topic, type TopicClaim } from './knowledgeView'
+import { matchClaims, SECTION_LABEL, type Bullet, type BulletSection, type ParsedBody, type Topic, type TopicClaim } from './knowledgeViewModel'
 
 // 知識頁句子更正（2.85.0）：每條句子的「⋯」選單（不對／改寫／撤回）、「＋ 補一句」、送出後的蓋章／劃線／等待生效提示。
 // 純函式在 knowledgeCorrections.ts 與 knowledgeView.ts；樣式在 portal.css 的 kn-ca-*。

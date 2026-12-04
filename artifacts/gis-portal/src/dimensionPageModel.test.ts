@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deltaText, dimHash, dimHref, dimKeyFromHash, dimNeighbors, dimOverview, rangeStats, recentDigest } from './dimensionPage'
+import { deltaText, dimHash, dimHref, dimKeyFromHash, dimNeighbors, dimOverview, rangeStats, recentDigest } from './dimensionPageModel'
 import { dimensionSeries } from './homeView'
 
 const hist = (vals: Array<number | null>, end = '2026-10-16') => {

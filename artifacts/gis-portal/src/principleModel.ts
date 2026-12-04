@@ -1,6 +1,6 @@
 // 「你的判準」（4.3.0）的純邏輯：寬容解析 feed insight-principles v1、版本與依據索引、轉成全景編織用的索引。
 // 不碰 DOM、不發請求；畫面在 InsightPrinciples.tsx，請求在 principleApi.ts。契約見 docs/insight-principles-api.md。
-import { weaveIndex, type Bridge, type Lighthouse, type WeaveIndex } from './insightWeave'
+import { weaveIndex, type Bridge, type Lighthouse, type WeaveIndex } from './insightWeaveModel'
 
 export interface PrincipleRound { date: string; act: string; text: string; why: string; ev: string[]; by: string }
 export interface PrincipleFace { text: string; ev: string[] }

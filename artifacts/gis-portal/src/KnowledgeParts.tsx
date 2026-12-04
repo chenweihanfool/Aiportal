@@ -3,8 +3,8 @@ import { FootRefs } from './KnowledgeTrace'
 import { InlineText } from './MarkdownView'
 import { AddClaim, ClaimRow, ClaimText, useClaims } from './KnowledgeClaimActions'
 import { KnowledgeSteps } from './KnowledgeSteps'
-import { bulletId, relatedByKind, stripMarks, type Bullet, type BulletSection, type ParsedBody, type Topic } from './knowledgeView'
-import type { TopicStep } from './knowledgeSteps'
+import { bulletId, relatedByKind, stripMarks, type Bullet, type BulletSection, type ParsedBody, type Topic } from './knowledgeViewModel'
+import type { TopicStep } from './knowledgeStepsModel'
 
 // 知識頁題目頁的新版面元件（概念頁翻牌誤解、方法頁步驟卡、關係區）。純函式在 knowledgeView.ts／knowledgeSteps.ts。
 

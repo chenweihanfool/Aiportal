@@ -8,7 +8,7 @@ import type { HermesTopicQuote } from './hermesDocApi'
 import {
   bulletId, bulletsCiting, cleanGrowthText, formatClaimStats, kindLabel, monthSeries, parseBodyWithMarkers,
   type ParsedBody, type Topic, type TopicsData,
-} from './knowledgeView'
+} from './knowledgeViewModel'
 
 // 閱讀區（3.21.0）：知識島裡「完整頁面」展開後的內容＝原題目頁（TopicPage）＋右側欄四節（素材怎麼長的、成長紀錄、同枝題目、跨枝連結）。
 // 原本在 KnowledgeView 的三欄 Layout 裡，搬到這裡；樣式沿用 kn-*，外殼是 krd-*。

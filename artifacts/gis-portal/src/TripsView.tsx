@@ -14,7 +14,7 @@ import { BackToOrigin } from './BackToOrigin'
 import {
   TRIP_STATUS_LABEL, dayDigest, dayHeading, dayPhotoCount, dayRouteText, defaultOpenDays, entryPreview, formatDateRange, isEmptyTrip,
   isEntryExpandable, photoSummary, splitEntryText, tripMapPlaces, tripStats,
-} from './tripsView'
+} from './tripsViewModel'
 
 // ─────────────────────────────────────────────
 // 🧳 遊記（#trips 趟次列表、#trips/<id> 單趟）。2026-10-15 新增。

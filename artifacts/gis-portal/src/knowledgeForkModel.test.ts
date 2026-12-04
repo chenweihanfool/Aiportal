@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { branchTone, fallbackFlow, forkFromFlow, forkFromText, type Fork } from './knowledgeFork'
+import { branchTone, fallbackFlow, forkFromFlow, forkFromText, type Fork } from './knowledgeForkModel'
 import { layoutFlow } from './knowledgeDiagramLayout'
 // Windows 大小寫不敏感：'./KnowledgeFork' 會先命中 knowledgeFork.ts；新檔一律帶副檔名
 import { KnowledgeFork } from './KnowledgeFork.tsx'
-import type { Bullet, FlowDiagram, FlowNode } from './knowledgeView'
-import type { Station, StationKind } from './knowledgeIslands'
+import type { Bullet, FlowDiagram, FlowNode } from './knowledgeViewModel'
+import type { Station, StationKind } from './knowledgeIslandsModel'
 
 const node = (id: string, label: string, phase: number, lane = 0, shape: 'step' | 'decision' = 'step', sub?: string): FlowNode => {
   const n: FlowNode = { id, label, src: [], lane, phase, shape }

@@ -1,6 +1,6 @@
 import { useAsync } from './homeHooks'
 import { fetchPushStats14, fetchSearchStats14 } from './statsApi'
-import { KIND_LABEL, pctText } from './statusAside'
+import { KIND_LABEL, pctText } from './statusAsideModel'
 
 // STATUS 右欄兩個小抽屜的內容（2.88.0）：搜尋統計、推送統計，都是近 14 天，打開時才讀。
 

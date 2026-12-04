@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildIndex } from './graphInsights'
-import type { Topic } from './knowledgeView'
-import { flattenHits, parseSearchResponse, type SearchGroup, type SearchHit, type SearchKind } from './omniSearch'
+import type { Topic } from './knowledgeViewModel'
+import { flattenHits, parseSearchResponse, type SearchGroup, type SearchHit, type SearchKind } from './omniSearchModel'
 import { cardModel, kindSegments, languageColor, monthBuckets, sampleTicks, shiftMonth, splitDate, taipeiYm, tickPosition, type CardCtx } from './searchViz'
 import type { Trip } from './tripsApi'
 

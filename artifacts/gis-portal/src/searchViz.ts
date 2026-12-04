@@ -1,7 +1,7 @@
 // 搜尋結果視覺化的純邏輯（2.92.0）：總覽條的分段與月份直方圖、各類視覺卡的資料。不碰 React／DOM／網路。
 import { caseInsight, entityEvents, objectInsight, personInsight, type GraphIndex } from './graphInsights'
-import type { Topic } from './knowledgeView'
-import { KIND_ORDER, type SearchGroup, type SearchHit, type SearchKind } from './omniSearch'
+import type { Topic } from './knowledgeViewModel'
+import { KIND_ORDER, type SearchGroup, type SearchHit, type SearchKind } from './omniSearchModel'
 import type { Trip } from './tripsApi'
 
 // ─────────────────────────────────────────────

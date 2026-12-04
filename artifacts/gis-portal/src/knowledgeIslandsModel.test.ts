@@ -3,11 +3,11 @@ import {
   aiBridgesAt, analyzeTopic, bridgesAt, buildIslandModel, buildStations, cardMark, cardRect, computeBridges, fitView, islandSize, islandStats, isSeed, kbLinksFor,
   layoutSea, resolveStepBridges, chipGroups, defaultSelection, topIndexScale, orphanSteps, groupBullets, isValidSelection, nodeOrder, stationForNode, shelf, shortLabel, stationCoverage, zoomAt,
   islandView, latestTopicId, MAX_K, MIN_K, UNASSIGNED_ID, type Box, type Placed,
-} from './knowledgeIslands'
-import { buildTree, parseBodyWithMarkers, type Topic, type TopicClaim } from './knowledgeView'
-import type { FlowDiagram } from './knowledgeView'
-import type { TopicStep } from './knowledgeSteps'
-import type { KbLink, KbStep, StepBridge } from './insightWeave'
+} from './knowledgeIslandsModel'
+import { buildTree, parseBodyWithMarkers, type Topic, type TopicClaim } from './knowledgeViewModel'
+import type { FlowDiagram } from './knowledgeViewModel'
+import type { TopicStep } from './knowledgeStepsModel'
+import type { KbLink, KbStep, StepBridge } from './insightWeaveModel'
 
 function topic(over: Partial<Topic> & { id: string }): Topic {
   return {

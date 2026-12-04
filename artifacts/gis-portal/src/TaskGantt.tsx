@@ -5,7 +5,7 @@ import { Skeleton, StateFrame } from './StateFrame'
 import {
   GANTT_EVERY_MIN, LOOKBACK_DAYS, addDays, apiFetchGantt, buildGanttView, ganttTicks, isWeekend, rangeLabel, taskUrl, upcomingUrl,
   type GanttData, type GanttProject, type GanttRow, type GanttStatus,
-} from './taskGantt'
+} from './taskGanttModel'
 
 // 從容面板的任務甘特圖（#dim/calm）：Vikunja 任務依專案分組，橫軸是「上週到未來幾週」的每一天。
 // 不照搬 Vikunja 的樣式：狀態用顏色講（逾期紅、7 天內到期黃、已完成灰），專案色只用在分組標頭（或依到期日排序時列前）的圓點；

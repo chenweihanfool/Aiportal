@@ -4,8 +4,8 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import './knowledgeFork.css'
-import { stripMarks } from './knowledgeView'
-import type { Fork, ForkBranch, ForkTone } from './knowledgeFork'
+import { stripMarks } from './knowledgeViewModel'
+import type { Fork, ForkBranch, ForkTone } from './knowledgeForkModel'
 
 const NARROW_MAX = 520
 const MAX_WIDE = 6

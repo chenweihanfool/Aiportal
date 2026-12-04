@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { HOME_SECTIONS, HOME_SHORTCUTS, activeSection } from './homeNav'
+import { HOME_SECTIONS, HOME_SHORTCUTS, activeSection } from './homeNavModel'
 
 // 首頁左側錨點導覽（≥1300px 是左側直排、較窄時是頂部橫排；樣式在 portal.css 的 hm-nav）。
 // 點了捲到該區塊；目前看到哪一區由 IntersectionObserver 判斷（不監聽 scroll 事件）。

@@ -2,7 +2,7 @@
 // 資料由 kb-pipeline 每週推送（契約見 docs/feed-api.md 與 api-server 的 feeds/registry.ts）；這裡不碰網路。
 // 元件在 KnowledgeView.tsx，樣式在 portal.css 的 kn-*。
 
-import { parseSteps, type TopicStep } from './knowledgeSteps'
+import { parseSteps, type TopicStep } from './knowledgeStepsModel'
 
 export type TopicKind = 'concept' | 'method'
 

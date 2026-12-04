@@ -8,7 +8,7 @@ import {
 import {
   ISLAND, TIMELINE, centerScroll, fitCamera, islandCamera, layoutIslands, layoutTimeline, monthBins, zoomAt, zoomLevel,
   type Camera, type Island, type IslandWorld,
-} from './insightIslands'
+} from './insightIslandsModel'
 import { clusterSlots, paletteColor, type PaletteTheme } from './insightPalette'
 import { useAsync } from './homeHooks'
 import { blockState } from './homeView'
@@ -17,7 +17,7 @@ import { InsightPanel } from './InsightPanel'
 import { dossierHref } from './dossier'
 import type { IdeaItem } from './boardApi'
 import { HIGH, LOW, insightsByBand } from './hhiBorn'
-import { weaveIndex } from './insightWeave'
+import { weaveIndex } from './insightWeaveModel'
 import { LifeViewGrid, useLifeViews } from './LifeViews'
 import type { LifeViewsPayload } from './lifeViewModel'
 import { IslandPrinciples, PrincipleColumn, PrincipleEntry, PrinciplePanel, PrincipleProvider, usePrinciples, type PrincipleCtx, type PrinciplePos } from './InsightPrinciples'

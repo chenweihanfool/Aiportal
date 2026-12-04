@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bulletId, checkIdFor, checkKey, checkKeyFor, displayOf, formatClaimStats, isFresh, matchClaims, parseBodyWithMarkers, parseTopics, stripMarks, type TopicClaim } from './knowledgeView'
+import { bulletId, checkIdFor, checkKey, checkKeyFor, displayOf, formatClaimStats, isFresh, matchClaims, parseBodyWithMarkers, parseTopics, stripMarks, type TopicClaim } from './knowledgeViewModel'
 
 const rawTopic = (over: Record<string, unknown> = {}) => ({
   id: 't1', name: '題目', kind: 'method', firstSeen: '2026-01-01', revision: 2, docs: 3, newDocs: 0, monthsSpan: 1, ...over,

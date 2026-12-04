@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Marked } from './OmniSearchReader'
-import { kindLabel, type SearchHit } from './omniSearch'
+import { kindLabel, type SearchHit } from './omniSearchModel'
 import { pushedLabel } from './repoView'
 import { languageColor, tickPosition, type CardModel } from './searchViz'
 import { apiFetchTemplateFile, apiFetchTemplateVersions, saveBlob, type TemplateVersionItem } from './templateApi'

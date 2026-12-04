@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DIARY_EVENTS_MAX, isDiaryDate } from './omniSearch'
+import { DIARY_EVENTS_MAX, isDiaryDate } from './omniSearchModel'
 
 describe('isDiaryDate', () => {
   it('接受真實存在的 YYYY-MM-DD', () => {

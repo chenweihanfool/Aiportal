@@ -1,9 +1,9 @@
 // 分岔卡（3.2x）的純函式：把泳道圖的判斷點、題目頁的判斷點條目、或沒有圖解的流程站，
 // 轉成「問題＋帶條件箭頭去向」的 Fork。不碰 DOM、不發請求；畫面在 KnowledgeFork.tsx。
-// 只讀 knowledgeView.ts／knowledgeIslands.ts 已匯出的型別。
+// 只讀 knowledgeViewModel.ts／knowledgeIslandsModel.ts 已匯出的型別。
 
-import type { Bullet, FlowDiagram } from './knowledgeView'
-import type { Station } from './knowledgeIslands'
+import type { Bullet, FlowDiagram } from './knowledgeViewModel'
+import type { Station } from './knowledgeIslandsModel'
 
 export type ForkTone = 'ok' | 'retry' | 'stop' | 'neutral'
 

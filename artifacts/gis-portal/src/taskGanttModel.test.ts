@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, buildGanttView, dayDiff, ganttTicks, layoutTask, parseGantt, rangeLabel, taskStatus, taskUrl, upcomingUrl, type GanttData, type GanttTask } from './taskGantt'
+import { addDays, buildGanttView, dayDiff, ganttTicks, layoutTask, parseGantt, rangeLabel, taskStatus, taskUrl, upcomingUrl, type GanttData, type GanttTask } from './taskGanttModel'
 
 const TODAY = '2026-10-24' // 週六
 const task = (id: number, o: Partial<GanttTask> = {}): GanttTask => ({

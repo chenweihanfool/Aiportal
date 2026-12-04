@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   deltaText, dimCell, dimDelta, dimRecentValues, knowledgeWeek, knowledgeWeekText, parsePushStats, parseRecent, parseReportCatalog,
   parseSearchStats, pctText, reportDateText, reportFileHref, serviceSummary, sparkPoints, todayLine, userCorrections,
-} from './statusAside'
-import type { Topic, TopicClaim } from './knowledgeView'
+} from './statusAsideModel'
+import type { Topic, TopicClaim } from './knowledgeViewModel'
 import type { UsageData } from './boardApi'
 import type { PaidServicesData } from './paidServicesView'
 

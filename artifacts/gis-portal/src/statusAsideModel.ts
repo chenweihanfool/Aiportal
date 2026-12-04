@@ -2,7 +2,7 @@
 // 無 React、無 DOM、無網路；網路在 statsApi.ts，畫面在 StatusAside.tsx。
 import { buildServiceRows, type PaidServicesData } from './paidServicesView'
 import type { UsageData } from './boardApi'
-import { changesByDay, isFresh, type Topic } from './knowledgeView'
+import { changesByDay, isFresh, type Topic } from './knowledgeViewModel'
 
 // ── 面向：今天分數與 7 天平均的差、7 天迷你線 ──
 export const WEEK_DAYS = 7

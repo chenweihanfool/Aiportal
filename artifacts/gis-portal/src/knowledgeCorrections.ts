@@ -1,6 +1,6 @@
 // 知識頁句子更正（2.85.0）：POST 更正、待生效佇列（localStorage `kn-corr-pending`）、暫定狀態計算。
 // 純函式有測試（knowledgeCorrections.test.ts）；網路只有 postCorrection。後端規則見 docs/knowledge-corrections-api.md。
-import { displayOf, isFresh, type BulletDisplay, type Topic, type TopicClaim } from './knowledgeView'
+import { displayOf, isFresh, type BulletDisplay, type Topic, type TopicClaim } from './knowledgeViewModel'
 
 const API_BASE = import.meta.env.BASE_URL ?? '/'
 

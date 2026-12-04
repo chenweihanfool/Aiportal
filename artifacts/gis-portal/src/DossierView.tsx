@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { apiFetchHermesGraph } from './hermesGraphApi'
 import { buildIndex, type GraphIndex } from './graphInsights'
 import { apiSearchPreview } from './omniSearchApi'
-import type { SearchPreview } from './omniSearch'
+import type { SearchPreview } from './omniSearchModel'
 import { MarkdownView } from './MarkdownView'
 import { apiFetchTopicNudges, knowledgeHref, type TopicNudges } from './topicNudges'
 import {
