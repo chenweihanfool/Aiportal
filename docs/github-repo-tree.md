@@ -10,8 +10,9 @@ GitHub 倉庫依「每個倉庫要解決什麼問題」分類成樹（根 → �
 | 分類樹（領域、子問題、每個倉庫的一句說明、依賴） | feed `repo-tree` v1（`feed_snapshot`） | 一次性 seed（Claude 產生、HERMES 推送）；之後要整份改分類或依賴就重推 |
 | 使用者按的 ✓ 與換分類 | 表 `repo_tree_overrides`（migration `0037`） | 頁面側欄 |
 | 熱度 | GitHub `stats/participation`（2 小時快取） | 伺服器 |
+| AI 自動分類（4.9.0） | 表 `repo_tree_ai`（migration `0038`） | api-server 定時工作 `jobs/repoTreeAiJob.ts` |
 
-合成規則（`repoTreeModel.ts` 的 `buildTree`）：覆寫（領域／子問題還存在才算）＞ feed 分類 ＞「待分類」。fork、封存又沒分類的不顯示；feed 列了但 GitHub 已沒有的略過；依賴兩端都要在。
+合成規則（`repoTreeModel.ts` 的 `buildTree`）：覆寫（領域／子問題還存在才算）＞ feed 分類 ＞ AI 自動分類 ＞「待分類」（AI 放不進的帶著 AI 說明留在待分類）。fork、封存又沒分類的不顯示；feed 列了但 GitHub 已沒有的略過；依賴兩端都要在。
 
 ## feed `repo-tree` v1
 Schema：`schemas/feeds/repo-tree.v1.schema.json`（權威定義在 `feeds/registry.ts`）。範例（名字是編的）：
@@ -47,6 +48,15 @@ Schema：`schemas/feeds/repo-tree.v1.schema.json`（權威定義在 `feeds/regis
 - 只查 84 天內有推送、沒封存的倉庫，其他直接回 12 個 0。
 - GitHub 第一次算統計會回 202：列進 `pending`，伺服器等 3 秒補抓一次，還沒好就等下次快取更新。
 - 全部 401／403／404＝token 權限不夠，`status: "unavailable"`：fine-grained token 要加 **Contents: Read-only**（目前只有 Metadata）。頁面會標示並把「熱度」排列退回最近更新。
+
+## AI 自動分類（4.9.0）
+使用者 2026-12-05：「我想讓AI自動分類」，並同意把倉庫名稱、GitHub 說明、語言送到 DeepSeek 官方 API（不送程式碼）。
+- 對象：不是 fork、沒封存、feed 沒列、`repo_tree_overrides` 沒有、`repo_tree_ai` 也還沒判斷過的倉庫；最近推送的先，一輪最多 15 個。
+- 時機：api-server 啟動 2 分鐘後一次，之後每 6 小時；`POST /api/github/repo-tree/ai-run`（要解鎖）立刻跑一輪，回 `{status:"ok", asked, classified, unplaced, remaining}` 或 `{status:"skipped", reason}`，失敗 502。同時只跑一輪。
+- 模型：`https://api.deepseek.com/chat/completions` JSON 模式，金鑰 `DEEPSEEK_API_KEY`（與付費服務卡共用），模型預設 `deepseek-flash`，可用 `REPO_TREE_AI_MODEL` 覆寫。沒有金鑰或還沒推 feed 就不跑。
+- 規則：只能選 feed 裡既有的領域／子問題 id；回覆的 id 不存在＝放不進（null，unsure）。AI 沒回到的倉庫不寫列，下一輪再判斷。每個倉庫只判斷一次；使用者按 ✓／換分類後以覆寫為準。
+- `GET /api/github/repo-tree` 多回 `ai: [{name, domain, sub, why, unsure, model, createdAt}]`、`aiEnabled`、`aiModel`。
+- log 只記數量，不記倉庫名。
 
 ## 部署
 1. 先跑 migration（`docker compose --profile migrate run --build --rm db-migrate`），再重建 api-server 與 gis-portal。

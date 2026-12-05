@@ -170,3 +170,27 @@ describe('moveTargets', () => {
     expect(moveTargets(null)).toEqual([])
   })
 })
+
+describe('buildTree：AI 自動分類（4.9.0）', () => {
+  const ai = (name: string, domain: string | null, sub: string | null, why = 'AI 說明', unsure = false) => ({ name, domain, sub, why, unsure, model: 'm', createdAt: '2026-06-15T00:00:00Z' })
+  it('feed 沒列的新倉庫用 AI 分類，標 source ai', () => {
+    const t = buildTree(REPOS, FEED, [], [ai('new-i', 'work', 'qc', '檢查品質', true)])
+    expect(t.byName.get('new-i')).toMatchObject({ domain: 'work', sub: 'qc', why: '檢查品質', unsure: true, source: 'ai', confirmed: false })
+  })
+  it('AI 放不進（null）或子問題不存在：留在待分類，但帶 AI 說明', () => {
+    const t = buildTree(REPOS, FEED, [], [ai('new-i', null, null, '像是個人網站'), ai('bad-g', 'work', 'gone')])
+    expect(t.byName.get('new-i')).toMatchObject({ domain: UNSORTED, why: '像是個人網站', source: 'ai' })
+    expect(t.byName.get('bad-g')).toMatchObject({ domain: UNSORTED, source: 'ai' })
+  })
+  it('優先序：覆寫 ＞ feed ＞ AI', () => {
+    const t = buildTree(REPOS, FEED, [{ name: 'new-i', domain: 'life', sub: 'money', confirmed: true, updatedAt: '2026-06-15T00:00:00Z' }],
+      [ai('new-i', 'work', 'qc', 'AI 的說明'), ai('map-a', 'life', 'money')])
+    expect(t.byName.get('new-i')).toMatchObject({ domain: 'life', source: 'override', why: 'AI 的說明' })
+    expect(t.byName.get('map-a')).toMatchObject({ domain: 'work', source: 'feed' })
+  })
+  it('沒有 AI 資料時來源是 feed／none', () => {
+    const t = buildTree(REPOS, FEED, [])
+    expect(t.byName.get('map-a')!.source).toBe('feed')
+    expect(t.byName.get('new-i')!.source).toBe('none')
+  })
+})

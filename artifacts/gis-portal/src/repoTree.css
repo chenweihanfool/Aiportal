@@ -113,3 +113,8 @@
   .rt-flat { padding-left: 30px; }
   .rt-side .rt-spark { width: 60px; }
 }
+/* 4.9.0 AI 自動分類 */
+.rt-tag.ai { background: rgba(184, 162, 245, 0.16); color: var(--weave-ai); }
+.rt-aibar { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; background: rgba(184, 162, 245, 0.1); border: 1px solid rgba(184, 162, 245, 0.35); border-radius: 10px; padding: 8px 12px; font-size: 15px; margin: 8px 0; }
+.rt-aibar button { background: var(--c-raised); border: 1px solid var(--weave-ai); color: var(--weave-ai); border-radius: 8px; padding: 5px 12px; }
+.rt-aibar button:disabled { opacity: 0.6; cursor: default; }
