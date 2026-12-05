@@ -13,6 +13,7 @@ import { DossierView } from './DossierView'
 import { dossierFromHash } from './dossier'
 import { dimKeyFromHash } from './dimensionPageModel'
 import { IdeasPage } from './IdeasPage'
+import { RepoTreePage } from './RepoTreePage'
 import { parseIdeasHash } from './ideaMap'
 import { YearReview } from './YearReview'
 import { yearFromHash } from './yearReviewModel'
@@ -125,6 +126,10 @@ export default function App() {
   // 3.21.0：只有島嶼畫面；進島與網址的對應在 knowledgeRoute.ts／KnowledgeIslands.tsx（島內自己讀 location.hash 並監聽 hashchange）
   if (parseKnowledgeHash(hashRoute) !== null) {
     return <KnowledgeView unlockedPassword={unlockedPassword} onRequestUnlock={handleRequestUnlock} />
+  }
+  // 倉庫問題樹（4.8.0）：GitHub 倉庫依「要解決什麼問題」分類
+  if (hashRoute === '#repos') {
+    return <RepoTreePage unlockedPassword={unlockedPassword} onRequestUnlock={handleRequestUnlock} />
   }
   // 想法庫（4.1.0；4.4.0 改版）：#ideas＝總覽、#ideas/w/<週一>＝某週、#ideas/IDEA-xxxx＝某則、#ideas/maybe[/X-…]＝碰撞卡
   const ideasRoute = parseIdeasHash(hashRoute)

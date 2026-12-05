@@ -4,6 +4,7 @@ import { DEFAULT_FILTER, filterRepos, languageCounts, pushedLabel, repoStats, so
 import { Skeleton, StateFrame } from './StateFrame'
 import type { BlockStatus } from './homeView'
 import { HomeCard } from './HomeCard'
+import { goto } from './navBack'
 
 // ⑤ 倉庫索引（2026-10-22 使用者要求）：伺服器抓 GitHub，這裡只負責搜尋、篩選與顯示。私有倉庫名稱屬個資，整區要解鎖才看得到。
 const PAGE = 12
@@ -27,6 +28,7 @@ export function ReposSection({ st, data, now, onRequestUnlock, onRetry }: {
   return (
     <HomeCard id="sec-repos" className="hm-repos" right={<>
       {data && <span>{data.owner}・{stats.total} 個{stats.private > 0 ? `（私有 ${stats.private}）` : ''}</span>}
+      <button type="button" className="hm-link" onClick={() => goto('#repos')} data-testid="repos-tree-link">問題樹 →</button>
       <a className="hm-link" href={`https://github.com/${data?.owner ?? ''}?tab=repositories`} target="_blank" rel="noreferrer">GitHub →</a>
     </>}>
       <StateFrame status={st} source="GitHub 倉庫" onRequestUnlock={onRequestUnlock} onRetry={onRetry} skeleton={<Skeleton lines={3} />}

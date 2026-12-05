@@ -30,3 +30,4 @@ export * from "./playWorks";
 export * from "./playWishes";
 export * from "./relation";
 export * from "./portalSettings";
+export * from "./repoTreeOverrides";
