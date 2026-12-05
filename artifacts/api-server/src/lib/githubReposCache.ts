@@ -20,6 +20,7 @@ export const githubReposCache = createStaleWhileRevalidate(
 export const githubActivityCache = createStaleWhileRevalidate(
   async (): Promise<ActivityResult> => {
     const { value } = await githubReposCache.get();
+    if (value.status !== "ok") throw new Error(value.message);
     const token = process.env["GITHUB_TOKEN"];
     const first = await fetchActivity(value.repos, { token, nowMs: Date.now() });
     if (first.pending.length === 0 || first.status === "unavailable") return first;
