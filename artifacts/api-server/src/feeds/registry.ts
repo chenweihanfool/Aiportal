@@ -1528,4 +1528,89 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
       },
     },
   },
+  // 倉庫問題樹（#repos，4.8.0）：每個 GitHub 倉庫「要解決什麼問題」的分類、一句說明與倉庫之間的事實依賴。
+  // 倉庫名稱屬個資（含私有倉庫），只存在資料庫；seed 由 Claude 產生、HERMES 推送，之後新倉庫在頁面上手動歸類（repo_tree_overrides）。
+  // 跨欄位規則（repos 的 domain/sub 存在、deps 兩端不同）JSON Schema 表達不了，由前端合併時略過不合法的列。
+  "repo-tree": {
+    version: 1,
+    description: "GitHub 倉庫依「要解決什麼問題」分類的樹：領域／子問題、每個倉庫的一句說明、倉庫之間的事實依賴",
+    maxBytes: 256 * 1024,
+    schema: {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      title: "repo-tree feed v1",
+      type: "object",
+      additionalProperties: false,
+      required: ["domains", "repos", "deps"],
+      properties: {
+        domains: {
+          type: "array",
+          minItems: 1,
+          maxItems: 12,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["id", "name", "problem", "color", "subs"],
+            properties: {
+              id: { type: "string", pattern: "^[a-z0-9-]{1,24}$" },
+              name: { type: "string", minLength: 1, maxLength: 24 },
+              problem: { type: "string", minLength: 0, maxLength: 60 },
+              color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
+              old: { type: "boolean" },
+              subs: {
+                type: "array",
+                minItems: 1,
+                maxItems: 12,
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["id", "name"],
+                  properties: {
+                    id: { type: "string", pattern: "^[a-z0-9-]{1,24}$" },
+                    name: { type: "string", minLength: 1, maxLength: 24 },
+                  },
+                },
+              },
+            },
+          },
+        },
+        repos: {
+          type: "array",
+          maxItems: 500,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["name", "domain", "sub", "why"],
+            properties: {
+              name: { type: "string", pattern: "^[A-Za-z0-9._-]{1,100}$" },
+              domain: { type: "string", pattern: "^[a-z0-9-]{1,24}$" },
+              sub: { type: "string", pattern: "^[a-z0-9-]{1,24}$" },
+              why: { type: "string", minLength: 0, maxLength: 80 },
+              unsure: { type: "boolean" },
+            },
+          },
+        },
+        deps: {
+          type: "array",
+          maxItems: 200,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["from", "to", "type", "label", "sure"],
+            properties: {
+              from: { type: "string", pattern: "^[A-Za-z0-9._-]{1,100}$" },
+              to: { type: "string", pattern: "^[A-Za-z0-9._-]{1,100}$" },
+              type: { enum: ["data", "deploy", "api", "db", "history"] },
+              label: { type: "string", minLength: 1, maxLength: 60 },
+              sure: { type: "boolean" },
+            },
+          },
+        },
+        autoCommit: {
+          type: "array",
+          maxItems: 50,
+          items: { type: "string", pattern: "^[A-Za-z0-9._-]{1,100}$" },
+        },
+      },
+    },
+  },
 };
