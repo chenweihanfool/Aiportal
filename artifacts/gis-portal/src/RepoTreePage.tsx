@@ -3,7 +3,7 @@
 // 另有「最近更新／熱度」兩種平面排列；熱度＝近 12 週 commit 數。純邏輯在 repoTreeModel.ts。
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { apiFetchRepos, type ReposData } from './repoApi'
-import { apiFetchRepoActivity, apiFetchRepoTree, apiSaveRepoOverride } from './repoTreeApi'
+import { apiFetchRepoActivity, apiFetchRepoTree, apiRunRepoTreeAi, apiSaveRepoOverride } from './repoTreeApi'
 import { useAsync, useNow } from './homeHooks'
 import { BackToOrigin } from './BackToOrigin'
 import { goBack, useRestorable, useScrollRestore } from './navBack'
@@ -82,6 +82,7 @@ function RepoCard({ v, ctx, style, rank }: { v: VRepo; ctx: CardCtx; style?: CSS
           {tag && <span className="rt-dtag" style={{ background: tag.color }}>{tag.name}</span>}
           {name}
           {v.repo.private && <span className="rt-tag">私有</span>}
+          {v.source === 'ai' && !v.confirmed && v.domain !== UNSORTED && <span className="rt-tag ai" title="新倉庫，AI 自動分類；按 ✓ 定案">AI 自動</span>}
           {v.unsure && !v.confirmed && <span className="rt-tag warn">AI 拿不準</span>}
           {v.confirmed && <span className="rt-tag ok">✓</span>}
           {n > 0 && <span className="rt-tag">關聯 {n}</span>}
@@ -89,7 +90,7 @@ function RepoCard({ v, ctx, style, rank }: { v: VRepo; ctx: CardCtx; style?: CSS
         <div className="rt-why">
           {r
             ? <><b>{r.dir === 'in' ? '→ 供給' : '← 接收'}・{DEP_TYPE_LABEL[r.dep.type]}</b>　{r.dep.label}{r.dep.sure ? '' : '（待確認）'}</>
-            : (v.why || v.repo.description || (v.domain === UNSORTED ? '還沒分類' : '（沒有說明）'))}
+            : (v.domain === UNSORTED && v.source === 'ai' ? `AI：放不進既有領域${v.why ? `（${v.why}）` : ''}` : (v.why || v.repo.description || (v.domain === UNSORTED ? '還沒分類' : '（沒有說明）')))}
         </div>
       </div>
       <div className="rt-side">
@@ -254,6 +255,7 @@ function SidePanel({ name, view, weeks, now, targets, onClose, onGo, onSave }: {
       <div className="rt-muted">{d?.name ?? ''}{s && !d?.synthetic ? ` › ${s.name}` : ''}</div>
       <dl>
         <dt>解決的問題</dt><dd>{v.why || <span className="rt-muted">（還沒判斷）</span>}{v.unsure && !v.confirmed && <span className="rt-tag warn">AI 拿不準</span>}</dd>
+        <dt>分類來源</dt><dd>{v.source === 'override' ? '你歸類的' : v.source === 'feed' ? 'AI 初始分類' : v.source === 'ai' ? (v.domain === UNSORTED ? 'AI 判斷過，放不進既有領域' : 'AI 自動分類（新倉庫）') : '還沒分類'}</dd>
         <dt>GitHub 說明</dt><dd>{v.repo.description ?? <span className="rt-muted">（沒寫）</span>}</dd>
         <dt>最後推送</dt><dd>{v.repo.pushedAt ? `${v.repo.pushedAt.slice(0, 10)}（${pushedLabel(v.repo.pushedAt, now)}）` : '—'}</dd>
         {weeks && <><dt>熱度</dt><dd><Spark weeks={w} /> 近 12 週 {totalOf(w)} 次 commit{view.auto.has(name) ? '（自動提交，不算排名）' : ''}</dd></>}
@@ -298,11 +300,13 @@ export function RepoTreePage({ unlockedPassword, onRequestUnlock }: { unlockedPa
   const [showOld, setShowOld] = useRestorable('repos.old', false)
   const [selected, setSelected] = useRestorable<string | null>('repos.sel', null)
   const [hover, setHover] = useState<string | null>(null)
+  const [aiBusy, setAiBusy] = useState(false)
+  const [aiMsg, setAiMsg] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
   const getRoot = useCallback(() => root.current, [])
   useScrollRestore('repos', getRoot)
 
-  const view = useMemo(() => (repos.data ? buildTree(repos.data.repos, tree.data?.tree ?? null, tree.data?.overrides ?? []) : null), [repos.data, tree.data])
+  const view = useMemo(() => (repos.data ? buildTree(repos.data.repos, tree.data?.tree ?? null, tree.data?.overrides ?? [], tree.data?.ai ?? []) : null), [repos.data, tree.data])
   const weeks = activity.data?.status === 'ok' ? activity.data.weeks : null
   const heatOff = activity.data?.status === 'unavailable'
   const effMode: ViewMode = mode === 'heat' && !weeks ? 'recent' : mode
@@ -331,6 +335,20 @@ export function RepoTreePage({ unlockedPassword, onRequestUnlock }: { unlockedPa
     tree.reload()
   }, [pw, tree])
 
+  const runAi = useCallback(async () => {
+    if (!pw) return
+    setAiBusy(true); setAiMsg(null)
+    try {
+      const r = await apiRunRepoTreeAi(pw)
+      setAiMsg(r.status === 'skipped' ? `沒有執行：${r.reason}` : r.asked === 0 ? '沒有需要 AI 判斷的新倉庫。' : `AI 判斷了 ${r.asked} 個：分好 ${r.classified} 個、放不進 ${r.unplaced} 個${r.remaining > 0 ? `，還剩 ${r.remaining} 個下一輪處理` : ''}。`)
+      tree.reload()
+    } catch (e) {
+      setAiMsg(`AI 分類失敗：${e instanceof Error ? e.message : '未知錯誤'}`)
+    } finally { setAiBusy(false) }
+  }, [pw, tree])
+  const unsortedNew = view ? [...view.byName.values()].filter((v) => v.domain === UNSORTED && v.source === 'none').length : 0
+  const aiNew = view ? [...view.byName.values()].filter((v) => v.source === 'ai' && !v.confirmed && v.domain !== UNSORTED).length : 0
+
   const ctx: CardCtx | null = view ? {
     weeks, auto: view.auto, now, focus, rel, query, selected, degree,
     onHover: setHover, onOpen: (n) => setSelected((s) => (s === n ? null : n)),
@@ -348,6 +366,16 @@ export function RepoTreePage({ unlockedPassword, onRequestUnlock }: { unlockedPa
         {insights.length > 0 && <div className="rt-insights">{insights.map((i) => <div key={i.title} className="rt-ins"><b>{i.title}</b>{i.text}</div>)}</div>}
         {!tree.data?.available && <p className="rt-warn" role="status">分類樹還沒推送（feed repo-tree），所有倉庫先放在「待分類」。</p>}
         {tree.error && <p className="rt-warn" role="status">分類樹讀取失敗，先只顯示待分類。</p>}
+        {tree.data?.available && tree.data.aiEnabled && (unsortedNew > 0 || aiNew > 0 || aiMsg) && (
+          <div className="rt-aibar" role="status" data-testid="rt-aibar">
+            <span>
+              {aiNew > 0 && <>AI 自動分了 {aiNew} 個新倉庫（標「AI 自動」，看過按 ✓ 定案）。</>}
+              {unsortedNew > 0 && <>{unsortedNew} 個新倉庫還沒輪到 AI（每 6 小時一輪）。</>}
+              {aiMsg && <> {aiMsg}</>}
+            </span>
+            {unsortedNew > 0 && <button type="button" onClick={() => void runAi()} disabled={aiBusy} data-testid="rt-ai-run">{aiBusy ? 'AI 判斷中…' : '現在請 AI 分類'}</button>}
+          </div>
+        )}
         {heatOff && <p className="rt-warn" role="status">熱度需要 GitHub token 加 Contents 讀取權限；目前「熱度」排列改用最近更新。</p>}
         {activity.data?.status === 'ok' && activity.data.pending.length > 0 && <p className="rt-muted">GitHub 還在計算 {activity.data.pending.length} 個倉庫的統計，稍後重新整理就會出現。</p>}
         <div className="rt-tools">

@@ -8,6 +8,8 @@ export interface TreeRepo { name: string; domain: string; sub: string; why: stri
 export interface TreeDep { from: string; to: string; type: DepType; label: string; sure: boolean }
 export interface TreeFeed { domains: TreeDomain[]; repos: TreeRepo[]; deps: TreeDep[]; autoCommit?: string[] }
 export interface TreeOverride { name: string; domain: string; sub: string; confirmed: boolean; updatedAt: string }
+/** 4.9.0：伺服器請 AI 判斷的新倉庫；domain／sub 為 null＝放不進既有領域 */
+export interface TreeAiPick { name: string; domain: string | null; sub: string | null; why: string; unsure: boolean; model: string; createdAt: string }
 
 export const UNSORTED = '__unsorted'
 export const UNSORTED_SUB = '__all'
@@ -22,6 +24,8 @@ export interface VRepo {
   unsure: boolean
   /** 使用者按過 ✓ 或換過分類 */
   confirmed: boolean
+  /** 分類從哪來：使用者歸類／feed（初始分類）／AI 自動判斷／沒有 */
+  source: 'override' | 'feed' | 'ai' | 'none'
 }
 export interface VSub { id: string; name: string; repos: VRepo[] }
 export interface VDomain { id: string; name: string; problem: string; color: string; old: boolean; synthetic: boolean; subs: VSub[] }
@@ -36,24 +40,28 @@ function hasSub(domains: TreeDomain[], d: string, s: string): boolean {
 }
 
 /**
- * 合成：覆寫（領域／子問題還存在才算）＞ feed 的分類 ＞「待分類」。
+ * 合成：覆寫（領域／子問題還存在才算）＞ feed 的分類 ＞ AI 自動分類 ＞「待分類」（AI 放不進的帶著 AI 的說明留在這裡）。
  * fork 與「封存又沒分類」的不顯示；feed 列了但 GitHub 已經沒有的倉庫略過；空的子問題與領域不顯示。
  */
-export function buildTree(repos: readonly RepoItem[], feed: TreeFeed | null, overrides: readonly TreeOverride[]): TreeView {
+export function buildTree(repos: readonly RepoItem[], feed: TreeFeed | null, overrides: readonly TreeOverride[], ai: readonly TreeAiPick[] = []): TreeView {
   const domains = feed?.domains ?? []
   const feedBy = new Map((feed?.repos ?? []).map((r) => [r.name, r]))
   const ovBy = new Map(overrides.map((o) => [o.name, o]))
+  const aiBy = new Map(ai.map((a) => [a.name, a]))
   const byName = new Map<string, VRepo>()
   for (const repo of repos) {
     const ov = ovBy.get(repo.name)
     const fr = feedBy.get(repo.name)
+    const ap = aiBy.get(repo.name)
     let v: VRepo | null = null
     if (ov && hasSub(domains, ov.domain, ov.sub)) {
-      v = { repo, domain: ov.domain, sub: ov.sub, why: fr?.why ?? '', unsure: false, confirmed: ov.confirmed }
+      v = { repo, domain: ov.domain, sub: ov.sub, why: fr?.why ?? ap?.why ?? '', unsure: false, confirmed: ov.confirmed, source: 'override' }
     } else if (fr && hasSub(domains, fr.domain, fr.sub)) {
-      v = { repo, domain: fr.domain, sub: fr.sub, why: fr.why, unsure: !!fr.unsure, confirmed: false }
+      v = { repo, domain: fr.domain, sub: fr.sub, why: fr.why, unsure: !!fr.unsure, confirmed: false, source: 'feed' }
+    } else if (ap && ap.domain && ap.sub && hasSub(domains, ap.domain, ap.sub)) {
+      v = { repo, domain: ap.domain, sub: ap.sub, why: ap.why, unsure: ap.unsure, confirmed: false, source: 'ai' }
     } else if (!repo.fork && !repo.archived) {
-      v = { repo, domain: UNSORTED, sub: UNSORTED_SUB, why: '', unsure: false, confirmed: false }
+      v = { repo, domain: UNSORTED, sub: UNSORTED_SUB, why: ap?.why ?? '', unsure: false, confirmed: false, source: ap ? 'ai' : 'none' }
     }
     if (v) byName.set(repo.name, v)
   }
@@ -66,7 +74,7 @@ export function buildTree(repos: readonly RepoItem[], feed: TreeFeed | null, ove
   }
   const loose = [...byName.values()].filter((v) => v.domain === UNSORTED).sort(byRecent)
   if (loose.length) {
-    out.push({ id: UNSORTED, name: '待分類', problem: feed ? '新倉庫：按「換分類」歸到既有領域' : '分類樹還沒推送', color: '#7a898f', old: false, synthetic: true, subs: [{ id: UNSORTED_SUB, name: `${loose.length} 個倉庫`, repos: loose }] })
+    out.push({ id: UNSORTED, name: '待分類', problem: feed ? '新倉庫：AI 放不進既有領域、或還沒輪到 AI 判斷' : '分類樹還沒推送', color: '#7a898f', old: false, synthetic: true, subs: [{ id: UNSORTED_SUB, name: `${loose.length} 個倉庫`, repos: loose }] })
   }
   // 早期練習一類的 old 領域永遠排最後
   out.sort((a, b) => Number(a.old) - Number(b.old))

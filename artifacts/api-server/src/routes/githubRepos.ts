@@ -1,9 +1,10 @@
 import { Router, type Request, type Response } from "express";
-import { db, feedSnapshotTable, repoTreeOverridesTable } from "@workspace/db";
+import { db, feedSnapshotTable, repoTreeAiTable, repoTreeOverridesTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { isAuthorized } from "../lib/adminSession";
 import { GITHUB_REPO_OWNER, githubActivityCache, githubReposCache } from "../lib/githubReposCache";
 import { parseOverride, type TreeShape } from "../lib/repoTree";
+import { aiEnabled, aiModel, runRepoTreeAi } from "../jobs/repoTreeAiJob";
 
 const router = Router();
 const TREE_FEED = "repo-tree";
@@ -46,12 +47,17 @@ router.get("/github/repo-tree", async (req: Request, res: Response) => {
   }
   const tree = await readTree();
   const rows = await db.select().from(repoTreeOverridesTable);
+  const ai = await db.select().from(repoTreeAiTable);
   return res.json({
     available: !!tree,
     tree: tree?.payload ?? null,
     generatedAt: tree?.generatedAt ?? null,
     receivedAt: tree?.receivedAt ?? null,
     overrides: rows.map((r) => ({ name: r.repoName, domain: r.domain, sub: r.sub, confirmed: r.confirmed, updatedAt: r.updatedAt.toISOString() })),
+    // 4.9.0：AI 自動分類（只給 feed 沒列、使用者沒歸類的新倉庫）；domain／sub 為 null＝放不進既有領域
+    ai: ai.map((r) => ({ name: r.repoName, domain: r.domain, sub: r.sub, why: r.why, unsure: r.unsure, model: r.model, createdAt: r.createdAt.toISOString() })),
+    aiEnabled: aiEnabled(),
+    aiModel: aiEnabled() ? aiModel() : null,
   });
 });
 
@@ -68,6 +74,16 @@ router.put("/github/repo-tree/overrides/:name", async (req: Request, res: Respon
   const [row] = await db.insert(repoTreeOverridesTable).values({ repoName, ...values })
     .onConflictDoUpdate({ target: repoTreeOverridesTable.repoName, set: values }).returning();
   return res.json({ name: row!.repoName, domain: row!.domain, sub: row!.sub, confirmed: row!.confirmed, updatedAt: row!.updatedAt.toISOString() });
+});
+
+// 立刻請 AI 分類待分類的新倉庫（每次最多 15 個；平常每 6 小時自動跑）。
+router.post("/github/repo-tree/ai-run", async (req: Request, res: Response) => {
+  if (!isAuthorized(req.headers["x-admin-password"])) {
+    return res.status(403).json({ message: "需要解鎖私領域才能執行" });
+  }
+  const r = await runRepoTreeAi();
+  if (r.status === "error") return res.status(502).json(r);
+  return res.json(r);
 });
 
 export default router;
