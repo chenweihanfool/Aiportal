@@ -33,6 +33,7 @@ export const HOME_SHORTCUTS: readonly HomeShortcutDef[] = [
   { id: 'ideas', label: '想法庫', icon: '💡', href: '#ideas' },
   { id: 'relations', label: '卷宗', icon: '📇', href: '#dossier' },
   { id: 'knowledge', label: '知識', icon: '📚', href: '#knowledge' },
+  { id: 'repos', label: '倉庫樹', icon: '🌳', href: '#repos' },
 ]
 
 /** 目前高亮哪一個：視窗中可見的區塊裡，註冊表順序最前面的；都不可見時維持上一個。 */
