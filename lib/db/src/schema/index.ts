@@ -31,3 +31,4 @@ export * from "./playWishes";
 export * from "./relation";
 export * from "./portalSettings";
 export * from "./repoTreeOverrides";
+export * from "./repoTreeAi";
