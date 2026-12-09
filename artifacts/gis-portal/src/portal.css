@@ -3138,20 +3138,29 @@ a.it-chip:hover, button.it-chip:hover { border-color: var(--c-accent); backgroun
 .mc-list { margin: 0.4rem 0 0.2rem; padding-left: 1.1rem; font-size: 0.82rem; color: var(--c-ink-2); display: grid; gap: 0.15rem; }
 .mc-list li { overflow-wrap: anywhere; }
 .mc-more { list-style: none; margin-left: -1.1rem; color: var(--c-ink-3); }
-.mc-rhythm { list-style: none; margin: 0.2rem 0 0; padding: 0; display: grid; gap: 0.25rem; }
-.mc-rh-row { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 4.6rem minmax(0, 1fr) 6.4rem; align-items: center; gap: 0.6rem; padding: 0.25rem 0.3rem; border-radius: 6px; cursor: pointer; }
-.mc-rh-row:hover:not(:disabled), .mc-rh-row:focus-visible { background: var(--c-hover); }
-.mc-rh-row:focus-visible { outline: 2px solid var(--c-accent); }
-.mc-rh-row:disabled { cursor: default; opacity: 0.6; }
-.mc-rh-row svg { width: 100%; height: 28px; }
-.mc-rh-l { font-size: 0.82rem; color: var(--c-ink); }
-.mc-rh-v { text-align: right; font: 0.95rem var(--font-mono); color: var(--c-ink); font-variant-numeric: tabular-nums; }
-.mc-rh-v small { display: block; font-size: 0.66rem; color: var(--c-ink-3); }
-.mc-rh-d { font-style: normal; margin-left: 0.3rem; font-size: 0.8rem; }
-.mc-rh-up { color: var(--c-ok); }
-.mc-rh-down { color: var(--c-warn); }
-.mc-rh-flat { color: var(--c-ink-3); }
-.mc-rh-detail { padding: 0.1rem 0.3rem 0.4rem 5.2rem; }
+.mc-map-sum { display: flex; flex-wrap: wrap; gap: 0.2rem 1.2rem; margin: 0.1rem 0 0.6rem; font-size: 0.82rem; color: var(--c-ink-2); }
+.mc-map-sum b { color: var(--c-ink); font-weight: 600; }
+.mc-map-sum .mc-map-coldtxt { color: var(--c-warn); margin-right: 0.5rem; }
+.mc-map-miss { color: var(--c-warn); }
+.mc-map { display: grid; gap: 3px; }
+.mc-map-row { display: grid; grid-template-columns: 6.2rem minmax(0, 1fr) 2.6rem; align-items: center; gap: 0.5rem; }
+.mc-map-cells { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; }
+.mc-map-head { font-size: 0.66rem; color: var(--c-ink-3); }
+.mc-map-wk { white-space: nowrap; overflow: visible; font-family: var(--font-mono); }
+.mc-map-head .mc-map-wk:last-child { text-align: right; }
+.mc-map-l { all: unset; box-sizing: border-box; font-size: 0.82rem; color: var(--c-ink); cursor: pointer; padding: 0.1rem 0.3rem; border-radius: 4px; }
+.mc-map-l:hover:not(:disabled), .mc-map-l[aria-pressed="true"] { background: var(--c-hover); }
+.mc-map-l:focus-visible, .mc-map-c:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
+.mc-map-l:disabled { cursor: default; }
+.mc-map-l em { margin-left: 0.3rem; padding: 0 5px; font-style: normal; font-size: 0.64rem; color: var(--c-warn); border: 1px solid var(--c-warn); border-radius: 999px; }
+.mc-map-row.is-empty .mc-map-l, .mc-map-row.is-empty .mc-map-tot { color: var(--c-ink-3); }
+.mc-map-c { all: unset; box-sizing: border-box; height: 22px; border-radius: 3px; border: 1px solid var(--c-line); cursor: pointer; }
+.mc-map-c:disabled { cursor: default; }
+.mc-map-c[aria-pressed="true"] { border-color: var(--c-ink); }
+.mc-map-tot { text-align: right; font: 0.82rem var(--font-mono); color: var(--c-ink-2); font-variant-numeric: tabular-nums; }
+.mc-map-detail { margin-top: 0.6rem; padding: 0.5rem 0.7rem; border: 1px solid var(--c-line); border-radius: 8px; }
+.mc-map-detail h3 { margin: 0 0 0.3rem; font-size: 0.82rem; color: var(--c-ink); font-weight: 600; }
+.mc-map-k { display: inline-block; margin-right: 0.4rem; padding: 0 5px; font-size: 0.64rem; color: var(--c-ink-2); border: 1px solid var(--c-line-strong); border-radius: 4px; }
 /* ── 旅遊面向頁的旅行日曆與足跡縣市圖（#dim/travel；TravelCharts.tsx）── */
 .tc-card { padding: 0.85rem 1rem; gap: 0.6rem; min-width: 0; }
 .tc-frame { min-height: 6rem; }
