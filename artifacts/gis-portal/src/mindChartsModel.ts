@@ -1,8 +1,7 @@
 import type { IdeaItem } from './boardApi'
 import { addDays } from './homeView'
-import type { ReportScore } from './timelineApi'
 
-// 心智面向頁（#dim/mind）的兩張主圖的純函式：想法漏斗、五力（日報五項分數）。元件在 MindCharts.tsx。
+// 心智面向頁（#dim/mind）的兩張主圖的純函式：想法漏斗、心智節奏（新想法／實行／心得／日報天數）。元件在 MindCharts.tsx。
 
 const DAY_MS = 86_400_000
 const dateOf = (iso: string): string => iso.slice(0, 10)
@@ -61,49 +60,92 @@ export function buildFunnel(ideas: IdeaItem[], today: string, days = 90): Funnel
   }
 }
 
-// ── 五力 ──
+// ── 心智節奏 ──
+// 2026-12-09 取代「五力」（日報 AI 評分）。使用者：「我不要AI評價的 比重不高且對我來說意義不大」。
+// 改看自己實際做了什麼：新想法、實行、心得點數、有日報的天數；每週＝以今天為止往回滾動的 7 天，不是週一起算。
 
-export const FORCE_LABELS = ['推進', '決策', '卡點', '覺察', '能量'] as const
-export const FORCE_MIN_DAYS = 3
-export const FORCE_TREND_DAYS = 30
+export const RHYTHM_WEEKS = 12
+export const RHYTHM_BASE_WEEKS = 4
+/** 跟幸福指數心智分數的心得點數一致（api-server mindCombined.ts INSIGHT_POINTS） */
+export const RHYTHM_INSIGHT_POINTS: Record<string, number> = { new: 1, reinforce: 1, refine: 2, overturn: 2 }
+/** 本週和前 4 週週均差超過這個才算升降 */
+export const RHYTHM_DELTA = 0.5
 
-export interface ScoreRow { date: string; score: ReportScore | null }
-export interface ForceSpark { label: string; points: Array<{ date: string; value: number | null }>; latest: number | null; weekAvg: number | null }
-export interface ForceView {
-  /** 有分數的日子（近 30 天） */
-  days: number
-  enough: boolean
-  thisWeek: Array<number | null>
-  prevWeek: Array<number | null>
-  sparks: ForceSpark[]
-  /** 本週平均最低的一項（label）；沒有資料＝null */
-  weakest: string | null
+export type RhythmKey = 'ideas' | 'done' | 'insights' | 'diary'
+export interface RhythmSeries {
+  key: RhythmKey
+  label: string
+  /** 舊→新，長度 RHYTHM_WEEKS；最後一格是本週。來源讀不到＝null */
+  weeks: number[] | null
+  thisWeek: number | null
+  /** 前 4 週（不含本週）週均 */
+  baseAvg: number | null
+  delta: 'up' | 'down' | 'flat' | null
+  /** 本週明細（點開看） */
+  items: string[]
+  /** 補充說明，例如心得裡修正／推翻幾則 */
+  note: string | null
+}
+export interface RhythmView { series: RhythmSeries[]; hasAny: boolean }
+export interface RhythmInput {
+  ideas: IdeaItem[] | null
+  insights: Array<{ date: string; relation: string; text: string }> | null
+  /** 有日報的日期（YYYY-MM-DD） */
+  diaryDates: string[] | null
 }
 
-const partValue = (s: ReportScore, label: string, idx: number): number | null => {
-  const p = s.parts.find((x) => x.label === label) ?? (s.parts.length === FORCE_LABELS.length ? s.parts[idx] : undefined)
-  return p && Number.isFinite(p.value) ? p.value : null
+const tpeDay = (iso: string): string => {
+  const t = Date.parse(iso)
+  return Number.isFinite(t) ? new Date(t + 8 * 3_600_000).toISOString().slice(0, 10) : ''
 }
 
-const avg = (xs: number[]): number | null => (xs.length === 0 ? null : round1(xs.reduce((a, b) => a + b, 0) / xs.length))
+/** 0＝本週（今天往回 7 天），1＝上週…；超出 12 週或日期壞掉＝null */
+export function rhythmWeekIndex(date: string, today: string): number | null {
+  const a = Date.parse(`${date}T00:00:00Z`)
+  const b = Date.parse(`${today}T00:00:00Z`)
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a > b) return null
+  const k = Math.floor((b - a) / DAY_MS / 7)
+  return k < RHYTHM_WEEKS ? k : null
+}
 
-export function buildForces(rows: ScoreRow[], today: string): ForceView {
-  const byDate = new Map<string, ReportScore>()
-  for (const r of rows) if (r.score) byDate.set(r.date, r.score)
-  const dates = (from: number, to: number): string[] => Array.from({ length: to - from + 1 }, (_, k) => addDays(today, from + k))
-  const week = (ds: string[]): Array<number | null> =>
-    FORCE_LABELS.map((lab, idx) => avg(ds.flatMap((d) => { const s = byDate.get(d); const v = s ? partValue(s, lab, idx) : null; return v === null ? [] : [v] })))
-  const thisWeek = week(dates(-6, 0))
-  const prevWeek = week(dates(-13, -7))
-  const trendDates = dates(-(FORCE_TREND_DAYS - 1), 0)
-  const sparks: ForceSpark[] = FORCE_LABELS.map((label, idx) => {
-    const points = trendDates.map((date) => { const s = byDate.get(date); return { date, value: s ? partValue(s, label, idx) : null } })
-    const latest = [...points].reverse().find((p) => p.value !== null)?.value ?? null
-    return { label, points, latest, weekAvg: thisWeek[idx] ?? null }
-  })
-  const days = trendDates.filter((d) => byDate.has(d)).length
-  let weakest: string | null = null
-  let low = Infinity
-  thisWeek.forEach((v, i) => { if (v !== null && v < low) { low = v; weakest = FORCE_LABELS[i]! } })
-  return { days, enough: days >= FORCE_MIN_DAYS, thisWeek, prevWeek, sparks, weakest }
+interface RhythmEvent { date: string; weight: number; item: string }
+
+function series<E extends RhythmEvent>(key: RhythmKey, label: string, events: E[] | null, today: string, note?: (thisWeek: E[]) => string | null): RhythmSeries {
+  if (events === null) return { key, label, weeks: null, thisWeek: null, baseAvg: null, delta: null, items: [], note: null }
+  const weeks = new Array<number>(RHYTHM_WEEKS).fill(0)
+  const mine: E[] = []
+  for (const e of events) {
+    const k = rhythmWeekIndex(e.date, today)
+    if (k === null) continue
+    weeks[RHYTHM_WEEKS - 1 - k]! += e.weight
+    if (k === 0) mine.push(e)
+  }
+  const thisWeek = weeks[RHYTHM_WEEKS - 1]!
+  const base = weeks.slice(RHYTHM_WEEKS - 1 - RHYTHM_BASE_WEEKS, RHYTHM_WEEKS - 1)
+  const baseAvg = round1(base.reduce((a, b) => a + b, 0) / base.length)
+  const delta = thisWeek > baseAvg + RHYTHM_DELTA ? 'up' : thisWeek < baseAvg - RHYTHM_DELTA ? 'down' : 'flat'
+  mine.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+  return { key, label, weeks, thisWeek, baseAvg, delta, items: mine.map((e) => e.item), note: note ? note(mine) : null }
+}
+
+export function buildRhythm(input: RhythmInput, today: string): RhythmView {
+  const live = input.ideas ? input.ideas.filter((i) => !i.backfill && i.status !== 'absorbed') : null
+  const born = live ? live.map((i) => ({ date: tpeDay(i.bornAt), weight: 1, item: i.title })) : null
+  const done = live
+    ? live.flatMap((i) => { const at = firstAt(i, 'done'); return at ? [{ date: tpeDay(at), weight: 1, item: i.title }] : [] })
+    : null
+  const ins = input.insights
+    ? input.insights.flatMap((i) => { const w = RHYTHM_INSIGHT_POINTS[i.relation]; return w === undefined ? [] : [{ date: i.date, weight: w, item: i.text, relation: i.relation }] })
+    : null
+  const diary = input.diaryDates ? [...new Set(input.diaryDates)].map((d) => ({ date: d, weight: 1, item: d })) : null
+  const out: RhythmSeries[] = [
+    series('ideas', '新想法', born, today),
+    series('done', '實行', done, today),
+    series('insights', '心得點數', ins, today, (wk) => {
+      const grown = wk.filter((e) => e.relation === 'refine' || e.relation === 'overturn').length
+      return `${wk.length} 則，修正／推翻 ${grown}`
+    }),
+    series('diary', '有日報', diary, today),
+  ]
+  return { series: out, hasAny: out.some((s) => s.weeks !== null && s.weeks.some((v) => v > 0)) }
 }

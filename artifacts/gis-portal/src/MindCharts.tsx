@@ -1,18 +1,14 @@
 import { useMemo, useState } from 'react'
 import { apiFetchIdeas } from './boardApi'
 import { useAsync } from './homeHooks'
-import { addDays, blockState, taipeiDate } from './homeView'
-import { FORCE_LABELS, FORCE_TREND_DAYS, buildForces, buildFunnel, type ForceView, type ScoreRow } from './mindChartsModel'
+import { blockState, taipeiDate } from './homeView'
+import { apiFetchInsights } from './insightApi'
+import { RHYTHM_WEEKS, buildFunnel, buildRhythm, type RhythmInput, type RhythmKey, type RhythmSeries } from './mindChartsModel'
 import { Skeleton, StateFrame } from './StateFrame'
-import { CV, FONT, alpha } from './theme'
+import { CV, alpha } from './theme'
 import { apiFetchTimelineList } from './timelineApi'
 
-// 心智面向頁（#dim/mind）的兩張主圖：想法漏斗（近 90 天）、五力（日報五項分數的雷達＋走勢）。純函式在 mindCharts.ts。
-
-const fetchScores = async (pw: string): Promise<ScoreRow[]> => {
-  const r = await apiFetchTimelineList(pw, 'day', null, 60)
-  return r.items.map((i) => ({ date: i.startDate, score: i.reportScore }))
-}
+// 心智面向頁（#dim/mind）的兩張主圖：想法漏斗（近 90 天）、心智節奏（新想法／實行／心得點數／有日報天數，近 12 週）。純函式在 mindChartsModel.ts。
 
 const LIST_MAX = 20
 
@@ -65,79 +61,78 @@ function IdeaFunnel({ pw, now, color, onRequestUnlock }: { pw: string | null; no
   )
 }
 
-/** 五軸雷達（0–4）：本 7 天實線填色、前 7 天虛線淡色。panelUi 的 LabeledRadarChart 只有單一序列，所以這裡自己畫 */
-function ForceRadar({ view, color }: { view: ForceView; color: string }) {
-  const size = 240, c = size / 2, r = size * 0.3, n = FORCE_LABELS.length
-  const ang = (i: number) => (Math.PI * 2 * i) / n - Math.PI / 2
-  const pt = (i: number, rad: number) => [c + rad * Math.cos(ang(i)), c + rad * Math.sin(ang(i))] as const
-  const poly = (vals: Array<number | null>) => vals.map((v, i) => pt(i, r * (Math.max(0, Math.min(4, v ?? 0)) / 4)).map((q) => q.toFixed(1)).join(',')).join(' ')
-  const ring = (f: number) => FORCE_LABELS.map((_, i) => pt(i, r * f).map((q) => q.toFixed(1)).join(',')).join(' ')
+const fetchRhythm = async (pw: string): Promise<RhythmInput> => {
+  const [ideas, insights, days] = await Promise.allSettled([
+    apiFetchIdeas(pw),
+    apiFetchInsights(pw),
+    apiFetchTimelineList(pw, 'day', null, RHYTHM_WEEKS * 7 + 6),
+  ])
+  if (ideas.status === 'rejected' && insights.status === 'rejected' && days.status === 'rejected') throw new Error('mind rhythm: all sources failed')
+  return {
+    ideas: ideas.status === 'fulfilled' && ideas.value.available ? ideas.value.ideas : null,
+    insights: insights.status === 'fulfilled' ? insights.value.insights.map((i) => ({ date: i.date, relation: i.relation, text: i.text })) : null,
+    diaryDates: days.status === 'fulfilled' ? days.value.items.map((i) => i.startDate) : null,
+  }
+}
+
+const DELTA_MARK = { up: '↑', down: '↓', flat: '→' } as const
+
+function RhythmRow({ s, color, open, onToggle }: { s: RhythmSeries; color: string; open: boolean; onToggle: () => void }) {
+  const W = 120, H = 28, n = RHYTHM_WEEKS, gap = 2
+  const bw = (W - gap * (n - 1)) / n
+  const top = Math.max(1, ...(s.weeks ?? [0]))
+  const unavailable = s.weeks === null
   return (
-    <svg className="mc-radar-svg" viewBox={`0 0 ${size} ${size}`} role="img" aria-label="五力雷達：本 7 天與前 7 天平均">
-      <polygon points={ring(1)} fill="none" stroke={CV.line} />
-      <polygon points={ring(0.5)} fill="none" stroke={CV.line} />
-      {FORCE_LABELS.map((_, i) => { const [x, y] = pt(i, r); return <line key={i} x1={c} y1={c} x2={x} y2={y} stroke={CV.line} /> })}
-      <polygon points={poly(view.prevWeek)} fill="none" stroke={CV.steel} strokeWidth={1.3} strokeDasharray="4 3" opacity={0.7} />
-      <polygon points={poly(view.thisWeek)} fill={alpha(color, 20)} stroke={color} strokeWidth={2} />
-      {FORCE_LABELS.map((label, i) => {
-        const [x, y] = pt(i, r + 20)
-        const cos = Math.cos(ang(i))
-        const v = view.thisWeek[i]
-        return <text key={label} x={x} y={y} textAnchor={cos > 0.35 ? 'start' : cos < -0.35 ? 'end' : 'middle'} dominantBaseline="middle" fontSize="11" fontFamily={FONT.body} fill={CV.steel}>{label}{v !== null ? ` ${v}` : ''}</text>
-      })}
-    </svg>
+    <li className="mc-rh">
+      <button type="button" className="mc-rh-row" aria-expanded={open} disabled={unavailable} onClick={onToggle} data-testid={`mc-rh-${s.key}`}>
+        <span className="mc-rh-l">{s.label}</span>
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`${s.label}近 ${RHYTHM_WEEKS} 週每週數量`}>
+          {(s.weeks ?? []).map((v, i) => {
+            const h = v === 0 ? 1 : Math.max(2, (v / top) * (H - 2))
+            const last = i === n - 1
+            return <rect key={i} x={i * (bw + gap)} y={H - h} width={bw} height={h} rx={1} fill={v === 0 ? CV.line : last ? color : alpha(color, 45)} />
+          })}
+        </svg>
+        <span className="mc-rh-v">
+          {unavailable ? '—' : s.thisWeek}
+          {s.delta && <i className={`mc-rh-d mc-rh-${s.delta}`}>{DELTA_MARK[s.delta]}</i>}
+          <small>{unavailable ? '讀不到' : `前 4 週均 ${s.baseAvg}`}</small>
+        </span>
+      </button>
+      {open && (
+        <div className="mc-rh-detail">
+          {s.note && <p className="hm-note">{s.note}</p>}
+          {s.items.length === 0 ? <p className="hm-note">本週沒有。</p> : (
+            <ul className="mc-list">
+              {s.items.slice(0, LIST_MAX).map((x, i) => <li key={i}>{x}</li>)}
+              {s.items.length > LIST_MAX && <li className="mc-more">還有 {s.items.length - LIST_MAX} 則</li>}
+            </ul>
+          )}
+        </div>
+      )}
+    </li>
   )
 }
 
-function Spark({ f, color, weakest }: { f: ForceView['sparks'][number]; color: string; weakest: boolean }) {
-  const W = 120, H = 26
-  const n = f.points.length
-  const x = (i: number) => (n <= 1 ? 0 : (i / (n - 1)) * W)
-  const y = (v: number) => H - 2 - (Math.max(0, Math.min(4, v)) / 4) * (H - 4)
-  const segs: string[] = []
-  let cur: string[] = []
-  f.points.forEach((p, i) => {
-    if (p.value === null) { if (cur.length) segs.push(cur.join(' ')); cur = [] } else cur.push(`${x(i).toFixed(1)},${y(p.value).toFixed(1)}`)
-  })
-  if (cur.length) segs.push(cur.join(' '))
-  return (
-    <div className="mc-spark">
-      <span className="mc-spark-l">{f.label}{weakest && <em>最弱</em>}</span>
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`${f.label}近 ${FORCE_TREND_DAYS} 天走勢`}>
-        {segs.map((pts, i) => pts.includes(' ')
-          ? <polyline key={i} points={pts} fill="none" stroke={color} strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
-          : <circle key={i} cx={pts.split(',')[0]} cy={pts.split(',')[1]} r={1.6} fill={color} />)}
-      </svg>
-      <span className="mc-spark-v">{f.latest ?? '—'}<small>週均 {f.weekAvg ?? '—'}</small></span>
-    </div>
-  )
-}
-
-function Forces({ pw, now, color, onRequestUnlock }: { pw: string | null; now: Date; color: string; onRequestUnlock: () => void }) {
-  const res = useAsync(pw, fetchScores)
+function Rhythm({ pw, now, color, onRequestUnlock }: { pw: string | null; now: Date; color: string; onRequestUnlock: () => void }) {
+  const res = useAsync(pw, fetchRhythm)
+  const [open, setOpen] = useState<RhythmKey | null>(null)
   const today = taipeiDate(now)
   const data = res.data
-  const view = useMemo(() => (data ? buildForces(data.filter((r) => r.date >= addDays(today, -40)), today) : null), [data, today])
+  const view = useMemo(() => (data ? buildRhythm(data, today) : null), [data, today])
   const st = blockState({ unlocked: !!pw, loading: res.loading, error: res.error, hasData: !!data, nowMs: now.getTime() })
   return (
-    <section className="hm-card dp-gantt mc-card" aria-label="五力" data-testid="mc-forces">
-      <h2 className="hm-h">五力・推進 決策 卡點 覺察 能量</h2>
-      <StateFrame status={st} source="每日報告分數" onRequestUnlock={onRequestUnlock} onRetry={res.reload} skeleton={<Skeleton lines={4} />} className="mc-frame">
-        {view && (!view.enough ? (
-          <p className="hm-note">近 {FORCE_TREND_DAYS} 天只有 {view.days} 天有日報分數，累積到 3 天以上才畫圖。</p>
+    <section className="hm-card dp-gantt mc-card" aria-label="心智節奏" data-testid="mc-rhythm">
+      <h2 className="hm-h">心智節奏・近 {RHYTHM_WEEKS} 週</h2>
+      <StateFrame status={st} source="想法庫、心得、日報" onRequestUnlock={onRequestUnlock} onRetry={res.reload} skeleton={<Skeleton lines={4} />} className="mc-frame">
+        {view && (!view.hasAny ? (
+          <p className="hm-note">近 {RHYTHM_WEEKS} 週還沒有想法、心得或日報。</p>
         ) : (
           <>
-            <div className="mc-radar">
-              <ForceRadar view={view} color={color} />
-              <div className="mc-legend">
-                <span><i style={{ background: color }} />本 7 天平均</span>
-                <span><i className="mc-dash" style={{ borderColor: CV.steel }} />前 7 天平均</span>
-              </div>
-            </div>
-            <div className="mc-sparks">
-              {view.sparks.map((f) => <Spark key={f.label} f={f} color={color} weakest={f.label === view.weakest} />)}
-            </div>
-            <p className="dp-note">五軸 0–4；走勢是近 {FORCE_TREND_DAYS} 天每天一點，沒有日報分數的日子斷線。右邊是最近值與本週平均。</p>
+            <ul className="mc-rhythm">
+              {view.series.map((s) => <RhythmRow key={s.key} s={s} color={color} open={open === s.key} onToggle={() => setOpen(open === s.key ? null : s.key)} />)}
+            </ul>
+            <p className="dp-note">每格一週（今天往回滾動 7 天），最右是本週；右邊是本週數量與前 4 週週均，差超過 0.5 才標 ↑↓。心得點數：新生、印證 1 點，修正、推翻 2 點。點一列看本週明細。</p>
           </>
         ))}
       </StateFrame>
@@ -149,7 +144,7 @@ export function MindCharts({ pw, now, color, onRequestUnlock }: { pw: string | n
   return (
     <>
       <IdeaFunnel pw={pw} now={now} color={color} onRequestUnlock={onRequestUnlock} />
-      <Forces pw={pw} now={now} color={color} onRequestUnlock={onRequestUnlock} />
+      <Rhythm pw={pw} now={now} color={color} onRequestUnlock={onRequestUnlock} />
     </>
   )
 }
