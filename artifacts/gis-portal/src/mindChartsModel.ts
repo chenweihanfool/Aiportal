@@ -1,7 +1,7 @@
 import type { IdeaItem } from './boardApi'
 import { addDays } from './homeView'
 
-// 心智面向頁（#dim/mind）的兩張主圖的純函式：想法漏斗、心智節奏（新想法／實行／心得／日報天數）。元件在 MindCharts.tsx。
+// 心智面向頁（#dim/mind）的兩張主圖的純函式：想法漏斗、思考版圖（近 12 週想法與心得落在哪些領域）。元件在 MindCharts.tsx。
 
 const DAY_MS = 86_400_000
 const dateOf = (iso: string): string => iso.slice(0, 10)
@@ -60,38 +60,67 @@ export function buildFunnel(ideas: IdeaItem[], today: string, days = 90): Funnel
   }
 }
 
-// ── 心智節奏 ──
-// 2026-12-09 取代「五力」（日報 AI 評分）。使用者：「我不要AI評價的 比重不高且對我來說意義不大」。
-// 改看自己實際做了什麼：新想法、實行、心得點數、有日報的天數；每週＝以今天為止往回滾動的 7 天，不是週一起算。
+// ── 思考版圖 ──
+// 2026-12-09 4.11.0 取代「心智節奏」（4.10.0，每週計數）與更早的「五力」（日報 AI 評分）。
+// 使用者：「有日報沒意義 每天都有」「感覺還是不夠好」→ 選「思考版圖」：近 12 週想法與心得落在哪些領域，看最近在想什麼、忽略了什麼。
+// 想法沒有生活面向欄位，只有自由填寫的 category；心得有心得群名稱。兩者都用關鍵字歸到下面的領域（先比對到的優先），歸不到的放「其他」。
+// 一個想法被日記提起的每一天各算一次（born 那天＋days），反映「一直在想」；一則心得算一次。每週＝今天往回滾動 7 天。
 
-export const RHYTHM_WEEKS = 12
-export const RHYTHM_BASE_WEEKS = 4
-/** 跟幸福指數心智分數的心得點數一致（api-server mindCombined.ts INSIGHT_POINTS） */
-export const RHYTHM_INSIGHT_POINTS: Record<string, number> = { new: 1, reinforce: 1, refine: 2, overturn: 2 }
-/** 本週和前 4 週週均差超過這個才算升降 */
-export const RHYTHM_DELTA = 0.5
+export const MAP_WEEKS = 12
+/** 最後一次出現在幾週以前（含）以上算冷掉；12 週都沒有就不列冷掉，只是沒在想 */
+export const MAP_COLD_WEEKS = 4
 
-export type RhythmKey = 'ideas' | 'done' | 'insights' | 'diary'
-export interface RhythmSeries {
-  key: RhythmKey
-  label: string
-  /** 舊→新，長度 RHYTHM_WEEKS；最後一格是本週。來源讀不到＝null */
-  weeks: number[] | null
-  thisWeek: number | null
-  /** 前 4 週（不含本週）週均 */
-  baseAvg: number | null
-  delta: 'up' | 'down' | 'flat' | null
-  /** 本週明細（點開看） */
-  items: string[]
-  /** 補充說明，例如心得裡修正／推翻幾則 */
-  note: string | null
+export interface MapArea { key: string; label: string; words: string[] }
+export const MAP_AREAS: MapArea[] = [
+  { key: 'money', label: '財務', words: ['財務', '理財', '投資', '股票', '退休'] },
+  { key: 'body', label: '身體', words: ['健身', '健康', '運動', '身體', '就醫', '飲食', '睡眠'] },
+  { key: 'play', label: '玩樂', words: ['旅遊', '旅行', '娛樂', '遊戲', '玩樂'] },
+  { key: 'people', label: '關係', words: ['家庭', '家人', '關係', '社交', '識人', '朋友', '溝通'] },
+  { key: 'calm', label: '從容', words: ['生活', '居家', '收納', '總量', '時間'] },
+  { key: 'mind', label: '心智', words: ['人生', '價值', '自我', '思維', '學習', '優先'] },
+  { key: 'work', label: '本業', words: ['本業', '工作', '地政', '測量', '職涯', '現場', '公務'] },
+  { key: 'system', label: '系統與工具', words: ['系統', '入口網', '知識', '工具', '自動化', '技術', 'UI', 'app', 'portal'] },
+]
+export const MAP_OTHER: Pick<MapArea, 'key' | 'label'> = { key: 'other', label: '其他' }
+
+/** 類別或心得群名稱 → 領域 key；歸不到＝'other' */
+export function mapAreaOf(text: string | null | undefined): string {
+  const t = (text ?? '').toLowerCase()
+  if (!t.trim()) return MAP_OTHER.key
+  for (const a of MAP_AREAS) if (a.words.some((w) => t.includes(w.toLowerCase()))) return a.key
+  return MAP_OTHER.key
 }
-export interface RhythmView { series: RhythmSeries[]; hasAny: boolean }
-export interface RhythmInput {
+
+export interface MapItem { date: string; kind: 'idea' | 'insight'; text: string }
+export interface MapRow {
+  key: string
+  label: string
+  /** 舊→新，長度 MAP_WEEKS；最後一格是本週 */
+  weeks: number[]
+  total: number
+  /** 近 4 週（含本週）合計 */
+  recent: number
+  /** 最後一次出現在第幾週以前（0＝本週）；12 週都沒有＝null */
+  lastWeek: number | null
+  cold: boolean
+  /** 每週明細，舊→新，對齊 weeks */
+  items: MapItem[][]
+}
+export interface MapView {
+  rows: MapRow[]
+  max: number
+  /** 近 4 週最常想的領域（最多 2 個，合計 > 0） */
+  hot: string[]
+  cold: string[]
+  /** 想法、心得來源讀不到 */
+  missing: Array<'ideas' | 'insights'>
+  hasAny: boolean
+}
+export interface MapInput {
   ideas: IdeaItem[] | null
-  insights: Array<{ date: string; relation: string; text: string }> | null
-  /** 有日報的日期（YYYY-MM-DD） */
-  diaryDates: string[] | null
+  insights: Array<{ date: string; cluster: string; text: string }> | null
+  /** 心得群 id → 名稱 */
+  clusterNames: Record<string, string>
 }
 
 const tpeDay = (iso: string): string => {
@@ -99,53 +128,53 @@ const tpeDay = (iso: string): string => {
   return Number.isFinite(t) ? new Date(t + 8 * 3_600_000).toISOString().slice(0, 10) : ''
 }
 
-/** 0＝本週（今天往回 7 天），1＝上週…；超出 12 週或日期壞掉＝null */
-export function rhythmWeekIndex(date: string, today: string): number | null {
+/** 0＝本週（今天往回 7 天），1＝上週…；超出 MAP_WEEKS 或日期壞掉＝null */
+export function mapWeekIndex(date: string, today: string): number | null {
   const a = Date.parse(`${date}T00:00:00Z`)
   const b = Date.parse(`${today}T00:00:00Z`)
   if (!Number.isFinite(a) || !Number.isFinite(b) || a > b) return null
   const k = Math.floor((b - a) / DAY_MS / 7)
-  return k < RHYTHM_WEEKS ? k : null
+  return k < MAP_WEEKS ? k : null
 }
 
-interface RhythmEvent { date: string; weight: number; item: string }
-
-function series<E extends RhythmEvent>(key: RhythmKey, label: string, events: E[] | null, today: string, note?: (thisWeek: E[]) => string | null): RhythmSeries {
-  if (events === null) return { key, label, weeks: null, thisWeek: null, baseAvg: null, delta: null, items: [], note: null }
-  const weeks = new Array<number>(RHYTHM_WEEKS).fill(0)
-  const mine: E[] = []
-  for (const e of events) {
-    const k = rhythmWeekIndex(e.date, today)
-    if (k === null) continue
-    weeks[RHYTHM_WEEKS - 1 - k]! += e.weight
-    if (k === 0) mine.push(e)
+export function buildThinkingMap(input: MapInput, today: string): MapView {
+  const defs = [...MAP_AREAS, MAP_OTHER]
+  const rows = new Map<string, MapRow>(defs.map((d) => [d.key, {
+    key: d.key, label: d.label, weeks: new Array<number>(MAP_WEEKS).fill(0), total: 0, recent: 0, lastWeek: null, cold: false,
+    items: Array.from({ length: MAP_WEEKS }, () => [] as MapItem[]),
+  }]))
+  const add = (area: string, date: string, item: MapItem) => {
+    const k = mapWeekIndex(date, today)
+    if (k === null) return
+    const r = rows.get(area)!
+    const col = MAP_WEEKS - 1 - k
+    r.weeks[col]! += 1
+    r.items[col]!.push(item)
   }
-  const thisWeek = weeks[RHYTHM_WEEKS - 1]!
-  const base = weeks.slice(RHYTHM_WEEKS - 1 - RHYTHM_BASE_WEEKS, RHYTHM_WEEKS - 1)
-  const baseAvg = round1(base.reduce((a, b) => a + b, 0) / base.length)
-  const delta = thisWeek > baseAvg + RHYTHM_DELTA ? 'up' : thisWeek < baseAvg - RHYTHM_DELTA ? 'down' : 'flat'
-  mine.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
-  return { key, label, weeks, thisWeek, baseAvg, delta, items: mine.map((e) => e.item), note: note ? note(mine) : null }
-}
+  for (const i of input.ideas ?? []) {
+    if (i.backfill || i.status === 'absorbed') continue
+    const area = mapAreaOf(i.category)
+    const ds = new Set<string>([tpeDay(i.bornAt), ...i.days.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))])
+    for (const d of ds) if (d) add(area, d, { date: d, kind: 'idea', text: i.title })
+  }
+  for (const s of input.insights ?? []) add(mapAreaOf(input.clusterNames[s.cluster] ?? s.cluster), s.date, { date: s.date, kind: 'insight', text: s.text })
 
-export function buildRhythm(input: RhythmInput, today: string): RhythmView {
-  const live = input.ideas ? input.ideas.filter((i) => !i.backfill && i.status !== 'absorbed') : null
-  const born = live ? live.map((i) => ({ date: tpeDay(i.bornAt), weight: 1, item: i.title })) : null
-  const done = live
-    ? live.flatMap((i) => { const at = firstAt(i, 'done'); return at ? [{ date: tpeDay(at), weight: 1, item: i.title }] : [] })
-    : null
-  const ins = input.insights
-    ? input.insights.flatMap((i) => { const w = RHYTHM_INSIGHT_POINTS[i.relation]; return w === undefined ? [] : [{ date: i.date, weight: w, item: i.text, relation: i.relation }] })
-    : null
-  const diary = input.diaryDates ? [...new Set(input.diaryDates)].map((d) => ({ date: d, weight: 1, item: d })) : null
-  const out: RhythmSeries[] = [
-    series('ideas', '新想法', born, today),
-    series('done', '實行', done, today),
-    series('insights', '心得點數', ins, today, (wk) => {
-      const grown = wk.filter((e) => e.relation === 'refine' || e.relation === 'overturn').length
-      return `${wk.length} 則，修正／推翻 ${grown}`
-    }),
-    series('diary', '有日報', diary, today),
-  ]
-  return { series: out, hasAny: out.some((s) => s.weeks !== null && s.weeks.some((v) => v > 0)) }
+  const missing: MapView['missing'] = []
+  if (input.ideas === null) missing.push('ideas')
+  if (input.insights === null) missing.push('insights')
+  let max = 0
+  for (const r of rows.values()) {
+    r.total = r.weeks.reduce((a, b) => a + b, 0)
+    r.recent = r.weeks.slice(MAP_WEEKS - MAP_COLD_WEEKS).reduce((a, b) => a + b, 0)
+    const lastCol = r.weeks.reduce((acc, v, i) => (v > 0 ? i : acc), -1)
+    r.lastWeek = lastCol < 0 ? null : MAP_WEEKS - 1 - lastCol
+    // 有來源讀不到時不判冷掉：少了那一半資料，「沒想」可能只是沒讀到
+    r.cold = missing.length === 0 && r.lastWeek !== null && r.lastWeek >= MAP_COLD_WEEKS
+    for (const col of r.items) col.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+    max = Math.max(max, ...r.weeks)
+  }
+  // 「其他」沒資料就不列
+  const list = defs.map((d) => rows.get(d.key)!).filter((r) => r.key !== MAP_OTHER.key || r.total > 0)
+  const hot = [...list].filter((r) => r.recent > 0).sort((a, b) => b.recent - a.recent).slice(0, 2).map((r) => r.label)
+  return { rows: list, max, hot, cold: list.filter((r) => r.cold).map((r) => r.label), missing, hasAny: list.some((r) => r.total > 0) }
 }

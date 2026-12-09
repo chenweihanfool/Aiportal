@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { IdeaItem } from './boardApi'
-import { RHYTHM_WEEKS, buildFunnel, buildRhythm, funnelPopulation, median, rhythmWeekIndex } from './mindChartsModel'
+import { MAP_WEEKS, buildFunnel, buildThinkingMap, funnelPopulation, mapAreaOf, mapWeekIndex, median } from './mindChartsModel'
 
 const TODAY = '2026-11-22'
 const idea = (o: Partial<IdeaItem> & { id: string }): IdeaItem => ({
@@ -46,64 +46,76 @@ describe('想法漏斗', () => {
   })
 })
 
-describe('心智節奏', () => {
-  // TODAY＝2026-11-22：本週＝11-16～11-22，上週＝11-09～11-15，前 4 週＝10-19～11-15
+describe('思考版圖', () => {
+  // TODAY＝2026-11-22：本週＝11-16～11-22，上週＝11-09～11-15
+  it('類別與心得群歸領域（實際資料出現過的寫法）', () => {
+    const cases: Array<[string, string]> = [
+      ['系統', 'system'], ['工作改善', 'work'], ['財務', 'money'], ['健身', 'body'], ['學習', 'mind'], ['生活', 'calm'], ['旅遊', 'play'],
+      ['人生規劃／價值觀', 'mind'], ['自我認識／知識庫應用', 'mind'], ['工作改善（入口網／工具）', 'work'], ['知識庫檢索／本業工具', 'work'],
+      ['投資工具／資料分析', 'money'], ['工具／系統（pf.weihanc.cloud 持有資產追蹤 app 前端）', 'system'], ['居家生活', 'calm'],
+      ['娛樂／個人專案', 'play'], ['健康／運動計分', 'body'], ['入口網 UI', 'system'], ['系統（入口網心得島）', 'system'],
+      ['知識庫核心', 'system'], ['家庭溝通', 'people'], ['識人判斷', 'people'], ['收納與總量', 'calm'], ['理財原則', 'money'],
+      ['就醫經驗', 'body'], ['思維方法', 'mind'], ['職涯定位', 'work'], ['運動與身體', 'body'], ['人生優先序', 'mind'],
+      ['技術選型判斷', 'system'], ['地政業務判斷', 'work'], ['', 'other'], ['奇怪的東西', 'other'],
+    ]
+    for (const [text, key] of cases) expect([text, mapAreaOf(text)]).toEqual([text, key])
+    expect(mapAreaOf(null)).toBe('other')
+  })
+  it('週索引：今天往回滾動 7 天', () => {
+    expect(mapWeekIndex('2026-11-22', TODAY)).toBe(0)
+    expect(mapWeekIndex('2026-11-16', TODAY)).toBe(0)
+    expect(mapWeekIndex('2026-11-15', TODAY)).toBe(1)
+    expect(mapWeekIndex('2026-11-23', TODAY)).toBeNull()
+    expect(mapWeekIndex('2026-08-31', TODAY)).toBe(11)
+    expect(mapWeekIndex('2026-08-30', TODAY)).toBeNull()
+  })
+
   const ideas: IdeaItem[] = [
-    idea({ id: 'n1', bornAt: '2026-11-21T20:00:00Z' }), // 台北 11-22 → 本週
-    idea({ id: 'n2', bornAt: '2026-11-15T15:59:00Z' }), // 台北 11-15 23:59 → 上週
-    idea({ id: 'n3', bornAt: '2026-11-10T00:00:00Z', status: 'done', history: [{ status: 'doing', at: '2026-11-11T00:00:00Z' }, { status: 'done', at: '2026-11-17T00:00:00Z' }] }),
-    idea({ id: 'bf', bornAt: '2026-11-20T00:00:00Z', backfill: true }),
-    idea({ id: 'ab', bornAt: '2026-11-20T00:00:00Z', status: 'absorbed' }),
-    idea({ id: 'far', bornAt: '2026-06-01T00:00:00Z' }),
+    // 台北 11-22 產生，日記又在 11-22（同日只算一次）與 11-10 提起 → 本週 1、上週 1
+    idea({ id: 'a', title: '想法A', category: '財務', bornAt: '2026-11-21T20:00:00Z', days: ['2026-11-22', '2026-11-10'] }),
+    idea({ id: 'b', title: '想法B', category: '健身', bornAt: '2026-09-20T00:00:00Z', days: ['2026-09-20'] }), // 63 天前＝第 9 週 → 冷掉
+    idea({ id: 'c', title: '想法C', category: '系統', bornAt: '2026-11-18T00:00:00Z', days: ['壞掉'] }),
+    idea({ id: 'bf', category: '財務', bornAt: '2026-11-20T00:00:00Z', backfill: true }),
+    idea({ id: 'ab', category: '財務', bornAt: '2026-11-20T00:00:00Z', status: 'absorbed' }),
+    idea({ id: 'x', title: '想法X', category: '雜項', bornAt: '2026-11-17T00:00:00Z' }),
   ]
   const insights = [
-    { date: '2026-11-20', relation: 'new', text: 'a' },
-    { date: '2026-11-19', relation: 'overturn', text: 'b' },
-    { date: '2026-11-01', relation: 'refine', text: 'c' },
-    { date: '2026-11-18', relation: 'weird', text: 'x' },
+    { date: '2026-11-20', cluster: 'K05', text: '心得1' },
+    { date: '2026-11-19', cluster: 'K07', text: '心得2' },
+    { date: '2026-11-01', cluster: 'K99', text: '心得3' }, // 名稱查不到，用 id 比對 → 其他
   ]
-  const diaryDates = ['2026-11-22', '2026-11-21', '2026-11-21', '2026-11-12']
-  const v = buildRhythm({ ideas, insights, diaryDates }, TODAY)
-  const by = (k: string) => v.series.find((s) => s.key === k)!
+  const v = buildThinkingMap({ ideas, insights, clusterNames: { K05: '理財原則', K07: '思維方法' } }, TODAY)
+  const row = (k: string) => v.rows.find((r) => r.key === k)!
 
-  it('週索引：今天往回滾動 7 天', () => {
-    expect(rhythmWeekIndex('2026-11-22', TODAY)).toBe(0)
-    expect(rhythmWeekIndex('2026-11-16', TODAY)).toBe(0)
-    expect(rhythmWeekIndex('2026-11-15', TODAY)).toBe(1)
-    expect(rhythmWeekIndex('2026-11-23', TODAY)).toBeNull()
-    expect(rhythmWeekIndex('2026-08-31', TODAY)).toBe(11)
-    expect(rhythmWeekIndex('2026-08-30', TODAY)).toBeNull()
+  it('每格＝想法被提起的天數＋心得則數；排除回填與被併入', () => {
+    expect(row('money').weeks.slice(-2)).toEqual([1, 2]) // 上週 A；本週 A＋心得1
+    expect(row('money').total).toBe(3)
+    expect(row('money').items[MAP_WEEKS - 1]!.map((i) => `${i.kind}:${i.text}`)).toEqual(['idea:想法A', 'insight:心得1'])
+    expect(row('mind').recent).toBe(1)
+    expect(row('system').total).toBe(1)
+    expect(v.max).toBe(2)
   })
-  it('新想法：台北時間分週、排除回填與被併入', () => {
-    const s = by('ideas')
-    expect(s.weeks).toHaveLength(RHYTHM_WEEKS)
-    expect(s.thisWeek).toBe(1)
-    expect(s.items).toEqual(['n1'])
-    expect(s.weeks![RHYTHM_WEEKS - 2]).toBe(2) // n2、n3
-    expect(s.baseAvg).toBe(0.5)
-    expect(s.delta).toBe('flat')
+  it('冷掉：最後一次在 4 週以前；12 週都沒有不算冷掉', () => {
+    expect(row('body').lastWeek).toBe(9)
+    expect(row('body').cold).toBe(true)
+    expect(row('play').lastWeek).toBeNull()
+    expect(row('play').cold).toBe(false)
+    expect(v.cold).toEqual(['身體'])
   })
-  it('實行：第一次 done 落在哪週', () => {
-    expect(by('done').thisWeek).toBe(1)
-    expect(by('done').items).toEqual(['n3'])
+  it('近 4 週最熱前兩名；其他有資料才列', () => {
+    expect(v.hot[0]).toBe('財務')
+    expect(v.hot).toHaveLength(2)
+    expect(row('other').total).toBe(2) // 想法X、心得3
+    const w = buildThinkingMap({ ideas: [], insights: [], clusterNames: {} }, TODAY)
+    expect(w.rows.some((r) => r.key === 'other')).toBe(false)
+    expect(w.hasAny).toBe(false)
   })
-  it('心得點數：新生 1、推翻 2，不認得的不算；note 寫修正／推翻則數', () => {
-    const s = by('insights')
-    expect(s.thisWeek).toBe(3)
-    expect(s.note).toBe('2 則，修正／推翻 1')
-    expect(s.items).toEqual(['a', 'b'])
-    expect(s.delta).toBe('up')
-  })
-  it('有日報：同日去重', () => {
-    expect(by('diary').thisWeek).toBe(2)
-    expect(by('diary').baseAvg).toBe(0.3)
-    expect(by('diary').delta).toBe('up')
-  })
-  it('讀不到的來源＝null，不當成 0', () => {
-    const w = buildRhythm({ ideas: null, insights: null, diaryDates: ['2026-11-22'] }, TODAY)
-    expect(w.series[0]!.weeks).toBeNull()
-    expect(w.series[0]!.delta).toBeNull()
+  it('讀不到的來源列在 missing', () => {
+    const w = buildThinkingMap({ ideas: null, insights: insights, clusterNames: {} }, TODAY)
+    expect(w.missing).toEqual(['ideas'])
     expect(w.hasAny).toBe(true)
-    expect(buildRhythm({ ideas: [], insights: [], diaryDates: [] }, TODAY).hasAny).toBe(false)
+    // 少一個來源時不判冷掉（心得3 在第 3 週、這列近 4 週沒有，但不標冷）
+    expect(w.rows.every((r) => !r.cold)).toBe(true)
+    expect(w.cold).toEqual([])
   })
 })
