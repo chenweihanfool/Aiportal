@@ -159,21 +159,22 @@ export function buildThinkingMap(input: MapInput, today: string): MapView {
   }
   for (const s of input.insights ?? []) add(mapAreaOf(input.clusterNames[s.cluster] ?? s.cluster), s.date, { date: s.date, kind: 'insight', text: s.text })
 
+  const missing: MapView['missing'] = []
+  if (input.ideas === null) missing.push('ideas')
+  if (input.insights === null) missing.push('insights')
   let max = 0
   for (const r of rows.values()) {
     r.total = r.weeks.reduce((a, b) => a + b, 0)
     r.recent = r.weeks.slice(MAP_WEEKS - MAP_COLD_WEEKS).reduce((a, b) => a + b, 0)
     const lastCol = r.weeks.reduce((acc, v, i) => (v > 0 ? i : acc), -1)
     r.lastWeek = lastCol < 0 ? null : MAP_WEEKS - 1 - lastCol
-    r.cold = r.lastWeek !== null && r.lastWeek >= MAP_COLD_WEEKS
+    // 有來源讀不到時不判冷掉：少了那一半資料，「沒想」可能只是沒讀到
+    r.cold = missing.length === 0 && r.lastWeek !== null && r.lastWeek >= MAP_COLD_WEEKS
     for (const col of r.items) col.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
     max = Math.max(max, ...r.weeks)
   }
   // 「其他」沒資料就不列
   const list = defs.map((d) => rows.get(d.key)!).filter((r) => r.key !== MAP_OTHER.key || r.total > 0)
   const hot = [...list].filter((r) => r.recent > 0).sort((a, b) => b.recent - a.recent).slice(0, 2).map((r) => r.label)
-  const missing: MapView['missing'] = []
-  if (input.ideas === null) missing.push('ideas')
-  if (input.insights === null) missing.push('insights')
   return { rows: list, max, hot, cold: list.filter((r) => r.cold).map((r) => r.label), missing, hasAny: list.some((r) => r.total > 0) }
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { apiFetchIdeas } from './boardApi'
 import { useAsync } from './homeHooks'
 import { addDays, blockState, taipeiDate } from './homeView'
@@ -102,8 +102,8 @@ function ThinkingMap({ pw, now, color, onRequestUnlock }: { pw: string | null; n
           <>
             <p className="mc-map-sum" data-testid="mc-map-sum">
               {view.hot.length > 0 && <span>近 4 週最常想：<b>{view.hot.join('、')}</b></span>}
-              {view.cold.length > 0 && <span>冷掉：{view.rows.filter((r) => r.cold).map((r) => <b key={r.key} className="mc-map-coldtxt">{r.label}（{r.lastWeek} 週沒想）</b>)}</span>}
-              {view.missing.length > 0 && <span className="mc-map-miss">{view.missing.map((m) => (m === 'ideas' ? '想法' : '心得')).join('、')}讀不到，只畫其餘的</span>}
+              {view.cold.length > 0 && <span>冷掉：{view.rows.filter((r) => r.cold).map((r, i) => <Fragment key={r.key}>{i > 0 && '、'}<b className="mc-map-coldtxt">{r.label}（{r.lastWeek} 週沒想）</b></Fragment>)}</span>}
+              {view.missing.length > 0 && <span className="mc-map-miss">{view.missing.map((m) => (m === 'ideas' ? '想法' : '心得')).join('、')}讀不到，只畫其餘的，也先不判冷掉</span>}
             </p>
             <div className="mc-map" role="group" aria-label={`思考版圖：各領域近 ${MAP_WEEKS} 週的想法與心得`}>
               <div className="mc-map-row mc-map-head">

@@ -114,5 +114,8 @@ describe('思考版圖', () => {
     const w = buildThinkingMap({ ideas: null, insights: insights, clusterNames: {} }, TODAY)
     expect(w.missing).toEqual(['ideas'])
     expect(w.hasAny).toBe(true)
+    // 少一個來源時不判冷掉（心得3 在第 3 週、這列近 4 週沒有，但不標冷）
+    expect(w.rows.every((r) => !r.cold)).toBe(true)
+    expect(w.cold).toEqual([])
   })
 })

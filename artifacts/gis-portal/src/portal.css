@@ -3140,7 +3140,7 @@ a.it-chip:hover, button.it-chip:hover { border-color: var(--c-accent); backgroun
 .mc-more { list-style: none; margin-left: -1.1rem; color: var(--c-ink-3); }
 .mc-map-sum { display: flex; flex-wrap: wrap; gap: 0.2rem 1.2rem; margin: 0.1rem 0 0.6rem; font-size: 0.82rem; color: var(--c-ink-2); }
 .mc-map-sum b { color: var(--c-ink); font-weight: 600; }
-.mc-map-sum .mc-map-coldtxt { color: var(--c-warn); margin-right: 0.5rem; }
+.mc-map-sum .mc-map-coldtxt { color: var(--c-warn); }
 .mc-map-miss { color: var(--c-warn); }
 .mc-map { display: grid; gap: 3px; }
 .mc-map-row { display: grid; grid-template-columns: 6.2rem minmax(0, 1fr) 2.6rem; align-items: center; gap: 0.5rem; }
