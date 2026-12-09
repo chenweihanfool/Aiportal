@@ -4,8 +4,8 @@
 // 1. HERMES 每日請求數（state.db 聚合）：只含 HERMES 這台 VPS 發出的請求，不含帳號其他用量來源。
 // 2. 餘額快照：HERMES 的 pusher 定期讀 ollama.com 的 GET /api/balance 推來（note＝"auto"），
 //    或使用者手動輸入（備援）。這是唯一的「真實餘額」。
-//    相鄰兩筆的餘額差 ÷ 天數 ＝ 實際每天花多少（含所有來源），所以有兩筆以上時優先用它；
-//    只有一筆時，退回「近 7 日平均請求數 × 單價」的粗估，並在回傳裡標明 source，前端要標「粗估」。
+//    近 7 天快照的累計下降量 ÷ 天數 ＝ 實際每天花多少（含所有來源），涵蓋滿 24 小時就優先用它；
+//    不夠時，退回「近 7 日平均請求數 × 單價」的粗估，並在回傳裡標明 source，前端要標「粗估」。
 
 export interface UsageDay {
   date: string // YYYY-MM-DD（台北日）
@@ -26,8 +26,14 @@ export const DEFAULT_USD_PER_CALL = 50.69 / 21_377
 
 export const MIN_CALL_DAYS = 3
 export const WINDOW_DAYS = 7
-const MIN_OBSERVE_HOURS = 12 // 兩筆快照至少相隔這麼久才拿來算速度，避免短時間雜訊
-const OBSERVE_LOOKBACK_DAYS = 21
+// 實測速度：用近 7 天全部快照的「累計下降量 ÷ 經過時間」。
+// 2026-12-09 修：原本 route 只撈最新 20 筆，pusher 每 10 分鐘寫一筆，20 筆只涵蓋約 3 小時，
+// 算出來的速度跟著當下忙閒大幅飄移（忙時不足 12 小時退回粗估約 $2／天，閒時實測掉到約 $0.5／天）。
+// 至少要涵蓋 24 小時（一整個日夜循環）才拿來算，否則白天／夜裡的忙閒會讓速度偏掉。
+export const OBSERVE_WINDOW_DAYS = 7
+export const MIN_OBSERVE_HOURS = 24
+/** 走勢圖往回畫幾天（boardView.balanceChartGeometry 的 pastDays），route 撈快照也撈這麼多天 */
+export const CHART_PAST_DAYS = 14
 
 export type UsageLevel = "ok" | "warn" | "crit"
 
@@ -56,25 +62,41 @@ function addDays(date: string, n: number): string {
   return new Date((dayIndex(date) + n) * 86_400_000).toISOString().slice(0, 10)
 }
 
-/** 從餘額快照算「實測每天花多少」。補點／加值（餘額變大）會重新起算，不把加值當成負的花費。 */
+/**
+ * 從餘額快照算「實測每天花多少」：近 7 天內相鄰快照的下降量加總 ÷ 第一筆到最後一筆的時數。
+ * 餘額變大（每月補點、自動補點 +$5、加值）那一段不算花費，也不從頭起算，所以一週內有補點也照樣用整週的資料。
+ */
 export function observedUsdPerDay(entries: BalanceEntry[], now: Date): number | null {
+  const cutoff = now.getTime() - OBSERVE_WINDOW_DAYS * 86_400_000
   const sorted = entries
-    .filter((e) => Number.isFinite(e.balanceUsd) && Number.isFinite(Date.parse(e.enteredAt)))
+    .filter((e) => Number.isFinite(e.balanceUsd) && Number.isFinite(Date.parse(e.enteredAt)) && Date.parse(e.enteredAt) >= cutoff)
     .sort((a, b) => Date.parse(a.enteredAt) - Date.parse(b.enteredAt))
   if (sorted.length < 2) return null
-  const cutoff = now.getTime() - OBSERVE_LOOKBACK_DAYS * 86_400_000
-  let start = sorted.length - 1
-  for (let i = sorted.length - 1; i > 0; i--) {
-    if (sorted[i]!.balanceUsd > sorted[i - 1]!.balanceUsd) break // 這筆之前有補點／加值，之前的不算
-    if (Date.parse(sorted[i - 1]!.enteredAt) < cutoff) break
-    start = i - 1
+  let spent = 0
+  for (let i = 1; i < sorted.length; i++) {
+    const drop = sorted[i - 1]!.balanceUsd - sorted[i]!.balanceUsd
+    if (drop > 0) spent += drop
   }
-  const first = sorted[start]!
-  const last = sorted[sorted.length - 1]!
-  const hours = (Date.parse(last.enteredAt) - Date.parse(first.enteredAt)) / 3_600_000
+  const hours = (Date.parse(sorted[sorted.length - 1]!.enteredAt) - Date.parse(sorted[0]!.enteredAt)) / 3_600_000
   if (hours < MIN_OBSERVE_HOURS) return null
-  const rate = ((first.balanceUsd - last.balanceUsd) / hours) * 24
+  const rate = (spent / hours) * 24
   return rate > 0 ? Math.round(rate * 1000) / 1000 : null
+}
+
+/**
+ * 走勢圖用的快照抽樣：每個時段（預設 1 小時）只留最後一筆，最新一筆一定保留。
+ * 速度計算用完整快照，回給前端的才抽樣，免得 14 天上千個點。
+ */
+export function downsampleEntries<T extends BalanceEntry>(entries: T[], bucketMs = 3_600_000): T[] {
+  const sorted = entries
+    .filter((e) => Number.isFinite(Date.parse(e.enteredAt)))
+    .sort((a, b) => Date.parse(a.enteredAt) - Date.parse(b.enteredAt))
+  const out: T[] = []
+  for (let i = 0; i < sorted.length; i++) {
+    const next = sorted[i + 1]
+    if (!next || Math.floor(Date.parse(next.enteredAt) / bucketMs) !== Math.floor(Date.parse(sorted[i]!.enteredAt) / bucketMs)) out.push(sorted[i]!)
+  }
+  return out
 }
 
 export function forecastOllama(input: {

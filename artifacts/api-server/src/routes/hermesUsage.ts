@@ -1,9 +1,9 @@
 import { Router, type Request, type Response } from "express";
 import { db, hermesUsageDailyTable, ollamaBalanceEntryTable } from "@workspace/db";
-import { desc } from "drizzle-orm";
+import { asc, desc, gte } from "drizzle-orm";
 import { isAuthorized } from "../lib/adminSession";
 import { taipeiDateString } from "../lib/summarySources";
-import { forecastOllama, sanitizeBalance, sanitizeUsageDays, shouldSkipAutoBalance } from "../lib/usageForecast";
+import { CHART_PAST_DAYS, OBSERVE_WINDOW_DAYS, downsampleEntries, forecastOllama, sanitizeBalance, sanitizeUsageDays, shouldSkipAutoBalance } from "../lib/usageForecast";
 
 const router = Router();
 
@@ -52,14 +52,21 @@ router.get("/hermes-usage", async (req: Request, res: Response) => {
   }
 
   const dayRows = await db.select().from(hermesUsageDailyTable).orderBy(desc(hermesUsageDailyTable.date)).limit(31);
-  const entryRows = await db.select().from(ollamaBalanceEntryTable).orderBy(desc(ollamaBalanceEntryTable.enteredAt)).limit(20);
+  // 快照撈整段（走勢圖 14 天、速度 7 天），不能只撈最新 N 筆：pusher 每 10 分鐘寫一筆，
+  // 固定筆數只會涵蓋最近幾小時，速度就跟著當下忙閒飄（2026-12-09 修）。
+  const since = new Date(Date.now() - Math.max(CHART_PAST_DAYS, OBSERVE_WINDOW_DAYS) * 86_400_000);
+  let entryRows = await db.select().from(ollamaBalanceEntryTable).where(gte(ollamaBalanceEntryTable.enteredAt, since)).orderBy(asc(ollamaBalanceEntryTable.enteredAt));
+  if (entryRows.length === 0) {
+    // 很久沒有快照：至少帶最新一筆，餘額與粗估照樣能算
+    entryRows = await db.select().from(ollamaBalanceEntryTable).orderBy(desc(ollamaBalanceEntryTable.enteredAt)).limit(1);
+  }
 
   const days = dayRows.reverse().map((r) => {
     const models = r.models ?? {};
     const calls = Object.values(models).reduce((s, m) => s + (m?.calls ?? 0), 0);
     return { date: r.date, calls, models };
   });
-  const entries = entryRows.reverse(); // 舊→新
+  const entries = entryRows; // 舊→新
   const latest = entries.length ? entries[entries.length - 1]! : null;
 
   // 近 7 個已結束日的各模型請求數（圖表用）；今天另外標出來讓前端知道還沒過完
@@ -84,7 +91,7 @@ router.get("/hermes-usage", async (req: Request, res: Response) => {
     balance: latest
       ? { enteredAt: latest.enteredAt.toISOString(), balanceUsd: latest.balanceUsd, capUsd: latest.capUsd, refillAt: latest.refillAt, monthUsedUsd: latest.monthUsedUsd, note: latest.note }
       : null,
-    entries: entries.map((e) => ({ enteredAt: e.enteredAt.toISOString(), balanceUsd: e.balanceUsd })),
+    entries: downsampleEntries(entries.map((e) => ({ enteredAt: e.enteredAt.toISOString(), balanceUsd: e.balanceUsd }))),
     forecast,
     // 前端要誠實標示：請求數只含 HERMES 這台 VPS，金額與餘額來自帳號快照（自動抓取或手動輸入，看 balance.note）
     scope: "請求數只含 HERMES 這台 VPS 發出的；Ollama 帳號的餘額與金額來自 ollama.com 餘額快照（note＝auto 為自動抓取，否則為手動輸入）",
