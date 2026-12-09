@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { IdeaItem } from './boardApi'
-import { FORCE_LABELS, buildForces, buildFunnel, funnelPopulation, median, type ScoreRow } from './mindChartsModel'
+import { RHYTHM_WEEKS, buildFunnel, buildRhythm, funnelPopulation, median, rhythmWeekIndex } from './mindChartsModel'
 
 const TODAY = '2026-11-22'
 const idea = (o: Partial<IdeaItem> & { id: string }): IdeaItem => ({
@@ -46,34 +46,64 @@ describe('想法漏斗', () => {
   })
 })
 
-describe('五力', () => {
-  const score = (vals: number[]) => ({ total: 0, parts: FORCE_LABELS.map((label, i) => ({ key: `k${i}`, label, value: vals[i]!, note: '' })) })
-  const row = (date: string, vals: number[] | null): ScoreRow => ({ date, score: vals ? score(vals) : null })
-  const rows: ScoreRow[] = [
-    row('2026-11-22', [4, 2, 1, 3, 2]), row('2026-11-21', [2, 2, 3, 3, 2]), row('2026-11-20', null),
-    row('2026-11-14', [1, 1, 1, 1, 1]), row('2026-11-13', [3, 1, 1, 1, 3]),
+describe('心智節奏', () => {
+  // TODAY＝2026-11-22：本週＝11-16～11-22，上週＝11-09～11-15，前 4 週＝10-19～11-15
+  const ideas: IdeaItem[] = [
+    idea({ id: 'n1', bornAt: '2026-11-21T20:00:00Z' }), // 台北 11-22 → 本週
+    idea({ id: 'n2', bornAt: '2026-11-15T15:59:00Z' }), // 台北 11-15 23:59 → 上週
+    idea({ id: 'n3', bornAt: '2026-11-10T00:00:00Z', status: 'done', history: [{ status: 'doing', at: '2026-11-11T00:00:00Z' }, { status: 'done', at: '2026-11-17T00:00:00Z' }] }),
+    idea({ id: 'bf', bornAt: '2026-11-20T00:00:00Z', backfill: true }),
+    idea({ id: 'ab', bornAt: '2026-11-20T00:00:00Z', status: 'absorbed' }),
+    idea({ id: 'far', bornAt: '2026-06-01T00:00:00Z' }),
   ]
-  it('本週與前週平均', () => {
-    const v = buildForces(rows, TODAY)
-    expect(v.thisWeek).toEqual([3, 2, 2, 3, 2])
-    expect(v.prevWeek).toEqual([2, 1, 1, 1, 2])
+  const insights = [
+    { date: '2026-11-20', relation: 'new', text: 'a' },
+    { date: '2026-11-19', relation: 'overturn', text: 'b' },
+    { date: '2026-11-01', relation: 'refine', text: 'c' },
+    { date: '2026-11-18', relation: 'weird', text: 'x' },
+  ]
+  const diaryDates = ['2026-11-22', '2026-11-21', '2026-11-21', '2026-11-12']
+  const v = buildRhythm({ ideas, insights, diaryDates }, TODAY)
+  const by = (k: string) => v.series.find((s) => s.key === k)!
+
+  it('週索引：今天往回滾動 7 天', () => {
+    expect(rhythmWeekIndex('2026-11-22', TODAY)).toBe(0)
+    expect(rhythmWeekIndex('2026-11-16', TODAY)).toBe(0)
+    expect(rhythmWeekIndex('2026-11-15', TODAY)).toBe(1)
+    expect(rhythmWeekIndex('2026-11-23', TODAY)).toBeNull()
+    expect(rhythmWeekIndex('2026-08-31', TODAY)).toBe(11)
+    expect(rhythmWeekIndex('2026-08-30', TODAY)).toBeNull()
   })
-  it('最弱判定與走勢', () => {
-    const v = buildForces(rows, TODAY)
-    expect(v.weakest).toBe('決策')
-    expect(v.sparks).toHaveLength(5)
-    const s = v.sparks[0]!
-    expect(s.points).toHaveLength(30)
-    expect(s.points.find((p) => p.date === '2026-11-20')!.value).toBeNull()
-    expect(s.latest).toBe(4)
-    expect(s.weekAvg).toBe(3)
+  it('新想法：台北時間分週、排除回填與被併入', () => {
+    const s = by('ideas')
+    expect(s.weeks).toHaveLength(RHYTHM_WEEKS)
+    expect(s.thisWeek).toBe(1)
+    expect(s.items).toEqual(['n1'])
+    expect(s.weeks![RHYTHM_WEEKS - 2]).toBe(2) // n2、n3
+    expect(s.baseAvg).toBe(0.5)
+    expect(s.delta).toBe('flat')
   })
-  it('資料不足', () => {
-    expect(buildForces(rows.slice(0, 2), TODAY).enough).toBe(false)
-    expect(buildForces(rows, TODAY).days).toBe(4)
-    expect(buildForces(rows, TODAY).enough).toBe(true)
-    const none = buildForces([], TODAY)
-    expect(none.weakest).toBeNull()
-    expect(none.enough).toBe(false)
+  it('實行：第一次 done 落在哪週', () => {
+    expect(by('done').thisWeek).toBe(1)
+    expect(by('done').items).toEqual(['n3'])
+  })
+  it('心得點數：新生 1、推翻 2，不認得的不算；note 寫修正／推翻則數', () => {
+    const s = by('insights')
+    expect(s.thisWeek).toBe(3)
+    expect(s.note).toBe('2 則，修正／推翻 1')
+    expect(s.items).toEqual(['a', 'b'])
+    expect(s.delta).toBe('up')
+  })
+  it('有日報：同日去重', () => {
+    expect(by('diary').thisWeek).toBe(2)
+    expect(by('diary').baseAvg).toBe(0.3)
+    expect(by('diary').delta).toBe('up')
+  })
+  it('讀不到的來源＝null，不當成 0', () => {
+    const w = buildRhythm({ ideas: null, insights: null, diaryDates: ['2026-11-22'] }, TODAY)
+    expect(w.series[0]!.weeks).toBeNull()
+    expect(w.series[0]!.delta).toBeNull()
+    expect(w.hasAny).toBe(true)
+    expect(buildRhythm({ ideas: [], insights: [], diaryDates: [] }, TODAY).hasAny).toBe(false)
   })
 })
