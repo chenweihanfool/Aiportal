@@ -1202,6 +1202,216 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
       },
     },
   },
+  // 思想脈絡（2026-12-10）：想法從哪來、哪些會落地、怎麼思考、對外留下什麼、傳遞出的思想（kb-pipeline 每週整理、portal-sync 推送）。
+  // 候選句的 ✓／✕ 另外走 GET／POST /api/thought/claims/verdicts（只新增，管線拉回去套用）。契約見 docs/thought-context-api.md。
+  "thought-context": {
+    version: 1,
+    description: "思想脈絡：想法來源、落地率、思考動作、公開作品與候選句（kb-pipeline 每週）",
+    schema: {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      title: "thought-context v1：思想脈絡",
+      type: "object",
+      additionalProperties: false,
+      required: ["generatedAt", "updatedAt", "trackSince", "sources", "kpi", "byOrigin", "byEffort", "months", "ideas", "returns", "moves", "repos", "claims"],
+      definitions: {
+        date: { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        month: { type: "string", pattern: "^[0-9]{4}-[0-9]{2}$" },
+        src: { type: "string", enum: ["A", "B", "C", "D", "E", "F"] },
+        srcOrUnknown: { type: "string", enum: ["A", "B", "C", "D", "E", "F", "?"] },
+        ideaId: { type: "string", pattern: "^IDEA-[0-9]{4,}$" },
+        count: { type: "integer", minimum: 0 },
+        stat: {
+          type: "object",
+          additionalProperties: false,
+          required: ["total", "land", "drop", "open", "rate"],
+          properties: {
+            total: { $ref: "#/definitions/count" },
+            land: { $ref: "#/definitions/count" },
+            drop: { $ref: "#/definitions/count" },
+            open: { $ref: "#/definitions/count" },
+            rate: { type: "integer", minimum: 0, maximum: 100 },
+          },
+        },
+      },
+      properties: {
+        generatedAt: { $ref: "#/definitions/date" },
+        updatedAt: { $ref: "#/definitions/date" },
+        trackSince: { $ref: "#/definitions/date" },
+        sources: {
+          type: "array",
+          minItems: 6,
+          maxItems: 6,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["k", "name", "d"],
+            properties: {
+              k: { $ref: "#/definitions/src" },
+              name: { type: "string", minLength: 1, maxLength: 8 },
+              d: { type: "string", maxLength: 30 },
+            },
+          },
+        },
+        kpi: {
+          type: "object",
+          additionalProperties: false,
+          required: ["ideas", "land", "medianDays", "sameDay", "within5Pct"],
+          properties: {
+            ideas: { $ref: "#/definitions/count" },
+            land: { $ref: "#/definitions/count" },
+            medianDays: { type: "number", minimum: 0 },
+            sameDay: { $ref: "#/definitions/count" },
+            within5Pct: { type: "integer", minimum: 0, maximum: 100 },
+          },
+        },
+        byOrigin: {
+          type: "array",
+          maxItems: 7,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["k", "total", "land", "drop", "open", "rate"],
+            properties: {
+              k: { $ref: "#/definitions/srcOrUnknown" },
+              total: { $ref: "#/definitions/count" },
+              land: { $ref: "#/definitions/count" },
+              drop: { $ref: "#/definitions/count" },
+              open: { $ref: "#/definitions/count" },
+              rate: { type: "integer", minimum: 0, maximum: 100 },
+            },
+          },
+        },
+        byEffort: {
+          type: "array",
+          maxItems: 5,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["e", "total", "land", "drop", "open", "rate"],
+            properties: {
+              e: { type: "integer", minimum: 1, maximum: 5 },
+              total: { $ref: "#/definitions/count" },
+              land: { $ref: "#/definitions/count" },
+              drop: { $ref: "#/definitions/count" },
+              open: { $ref: "#/definitions/count" },
+              rate: { type: "integer", minimum: 0, maximum: 100 },
+            },
+          },
+        },
+        months: {
+          type: "array",
+          maxItems: 120,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["m", "counts"],
+            properties: {
+              m: { $ref: "#/definitions/month" },
+              counts: {
+                type: "object",
+                additionalProperties: false,
+                properties: {
+                  A: { $ref: "#/definitions/count" },
+                  B: { $ref: "#/definitions/count" },
+                  C: { $ref: "#/definitions/count" },
+                  D: { $ref: "#/definitions/count" },
+                  E: { $ref: "#/definitions/count" },
+                  F: { $ref: "#/definitions/count" },
+                  "?": { $ref: "#/definitions/count" },
+                },
+              },
+            },
+          },
+        },
+        ideas: {
+          type: "array",
+          maxItems: 600,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["id", "t", "w", "o", "b", "born", "e"],
+            properties: {
+              id: { $ref: "#/definitions/ideaId" },
+              t: { type: "string", maxLength: 80 },
+              w: { type: "string", maxLength: 120 },
+              o: { $ref: "#/definitions/srcOrUnknown" },
+              b: { type: "string", enum: ["land", "drop", "open"] },
+              born: { $ref: "#/definitions/date" },
+              e: { type: ["integer", "null"], minimum: 1, maximum: 5 },
+            },
+          },
+        },
+        returns: {
+          type: "array",
+          maxItems: 8,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["name", "note", "chain"],
+            properties: {
+              name: { type: "string", minLength: 1, maxLength: 12 },
+              note: { type: "string", maxLength: 80 },
+              chain: { type: "array", minItems: 2, maxItems: 5, items: { $ref: "#/definitions/ideaId" } },
+            },
+          },
+        },
+        moves: {
+          type: "array",
+          maxItems: 8,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["k", "d", "q"],
+            properties: {
+              k: { type: "string", minLength: 1, maxLength: 16 },
+              d: { type: "string", maxLength: 60 },
+              q: {
+                type: "array",
+                minItems: 1,
+                maxItems: 5,
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["date", "text"],
+                  properties: { date: { $ref: "#/definitions/date" }, text: { type: "string", minLength: 1, maxLength: 120 } },
+                },
+              },
+            },
+          },
+        },
+        repos: {
+          type: "array",
+          maxItems: 60,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["name", "date", "d", "to"],
+            properties: {
+              name: { type: "string", minLength: 1, maxLength: 60 },
+              date: { $ref: "#/definitions/date" },
+              d: { type: "string", maxLength: 60 },
+              to: { type: "string", enum: ["同行", "同事", "任何人", "自己"] },
+            },
+          },
+        },
+        claims: {
+          type: "array",
+          maxItems: 5,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["id", "text", "ev", "link"],
+            properties: {
+              id: { type: "string", pattern: "^c[0-9a-f]{8}$" },
+              text: { type: "string", minLength: 1, maxLength: 40 },
+              ev: { type: "string", maxLength: 120 },
+              link: { type: "string", enum: ["s1", "s2", "s3", "s4"] },
+            },
+          },
+        },
+      },
+    },
+  },
   // 你的判準（2026-11-30）：心得收成最多 9 條、每輪只因新心得或使用者的「說歪了」改字，取代燈塔／橋／張力／交織。
   // 「說歪了」另外走 GET／POST /api/insights/principles/notes（只新增，管線拉回去套用）。契約見 docs/insight-principles-api.md。
   "insight-principles": {
