@@ -729,7 +729,7 @@ export function InsightIslands({ pw, now, onRequestUnlock, ideas, onOpenIdea, hh
   const title = lv ? '我的人生觀' : '我的心得'
   return (
     <section className="ii-root" aria-labelledby="ii-h" data-testid="insight-islands">
-      <div className="ii-head"><h2 id="ii-h" className="ii-title">{title}</h2></div>
+      <div className="ii-head"><h2 id="ii-h" className="ii-title">{title}</h2><a className="th-entry" href="#thought" data-testid="ii-thought-link">思想脈絡 →</a></div>
       <StateFrame
         status={st} source={title} onRequestUnlock={onRequestUnlock} onRetry={ins.reload} className="ii-frame"
         empty={<span data-testid="ii-empty">心得累積中：HERMES 每晚會從日記抽出你的體會，長成一座座島</span>}
