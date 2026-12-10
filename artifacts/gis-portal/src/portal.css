@@ -3459,7 +3459,7 @@ a.it-chip:hover, button.it-chip:hover { border-color: var(--c-accent); backgroun
 .th-claim-t small { display: block; color: var(--c-ink-3); font-size: 13px; }
 .th-claim.th-ok { border-color: var(--c-accent); box-shadow: 0 0 0 1px var(--c-accent); }
 .th-claim.th-no-st { opacity: .55; }
-.th-btns { display: flex; gap: 8px; flex: none; }
+.th-btns { display: flex; gap: 8px; flex: none; align-items: center; flex-wrap: wrap; }
 .th-btns button { background: var(--c-raised); border: 1px solid var(--c-line-strong); border-radius: 8px; padding: 4px 14px; font-size: 15px; }
 .th-btns button:disabled { opacity: .5; cursor: default; }
 .th-done { flex: none; font-size: 13px; color: var(--c-ink-2); border: 1px solid var(--c-line-strong); border-radius: 999px; padding: 2px 12px; white-space: nowrap; }

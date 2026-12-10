@@ -17,6 +17,9 @@ const SECS = [
   { id: 's4', label: '④ 對外留下什麼' }, { id: 's5', label: '⑤ 傳遞出的思想' },
 ] as const
 
+// useAsync 把 null 當「還在讀」，所以包一層：{ p: null } 才是「讀完了、沒有資料」
+const fetchThought = (pw: string) => apiFetchThought(pw).then((p) => ({ p }))
+
 const colorOf = (k: OriginKey): string => `var(--th-${k === '?' ? 'u' : k})`
 const pctOf = (a: number, b: number): number => (b > 0 ? Math.round((a * 100) / b) : 0)
 
@@ -206,14 +209,11 @@ function Message({ p, pw, onJump }: { p: ThoughtPayload; pw: string; onJump: (id
                 <small>依據：{c.ev}・<button type="button" className="th-link" onClick={() => onJump(c.link)}>看資料</button></small>
                 {sent[c.id] === 'fail' && <small className="th-fail" role="status">沒送出，再按一次。</small>}
               </div>
-              {st ? (
-                <span className="th-done" role="status" data-testid="th-done">{st === 'yes' ? '已收下' : '已退回'}</span>
-              ) : (
-                <div className="th-btns">
-                  <button type="button" data-testid="th-yes" aria-label={`收下：${c.text}`} disabled={busy} onClick={() => vote(c.id, 'yes')}>✓</button>
-                  <button type="button" data-testid="th-no" aria-label={`退回：${c.text}`} disabled={busy} onClick={() => vote(c.id, 'no')}>✕</button>
-                </div>
-              )}
+              <div className="th-btns">
+                <button type="button" data-testid="th-yes" aria-label={`收下：${c.text}`} disabled={busy || !!st} onClick={() => vote(c.id, 'yes')}>✓</button>
+                <button type="button" data-testid="th-no" aria-label={`退回：${c.text}`} disabled={busy || !!st} onClick={() => vote(c.id, 'no')}>✕</button>
+                {st && <span className="th-done" role="status" data-testid="th-done">{st === 'yes' ? '已收下' : '已退回'}</span>}
+              </div>
             </div>
           )
         })}
@@ -224,7 +224,7 @@ function Message({ p, pw, onJump }: { p: ThoughtPayload; pw: string; onJump: (id
 
 export function ThoughtPage({ unlockedPassword, onRequestUnlock }: { unlockedPassword: string | null; onRequestUnlock: () => void }) {
   const pw = unlockedPassword
-  const res = useAsync(pw, apiFetchThought)
+  const res = useAsync(pw, fetchThought)
   const root = useRef<HTMLDivElement>(null)
   const getRoot = useCallback(() => root.current, [])
   useScrollRestore('thought', getRoot)
@@ -234,11 +234,11 @@ export function ThoughtPage({ unlockedPassword, onRequestUnlock }: { unlockedPas
     setCur(id)
     root.current?.querySelector<HTMLElement>(`#th-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
   }, [setCur])
-  const p = res.data
+  const p = res.data?.p ?? null
 
   let body: React.ReactNode
   if (!pw) body = <p className="th-empty" data-testid="th-locked"><button type="button" className="th-lock" onClick={onRequestUnlock}>🔒 解鎖後顯示</button></p>
-  else if (res.loading) body = <p className="th-empty" data-testid="th-loading" aria-busy="true">載入中…</p>
+  else if (res.loading && !res.error) body = <p className="th-empty" data-testid="th-loading" aria-busy="true">載入中…</p>
   else if (!p) body = <p className="th-empty" data-testid="th-empty">還沒有資料</p>
   else body = (
     <>
