@@ -155,6 +155,7 @@ export function MindCharts({ pw, now, color, onRequestUnlock }: { pw: string | n
     <>
       <IdeaFunnel pw={pw} now={now} color={color} onRequestUnlock={onRequestUnlock} />
       <ThinkingMap pw={pw} now={now} color={color} onRequestUnlock={onRequestUnlock} />
+      <p className="dp-note"><a className="th-entry" href="#thought" data-testid="mc-thought-link">思想脈絡 →</a>　想法從哪來、哪些會落地、怎麼思考，一頁看完</p>
     </>
   )
 }

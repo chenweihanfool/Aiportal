@@ -41,6 +41,7 @@ export function routeLabel(hash: string, names: NavNames = {}): string {
   if (h === '#trips' || h.startsWith('#trips/')) return '遊記'
   if (h === '#architecture') return '知識庫架構'
   if (h === '#repos') return '倉庫問題樹'
+  if (h === '#thought') return '思想脈絡'
   if (h === '#ideas') return '想法庫'
   if (h === '#ideas/maybe' || h.startsWith('#ideas/maybe/')) return '可能的想法'
   const iw = /^#ideas\/w\/\d{4}-(\d{2})-(\d{2})$/.exec(h)

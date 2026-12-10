@@ -13,6 +13,7 @@ import { DossierView } from './DossierView'
 import { dossierFromHash } from './dossier'
 import { dimKeyFromHash } from './dimensionPageModel'
 import { IdeasPage } from './IdeasPage'
+import { ThoughtPage } from './ThoughtPage'
 import { RepoTreePage } from './RepoTreePage'
 import { parseIdeasHash } from './ideaMap'
 import { YearReview } from './YearReview'
@@ -130,6 +131,10 @@ export default function App() {
   // 倉庫問題樹（4.8.0）：GitHub 倉庫依「要解決什麼問題」分類
   if (hashRoute === '#repos') {
     return <RepoTreePage unlockedPassword={unlockedPassword} onRequestUnlock={handleRequestUnlock} />
+  }
+  // 思想脈絡（4.12.0）：想法從哪來、哪些會落地、怎麼思考、對外留下什麼、傳遞出的思想；入口在首頁「我的人生觀」與心智面向頁
+  if (hashRoute === '#thought') {
+    return <ThoughtPage unlockedPassword={unlockedPassword} onRequestUnlock={handleRequestUnlock} />
   }
   // 想法庫（4.1.0；4.4.0 改版）：#ideas＝總覽、#ideas/w/<週一>＝某週、#ideas/IDEA-xxxx＝某則、#ideas/maybe[/X-…]＝碰撞卡
   const ideasRoute = parseIdeasHash(hashRoute)

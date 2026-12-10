@@ -274,6 +274,13 @@
       "when": 1796468328836,
       "tag": "0038_boring_next_avengers",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796903469561,
+      "tag": "0039_thought_claim_verdicts",
+      "breakpoints": true
     }
   ]
 }
