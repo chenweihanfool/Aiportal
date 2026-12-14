@@ -1,12 +1,14 @@
 // HERMES 戰情室抽屜的內容：知識庫體檢、關係網路、管線、硬碟、排程、活動、容器、趨勢。
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { type DiskHistoryPoint, HermesDiskPanel } from './HermesDiskPanel'
 import { type HermesGraphData, apiFetchHermesGraph } from './hermesGraphApi'
 import { type KbCell, kbHealthCells } from './kbHealth'
 import { CV, FONT, themedColor } from './theme'
 import { HermesPipelinePanel } from './PipelineFlow'
 import { formatGb, formatMinutesAgo, pctTone } from './format'
-import { CollapsibleSubPanel, StatCell, SubLabel, SubPanel, TrendLineChart } from './panelUi'
+import { CollapsibleSubPanel, HAIR_GRID, StatCell, SubLabel, SubPanel, TrendLineChart } from './panelUi'
+import { abstractionCell, orphanCell, orphanEvents, relationsCell, staleActiveCases, staleCaseCell, type ExtraCell } from './warRoomCellsModel'
+import { dossierHref } from './dossier'
 import { apiFetchDashboard, apiFetchHermesActivity, apiFetchHermesPipeline, apiFetchHermesStatus, apiFetchHermesStatusHistory, type HermesActivityEntry, type HermesContainerInfo, type HermesDiskInfo, type HermesPipelineData, type HermesScheduledTaskInfo, type HermesStatusData, type HermesStatusHistoryPoint } from './portalApi'
 import { goto } from './navBack'
 
@@ -29,6 +31,8 @@ function HermesEventGraphPanel({ unlockedPassword }: { unlockedPassword: string 
     return () => { cancelled = true }
   }, [unlockedPassword])
 
+  const [orphansOpen, setOrphansOpen] = useState(false)
+  const orphans = useMemo(() => orphanEvents(data?.graph), [data])
   return (
     <SubPanel title="事人物關係網路" sub="HERMES 事人物三實體架構（Events/People/Cases/Objects）· 不計入幸福指數">
       {error ? (
@@ -39,14 +43,32 @@ function HermesEventGraphPanel({ unlockedPassword }: { unlockedPassword: string 
         <div style={{ fontSize: '0.72rem', color: CV.steelDim, padding: '0.6rem 0' }}>資料準備中，collect.ps1 還沒掃過 Events/</div>
       ) : (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))', gap: '1px', background: CV.line, border: `1px solid ${CV.line}`, borderRadius: '5px', overflow: 'hidden', marginBottom: '0.9rem' }}>
+          <div data-testid="net-grid" style={{ ...HAIR_GRID(110), marginBottom: orphansOpen ? 0 : '0.9rem' }}>
             <StatCell label="人物數量" value={String(data.metrics.peopleCount)} />
             <StatCell label="事件數量" value={String(data.metrics.eventsCount)} />
             <StatCell label="案件數量" value={String(data.metrics.casesCount)} sub={`${data.metrics.activeCasesCount} 進行中`} />
             <StatCell label="物件數量" value={String(data.metrics.objectsCount)} />
             <StatCell label="平均關聯人數" value={data.metrics.avgParticipantsPerEvent.toFixed(1)} sub="每事件" />
             <StatCell label="真孤兒事件率" value={`${data.metrics.trueOrphanEventRatioPct}%`} valueColor={data.metrics.trueOrphanEventRatioPct >= 50 ? CV.warn : undefined} sub={`無人物且無案件（孤兒 ${data.metrics.orphanEventRatioPct}%）`} />
+            <ExtraStat c={abstractionCell(data.metrics)} testId="cell-abstractions" />
+            <ExtraStat c={orphanCell(orphans, data.graph.events.length)} testId="cell-orphans" active={orphansOpen}
+              onClick={orphans.length > 0 ? () => setOrphansOpen(v => !v) : undefined} />
           </div>
+          {orphansOpen && orphans.length > 0 && (
+            <div data-testid="orphan-list" style={{ border: `1px solid ${CV.line}`, borderTop: 0, borderRadius: '0 0 5px 5px', marginBottom: '0.9rem', maxHeight: 260, overflowY: 'auto' }}>
+              {orphans.slice(0, ORPHAN_LIST_MAX).map(o => (
+                <a key={o.id} href={`#dossier/event/${encodeURIComponent(o.id)}`}
+                  onClick={(e) => { e.preventDefault(); goto(`#dossier/event/${encodeURIComponent(o.id)}`) }}
+                  style={{ display: 'flex', gap: '0.8rem', padding: '0.45rem 0.9rem', borderTop: `1px solid ${CV.line}`, fontSize: '0.74rem', color: CV.ink, textDecoration: 'none' }}>
+                  <span style={{ fontFamily: FONT.mono, color: CV.steelDim, flexShrink: 0 }}>{o.date || '日期不明'}</span>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.title}</span>
+                </a>
+              ))}
+              {orphans.length > ORPHAN_LIST_MAX && (
+                <div style={{ padding: '0.45rem 0.9rem', borderTop: `1px solid ${CV.line}`, fontSize: '0.68rem', color: CV.steelDim }}>只列最新 {ORPHAN_LIST_MAX} 件，共 {orphans.length} 件</div>
+              )}
+            </div>
+          )}
           {data.metrics.mostActivePerson && (
             <div style={{ fontSize: '0.76rem', color: CV.steel, marginBottom: '0.9rem' }}>
               這陣子最活躍：<span style={{ color: CV.amber, fontWeight: 600 }}>{data.metrics.mostActivePerson.name}</span>
@@ -175,6 +197,12 @@ function HermesTrendPanel({ unlockedPassword }: { unlockedPassword: string | nul
   )
 }
 
+const ORPHAN_LIST_MAX = 30
+function ExtraStat({ c, testId, onClick, active }: { c: ExtraCell; testId: string; onClick?: () => void; active?: boolean }) {
+  const color = c.tone === 'warn' ? CV.warn : c.tone === 'dim' ? CV.steelDim : undefined
+  return <StatCell label={c.label} value={c.value} sub={c.sub ?? undefined} valueColor={color} testId={testId} onClick={onClick} active={active} />
+}
+
 // 知識庫體檢（使用者 2026-10-15 選 C）：新事件、佇列積壓、L3 最近落地、健康分（四項）——全部來自既有接口，純邏輯在 kbHealth.ts
 function KbHealthPanel({ unlockedPassword }: { unlockedPassword: string | null }) {
   const [graph, setGraph] = useState<HermesGraphData | null>(null)
@@ -207,6 +235,8 @@ function KbHealthPanel({ unlockedPassword }: { unlockedPassword: string | null }
     mind,
     now: Date.now(),
   })
+  const graphOk = graph?.available ? graph : null
+  const stale = useMemo(() => staleActiveCases(graphOk?.graph, Date.now()), [graphOk])
   const toneColor = (t: KbCell['tone']) => (t === 'crit' ? CV.crit : t === 'warn' ? CV.warn : t === 'dim' ? CV.steelDim : undefined)
   return (
     <SubPanel title="知識庫體檢" sub="新架構的原始數字 · 健康分（四項）每天 04:00 計算，量的是佇列吞吐、Events／People 的連結與活動量">
@@ -215,8 +245,11 @@ function KbHealthPanel({ unlockedPassword }: { unlockedPassword: string | null }
       ) : allFailed ? (
         <div style={{ fontSize: '0.72rem', color: CV.steelDim, padding: '0.6rem 0' }}>暫時無法取得資料</div>
       ) : (
-        <div data-testid="kb-health" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '1px', background: CV.line, border: `1px solid ${CV.line}`, borderRadius: '5px', overflow: 'hidden' }}>
+        <div data-testid="kb-health" style={HAIR_GRID(130)}>
           {cells.map(c => <StatCell key={c.key} label={c.label} value={c.value} sub={c.sub ?? undefined} valueColor={toneColor(c.tone)} />)}
+          <ExtraStat c={relationsCell(graphOk?.metrics, graphOk?.graph)} testId="cell-relations" />
+          <ExtraStat c={staleCaseCell(stale, !!graphOk?.graph)} testId="cell-stale-case"
+            onClick={stale[0] ? () => goto(dossierHref('case', stale[0]!.name)) : undefined} />
         </div>
       )}
     </SubPanel>
