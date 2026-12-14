@@ -1,12 +1,8 @@
 /* 倉庫問題樹（#repos，4.8.0）。字級比首頁大一號：名稱 16px、說明 14px（使用者看樣品後要求「字偏小」）。 */
 .rt-page {
-  --rt-data: #3de0c2; --rt-deploy: #8fa8ff; --rt-api: #d79bff; --rt-db: #f0b454; --rt-history: #ff8a8a; --rt-heat: #ff9a5a;
+  --rt-data: #3ce8c6; --rt-deploy: #8fa8ff; --rt-api: #d79bff; --rt-db: #f5b84d; --rt-history: #ff8a8a; --rt-heat: #ff9a5a;
   position: fixed; inset: 0; z-index: 200; overflow-y: auto; overflow-x: hidden; background: var(--c-bg); color: var(--c-ink);
   font-family: var(--font-body); font-size: 16px; line-height: 1.55; padding: 16px 24px 96px; box-sizing: border-box;
-}
-:root[data-theme="light"] .rt-page { --rt-data: #087562; --rt-deploy: #3552c9; --rt-api: #8a3fbf; --rt-db: #a06208; --rt-history: #c0392b; --rt-heat: #c4500f; }
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) .rt-page { --rt-data: #087562; --rt-deploy: #3552c9; --rt-api: #8a3fbf; --rt-db: #a06208; --rt-history: #c0392b; --rt-heat: #c4500f; }
 }
 .rt-page *, .rt-page *::before { box-sizing: border-box; }
 .rt-page button { font: inherit; color: inherit; cursor: pointer; }

@@ -29,22 +29,7 @@ import { goto } from './navBack'
 // 3.23.0：進島只有一頁——最上方常駐泳道圖（或備援單泳道圖）當索引，點格子切換主畫面與右側旁註；選取＝格子 id 或 g:<組名>。
 
 function useTheme(): PaletteTheme {
-  const read = (): PaletteTheme => {
-    if (typeof document === 'undefined') return 'dark'
-    const a = document.documentElement.getAttribute('data-theme')
-    if (a === 'light' || a === 'dark') return a
-    return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
-  }
-  const [t, setT] = useState<PaletteTheme>(read)
-  useEffect(() => {
-    const f = () => setT(read())
-    const mo = new MutationObserver(f)
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-    const mq = window.matchMedia?.('(prefers-color-scheme: light)')
-    mq?.addEventListener?.('change', f)
-    return () => { mo.disconnect(); mq?.removeEventListener?.('change', f) }
-  }, [])
-  return t
+  return 'dark'
 }
 
 function useMobile(): boolean {

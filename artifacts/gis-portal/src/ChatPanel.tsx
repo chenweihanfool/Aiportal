@@ -10,7 +10,7 @@ type Item = { key: string; role: 'user' | 'assistant' | 'divider'; content: stri
 const POLL_MS = 2000
 const STATUS_MS = 15_000
 
-/** 浮動按鈕與視窗。關掉只是隱藏：回覆跑到一半不會中斷，對話內容也還在 */
+/** 浮動對話視窗（由頂欄 HERMES 鍵或 prefillHermesChat 開啟）。關掉只是隱藏：回覆跑到一半不會中斷，對話內容也還在 */
 export function ChatDock({ pw }: { pw: string }) {
   const [open, setOpen] = useState(false)
   const [mounted, setMounted] = useState(false)
@@ -18,21 +18,25 @@ export function ChatDock({ pw }: { pw: string }) {
   const show = () => { setMounted(true); setOpen(true) }
   useEffect(() => {
     setPrefillTarget((text) => { show(); setPrefill((p) => ({ text, n: (p?.n ?? 0) + 1 })) })
-    return () => setPrefillTarget(null)
+    const onToggle = () => {
+      setMounted(true)
+      setOpen((v) => !v)
+    }
+    window.addEventListener('hermes-chat-toggle', onToggle)
+    return () => {
+      setPrefillTarget(null)
+      window.removeEventListener('hermes-chat-toggle', onToggle)
+    }
   }, [])
+  if (!mounted) return null
   return (
-    <>
-      <button type="button" className="hm-chat-fab" data-testid="chat-open" aria-label="和 HERMES 對話" aria-expanded={open} title="和 HERMES 對話" onClick={() => (open ? setOpen(false) : show())}>💬</button>
-      {mounted && (
-        <section className="ch-dock" data-testid="chat-dock" role="dialog" aria-label="HERMES 對話" hidden={!open}>
-          <header className="ch-dock-head">
-            <h2>HERMES 對話</h2>
-            <button type="button" className="ch-btn" onClick={() => setOpen(false)} aria-label="收起對話">✕</button>
-          </header>
-          <ChatPanel pw={pw} prefill={prefill} />
-        </section>
-      )}
-    </>
+    <section className="ch-dock" data-testid="chat-dock" role="dialog" aria-label="HERMES 對話" hidden={!open}>
+      <header className="ch-dock-head">
+        <h2>HERMES 對話</h2>
+        <button type="button" className="ch-btn" onClick={() => setOpen(false)} aria-label="收起對話">✕</button>
+      </header>
+      <ChatPanel pw={pw} prefill={prefill} />
+    </section>
   )
 }
 

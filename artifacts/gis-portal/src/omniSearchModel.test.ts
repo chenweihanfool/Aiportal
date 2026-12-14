@@ -60,9 +60,10 @@ describe('指令', () => {
     expect(filterCommands('美食').map(c => c.id)).toContain('food')
     expect(filterCommands('zzzz')).toEqual([])
   })
-  it('清單含規格列的九項', () => {
+  it('清單含核心捷徑與三時態指令（已移除舊版首頁）', () => {
     const labels = COMMANDS.map(c => c.label)
-    for (const l of ['時間軸', '想法庫', '卷宗', '知識', '美食地圖', '遊記', '知識庫架構', '舊版首頁', '問 HERMES']) expect(labels).toContain(l)
+    for (const l of ['時間軸', '想法庫', '卷宗', '知識', '美食地圖', '遊記', '過去', '此刻', '未來與目標', '知識庫架構', '問 HERMES']) expect(labels).toContain(l)
+    expect(labels).not.toContain('舊版首頁')
   })
   it('指令即答', () => {
     expect(commandAnswer([])).toBe('沒有符合的指令')

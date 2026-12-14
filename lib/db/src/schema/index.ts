@@ -33,3 +33,4 @@ export * from "./relation";
 export * from "./portalSettings";
 export * from "./repoTreeOverrides";
 export * from "./repoTreeAi";
+export * from "./goals";

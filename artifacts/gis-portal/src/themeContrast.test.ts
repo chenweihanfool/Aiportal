@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COLOR, CSS_TOKENS, CSS_TOKENS_LIGHT, CV, SCORE_SCALE, scoreVar, themedColor } from './theme'
+import { COLOR, CSS_TOKENS, CV, SCORE_SCALE, scoreVar, themedColor } from './theme'
 
 // WCAG 2.x 相對亮度與對比（#rrggbb）
 function lum(hex: string): number {
@@ -11,28 +11,18 @@ export function contrast(a: string, b: string): number {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
 }
 
-const TEXT = ['--c-ink', '--c-ink-2', '--c-ink-3', '--c-accent', '--c-warn', '--c-crit'] as const
+const TEXT = ['--c-ink', '--c-ink-2', '--c-ink-3', '--c-accent', '--c-warn', '--c-crit', '--c-past', '--c-now', '--c-future'] as const
 const BG = ['--c-bg', '--c-surface'] as const
-const themes = { dark: CSS_TOKENS, light: { ...CSS_TOKENS, ...CSS_TOKENS_LIGHT } } as const
 
-describe('對比（WCAG AA 4.5:1）', () => {
+describe('對比（WCAG AA 4.5:1，MERIDIAN 暗色）', () => {
   it('公式：黑白 21:1、同色 1:1', () => {
     expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5)
     expect(contrast('#336699', '#336699')).toBeCloseTo(1, 5)
   })
-  for (const [name, tokens] of Object.entries(themes)) {
-    for (const t of TEXT) {
-      for (const b of BG) {
-        it(`${name}：${t} 對 ${b} ≥ 4.5`, () => {
-          expect(contrast(tokens[t]!, tokens[b]!)).toBeGreaterThanOrEqual(4.5)
-        })
-      }
-    }
-  }
-  for (const k of ['--c-score-crit', '--c-score-concern', '--c-score-warn', '--c-score-good', '--c-score-great'] as const) {
+  for (const t of TEXT) {
     for (const b of BG) {
-      it(`light：${k} 對 ${b} ≥ 4.5`, () => {
-        expect(contrast(themes.light[k]!, themes.light[b]!)).toBeGreaterThanOrEqual(4.5)
+      it(`dark：${t} 對 ${b} ≥ 4.5`, () => {
+        expect(contrast(CSS_TOKENS[t]!, CSS_TOKENS[b]!)).toBeGreaterThanOrEqual(4.5)
       })
     }
   }

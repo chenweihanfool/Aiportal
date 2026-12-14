@@ -43,22 +43,7 @@ const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.m
 const LEVEL_TEXT = { overview: '全景：看主題', short: '主題：心得短句', full: '心得：可讀全文', read: '細讀' } as const
 
 function useTheme(): PaletteTheme {
-  const read = (): PaletteTheme => {
-    if (typeof document === 'undefined') return 'dark'
-    const a = document.documentElement.getAttribute('data-theme')
-    if (a === 'light' || a === 'dark') return a
-    return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
-  }
-  const [t, setT] = useState<PaletteTheme>(read)
-  useEffect(() => {
-    const f = () => setT(read())
-    const mo = new MutationObserver(f)
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-    const mq = window.matchMedia?.('(prefers-color-scheme: light)')
-    mq?.addEventListener?.('change', f)
-    return () => { mo.disconnect(); mq?.removeEventListener?.('change', f) }
-  }, [])
-  return t
+  return 'dark'
 }
 
 function writeHash(id: string | null): void {
