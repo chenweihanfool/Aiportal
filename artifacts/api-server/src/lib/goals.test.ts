@@ -107,3 +107,26 @@ describe("dimScoresOfHistoryRow", () => {
     expect(s).toEqual({ lifeFreedom: 50, fitness: 100, calm: null, mind: 77, social: 30, travel: 20 });
   });
 });
+
+describe("goal-ai feed schema", () => {
+  const ok = {
+    generatedAt: "2026-12-14T01:00:00Z",
+    goals: [{
+      code: "G-01",
+      proposals: [
+        { id: "a1b2c3d4", type: "root", kind: "view", ref: "V2", why: "w" },
+        { id: "e5f6g7h8", type: "retitle", text: "新方向句", why: "w" },
+      ],
+      evidence: [{ date: "2026-12-10", stance: "aligned", dim: null, text: "跑步", source: "diary" }],
+    }],
+  };
+  it("accepts a valid payload and empty goals; rejects mismatched kind/ref and extra keys", async () => {
+    const { validateFeedRequest } = await import("./feedValidate");
+    expect(validateFeedRequest("goal-ai", { schemaVersion: 1, generatedAt: "2026-12-14", payload: ok }).ok).toBe(true);
+    expect(validateFeedRequest("goal-ai", { schemaVersion: 1, generatedAt: "2026-12-14", payload: { generatedAt: ok.generatedAt, goals: [] } }).ok).toBe(true);
+    const bad = (p: unknown) => validateFeedRequest("goal-ai", { schemaVersion: 1, generatedAt: "2026-12-14", payload: p }).ok;
+    expect(bad({ ...ok, goals: [{ ...ok.goals[0], proposals: [{ id: "a1b2c3d4", type: "root", kind: "view", ref: "P1", why: "" }] }] })).toBe(false);
+    expect(bad({ ...ok, goals: [{ ...ok.goals[0], proposals: [{ id: "a1b2c3d4", type: "retitle", text: "x", why: "", extra: 1 }] }] })).toBe(false);
+    expect(bad({ ...ok, goals: [{ ...ok.goals[0], evidence: [{ date: "2026-12-10", stance: "maybe", dim: null, text: "x", source: "diary" }] }] })).toBe(false);
+  });
+});
