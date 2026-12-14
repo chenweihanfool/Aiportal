@@ -491,7 +491,7 @@ export function OmniSearch({ pw, sites, onSelectSite, onOpenIdeas, onOpenChat, o
     </div>
   )
   // 5.2.0：一般搜尋輸入剛好是某個入口的名字（報告、想法庫、卷宗…）→ 搜尋框下方多一個捷徑，不改 Enter 的行為
-  const shortcut = parsed.mode === 'search' ? exactShortcut(parsed.q) : null
+  const shortcut = parsed.mode === 'search' && parsed.prefix === null ? exactShortcut(parsed.q) : null // @人、#案 這類限定搜尋不給捷徑
   const shortcutRow = shortcut && (
     <div className="om-guess om-shortcut" data-testid="om-shortcut">
       <span className="om-lb">捷徑</span>

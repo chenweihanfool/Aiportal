@@ -4,7 +4,7 @@
 import { useMemo } from 'react'
 import { useAsync } from './homeHooks'
 import { fetchReportCatalog } from './statsApi'
-import { reportFileHref } from './statusAsideModel'
+import { reportDateText, reportFileHref } from './statusAsideModel'
 import { groupByMonth } from './reportsShelfModel'
 
 const BASE = import.meta.env.BASE_URL ?? '/'
@@ -50,7 +50,7 @@ export function ReportsShelf({ pw, onRequestUnlock }: { pw: string | null; onReq
                 {g.items.map((r) => (
                   <a key={r.path} href={reportFileHref(BASE, r.path)} target="_blank" rel="noopener noreferrer"
                     data-testid="past-report-item" className="m-report-row">
-                    <span className="m-mono m-dim m-report-date">{r.date ? r.date.slice(5) : '—'}</span>
+                    <span className="m-mono m-dim m-report-date">{r.date ? reportDateText(r.date) : '—'}</span>
                     <span className="m-report-main">
                       <span className="m-report-title">{r.title}</span>
                       {r.summary && <span className="m-report-sum">{r.summary}</span>}
