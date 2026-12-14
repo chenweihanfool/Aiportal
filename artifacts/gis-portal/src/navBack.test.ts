@@ -20,6 +20,12 @@ describe('routeLabel', () => {
   it('各路由的名稱', () => {
     expect(routeLabel('')).toBe('首頁')
     expect(routeLabel('#')).toBe('首頁')
+    expect(routeLabel('#past')).toBe('過去')
+    expect(routeLabel('#past/islands')).toBe('過去')
+    expect(routeLabel('#present')).toBe('此刻')
+    expect(routeLabel('#future')).toBe('未來')
+    expect(routeLabel('#goal/G-01')).toBe('目標：G-01')
+    expect(routeLabel('#goal/G-01', { goal: (c) => (c === 'G-01' ? '時間自主' : undefined) })).toBe('目標：時間自主')
     expect(routeLabel('#dossier')).toBe('卷宗索引')
     expect(routeLabel('#dossier/case/' + encodeURIComponent('王小明 案'))).toBe('卷宗：王小明 案')
     expect(routeLabel('#knowledge')).toBe('知識')

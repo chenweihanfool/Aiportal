@@ -6,7 +6,7 @@ import { dimensionOf } from './dimensions'
 
 export interface AiFrom { hash: string; label: string }
 export interface AiNavState { scroll?: Record<string, number>; restore?: Record<string, unknown> }
-export interface NavNames { topic?: (id: string) => string | undefined; insight?: (id: string) => string | undefined; idea?: (id: string) => string | undefined }
+export interface NavNames { topic?: (id: string) => string | undefined; insight?: (id: string) => string | undefined; idea?: (id: string) => string | undefined; goal?: (code: string) => string | undefined }
 
 const dec = (s: string): string => { try { return decodeURIComponent(s) } catch { return s } }
 
@@ -16,6 +16,13 @@ export function routeLabel(hash: string, names: NavNames = {}): string {
   const qi = h.indexOf('?')
   if (qi >= 0) h = h.slice(0, qi)
   if (h === '#' || h === '') return '首頁'
+  if (h === '#past' || h.startsWith('#past/')) return '過去'
+  if (h === '#present' || h.startsWith('#present/')) return '此刻'
+  if (h === '#future' || h.startsWith('#future/')) return '未來'
+  if (h.startsWith('#goal/')) {
+    const code = dec(h.slice('#goal/'.length).split('/')[0] ?? '')
+    return `目標：${names.goal?.(code) ?? code}`
+  }
   if (h === '#dossier') return '卷宗索引'
   if (h.startsWith('#dossier/')) {
     const parts = h.slice('#dossier/'.length).split('/')

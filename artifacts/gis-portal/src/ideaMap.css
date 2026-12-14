@@ -1,7 +1,5 @@
 /* 想法地圖（#ideas，4.1.0）：class 一律 .im- 開頭，只用 --c-* token（呼應的紫色例外，深淺各一） */
 .im-page { --im-echo: #b79cff; position: fixed; inset: 0; z-index: 200; overflow-y: auto; overflow-x: hidden; overflow-anchor: none; background: var(--c-bg); color: var(--c-ink); font-family: "Noto Sans TC", "Helvetica Neue", Helvetica, Arial, sans-serif; font-size: 14px; line-height: 1.6; padding: 14px 18px 96px; box-sizing: border-box; }
-:root[data-theme="light"] .im-page { --im-echo: #6a45c9; }
-@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .im-page { --im-echo: #6a45c9; } }
 .im-page *, .im-page *::before { box-sizing: border-box; }
 .im-wrap { max-width: 1960px; margin: 0 auto; }
 .im-head { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-bottom: 10px; }

@@ -1,42 +1,45 @@
-/* ─── 設計 token（2.53.0）：與 theme.ts 的 CSS_TOKENS 同一組名稱與值（theme.test.ts 比對）。樣式一律寫 var(--…)，不散寫色碼。 ─── */
+/* ─── 設計 token（5.0.0 MERIDIAN）：與 theme.ts 的 CSS_TOKENS 同一組名稱與值（theme.test.ts 比對）。只留暗色。 ─── */
 :root {
   color-scheme: dark;
-  /* 顏色：底 → 卡片 → 卡片內小格（越上層越亮） */
-  --c-bg: #080b0e;
-  --c-surface: #0e1317;
-  --c-raised: #141b20;
-  --c-hover: #19232a;
-  --c-raised-2: #1b252b;
-  --c-line: #1e2a30;
-  --c-line-strong: #2b3a42;
-  --c-ink: #e6eef0;
-  --c-ink-2: #8a9aa0;
-  --c-ink-3: #7a898f;
-  --c-accent: #3de0c2;
+  /* MERIDIAN 顏色：純黑 void → plane → elev → focus */
+  --c-bg: #040608;
+  --c-surface: #070b0f;
+  --c-raised: #0c1218;
+  --c-hover: #111a22;
+  --c-raised-2: #111a22;
+  --c-line: #1a252c;
+  --c-line-strong: #2a3a44;
+  --c-ink: #f3f7f8;
+  --c-ink-2: #83949c;
+  --c-ink-3: #758790;
+  --c-accent: #3ce8c6;
   --c-accent-dim: #26a08a;
-  --c-accent-soft: rgba(61, 224, 194, 0.1);
-  --c-accent-ink: #8ff3df;
+  --c-accent-soft: rgba(60, 232, 198, 0.12);
+  --c-accent-ink: #9ef8e6;
   --c-ok: #4fd18b;
-  --c-warn: #f0b454;
-  --c-warn-soft: rgba(240, 180, 84, 0.1);
+  --c-warn: #f5b84d;
+  --c-warn-soft: rgba(245, 184, 77, 0.14);
   --c-concern: #e8894a;
-  --c-crit: #ff7a6b;
-  --c-grid: rgba(120, 170, 180, 0.055);
-  /* 半透明疊層（hover、分隔格）：深色加亮、淺色加暗 */
-  --c-wash: rgba(255, 255, 255, 0.04);
-  /* 分數色階的高分兩級（低分沿用 warn／concern／crit） */
+  --c-crit: #ff776b;
+  --c-grid: rgba(190, 218, 226, 0.055);
+  --c-wash: rgba(215, 236, 242, 0.032);
+  /* MERIDIAN 三時態光譜 */
+  --c-past: #a896ff;
+  --c-now: #3ce8c6;
+  --c-future: #f5b84d;
+  /* 分數色階 */
   --c-score-crit: #e2584f;
   --c-score-concern: #d9772e;
   --c-score-warn: #e8b23d;
   --c-score-good: #9cc44a;
   --c-score-great: #34c26b;
-  /* 知識星空樹的枝條漸層（由下往上：天藍 → 薄荷） */
+  /* 知識星空樹的枝條漸層 */
   --c-sky: #4b8df7;
   --c-mint: #5eead4;
-  /* AI 編織層（3.17.0） */
-  --weave-ai: #b8a2f5;
+  /* AI 編織層 */
+  --weave-ai: #a896ff;
   --weave-ai-ink: #1b1430;
-  --weave-tension: #f0b44a;
+  --weave-tension: #f5b84d;
   /* 間距：4px 為一階 */
   --sp-1: 0.25rem;
   --sp-2: 0.5rem;
@@ -44,10 +47,10 @@
   --sp-4: 1rem;
   --sp-5: 1.25rem;
   --sp-6: 1.5rem;
-  /* 圓角：小格／按鈕、卡片內小卡、區塊卡片、膠囊 */
-  --r-sm: 6px;
-  --r-md: 8px;
-  --r-lg: 12px;
+  /* 圓角：MERIDIAN 去卡片大圓角 */
+  --r-sm: 2px;
+  --r-md: 2px;
+  --r-lg: 0px;
   --r-pill: 999px;
   /* 字級 */
   --fs-2xs: 0.62rem;
@@ -55,82 +58,11 @@
   --fs-sm: 0.78rem;
   --fs-md: 0.88rem;
   --fs-lg: 1rem;
-  /* 頂欄高度（桌機）；手機頁首隨內容 */
-  --topbar-h: 3.25rem;
-  --shadow-card: inset 0 1px 0 rgba(255,255,255,0.035), 0 6px 18px rgba(0,0,0,0.22);
-  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, monospace;
-  --font-body: "Noto Sans TC", "Helvetica Neue", Helvetica, Arial, sans-serif;
-}
-/* 淺色版：與 theme.ts 的 CSS_TOKENS_LIGHT 同名同值（theme.test.ts 比對）；下面「跟系統」的 media 區塊必須與它內容相同。 */
-:root[data-theme="light"] {
-  color-scheme: light;
-  --c-bg: #f4f7f8;
-  --c-surface: #ffffff;
-  --c-raised: #f0f4f5;
-  --c-hover: #e6edef;
-  --c-raised-2: #e8eef0;
-  --c-line: #dde5e8;
-  --c-line-strong: #c6d2d7;
-  --c-ink: #101a1e;
-  --c-ink-2: #52636a;
-  --c-ink-3: #5f6f76;
-  --c-accent: #087562;
-  --c-accent-dim: #0a7a66;
-  --c-accent-soft: rgba(8, 117, 98, 0.09);
-  --c-accent-ink: #065446;
-  --c-ok: #1b7f45;
-  --c-warn: #8f5608;
-  --c-warn-soft: rgba(143, 86, 8, 0.09);
-  --c-concern: #a8480a;
-  --c-crit: #b83a30;
-  --c-grid: rgba(20, 60, 70, 0.05);
-  --c-wash: rgba(16, 26, 30, 0.045);
-  --c-score-crit: #b83a30;
-  --c-score-concern: #a8480a;
-  --c-score-warn: #8f5608;
-  --c-score-good: #587a12;
-  --c-score-great: #1b7f45;
-  --c-sky: #2563eb;
-  --c-mint: #0f9f8a;
-  --weave-ai: #6a4fc2;
-  --weave-ai-ink: #ffffff;
-  --weave-tension: #c77a00;
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-    color-scheme: light;
-    --c-bg: #f4f7f8;
-    --c-surface: #ffffff;
-    --c-raised: #f0f4f5;
-    --c-hover: #e6edef;
-    --c-raised-2: #e8eef0;
-    --c-line: #dde5e8;
-    --c-line-strong: #c6d2d7;
-    --c-ink: #101a1e;
-    --c-ink-2: #52636a;
-    --c-ink-3: #5f6f76;
-    --c-accent: #087562;
-    --c-accent-dim: #0a7a66;
-    --c-accent-soft: rgba(8, 117, 98, 0.09);
-    --c-accent-ink: #065446;
-    --c-ok: #1b7f45;
-    --c-warn: #8f5608;
-    --c-warn-soft: rgba(143, 86, 8, 0.09);
-    --c-concern: #a8480a;
-    --c-crit: #b83a30;
-    --c-grid: rgba(20, 60, 70, 0.05);
-    --c-wash: rgba(16, 26, 30, 0.045);
-    --c-score-crit: #b83a30;
-    --c-score-concern: #a8480a;
-    --c-score-warn: #8f5608;
-    --c-score-good: #587a12;
-    --c-score-great: #1b7f45;
-    --c-sky: #2563eb;
-    --c-mint: #0f9f8a;
-    --weave-ai: #6a4fc2;
-    --weave-ai-ink: #ffffff;
-    --weave-tension: #c77a00;
-  }
+  /* 頂欄高度 */
+  --topbar-h: 2.75rem;
+  --shadow-card: none;
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "IBM Plex Mono", Consolas, monospace;
+  --font-body: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Helvetica Neue", Arial, sans-serif;
 }
 
 html,

@@ -13,8 +13,8 @@ export function GraphShell({ tab, onBack, extra, children }: { tab: GraphTab; on
     borderBottom: `2px solid ${active ? CV.amber : 'transparent'}`,
   } as const)
   return (
-    <div style={{ position: 'fixed', inset: 0, background: CV.panelDeep, display: 'flex', flexDirection: 'column', zIndex: 200 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', padding: '0.7rem 1.2rem', borderBottom: `1px solid ${CV.line}`, flexWrap: 'wrap' }}>
+    <div className="graph-shell" style={{ position: 'fixed', inset: 0, background: CV.panelDeep, display: 'flex', flexDirection: 'column', zIndex: 200 }}>
+      <div className="graph-shell-bar" style={{ display: 'flex', alignItems: 'center', gap: '1rem', padding: '0.7rem 1.2rem', borderBottom: `1px solid ${CV.line}`, flexWrap: 'wrap' }}>
         <span onClick={onBack} style={{ cursor: 'pointer', color: CV.amberDim, fontFamily: FONT.mono, fontSize: '0.72rem', letterSpacing: '0.04em' }}>← 返回儀表板</span>
         <nav aria-label="關係圖分頁" style={{ display: 'flex', gap: '1.1rem' }}>
           <button type="button" aria-current={tab === 'dossier' ? 'page' : undefined} style={tabStyle(tab === 'dossier')}

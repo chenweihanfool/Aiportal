@@ -96,8 +96,10 @@ export const COMMANDS: readonly OmniCommand[] = [
   { id: 'repos', label: '倉庫', hint: '最近更新的 10 個 GitHub 倉庫', keywords: ['倉庫', 'github', 'gh', 'repo', 'repos'], action: { type: 'repoList' } },
   { id: 'food', label: '美食地圖', hint: '口袋名單與地圖', keywords: ['美食', '吃', '餐廳', '地圖', '附近', 'food'], action: { type: 'hash', hash: 'food' } },
   { id: 'trips', label: '遊記', hint: '每趟旅行的紀錄', keywords: ['遊記', '旅遊', '行程', 'trip', 'trips'], action: { type: 'hash', hash: 'trips' } },
+  { id: 'past', label: '過去', hint: '人生觀、心得島、判準、卷宗、思想脈絡', keywords: ['過去', '人生觀', '心得', '判準', 'past'], action: { type: 'hash', hash: 'past' } },
+  { id: 'present', label: '此刻', hint: '六面向、遊記、美食地圖、玩樂', keywords: ['現在', '此刻', '六面向', 'present'], action: { type: 'hash', hash: 'present' } },
+  { id: 'future', label: '未來與目標', hint: '總體目標、想法庫、可能的想法', keywords: ['未來', '目標', 'future', 'goal', 'goals'], action: { type: 'hash', hash: 'future' } },
   { id: 'architecture', label: '知識庫架構', hint: '分層架構與各節點狀態', keywords: ['架構', '知識庫架構', 'architecture'], action: { type: 'hash', hash: 'architecture' } },
-  { id: 'legacy', label: '舊版首頁', hint: '退路', keywords: ['舊版首頁', '舊首頁', '舊版', 'legacy'], action: { type: 'hash', hash: 'legacy' } },
   { id: 'hermes', label: '問 HERMES', hint: '打開 HERMES 對話', keywords: ['hermes', '問', '對話', '聊天', 'chat'], action: { type: 'chat' } },
 ]
 

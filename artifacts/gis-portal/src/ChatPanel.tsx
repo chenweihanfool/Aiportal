@@ -18,7 +18,15 @@ export function ChatDock({ pw }: { pw: string }) {
   const show = () => { setMounted(true); setOpen(true) }
   useEffect(() => {
     setPrefillTarget((text) => { show(); setPrefill((p) => ({ text, n: (p?.n ?? 0) + 1 })) })
-    return () => setPrefillTarget(null)
+    const onToggle = () => {
+      setMounted(true)
+      setOpen((v) => !v)
+    }
+    window.addEventListener('hermes-chat-toggle', onToggle)
+    return () => {
+      setPrefillTarget(null)
+      window.removeEventListener('hermes-chat-toggle', onToggle)
+    }
   }, [])
   return (
     <>
