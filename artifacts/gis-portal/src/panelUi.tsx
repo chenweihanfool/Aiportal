@@ -244,13 +244,35 @@ export function LabeledRadarChart({
   )
 }
 
-export function StatCell({ label, value, sub, valueColor }: { label: string; value: string; sub?: string; valueColor?: string }) {
-  return (
-    <div style={{ background: CV.panelRaised, padding: '0.85rem 1rem' }}>
-      <span style={{ fontFamily: FONT.mono, fontSize: '0.6rem', letterSpacing: '0.14em', textTransform: 'uppercase', color: CV.steelDim, marginBottom: '0.35rem', display: 'block' }}>{label}</span>
+// 5.1.0：格線改由每格自己畫（右、下、右下角各 1px 陰影填進 1px 縫），容器不再塗線色當底——
+// 最後一行沒排滿時空位就是面板底色，不會露出一大塊線色方塊。容器請用 HAIR_GRID。
+const CELL_HAIR = `1px 0 0 0 ${CV.line}, 0 1px 0 0 ${CV.line}, 1px 1px 0 0 ${CV.line}`
+export const HAIR_GRID = (minPx: number): React.CSSProperties => ({
+  display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(${minPx}px, 1fr))`, gap: '1px',
+  border: `1px solid ${CV.line}`, borderRadius: '5px', overflow: 'hidden',
+})
+export function StatCell({ label, value, sub, valueColor, onClick, testId, active }: {
+  label: string; value: string; sub?: string; valueColor?: string
+  /** 有 onClick 時整格是按鈕（右上角 ↗ 提示） */
+  onClick?: () => void; testId?: string; active?: boolean
+}) {
+  const body = (
+    <>
+      <span style={{ fontFamily: FONT.mono, fontSize: '0.6rem', letterSpacing: '0.14em', textTransform: 'uppercase', color: CV.steelDim, marginBottom: '0.35rem', display: 'block' }}>
+        {label}{onClick && <span aria-hidden="true" style={{ float: 'right', letterSpacing: 0, color: active ? CV.amber : CV.steelDim }}>{active ? '▾' : '↗'}</span>}
+      </span>
       <span style={{ fontFamily: FONT.mono, fontSize: '1.3rem', fontWeight: 600, color: valueColor ?? CV.ink, fontVariantNumeric: 'tabular-nums' }}>{value}</span>
-      {sub && <div style={{ fontFamily: FONT.mono, fontSize: '0.62rem', color: CV.steelDim, marginTop: '2px' }}>{sub}</div>}
-    </div>
+      {sub && <div style={{ fontFamily: FONT.mono, fontSize: '0.62rem', color: CV.steelDim, marginTop: '2px', overflowWrap: 'anywhere' }}>{sub}</div>}
+    </>
+  )
+  const base: React.CSSProperties = { background: CV.panelRaised, padding: '0.85rem 1rem', boxShadow: CELL_HAIR, minWidth: 0 }
+  if (!onClick) return <div data-testid={testId} style={base}>{body}</div>
+  return (
+    <button type="button" data-testid={testId} aria-expanded={active} onClick={onClick}
+      style={{ ...base, display: 'block', width: '100%', textAlign: 'left', border: 0, cursor: 'pointer', font: 'inherit', color: 'inherit',
+        background: active ? 'color-mix(in srgb, var(--c-accent) 8%, ' + CV.panelRaised + ')' : CV.panelRaised }}>
+      {body}
+    </button>
   )
 }
 export function SubPanel({ title, sub, children }: { title: string; sub: string; children: React.ReactNode }) {

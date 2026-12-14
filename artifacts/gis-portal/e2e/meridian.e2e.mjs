@@ -129,6 +129,34 @@ function recomputeAlignment(goal) {
   goal.alignment = { angle, band, parts: { dims: 0.2, ideas: null, checkpoints: ratio * 2 - 1, evidence: 0.1 }, note: `已完成 ${done}/${total} 檢查點` }
 }
 
+// 戰情室四格（5.1.0）用的假圖譜：E3、E4 沒人物也沒案件＝待認領；進行中案件「冷案」最後事件 2026-10-01
+const HERMES_GRAPH = {
+  available: true,
+  computedAt: `${TODAY}T08:50:00Z`,
+  metrics: {
+    peopleCount: 3, eventsCount: 5, casesCount: 3, objectsCount: 0, avgParticipantsPerEvent: 0.6, orphanEventRatioPct: 60, trueOrphanEventRatioPct: 40,
+    newEventsThisWeek: 2, newPeopleThisWeek: 1, mostActivePerson: { name: '阿明', eventCount: 2 }, activeCasesCount: 2, personRelationsCount: 2,
+    conceptsCount: 4, methodsCount: 2, candidateConceptsCount: 7, candidateMethodsCount: 3,
+  },
+  graph: {
+    people: [{ name: '阿明', eventCount: 2 }, { name: '小華', eventCount: 1 }, { name: '阿珍', eventCount: 0 }],
+    events: [
+      { id: 'E1', date: '2026-10-01', title: '冷案啟動會議', status: null, tags: [], case: '冷案' },
+      { id: 'E2', date: '2026-12-13', title: '熱案追蹤', status: null, tags: [], case: '熱案' },
+      { id: 'E3', date: '2026-12-12', title: '一則沒歸屬的筆記', status: null, tags: [], case: null },
+      { id: 'E4', date: '2026-12-01', title: '另一則沒歸屬的筆記', status: null, tags: [], case: null },
+      { id: 'E5', date: '2026-12-10', title: '跟阿明吃飯', status: null, tags: [], case: null },
+    ],
+    cases: [{ name: '冷案', eventCount: 1, status: null }, { name: '熱案', eventCount: 1, status: null }, { name: '舊案', eventCount: 0, status: null, taskState: '已結案' }],
+    objects: [],
+    edges: [{ person: '阿明', eventId: 'E5', role: '參與' }, { person: '阿明', eventId: 'E1', role: '參與' }, { person: '小華', eventId: 'E2', role: '參與' }],
+    caseEdges: [{ eventId: 'E1', case: '冷案' }, { eventId: 'E2', case: '熱案' }],
+    objectEdges: [],
+    personRelations: [{ from: '阿明', to: '小華', description: '同事' }, { from: '小華', to: '阿珍', description: '朋友' }],
+    hubNarratives: [], hubAssessments: [],
+  },
+}
+
 function makeInitialGoals() {
   const g1 = {
     id: 1,
@@ -269,7 +297,7 @@ async function openApp(viewport, goalsState) {
       })
     }
     if (p === '/api/hermes-ideas') return json({ available: true, ideas: [{ id: 'IDEA-0001', title: '虛構聚焦想法', status: 'doing', category: '工具', bornAt: TODAY, lastMentioned: TODAY, mentions: 1 }], top: [] })
-    if (p === '/api/hermes-graph') return json({ metrics: { events: 100, people: 20, concepts: 10, methods: 5 }, computedAt: `${TODAY}T00:00:00Z` })
+    if (p === '/api/hermes-graph') return json(HERMES_GRAPH)
     if (p === '/api/board/pipeline') return json({ stages: [] })
     if (p === '/api/board/status') return json({ pushers: [] })
     if (p === '/api/hermes-usage') return json({ models: [], balance: null })
@@ -442,6 +470,32 @@ try {
   const vhInBody = await page.evaluate(() => !document.querySelector('.chrome-top .vh-dialog'))
   check('版本歷程對話框完整落在視窗內、不在頂欄裡', !!vh && vh.y >= 0 && vh.y + vh.height <= 900 && vh.height > 300 && vhInBody, JSON.stringify(vh))
   await page.keyboard.press('Escape')
+  // 5.1.0：戰情室補四格；空位不再露出線色方塊
+  await page.locator('[data-testid="m-btn-sys"]').click()
+  await page.waitForSelector('[data-testid="m-sys-drawer"]', { timeout: 5000 })
+  const opsTab = page.locator('[data-testid="m-sys-drawer"] [role="tab"]', { hasText: '戰情室' })
+  if (await opsTab.count()) await opsTab.first().click()
+  await page.waitForSelector('[data-testid="cell-stale-case"]', { timeout: 8000 })
+  await page.waitForSelector('[data-testid="cell-orphans"]', { timeout: 8000 })
+  const cellsTxt = await page.evaluate(() => Object.fromEntries(['cell-abstractions', 'cell-orphans', 'cell-relations', 'cell-stale-case'].map(k => [k, document.querySelector(`[data-testid="${k}"]`)?.textContent ?? null])))
+  check('戰情室四格都出現且數值正確', cellsTxt['cell-abstractions']?.includes('6') && cellsTxt['cell-abstractions']?.includes('候選 10') && cellsTxt['cell-orphans']?.includes('2')
+    && cellsTxt['cell-relations']?.includes('牽涉 3 人') && cellsTxt['cell-stale-case']?.includes('74 天') && cellsTxt['cell-stale-case']?.includes('冷案'), JSON.stringify(cellsTxt))
+  const gridBg = await page.evaluate(() => ['kb-health', 'net-grid'].map(k => getComputedStyle(document.querySelector(`[data-testid="${k}"]`)).backgroundColor))
+  check('格線容器不再塗線色底（空位是面板底色）', gridBg.every(b => b === 'rgba(0, 0, 0, 0)' || b === 'transparent'), JSON.stringify(gridBg))
+  await page.locator('[data-testid="cell-orphans"]').click()
+  const orphanRows = await page.locator('[data-testid="orphan-list"] a').allInnerTexts()
+  check('點待認領事件展開清單（新的在前）', orphanRows.length === 2 && orphanRows[0].includes('2026-12-12'), JSON.stringify(orphanRows))
+  await page.screenshot({ path: path.join(SHOTS, 'warroom-1440.png') })
+  await page.locator('[data-testid="orphan-list"] a').first().click()
+  await page.waitForFunction(() => location.hash.startsWith('#dossier/event/E3'), null, { timeout: 5000 })
+  check('點清單一列跳到該事件卷宗', true)
+  await page.goBack()
+  await page.locator('[data-testid="m-btn-sys"]').click().catch(() => {})
+  if (await opsTab.count()) await opsTab.first().click().catch(() => {})
+  await page.waitForSelector('[data-testid="cell-stale-case"]', { timeout: 8000 })
+  await page.locator('[data-testid="cell-stale-case"]').click()
+  await page.waitForFunction(() => location.hash === '#dossier/case/' + encodeURIComponent('冷案'), null, { timeout: 5000 })
+  check('點最冷案件跳到該案件卷宗', true)
   check('桌機主控台無 pageerror', errors.length === 0, errors.join(' | '))
   await ctx.close()
 
