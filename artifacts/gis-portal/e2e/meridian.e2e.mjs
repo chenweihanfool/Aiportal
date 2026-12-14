@@ -178,6 +178,8 @@ async function openApp(viewport, goalsState) {
   const ctx = await browser.newContext({ viewport, colorScheme: 'dark' })
   await ctx.addInitScript((x) => localStorage.setItem('portal_unlocked', x), PWD)
   const page = await ctx.newPage()
+  // 假資料的時間戳都寫在 TODAY 早上；固定瀏覽器時鐘，免得晚上跑時各區塊被判「資料過期」而整塊隱藏
+  await page.clock.setFixedTime(new Date(`${TODAY}T09:00:00Z`))
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e.stack || e).slice(0, 400)))
 
@@ -226,11 +228,21 @@ async function openApp(viewport, goalsState) {
     }
     if (p === '/api/feed/vikunja-gantt') return json({ available: false })
     if (p === '/api/feed/daily-life') return json({ available: false })
+    if (p === '/api/search') {
+      return json({
+        q: '驗收', total: 2, tookMs: 3,
+        groups: [
+          { kind: 'insight', count: 1, items: [{ kind: 'insight', id: 'I-1', title: '以後驗收文件要一併發給主計處', snippet: '下次驗收要發給主計處', date: '2026-10-28' }] },
+          { kind: 'case', count: 1, items: [{ kind: 'case', id: 'C-1', title: '115 非都二圖委外', snippet: '案件', date: '2026-12-07' }] },
+        ],
+      })
+    }
+    if (p === '/api/search/preview') return json({ kind: 'insight', id: 'I-1', title: '以後驗收文件要一併發給主計處', one: '地政業務判斷', points: ['下次驗收要發給主計處'], related: [], source: '日記/2026-10-28.md', bodyMd: '下次驗收要發給主計處' })
     if (p === '/api/feed/companion') {
       return json({
         available: true,
         payload: {
-          computedAt: new Date().toISOString(), // 陪伴資料每 10 分鐘一班，寫死時間下午跑會被判失效而整塊隱藏
+          computedAt: `${TODAY}T08:58:00Z`, // 陪伴資料每 10 分鐘一班，要貼近固定時鐘 09:00Z
           date: TODAY,
           onThisDay: [],
           quietPeople: [{ name: '阿明', lastDate: '2026-10-01', daysQuiet: 74, events: 3, lastEvent: '一起吃拉麵' }],
@@ -432,6 +444,24 @@ try {
   await page.keyboard.press('Escape')
   check('桌機主控台無 pageerror', errors.length === 0, errors.join(' | '))
   await ctx.close()
+
+  // 5.0.2：寬螢幕 1920 的 ⌘K 知識搜尋不再卡 760px
+  {
+    const w = await openApp({ width: 1920, height: 1080 }, makeInitialGoals())
+    await w.page.locator('[data-testid="m-btn-omni"]').click()
+    await w.page.locator('[data-testid="m-omni-modal"] input').first().fill('驗收')
+    await w.page.waitForSelector('[data-testid="m-omni-modal"] .om-reader', { timeout: 8000 })
+    await w.page.waitForTimeout(400)
+    const m = await w.page.evaluate(() => {
+      const r = (sel) => document.querySelector(sel)?.getBoundingClientRect()
+      const sheet = r('.m-omni-sheet'), rs = r('.om-rs'), rd = r('.om-reader'), ask = r('.om-ask')
+      return { sheet: sheet?.width, rs: rs?.width, rd: rd?.width, ask: ask?.width, right: sheet?.right, vw: innerWidth, scrollX: document.documentElement.scrollWidth > innerWidth }
+    })
+    await w.page.screenshot({ path: path.join(SHOTS, 'omni-1920.png') })
+    check('1920 寬知識搜尋視窗 ≥ 1600px、閱讀面板比列表寬、無橫向溢出', m.sheet >= 1600 && m.rd > m.rs && m.right <= m.vw && !m.scrollX && m.ask > 1400, JSON.stringify(m))
+    w.errors.length && check('1920 搜尋無 pageerror', false, w.errors.join(' | '))
+    await w.ctx.close()
+  }
 
   // 2. 手機 390：底部四鍵時態列、無橫向溢出
   const mob = await openApp({ width: 390, height: 844 }, makeInitialGoals())
