@@ -9,7 +9,7 @@ import { threadDots } from './insightModel'
 import { SearchOverview, type DateFilter } from './SearchOverview'
 import { cardModel, taipeiYm, type CardCtx, type CardModel } from './searchViz'
 import {
-  KIND_ORDER, PREFIX_HINTS, addRecent, commandAnswer, filterCommands, flattenHits, isAbandoned, isRepoListQuery, kindLabel, loadRecent, logKey, moveIndex,
+  KIND_ORDER, PREFIX_HINTS, addRecent, commandAnswer, exactShortcut, filterCommands, flattenHits, isAbandoned, isRepoListQuery, kindLabel, loadRecent, logKey, moveIndex,
   keepKnownTools, openAction, parseQuery, quickAnswer, recentRepoHits, saveRecent, shouldLog, type OmniCommand, type OpenAction, type PreviewRelated, type SearchKind, type SearchResponse,
 } from './omniSearchModel'
 import { apiFetchRepos, type RepoItem } from './repoApi'
@@ -490,6 +490,15 @@ export function OmniSearch({ pw, sites, onSelectSite, onOpenIdeas, onOpenChat, o
       <span className="om-caret" aria-hidden="true" />
     </div>
   )
+  // 5.2.0：一般搜尋輸入剛好是某個入口的名字（報告、想法庫、卷宗…）→ 搜尋框下方多一個捷徑，不改 Enter 的行為
+  const shortcut = parsed.mode === 'search' ? exactShortcut(parsed.q) : null
+  const shortcutRow = shortcut && (
+    <div className="om-guess om-shortcut" data-testid="om-shortcut">
+      <span className="om-lb">捷徑</span>
+      <button type="button" className="om-chip" onMouseDown={keepFocus} onClick={() => runCommand(shortcut)}>↪ 開啟{shortcut.label}</button>
+      <span className="m-dim" style={{ fontSize: '0.78rem' }}>{shortcut.hint}</span>
+    </div>
+  )
   const toast = notice && <div className="om-toast" role="status">{notice}</div>
 
   let idx = -1
@@ -569,7 +578,7 @@ export function OmniSearch({ pw, sites, onSelectSite, onOpenIdeas, onOpenChat, o
         </div>
       )
 
-  const popBody = <>{lockNote}{browse}{guess}{toast}{results}</>
+  const popBody = <>{lockNote}{browse}{shortcutRow}{guess}{toast}{results}</>
 
   return (
     <section ref={rootRef} className={`om-root${compact ? ' om-compact' : ''}`} data-searching={searching ? 'true' : 'false'} aria-label="全站搜尋">
