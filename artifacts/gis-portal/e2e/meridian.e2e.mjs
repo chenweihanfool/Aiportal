@@ -183,6 +183,7 @@ async function openApp(viewport, goalsState) {
 
   let nextId = 500
   const verdicts = []
+  const linkPosts = []
 
   await page.route('**/api/**', async (route) => {
     const u = new URL(route.request().url())
@@ -200,6 +201,61 @@ async function openApp(viewport, goalsState) {
     if (p === '/api/feed/insight-views') return json({ available: true, payload: LIFE_VIEWS })
     if (p === '/api/feed/insight-principles') return json({ available: true, payload: PRINCIPLES })
     if (p === '/api/feed/goal-ai') return json({ available: true, payload: GOAL_AI })
+    if (p === '/api/insights') {
+      return json({
+        total: 1, thisMonth: 1, clusters: [{ id: 'c1', name: '節奏', count: 1 }],
+        insights: [{
+          id: 'INS-2026-12-10-a1b2c3d4', date: '2026-12-10', time: '09:00',
+          text: '每天先處理最重要的一件事，整體焦慮感會明顯下降。',
+          provenance: 'quote', cluster: 'c1', thread: '時間主控', relation: 'new', parent: null,
+          links: { people: [], ideas: [], topics: [] },
+        }],
+      })
+    }
+    if (p === '/api/feed/hermes-reports') {
+      return json({
+        available: true,
+        payload: {
+          reports: [{
+            key: 'tomorrow', title: '明日報告', date: '2026-12-15',
+            bodyMd: '📋 優先任務\n1. 完成 MERIDIAN 驗收｜入口網｜到期 12/15\n- 為什麼優先：確認所有入口與抽屜可用\n- 下一步建議：跑完 e2e 確認截圖\n\n📊 分析\n建議把雜訊會議集中到下午。',
+            createdAt: `${TODAY}T13:00:00Z`,
+          }],
+        },
+      })
+    }
+    if (p === '/api/feed/vikunja-gantt') return json({ available: false })
+    if (p === '/api/feed/daily-life') return json({ available: false })
+    if (p === '/api/feed/companion') {
+      return json({
+        available: true,
+        payload: {
+          computedAt: `${TODAY}T08:00:00Z`,
+          date: TODAY,
+          onThisDay: [],
+          quietPeople: [{ name: '阿明', lastDate: '2026-10-01', daysQuiet: 74, events: 3, lastEvent: '一起吃拉麵' }],
+          socialDays: [],
+        },
+      })
+    }
+    if (p === '/api/companion/person-actions') return json({ actions: [] })
+    if (p === '/api/hermes-places') {
+      return json({
+        available: true,
+        receivedAt: `${TODAY}T08:00:00Z`,
+        places: [
+          { id: 'pl-1', name: '無名乾麵', kind: 'food', status: 'want', area: '台中', addedAt: '2026-11-01', lat: 24.15, lng: 120.67 },
+          { id: 'pl-2', name: '合歡山步道', kind: 'spot', status: 'want', area: '南投', addedAt: '2026-10-15', lat: 24.14, lng: 121.27 },
+        ],
+      })
+    }
+    if (p === '/api/hermes-trips') return json({ trips: [] })
+    if (p === '/api/reports/catalog') {
+      return json({
+        available: true, count: 2, generatedAt: `${TODAY}T00:00:00Z`,
+        latest: [{ path: 'weekly-2026-12-14.html', title: '每週進度報告', date: TODAY, project: '入口網', tags: [], status: 'ok', summary: '' }],
+      })
+    }
     if (p === '/api/hermes-ideas') return json({ available: true, ideas: [{ id: 'IDEA-0001', title: '虛構聚焦想法', status: 'doing', category: '工具', bornAt: TODAY, lastMentioned: TODAY, mentions: 1 }], top: [] })
     if (p === '/api/hermes-graph') return json({ metrics: { events: 100, people: 20, concepts: 10, methods: 5 }, computedAt: `${TODAY}T00:00:00Z` })
     if (p === '/api/board/pipeline') return json({ stages: [] })
@@ -227,6 +283,16 @@ async function openApp(viewport, goalsState) {
       verdicts.push({ id: verdicts.length + 1, ...b, createdAt: `${TODAY}T00:00:00Z` })
       return json({ ok: true }, 201)
     }
+    const linkAdd = /^\/api\/goals\/([^/]+)\/links$/.exec(p)
+    if (linkAdd && method === 'POST') {
+      const g = goalsState.find((x) => x.code === decodeURIComponent(linkAdd[1]))
+      if (!g) return json({ error: 'not found' }, 404)
+      const b = JSON.parse(route.request().postData() || '{}')
+      linkPosts.push(b)
+      const lnk = { id: ++nextId, goalId: g.id, kind: b.kind, ref: b.ref, source: 'user', createdAt: `${TODAY}T00:00:00Z` }
+      g.links.push(lnk)
+      return json(lnk, 201)
+    }
     const cpAdd = /^\/api\/goals\/([^/]+)\/checkpoints$/.exec(p)
     if (cpAdd && method === 'POST') {
       const g = goalsState.find((x) => x.code === decodeURIComponent(cpAdd[1]))
@@ -252,18 +318,37 @@ async function openApp(viewport, goalsState) {
 
   await page.goto(BASE + '/')
   await page.waitForSelector('[data-testid="meridian-home"]', { timeout: 15000 })
-  return { ctx, page, errors }
+  return { ctx, page, errors, linkPosts }
 }
 
 try {
-  // 1. 桌機 1440 首頁三欄、光束、`[` `]` 切換、目標新增→勾檢查點→角度變、回程
+  // 1. 桌機 1440 首頁三欄、FAB 不存在、明日報告入口、HHI 抽屜、光束、`[` `]` 切換、目標新增→根據挑選→勾檢查點→角度變、回程
   const goals = makeInitialGoals()
-  const { ctx, page, errors } = await openApp({ width: 1440, height: 900 }, goals)
+  const { ctx, page, errors, linkPosts } = await openApp({ width: 1440, height: 900 }, goals)
 
   const has3Cols = (await page.locator('[data-testid="zone-past"]').isVisible()) &&
     (await page.locator('[data-testid="zone-now"]').isVisible()) &&
     (await page.locator('[data-testid="zone-future"]').isVisible())
   check('桌機 1440 首頁三欄渲染', has3Cols)
+
+  const fabCount = await page.locator('.hm-chat-fab').count()
+  check('浮動 💬 FAB (.hm-chat-fab) 不存在', fabCount === 0, `count=${fabCount}`)
+
+  const briefBtnVisible = await page.locator('[data-testid="home-brief-open"]').isVisible()
+  check('首頁明日報告入口存在', briefBtnVisible)
+  await page.locator('[data-testid="home-brief-open"]').click()
+  await page.waitForSelector('[data-testid="brief-body"]', { timeout: 5000 })
+  check('明日報告抽屜打得開', await page.locator('[data-testid="brief-body"]').isVisible())
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(150)
+
+  // 點首頁中欄大數字開 HHI 明細抽屜，確認內容與月度精華入口可見
+  await page.locator('[data-testid="home-hhi-open"]').click()
+  await page.waitForSelector('[data-testid="hhi-drawer-content"]', { timeout: 5000 })
+  const hhiDigestVisible = await page.locator('[data-testid="hhi-open-digest"]').isVisible()
+  check('HHI 抽屜打得開且含月度精華入口', hhiDigestVisible)
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(150)
 
   const signalCount = await page.locator('[data-testid="today-signal-item"]').count()
   check('今天該看的上限 3 則', signalCount >= 1 && signalCount <= 3, `count=${signalCount}`)
@@ -284,6 +369,12 @@ try {
   await page.keyboard.press(']')
   await page.waitForSelector('[data-testid="tense-page-present"]', { timeout: 5000 })
   check('按 ] 從全景切到此刻 (#present)', true)
+  await page.waitForSelector('[data-testid="st-fun-eat"]', { timeout: 5000 })
+  await page.waitForSelector('[data-testid="quiet-people"]', { timeout: 5000 })
+  const presentFunOk = (await page.locator('[data-testid="st-fun-eat"]').isVisible()) &&
+    (await page.locator('[data-testid="st-fun-go"]').isVisible()) &&
+    (await page.locator('[data-testid="quiet-people"]').isVisible())
+  check('此刻頁含想吃／想去小盒與陪伴人物行動', presentFunOk)
   await page.keyboard.press(']')
   await page.waitForSelector('[data-testid="tense-page-future"]', { timeout: 5000 })
   check('按 ] 從此刻切到未來 (#future)', true)
@@ -312,6 +403,15 @@ try {
   await page.waitForTimeout(300)
   const angleAfter = await page.locator('[data-testid="goal-needle"]').getAttribute('data-angle')
   check('勾選檢查點後重抓並改變指針角度', angleBefore !== angleAfter, `${angleBefore}° -> ${angleAfter}°`)
+
+  // 根據挑選器：搜尋並選取人生觀 V2（身體觀）後送出 {kind, ref}
+  await page.locator('[data-testid="past-link-search"]').fill('身體')
+  await page.locator('[data-testid="link-option-view-V2"]').click()
+  await page.locator('[data-testid="past-link-submit"]').click()
+  await page.waitForTimeout(250)
+  const pickedSent = linkPosts.some((x) => x.kind === 'view' && x.ref === 'V2')
+  const linkVisible = await page.locator('[data-testid="goal-col-past"]').innerText()
+  check('根據挑選器能選到一筆並送出 {kind, ref}', pickedSent && linkVisible.includes('身體觀'), JSON.stringify(linkPosts))
   await page.screenshot({ path: path.join(SHOTS, 'desktop-1440-goal.png') })
 
   // 回程：<BackToOrigin>
@@ -334,6 +434,20 @@ try {
   check('手機 390 顯示底部四鍵時態列', railVisible)
   check('手機 390 首頁無橫向溢出', !overflowX)
   await mob.page.screenshot({ path: path.join(SHOTS, 'mobile-390-home.png') })
+
+  // 手機 390 目標頁：捲到底部後，最底按鈕不被手機底欄遮擋
+  await mob.page.locator('[data-testid="home-goal-G-01"] button', { hasText: '鎖定目標導航' }).click()
+  await mob.page.waitForSelector('[data-testid="idea-link-submit"]', { timeout: 5000 })
+  const goalBottomClear = await mob.page.evaluate(() => {
+    const sc = document.getElementById('meridian-scroll')
+    if (sc) sc.scrollTop = sc.scrollHeight
+    const rail = document.querySelector('[data-testid="mobile-rail"]')
+    const btn = document.querySelector('[data-testid="idea-link-submit"]')
+    if (!rail || !btn) return false
+    return btn.getBoundingClientRect().bottom <= rail.getBoundingClientRect().top + 1
+  })
+  check('手機 390 目標頁底部不被底欄遮擋', goalBottomClear)
+  await mob.page.screenshot({ path: path.join(SHOTS, 'mobile-390-goal.png') })
   check('手機主控台無 pageerror', mob.errors.length === 0, mob.errors.join(' | '))
   await mob.ctx.close()
 } finally {

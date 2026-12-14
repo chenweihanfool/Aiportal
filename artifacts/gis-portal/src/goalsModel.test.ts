@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  activeDaysSince, bandFromAngle, checkpointStats, compassTelemetry, evidenceForGoal, isValidLinkRef,
-  parseGoal, parseGoalAiFeed, parseGoalsResponse, parseGoalVerdicts, pendingProposalsForGoal, sortGoals,
+  activeDaysSince, bandFromAngle, checkpointStats, compassTelemetry, evidenceForGoal, filterLinkCandidates,
+  isValidLinkRef, parseGoal, parseGoalAiFeed, parseGoalsResponse, parseGoalVerdicts, pendingProposalsForGoal, sortGoals,
 } from './goalsModel'
 
 describe('bandFromAngle 與 compassTelemetry', () => {
@@ -129,5 +129,17 @@ describe('輔助函式', () => {
     const g1 = parseGoal({ code: 'G-02', title: 'B', status: 'paused' })!
     const g2 = parseGoal({ code: 'G-01', title: 'A', status: 'active' })!
     expect(sortGoals([g1, g2]).map((g) => g.code)).toEqual(['G-01', 'G-02'])
+  })
+
+  it('filterLinkCandidates 依關鍵字篩選並將未連結者排前', () => {
+    const items = [
+      { kind: 'view' as const, ref: 'V1', label: '時間觀', sub: '自主節奏', alreadyLinked: true },
+      { kind: 'view' as const, ref: 'V2', label: '身體觀', sub: '穩定訓練支撐專注', alreadyLinked: false },
+      { kind: 'principle' as const, ref: 'P1', label: '先小後大', sub: '最小可用版本', alreadyLinked: false },
+    ]
+    expect(filterLinkCandidates(items, '').map((x) => x.ref)).toEqual(['V2', 'P1', 'V1'])
+    expect(filterLinkCandidates(items, '身體 訓練').map((x) => x.ref)).toEqual(['V2'])
+    expect(filterLinkCandidates(items, 'p1').map((x) => x.ref)).toEqual(['P1'])
+    expect(filterLinkCandidates(items, '不存在')).toEqual([])
   })
 })

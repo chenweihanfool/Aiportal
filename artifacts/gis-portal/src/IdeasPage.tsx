@@ -9,7 +9,6 @@ import { scoreByDate } from './hhiBorn'
 import { apiFetchInsights } from './insightApi'
 import { taipeiDateOf } from './companion'
 import { IdeaDetailBody } from './DesktopBoard'
-import { ChatDock } from './ChatPanel'
 import { BackToOrigin } from './BackToOrigin'
 import { aiFromOf, goBack, goto, gotoLateral, navRestored, setNavNames, useRestorable, useScrollRestore, type AiNavState } from './navBack'
 import { buildGraph, ideaHash, pickWeek, weekHash, type IdeasRoute } from './ideaMap'
@@ -182,7 +181,6 @@ export function IdeasPage({ route, unlockedPassword, onRequestUnlock }: { route:
       </header>
       {body}
       </div>
-      {pw && <ChatDock pw={pw} />}
     </div>
   )
 }

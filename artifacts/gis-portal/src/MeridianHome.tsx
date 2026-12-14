@@ -2,18 +2,26 @@
 // 三欄連續時間骨架（左過去：人生觀＋判準／中此刻：幸福指數＋走勢＋六面向／右未來：目標羅盤＋聚焦想法）
 // ＋動態 SVG 跨時態光束（CrossBeams）＋底部「今天該看的」最多 3 則＋折疊快速登記與知識庫統計。
 // 所有缺資料狀態嚴格沿用 StateFrame，絕不放示範值。
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { CrossBeams } from './CrossBeams'
+import { Drawer } from './DesktopBoard'
+import { DimensionGauge, MindIndexCard, SUMMARY_BODIES, SocialIndexCard } from './DimensionCards'
 import { GoalCompassMini } from './GoalCompass'
+import { HappinessHeroCard } from './HappinessHero'
+import { BriefSection, YearHeat } from './HomeSections'
+import { DayPanel, MonthDigestPanel, RecentBetter, type DigestSources } from './MemoryPanels'
 import { QuickLog } from './QuickLog'
 import { StateFrame } from './StateFrame'
+import { SubLabel } from './panelUi'
 import { prefillHermesChat } from './chatView'
 import { apiFetchIdeas } from './boardApi'
 import { buildHhiBreakdown } from './boardView'
-import { apiFetchCompanion, apiFetchPersonActions, prevMonth } from './companion'
-import { DIMENSIONS, dimensionOf } from './dimensions'
+import { activityInsight, apiFetchCompanion, apiFetchPersonActions, monthlyRecipe, prevMonth, recipeLine } from './companion'
+import { gaugeEntries } from './dimensionGauges'
+import { DIMENSIONS, dimensionBySubsystem, dimensionOf } from './dimensions'
 import { dimHash } from './dimensionPageModel'
 import { apiFetchFood } from './foodApi'
+import { hhiTone } from './format'
 import { apiFetchGoalAi, apiFetchGoals, apiFetchGoalVerdicts } from './goalsApi'
 import { activeDaysSince, checkpointStats, compassTelemetry, goalHash, sortGoals } from './goalsModel'
 import { apiFetchHermesGraph } from './hermesGraphApi'
@@ -21,23 +29,38 @@ import { boostCard } from './hhiBoost'
 import { fetchHhiHistoryStrict } from './homeApi'
 import { useAsync, useNow } from './homeHooks'
 import {
-  blockState, dimensionSeries, EXPECTED_EVERY_MIN, hhiTrend, historyUpdatedAtMs, knowledgeStats,
-  taipeiDate, todaySentence, yearProgress,
+  blockState, buildHeatmap, dimensionSeries, EXPECTED_EVERY_MIN, hhiRecordedDays, hhiTrend, historyUpdatedAtMs,
+  knowledgeStats, milestones, placesBeenCount, taipeiDate, todaySentence, yearProgress, type BlockStatus,
 } from './homeView'
+import { stageCounts } from './ideasView'
 import { apiFetchInsights } from './insightApi'
 import { apiFetchLifeViews } from './lifeViewApi'
 import { revisions, viewHash } from './lifeViewModel'
-import { goalAnchorSets, pickTodaySignals, type NowPushSummary } from './meridianHomeModel'
+import {
+  activeBeamGoalCode, enterBeamHover, goalAnchorSets, INITIAL_BEAM_FOCUS, leaveBeamHover, pickTodaySignals,
+  toggleBeamLock, type NowPushSummary,
+} from './meridianHomeModel'
+import { apiFetchDailyLife } from './milestones'
 import { buildDigest, digestCard } from './monthlyDigest'
-import { goto, useScrollRestore } from './navBack'
+import { goto, useRestorable, useScrollRestore } from './navBack'
 import { buildCards, sortCards, type NowCard } from './nowCards'
 import { circleChangeNowCard, ideaAgeCard, travelFreshCard } from './nowPushesC'
-import type { DashboardSummary } from './portalApi'
+import type { DashboardSummary, SiteData } from './portalApi'
 import { apiFetchPrinciples } from './principleApi'
 import { parseRelation } from './relationView'
+import { apiFetchGantt } from './taskGanttModel'
 import { apiFetchTopicNudges, knowledgeHref } from './topicNudges'
+import { apiFetchTrips } from './tripsApi'
 import { yearAgoCard, yearAgoFetcher } from './yearAgo'
-import { apiFetchReports, parseBrief, pickBrief } from './briefView'
+import { apiFetchReports, crowdOf, parseBrief, pickBrief } from './briefView'
+
+type HomeDrawer = 'hhi' | 'brief' | 'day' | 'month'
+type MemoryArg = { date?: string; ym?: string; back?: string }
+
+function supportsFineHover(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true
+  return window.matchMedia('(hover: hover) and (pointer: fine)').matches
+}
 
 const fetchHistory365 = (pw: string) => fetchHhiHistoryStrict(pw, 365)
 const fetchHistory30 = (pw: string) => fetchHhiHistoryStrict(pw, 30)
@@ -89,12 +112,16 @@ function nowCardToPushSummary(c: NowCard): NowPushSummary {
 export function MeridianHome({
   unlocked,
   unlockedPassword,
+  sites,
   dashboard,
+  onSiteSelect,
   onRequestUnlock,
 }: {
   unlocked: boolean
   unlockedPassword: string | null
+  sites: SiteData[]
   dashboard: DashboardSummary[]
+  onSiteSelect: (site: SiteData) => void
   onRequestUnlock: () => void
 }) {
   const pw = unlocked && unlockedPassword ? unlockedPassword : null
@@ -104,12 +131,30 @@ export function MeridianHome({
   const todayIso = taipeiDate(now)
   const stageRef = useRef<HTMLDivElement>(null)
 
-  // 捲動位置還原（3.27.0 慣例）
+  // 捲動位置與抽屜狀態還原（3.27.0 慣例）
   useScrollRestore('meridian-home', () => document.getElementById('meridian-scroll'))
+  const [drawer, setDrawer] = useRestorable<HomeDrawer | null>('meridian.home.drawer', null)
+  const [memArg, setMemArg] = useRestorable<MemoryArg>('meridian.home.memArg', {})
+  const closeDrawer = useCallback(() => setDrawer(null), [setDrawer])
+  const openHhi = useCallback(() => {
+    if (!on) { onRequestUnlock(); return }
+    setDrawer('hhi')
+  }, [on, onRequestUnlock, setDrawer])
+  const openBrief = useCallback(() => {
+    if (!on) { onRequestUnlock(); return }
+    setDrawer('brief')
+  }, [on, onRequestUnlock, setDrawer])
+  const openDay = useCallback((date: string, back?: string) => {
+    setMemArg({ date, back })
+    setDrawer('day')
+  }, [setMemArg, setDrawer])
+  const openMonth = useCallback((ym: string) => {
+    setMemArg({ ym })
+    setDrawer('month')
+  }, [setMemArg, setDrawer])
 
-  // 跨時態光束目標：hover 即時預覽、點「⟡ 檢視跨時態關聯」鎖定／解除
-  const [hoveredGoalCode, setHoveredGoalCode] = useState<string | null>(null)
-  const [lockedGoalCode, setLockedGoalCode] = useState<string | null>(null)
+  // 跨時態光束目標：hover 即時預覽、點「⟡ 檢視跨時態關聯」鎖定／解除（解除後抑止同卡 hover 直到滑鼠離開）
+  const [beamFocus, setBeamFocus] = useState(INITIAL_BEAM_FOCUS)
 
   // ── 三時態真實資料 ──
   const lifeViews = useAsync(pw, apiFetchLifeViews)
@@ -131,6 +176,10 @@ export function MeridianHome({
   const reports = useAsync(pw, apiFetchReports)
   const fetchYearAgo = useMemo(() => yearAgoFetcher(todayIso), [todayIso])
   const yearAgoHit = useAsync(pw, fetchYearAgo)
+  // 抽屜用資料（展開對應抽屜才抓，減輕首頁負擔）
+  const dailyLife = useAsync(drawer === 'hhi' ? pw : null, apiFetchDailyLife)
+  const trips = useAsync(drawer === 'hhi' ? pw : null, apiFetchTrips)
+  const gantt = useAsync(drawer === 'brief' ? pw : null, apiFetchGantt)
 
   const hhiSummary = useMemo(() => dashboard.find((d) => d.subsystemId === 'hhi'), [dashboard])
   const breakdown = useMemo(() => buildHhiBreakdown(hhiSummary?.data ?? undefined), [hhiSummary])
@@ -153,7 +202,7 @@ export function MeridianHome({
 
   const allGoals = useMemo(() => sortGoals(goalsRes.data ?? []), [goalsRes.data])
   const activeGoals = useMemo(() => allGoals.filter((g) => g.status === 'active').slice(0, 3), [allGoals])
-  const activeGoalCode = lockedGoalCode ?? hoveredGoalCode
+  const activeGoalCode = activeBeamGoalCode(beamFocus)
   const activeGoal = useMemo(
     () => (activeGoalCode ? activeGoals.find((g) => g.code === activeGoalCode) ?? null : null),
     [activeGoalCode, activeGoals],
@@ -273,6 +322,38 @@ export function MeridianHome({
   const visiblePrinciples = (principles.data?.items ?? []).slice(0, 8)
   const measureKey = `${visibleFaces.length}-${visiblePrinciples.length}-${activeGoals.length}-${breakdown?.displayed ?? ''}`
 
+  const brief = useMemo(() => pickBrief(reports.data, todayIso), [reports.data, todayIso])
+  const briefParsed = useMemo(() => (brief ? parseBrief(brief.bodyMd, brief.date) : null), [brief])
+  const briefCrowd = useMemo(() => (brief ? crowdOf(gantt.data, brief.date) : null), [gantt.data, brief])
+  const briefSt = blockState({ unlocked: on, loading: reports.loading, error: reports.error, hasData: reports.data !== null, empty: !brief, nowMs })
+
+  const digestSources: DigestSources = useMemo(() => ({
+    history: histData,
+    ideas: ideasRes.data?.ideas ?? [],
+    places: food.data?.places ?? [],
+    principles: principles.data?.items ?? [],
+    companion: companion.data,
+  }), [histData, ideasRes.data, food.data, principles.data, companion.data])
+
+  const actInsight = useMemo(() => activityInsight(histData, dailyLife.data), [histData, dailyLife.data])
+  const prevYm = prevMonth(todayIso)
+  const hhiRecipe = useMemo(() => monthlyRecipe(histData, dailyLife.data, prevYm), [histData, dailyLife.data, prevYm])
+  const heat = useMemo(() => buildHeatmap(histData, todayIso, 365), [histData, todayIso])
+  const places = food.data?.places ?? []
+  const miles = useMemo(() => milestones({
+    events: kb.events,
+    people: kb.people,
+    concepts: kb.concepts,
+    methods: kb.methods,
+    ideasDone: ideasRes.data ? stageCounts(ideasRes.data.ideas).done : null,
+    placesBeen: food.data ? placesBeenCount(places) : null,
+    trips: trips.data ? trips.data.trips.filter((t) => t.status !== 'planned').length : null,
+    hhiDays: history.data ? hhiRecordedDays(history.data) : null,
+  }), [kb, ideasRes.data, food.data, places, trips.data, history.data])
+
+  const privateSites = useMemo(() => sites.filter((s) => s.isPrivate), [sites])
+  const gauges = useMemo(() => gaugeEntries(privateSites, dashboard, Object.keys(SUMMARY_BODIES)), [privateSites, dashboard])
+
   const hasBeam = !!activeGoal
   const histSt = blockState({
     unlocked: on,
@@ -283,6 +364,9 @@ export function MeridianHome({
     updatedAtMs: history.data ? historyUpdatedAtMs(history.data) : null,
     expectedEveryMin: EXPECTED_EVERY_MIN.hhiHistory,
   })
+  const heatSt: BlockStatus = histSt.state === 'fresh' || histSt.state === 'empty'
+    ? (heat.withData < 2 ? { ...histSt, state: 'pending' } : { ...histSt, state: 'fresh' })
+    : histSt
 
   return (
     <div className="horizon-stage" ref={stageRef} data-testid="meridian-home">
@@ -355,13 +439,22 @@ export function MeridianHome({
         <div className="zone-now" data-testid="zone-now">
           <div className="zone-head">
             <span className="m-kicker m-kicker-now">00 // NOW MERIDIAN · 此刻狀態</span>
-            <button type="button" className="zone-enter" onClick={() => goto('#present')}>六面向遙測 ▸</button>
+            <button type="button" className="zone-enter" data-testid="zone-now-hhi-btn" aria-haspopup="dialog" onClick={openHhi}>
+              六面向遙測 ▸
+            </button>
           </div>
 
           <StateFrame status={hhiSt} source="幸福指數" onRequestUnlock={onRequestUnlock}>
             <div className="meridian-readout">
               <div className="meridian-date">{dateLabel}</div>
-              <div className="hhi-monument">
+              <button
+                type="button"
+                className="hhi-monument hhi-monument-btn"
+                data-testid="home-hhi-open"
+                aria-haspopup="dialog"
+                aria-label={`今日幸福指數 ${breakdown ? Math.round(breakdown.displayed) : '無資料'}，點開看幸福指數明細`}
+                onClick={openHhi}
+              >
                 <span className="hhi-huge m-tnum" data-testid="home-hhi-score">
                   {breakdown ? Math.round(breakdown.displayed) : '—'}
                 </span>
@@ -375,8 +468,9 @@ export function MeridianHome({
                     <span className="m-muted">連 {trend.streak.days} 天{trend.streak.direction === 'up' ? '上升' : '下降'}</span>
                   )}
                   {histSt.state === 'pending' && <span className="m-dim">走勢資料累積中</span>}
+                  <span className="m-dim" style={{ fontSize: '0.64rem' }}>點數字看明細 ▸</span>
                 </div>
-              </div>
+              </button>
               <Sparkline30 values={spark30Values} />
               <p className="meridian-insight">{sentence}</p>
             </div>
@@ -444,7 +538,7 @@ export function MeridianHome({
                 const tel = compassTelemetry(g.alignment)
                 const cps = checkpointStats(g.checkpoints)
                 const days = activeDaysSince(g.createdAt, todayIso)
-                const isLocked = lockedGoalCode === g.code
+                const isLocked = beamFocus.locked === g.code
                 const lit = hasBeam && activeGoal?.code === g.code
                 const dim = hasBeam && !lit
                 return (
@@ -453,8 +547,14 @@ export function MeridianHome({
                     className={`vector-item${isLocked ? ' is-active-vector' : ''}${lit ? ' is-lit-future' : ''}${dim ? ' is-dimmed' : ''}`}
                     data-anchor-goal={g.code}
                     data-testid={`home-goal-${g.code}`}
-                    onMouseEnter={() => setHoveredGoalCode(g.code)}
-                    onMouseLeave={() => setHoveredGoalCode((c) => (c === g.code ? null : c))}
+                    onPointerEnter={(e) => {
+                      if (e.pointerType !== 'mouse') return
+                      setBeamFocus((s) => enterBeamHover(s, g.code, supportsFineHover()))
+                    }}
+                    onPointerLeave={(e) => {
+                      if (e.pointerType !== 'mouse') return
+                      setBeamFocus((s) => leaveBeamHover(s, g.code))
+                    }}
                   >
                     <div className="vector-top">
                       <div>
@@ -487,7 +587,7 @@ export function MeridianHome({
                         className={`hair-btn sm${isLocked ? ' accent' : ''}`}
                         data-testid={`beam-toggle-${g.code}`}
                         aria-pressed={isLocked}
-                        onClick={() => setLockedGoalCode((c) => (c === g.code ? null : g.code))}
+                        onClick={() => setBeamFocus((s) => toggleBeamLock(s, g.code))}
                       >
                         {isLocked ? '✕ 解除關聯光束' : '⟡ 檢視跨時態關聯'}
                       </button>
@@ -517,8 +617,32 @@ export function MeridianHome({
         </div>
       </section>
 
-      {/* ── 下層：今天該看的（嚴格上限 3 則） ── */}
+      {/* ── 下層：明日報告入口 ＋ 今天該看的（嚴格上限 3 則） ── */}
       <section className="signals-band" aria-label="今天該看的三則訊號" data-testid="today-signals">
+        <div className="brief-entry-bar" data-testid="home-brief-bar">
+          <div className="brief-entry-info">
+            <span className="m-kicker m-kicker-now">🌙 TOMORROW BRIEF // 明日報告</span>
+            <span className="brief-entry-summary">
+              {!on
+                ? '解鎖後查看明日優先任務與未來 21 天擠壓條'
+                : brief
+                  ? `${brief.label}${briefParsed?.tip ? ` · ${briefParsed.tip}` : briefParsed && briefParsed.tasks.length > 0 ? ` · ${briefParsed.tasks.length} 件要注意的事` : ''}`
+                  : reports.loading
+                    ? '載入明日報告中…'
+                    : '每晚 21:00 整理，點開查看最新狀態'}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="hair-btn sm accent"
+            data-testid="home-brief-open"
+            aria-haspopup="dialog"
+            onClick={openBrief}
+          >
+            {brief ? '開啟明日報告 →' : '查看明日報告 →'}
+          </button>
+        </div>
+
         <div className="signals-head">
           <span className="m-kicker">TODAY // 今天該看的（上限 3 則）</span>
           <span className="m-mono m-dim" style={{ fontSize: '0.7rem' }}>
@@ -596,6 +720,160 @@ export function MeridianHome({
           </div>
         </details>
       </section>
+
+      {/* ── 幸福指數明細抽屜（沿用舊 HomeBoard drawer 'hhi' 全部元件） ── */}
+      {drawer === 'hhi' && (
+        <Drawer
+          title="幸福指數詳情：活動洞察・幸福配方・雷達・30 天洞察・趨勢・六維度子系統・成長軌跡"
+          onClose={closeDrawer}
+        >
+          <div data-testid="hhi-drawer-content">
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 10 }}>
+              <button type="button" className="hair-btn sm accent" onClick={() => { closeDrawer(); goto('#present') }}>
+                進入此刻分頁（六面向／想吃想玩／陪伴）→
+              </button>
+            </div>
+
+            <div className="st-dsec" data-testid="activity-insight">
+              <h3 className="hm-h3">🔍 什麼事讓你變好</h3>
+              {actInsight.lines.length > 0 && (
+                <ul className="hm-comp-list" style={{ marginBottom: 8 }}>
+                  {actInsight.lines.map((l) => <li key={l}>{l}</li>)}
+                </ul>
+              )}
+              {actInsight.pending !== '' && <p className="hm-muted" style={{ marginBottom: 8 }}>{actInsight.pending}</p>}
+              {pw && <RecentBetter pw={pw} history={histData} today={todayIso} onOpenDay={(d) => openDay(d, 'hhi')} />}
+
+              <div className="st-dsec" data-testid="hhi-recipe">
+                <div className="hm-sub">🧪 上月幸福配方（{Number(prevYm.slice(5, 7))} 月）</div>
+                {hhiRecipe.items.length > 0 ? (
+                  <ul className="hm-comp-list">
+                    {hhiRecipe.items.map((it) => <li key={it.label}>{recipeLine(it)}</li>)}
+                  </ul>
+                ) : (
+                  <p className="hm-muted" style={{ margin: '4px 0 8px' }}>
+                    {hhiRecipe.pending.length > 0 ? `配方累積中：${hhiRecipe.pending.join('、')}` : '上月樣本累積中。'}
+                  </p>
+                )}
+                <div className="hm-sub" style={{ marginTop: 10 }}>🗓️ 月度精華</div>
+                <button type="button" className="od-link" data-testid="hhi-open-digest" onClick={() => openMonth(prevYm)}>
+                  看 {Number(prevYm.slice(5))} 月精華 →
+                </button>
+              </div>
+            </div>
+
+            <HappinessHeroCard
+              summary={hhiSummary}
+              unlocked={unlocked}
+              unlockedPassword={unlockedPassword}
+              onRequestUnlock={onRequestUnlock}
+            />
+
+            <div style={{ marginTop: '1.4rem' }}>
+              <SubLabel>六維度子系統（點卡片可前往該系統）</SubLabel>
+              <div className="ip-dim-row" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '1rem' }}>
+                {gauges.map(({ site, summary, virtual }) => {
+                  const dim = dimensionBySubsystem(summary.subsystemId)
+                  const onSelect = virtual
+                    ? () => { if (!unlocked) onRequestUnlock(); else if (dim) { closeDrawer(); goto(dimHash(dim.key)) } }
+                    : onSiteSelect
+                  return (
+                    <DimensionGauge
+                      key={site.id}
+                      site={site}
+                      summary={summary}
+                      hhiSummary={hhiSummary}
+                      unlocked={unlocked}
+                      onSelect={onSelect}
+                    />
+                  )
+                })}
+                <MindIndexCard
+                  summary={dashboard.find((d) => d.subsystemId === 'mind-index')}
+                  hhiSummary={hhiSummary}
+                  unlocked={unlocked}
+                  onSelect={onRequestUnlock}
+                />
+                <SocialIndexCard
+                  summary={dashboard.find((d) => d.subsystemId === 'social-index')}
+                  hhiSummary={hhiSummary}
+                  unlocked={unlocked}
+                  pw={pw}
+                  onSelect={onRequestUnlock}
+                />
+              </div>
+            </div>
+
+            <div className="st-dsec" data-testid="st-hhi-growth">
+              <h3 className="hm-h3">🌱 成長軌跡</h3>
+              <StateFrame
+                status={heatSt}
+                source="幸福指數歷史"
+                onRequestUnlock={onRequestUnlock}
+                onRetry={history.reload}
+                pendingText={`資料累積中：有紀錄的日子還不到 2 天（目前 ${heat.withData} 天）`}
+              >
+                <YearHeat heat={heat} toneOf={hhiTone} onOpenDay={pw ? (d) => openDay(d, 'hhi') : undefined} />
+              </StateFrame>
+              <div className="hm-sub">里程碑</div>
+              <ul className="hm-miles" aria-label="里程碑">
+                {miles.badges.length === 0
+                  ? <li className="hm-muted">{miles.next ? '還沒有達成的里程碑' : '資料累積到門檻才會出現（只列算得出來的）'}</li>
+                  : miles.badges.map((m) => <li key={m.id} className="hm-mile" title={m.detail}><span aria-hidden>{m.icon}</span>{m.title}</li>)}
+              </ul>
+              {miles.next && (
+                <p className="hm-note">
+                  <span aria-hidden>{miles.next.icon}</span> {miles.next.text}（{Math.round(miles.next.ratio * 100)}%）
+                </p>
+              )}
+            </div>
+          </div>
+        </Drawer>
+      )}
+
+      {/* ── 明日報告抽屜 ── */}
+      {drawer === 'brief' && pw && (
+        <Drawer title="明日報告" onClose={closeDrawer}>
+          <BriefSection
+            st={briefSt}
+            brief={brief}
+            parsed={briefParsed}
+            crowd={briefCrowd}
+            onRequestUnlock={onRequestUnlock}
+            onRetry={reports.reload}
+          />
+        </Drawer>
+      )}
+
+      {/* ── 那天回顧抽屜（DayPanel） ── */}
+      {drawer === 'day' && pw && memArg.date && (
+        <Drawer title={`那天：${memArg.date}`} onClose={closeDrawer}>
+          <DayPanel
+            pw={pw}
+            date={memArg.date}
+            today={todayIso}
+            companion={companion.data}
+            history={histData}
+            onGo={(d) => setMemArg({ ...memArg, date: d })}
+            onBack={memArg.back === 'hhi' ? () => setDrawer('hhi') : memArg.back ? () => openMonth(memArg.back!) : undefined}
+            backLabel={memArg.back === 'hhi' ? '← 回幸福指數' : '← 回精華'}
+          />
+        </Drawer>
+      )}
+
+      {/* ── 月度精華抽屜（MonthDigestPanel） ── */}
+      {drawer === 'month' && pw && memArg.ym && (
+        <Drawer title={`${Number(memArg.ym.slice(5, 7))} 月精華`} onClose={closeDrawer}>
+          <MonthDigestPanel
+            pw={pw}
+            ym={memArg.ym}
+            today={todayIso}
+            sources={digestSources}
+            onOpenDay={(d) => openDay(d, memArg.ym)}
+            onGo={openMonth}
+          />
+        </Drawer>
+      )}
     </div>
   )
 }

@@ -17,9 +17,9 @@ import {
   apiFetchGoalVerdicts, apiPostGoalVerdict, apiUpdateCheckpoint, apiUpdateGoal, GoalApiError,
 } from './goalsApi'
 import {
-  activeDaysSince, checkpointStats, compassTelemetry, evidenceForGoal, GOAL_STATUS_LABEL, goalHash, isValidLinkRef,
-  LINK_KIND_LABEL, pendingProposalsForGoal, sortGoals,
-  type GoalDimKey, type GoalLinkKind, type GoalStatus,
+  activeDaysSince, checkpointStats, compassTelemetry, evidenceForGoal, filterLinkCandidates, GOAL_STATUS_LABEL,
+  goalHash, isValidLinkRef, LINK_KIND_LABEL, pendingProposalsForGoal, sortGoals,
+  type GoalDimKey, type GoalLinkKind, type GoalStatus, type LinkCandidate,
 } from './goalsModel'
 import { fetchHhiHistoryStrict } from './homeApi'
 import { useAsync, useNow } from './homeHooks'
@@ -38,6 +38,133 @@ const EV_SOURCE_LABEL: Record<string, string> = {
   idea: '想法',
   trip: '遊記',
   insight: '心得',
+}
+
+/** 可搜尋的目標根據／想法挑選器：列出可讀名稱與摘要，點選後送出 { kind, ref }，不讓使用者手打編號 */
+function GoalLinkPicker({
+  kinds,
+  selectedKind,
+  onKindChange,
+  candidates,
+  loading,
+  busy,
+  tone,
+  placeholder,
+  submitLabel,
+  testIdPrefix,
+  onAdd,
+}: {
+  kinds: readonly GoalLinkKind[]
+  selectedKind: GoalLinkKind
+  onKindChange?: (k: GoalLinkKind) => void
+  candidates: readonly LinkCandidate[]
+  loading: boolean
+  busy: boolean
+  tone: 'violet' | 'gold'
+  placeholder: string
+  submitLabel: string
+  testIdPrefix: string
+  onAdd: (kind: GoalLinkKind, ref: string) => Promise<boolean>
+}) {
+  const [query, setQuery] = useState('')
+  const [picked, setPicked] = useState<LinkCandidate | null>(null)
+
+  const filtered = useMemo(() => filterLinkCandidates(candidates, query, 25), [candidates, query])
+
+  // 切換類型時清除舊選取
+  useEffect(() => {
+    setPicked(null)
+    setQuery('')
+  }, [selectedKind])
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!picked || picked.alreadyLinked || busy) return
+    const ok = await onAdd(picked.kind, picked.ref)
+    if (ok) {
+      setPicked(null)
+      setQuery('')
+    }
+  }
+
+  return (
+    <form className="link-picker" data-testid={`${testIdPrefix}-picker`} onSubmit={(e) => void submit(e)}>
+      <div className="link-picker-head">
+        {kinds.length > 1 && onKindChange && (
+          <select
+            aria-label="根據類型"
+            className="line-select"
+            data-testid={`${testIdPrefix}-kind`}
+            value={selectedKind}
+            onChange={(e) => onKindChange(e.target.value as GoalLinkKind)}
+          >
+            {kinds.map((k) => (
+              <option key={k} value={k}>{LINK_KIND_LABEL[k]}</option>
+            ))}
+          </select>
+        )}
+        <input
+          type="search"
+          className="line-input"
+          data-testid={`${testIdPrefix}-search`}
+          aria-label={placeholder}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={placeholder}
+        />
+      </div>
+
+      <div className="link-picker-list" role="listbox" aria-label={`${LINK_KIND_LABEL[selectedKind]}候選清單`} data-testid={`${testIdPrefix}-list`}>
+        {loading && candidates.length === 0 ? (
+          <div className="link-picker-empty">載入{LINK_KIND_LABEL[selectedKind]}清單中…</div>
+        ) : filtered.length === 0 ? (
+          <div className="link-picker-empty">
+            {candidates.length === 0 ? `目前沒有可挑選的${LINK_KIND_LABEL[selectedKind]}` : `找不到符合「${query}」的${LINK_KIND_LABEL[selectedKind]}`}
+          </div>
+        ) : (
+          filtered.map((c) => {
+            const isSelected = picked?.kind === c.kind && picked?.ref === c.ref
+            return (
+              <button
+                key={`${c.kind}:${c.ref}`}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                disabled={c.alreadyLinked || busy}
+                className={`link-picker-item${isSelected ? ' is-selected' : ''}${c.alreadyLinked ? ' is-linked' : ''}`}
+                data-testid={`link-option-${c.kind}-${c.ref}`}
+                onClick={() => setPicked(isSelected ? null : c)}
+              >
+                <span className="link-picker-item-top">
+                  <strong className="link-picker-item-label">{c.label}</strong>
+                  <span className="m-mono m-dim" style={{ fontSize: '0.66rem', flexShrink: 0 }}>
+                    {c.alreadyLinked ? '已連結' : c.ref}
+                  </span>
+                </span>
+                {c.sub && <span className="link-picker-item-sub">{c.sub}</span>}
+              </button>
+            )
+          })
+        )}
+      </div>
+
+      <div className="link-picker-foot">
+        <span className="link-picker-selected">
+          {picked
+            ? <>已選：{LINK_KIND_LABEL[picked.kind]}「{picked.label}」<span className="m-mono m-dim"> ({picked.ref})</span></>
+            : `點選上方任一${LINK_KIND_LABEL[selectedKind]}後加入`}
+        </span>
+        <button
+          type="submit"
+          className={`hair-btn sm ${tone}`}
+          data-testid={`${testIdPrefix}-submit`}
+          disabled={busy || !picked || picked.alreadyLinked}
+        >
+          {submitLabel}
+        </button>
+      </div>
+    </form>
+  )
 }
 
 export function GoalPage({
@@ -86,8 +213,6 @@ export function GoalPage({
   const [newCpText, setNewCpText] = useState('')
   const [newCpDue, setNewCpDue] = useState('')
   const [newLinkKind, setNewLinkKind] = useState<GoalLinkKind>('view')
-  const [newLinkRef, setNewLinkRef] = useState('')
-  const [newIdeaRef, setNewIdeaRef] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [localJudged, setLocalJudged] = useState<Set<string>>(() => new Set())
@@ -186,22 +311,23 @@ export function GoalPage({
     }
   }
 
-  const addLink = async (kind: GoalLinkKind, rawRef: string, clear: () => void) => {
-    if (!pw || !goal || busy) return
+  const addLink = async (kind: GoalLinkKind, rawRef: string): Promise<boolean> => {
+    if (!pw || !goal || busy) return false
     const ref = rawRef.trim()
-    if (!ref) return
+    if (!ref) return false
     if (!isValidLinkRef(kind, ref)) {
       setErr(`編號格式不符（${LINK_KIND_LABEL[kind]}）`)
-      return
+      return false
     }
     setBusy(true)
     setErr(null)
     try {
       await apiAddGoalLink(pw, goal.code, { kind, ref })
-      clear()
       goalsRes.reload()
+      return true
     } catch (ex) {
       setErr(ex instanceof GoalApiError ? ex.message : '新增關聯失敗')
+      return false
     } finally {
       setBusy(false)
     }
@@ -291,8 +417,57 @@ export function GoalPage({
   const pastLinks = goal ? goal.links.filter((l) => l.kind !== 'idea') : []
   const ideaLinks = goal ? goal.links.filter((l) => l.kind === 'idea') : []
 
+  // ── 根據挑選器候選清單（來自既有四支 API，依名稱與摘要顯示） ──
+  const linkedKeys = useMemo(
+    () => new Set((goal?.links ?? []).map((l) => `${l.kind}:${l.ref}`)),
+    [goal?.links],
+  )
+  const pastCandidates = useMemo<LinkCandidate[]>(() => {
+    if (newLinkKind === 'view') {
+      return (lifeViewsRes.data?.faces ?? []).map((f) => ({
+        kind: 'view',
+        ref: f.id,
+        label: f.name,
+        sub: f.claim,
+        alreadyLinked: linkedKeys.has(`view:${f.id}`),
+      }))
+    }
+    if (newLinkKind === 'principle') {
+      return (principlesRes.data?.items ?? []).map((p) => ({
+        kind: 'principle',
+        ref: p.id,
+        label: p.name,
+        sub: p.text,
+        alreadyLinked: linkedKeys.has(`principle:${p.id}`),
+      }))
+    }
+    return (insightsRes.data?.insights ?? []).map((ins) => ({
+      kind: 'insight',
+      ref: ins.id,
+      label: ins.text,
+      sub: [ins.date, ins.thread || ins.cluster].filter(Boolean).join(' · '),
+      alreadyLinked: linkedKeys.has(`insight:${ins.id}`),
+    }))
+  }, [newLinkKind, lifeViewsRes.data, principlesRes.data, insightsRes.data, linkedKeys])
+
+  const pastPickerLoading = newLinkKind === 'view'
+    ? lifeViewsRes.loading
+    : newLinkKind === 'principle'
+      ? principlesRes.loading
+      : insightsRes.loading
+
+  const ideaCandidates = useMemo<LinkCandidate[]>(() => (
+    (ideasRes.data?.ideas ?? []).map((i) => ({
+      kind: 'idea',
+      ref: i.id,
+      label: i.title,
+      sub: [i.category, i.status].filter(Boolean).join(' · '),
+      alreadyLinked: linkedKeys.has(`idea:${i.id}`),
+    }))
+  ), [ideasRes.data, linkedKeys])
+
   return (
-    <div data-testid="goal-page" data-goal={code}>
+    <div className="goal-page-root" data-testid="goal-page" data-goal={code}>
       {/* 返回脈絡列＋同層目標平移切換（gotoLateral） */}
       <div className="context-bar">
         <div className="context-bar-left">
@@ -566,30 +741,20 @@ export function GoalPage({
                   </div>
                 ))}
 
-                {/* 手動新增過去根據 */}
-                <form
-                  onSubmit={(e) => { e.preventDefault(); void addLink(newLinkKind, newLinkRef, () => setNewLinkRef('')) }}
-                  style={{ display: 'flex', gap: 6, marginTop: 14, flexWrap: 'wrap' }}
-                >
-                  <select
-                    aria-label="根據類型"
-                    className="line-select"
-                    value={newLinkKind}
-                    onChange={(e) => setNewLinkKind(e.target.value as GoalLinkKind)}
-                  >
-                    <option value="view">人生觀 (V)</option>
-                    <option value="principle">判準 (P)</option>
-                    <option value="insight">心得 (INS-)</option>
-                  </select>
-                  <input
-                    type="text"
-                    className="line-input"
-                    value={newLinkRef}
-                    onChange={(e) => setNewLinkRef(e.target.value)}
-                    placeholder={newLinkKind === 'view' ? '例如 V1' : newLinkKind === 'principle' ? '例如 P3' : '例如 INS-2026-12-01-a1b2c3d4'}
-                  />
-                  <button type="submit" className="hair-btn sm violet" disabled={busy}>＋ 加入</button>
-                </form>
+                {/* 可搜尋根據挑選器（人生觀／判準／心得，送出 {kind, ref}） */}
+                <GoalLinkPicker
+                  kinds={['view', 'principle', 'insight']}
+                  selectedKind={newLinkKind}
+                  onKindChange={setNewLinkKind}
+                  candidates={pastCandidates}
+                  loading={pastPickerLoading}
+                  busy={busy}
+                  tone="violet"
+                  placeholder={`搜尋${LINK_KIND_LABEL[newLinkKind]}名稱或內容…`}
+                  submitLabel="＋ 加入根據"
+                  testIdPrefix="past-link"
+                  onAdd={addLink}
+                />
               </div>
 
               {/* 段 2：近期有沒有往那裡走 */}
@@ -754,25 +919,18 @@ export function GoalPage({
                   })
                 )}
 
-                <form
-                  onSubmit={(e) => { e.preventDefault(); void addLink('idea', newIdeaRef, () => setNewIdeaRef('')) }}
-                  style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}
-                >
-                  <input
-                    type="text"
-                    className="line-input"
-                    list="goal-idea-options"
-                    value={newIdeaRef}
-                    onChange={(e) => setNewIdeaRef(e.target.value)}
-                    placeholder="輸入或挑選想法編號（例如 IDEA-0001）"
-                  />
-                  <datalist id="goal-idea-options">
-                    {(ideasRes.data?.ideas ?? []).slice(0, 60).map((i) => (
-                      <option key={i.id} value={i.id}>{i.title}</option>
-                    ))}
-                  </datalist>
-                  <button type="submit" className="hair-btn sm gold" disabled={busy}>＋ 掛載</button>
-                </form>
+                <GoalLinkPicker
+                  kinds={['idea']}
+                  selectedKind="idea"
+                  candidates={ideaCandidates}
+                  loading={ideasRes.loading}
+                  busy={busy}
+                  tone="gold"
+                  placeholder="搜尋想法名稱或分類…"
+                  submitLabel="＋ 掛載想法"
+                  testIdPrefix="idea-link"
+                  onAdd={addLink}
+                />
               </div>
             </section>
           </>

@@ -199,7 +199,7 @@ export function DimensionsSection({ st, breakdown, series, links, onOpen, onRequ
 }
 
 // ── ③ 成長軌跡 ────────────────────────────────
-export function YearHeat({ heat, toneOf, label = '幸福指數' }: { heat: Heatmap; toneOf: Tone; label?: string }) {
+export function YearHeat({ heat, toneOf, label = '幸福指數', onOpenDay }: { heat: Heatmap; toneOf: Tone; label?: string; onOpenDay?: (date: string) => void }) {
   return (
     <div className="hm-heat">
       <div className="hm-heat-months" style={{ gridTemplateColumns: `repeat(${heat.cols}, minmax(0, 1fr))` }} aria-hidden>
@@ -207,16 +207,25 @@ export function YearHeat({ heat, toneOf, label = '幸福指數' }: { heat: Heatm
       </div>
       <div className="hm-heat-grid" role="img" aria-label={`${label}年熱圖：${heat.start} 到 ${heat.end} 共 ${heat.cells.length} 天，${heat.withData} 天有紀錄`}
         style={{ gridTemplateColumns: `repeat(${heat.cols}, minmax(0, 1fr))` }}>
-        {heat.cells.map((c) => (
-          <i key={c.date} className={`hm-cell${c.value === null ? ' is-empty' : ''}`} data-date={c.date}
-            title={c.value === null ? `${c.date.slice(5)} 沒有紀錄` : `${c.date.slice(5)}：${c.value}`}
-            style={{ gridColumn: c.col + 1, gridRow: c.row + 1, background: c.value === null ? undefined : toneOf(c.value).color }} />
-        ))}
+        {heat.cells.map((c) => {
+          const clickable = !!onOpenDay && c.value !== null
+          const title = c.value === null ? `${c.date.slice(5)} 沒有紀錄` : `${c.date.slice(5)}：${c.value}${clickable ? '（點開看那天）' : ''}`
+          return (
+            <i key={c.date} className={`hm-cell${c.value === null ? ' is-empty' : ''}`} data-date={c.date}
+              role={clickable ? 'button' : undefined}
+              tabIndex={clickable ? 0 : undefined}
+              aria-label={clickable ? `${c.date} 幸福指數 ${c.value}，看那天` : undefined}
+              onClick={clickable ? () => onOpenDay(c.date) : undefined}
+              onKeyDown={clickable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenDay(c.date) } } : undefined}
+              title={title}
+              style={{ gridColumn: c.col + 1, gridRow: c.row + 1, background: c.value === null ? undefined : toneOf(c.value).color, cursor: clickable ? 'pointer' : undefined }} />
+          )
+        })}
       </div>
       <div className="hm-heat-legend" aria-hidden>
         <span className="hm-cell is-empty" />沒有紀錄
         {[20, 40, 55, 70, 90].map((v) => <i key={v} className="hm-cell" style={{ background: toneOf(v).color }} />)}
-        <span>色階同幸福指數等級</span>
+        <span>色階同幸福指數等級{onOpenDay ? '・點格子看那天' : ''}</span>
       </div>
     </div>
   )

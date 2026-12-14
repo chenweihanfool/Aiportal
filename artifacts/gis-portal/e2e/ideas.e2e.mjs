@@ -206,7 +206,7 @@ try {
     check(`${T}：脈絡篩選標示、其他圓點變淡`, /只看人生/.test(await page.locator('[data-testid="im-week"]').innerText()) && (await page.locator('.im-dot[data-dim="true"]').count()) > 20)
     let clicks = 0; while (clicks < 20 && await page.locator('[data-testid="im-prev"]').isEnabled()) { await page.locator('[data-testid="im-prev"]').click(); clicks++; if (!/這週長出 [1-9]/.test(await page.locator('[data-testid="im-week"] h2').innerText())) { clicks = 99; break } }
     check(`${T}：篩選時換週不會停在空週`, clicks > 2 && clicks < 20, String(clicks))
-    await page.locator('[data-testid="chat-open"]').click(); await page.waitForTimeout(150)
+    await page.locator('[data-testid="m-btn-hermes"]').click(); await page.waitForTimeout(150)
     const hc = await hashOf(page)
     await page.evaluate(() => document.activeElement.blur())
     await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft')

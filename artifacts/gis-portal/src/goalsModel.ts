@@ -409,3 +409,29 @@ export function sortGoals(goals: readonly Goal[]): Goal[] {
 }
 
 export const goalHash = (code: string): string => `#goal/${encodeURIComponent(code)}`
+
+// ── 目標「根據」可搜尋挑選器（純函式） ──
+export interface LinkCandidate {
+  kind: GoalLinkKind
+  ref: string
+  label: string
+  sub: string
+  alreadyLinked: boolean
+}
+
+/** 依關鍵字（可多詞空白分隔）篩選候選根據，比對名稱、摘要與編號；未連結者排前 */
+export function filterLinkCandidates(
+  candidates: readonly LinkCandidate[],
+  query: string,
+  limit = 30,
+): LinkCandidate[] {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const matched = terms.length === 0
+    ? [...candidates]
+    : candidates.filter((c) => {
+      const hay = `${c.label} ${c.sub} ${c.ref}`.toLowerCase()
+      return terms.every((t) => hay.includes(t))
+    })
+  matched.sort((a, b) => Number(a.alreadyLinked) - Number(b.alreadyLinked))
+  return matched.slice(0, Math.max(1, limit))
+}

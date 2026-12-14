@@ -10,6 +10,8 @@ import { DimensionPage } from './DimensionPage'
 import { DossierView } from './DossierView'
 import { FoodMapView } from './FoodMapView'
 import { GoalsPanel } from './GoalsPanel'
+import { WishList } from './HhiV4Panels'
+import { CompanionSection } from './HomeSections'
 import { IdeasPage } from './IdeasPage'
 import { InsightIslands } from './InsightIslands'
 import { StateFrame } from './StateFrame'
@@ -18,13 +20,17 @@ import { TimelineView } from './TimelineView'
 import { TripsView } from './TripsView'
 import { apiFetchIdeas } from './boardApi'
 import { buildHhiBreakdown } from './boardView'
+import { activityInsight, apiFetchCompanion, apiFetchPersonActions } from './companion'
 import { DIMENSIONS, dimensionOf } from './dimensions'
 import { dimHash } from './dimensionPageModel'
+import { apiFetchFood } from './foodApi'
+import { KIND_ICON, statusLabelFor } from './foodMap'
 import { hhiTone } from './format'
 import { scoreByDate } from './hhiBorn'
 import { fetchHhiHistoryStrict } from './homeApi'
 import { useAsync, useNow } from './homeHooks'
-import { blockState, dimensionSeries, EXPECTED_EVERY_MIN, taipeiDate } from './homeView'
+import { blockState, dimensionSeries, EXPECTED_EVERY_MIN, oldestWantPlace, taipeiDate } from './homeView'
+import { apiFetchDailyLife } from './milestones'
 import { goBack, goto, gotoLateral, useScrollRestore } from './navBack'
 import type { DashboardSummary, SiteData } from './portalApi'
 import { apiFetchPrinciples, apiPostPrincipleNote } from './principleApi'
@@ -162,8 +168,14 @@ function PresentDimsOverview({
 }) {
   const pw = unlocked && unlockedPassword ? unlockedPassword : null
   const now = useNow()
+  const nowMs = now.getTime()
   const todayIso = taipeiDate(now)
   const history30 = useAsync(pw, fetchHistory30)
+  const history365 = useAsync(pw, fetchHistory365)
+  const food = useAsync(pw, apiFetchFood)
+  const companion = useAsync(pw, apiFetchCompanion)
+  const personActions = useAsync(pw, apiFetchPersonActions)
+  const dailyLife = useAsync(pw, apiFetchDailyLife)
   const hhiSummary = useMemo(() => dashboard.find((d) => d.subsystemId === 'hhi'), [dashboard])
   const breakdown = useMemo(() => buildHhiBreakdown(hhiSummary?.data ?? undefined), [hhiSummary])
 
@@ -172,75 +184,174 @@ function PresentDimsOverview({
     loading: !hhiSummary?.data && hhiSummary?.status !== 'error',
     error: hhiSummary?.status === 'error',
     hasData: !!breakdown,
-    nowMs: now.getTime(),
+    nowMs,
     updatedAtMs: hhiSummary?.fetchedAt ? Date.parse(hhiSummary.fetchedAt) : null,
     expectedEveryMin: EXPECTED_EVERY_MIN.hhi,
   })
+  const places = food.data?.places ?? []
+  const wantEat = useMemo(() => oldestWantPlace(places, now, 'eat'), [places, now])
+  const wantGo = useMemo(() => oldestWantPlace(places, now, 'go'), [places, now])
+  const foodSt = blockState({
+    unlocked: !!pw,
+    loading: food.loading,
+    error: food.error,
+    hasData: !!food.data,
+    empty: !!food.data && places.length === 0,
+    nowMs,
+    expectedEveryMin: EXPECTED_EVERY_MIN.food,
+  })
+  const companionSt = blockState({
+    unlocked: !!pw,
+    loading: companion.loading,
+    error: companion.error,
+    hasData: !!companion.data,
+    nowMs,
+    updatedAtMs: companion.data ? Date.parse(companion.data.computedAt) : null,
+    expectedEveryMin: 10,
+  })
+  const actInsight = useMemo(() => activityInsight(history365.data ?? [], dailyLife.data), [history365.data, dailyLife.data])
 
   return (
-    <StateFrame status={hhiSt} source="幸福指數與六面向" onRequestUnlock={onRequestUnlock}>
-      <div style={{ padding: '18px 0' }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 18, paddingBottom: 18, borderBottom: '1px solid var(--hair)', flexWrap: 'wrap' }}>
-          <span className="hhi-huge m-tnum">{breakdown ? Math.round(breakdown.displayed) : '—'}</span>
-          <div>
-            <div className="m-kicker m-kicker-now">HHI // 今日幸福指數</div>
-            <p className="m-muted" style={{ margin: '4px 0 0', fontSize: '0.82rem' }}>點任一面向進入詳細走勢、構成與子系統明細。</p>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 24, padding: '18px 0 32px' }}>
+      <StateFrame status={hhiSt} source="幸福指數與六面向" onRequestUnlock={onRequestUnlock}>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 18, paddingBottom: 18, borderBottom: '1px solid var(--hair)', flexWrap: 'wrap' }}>
+            <span className="hhi-huge m-tnum">{breakdown ? Math.round(breakdown.displayed) : '—'}</span>
+            <div>
+              <div className="m-kicker m-kicker-now">HHI // 今日幸福指數</div>
+              <p className="m-muted" style={{ margin: '4px 0 0', fontSize: '0.82rem' }}>點任一面向進入詳細走勢、構成與子系統明細。</p>
+            </div>
           </div>
-        </div>
 
-        <div className="dim-spectrum" style={{ marginTop: 12 }}>
-          {(breakdown?.rows ?? []).map((row) => {
-            const def = dimensionOf(row.key)
-            const color = def?.color ?? '#83949c'
-            const val = row.value !== null ? Math.round(row.value) : null
-            const ser = history30.data ? dimensionSeries(history30.data, row.key, todayIso) : null
-            const delta = ser?.delta ?? null
-            return (
-              <div key={row.key} style={{ borderBottom: '1px solid var(--hair)', padding: '14px 4px' }}>
-                <button
-                  type="button"
-                  className="dim-line-row"
-                  style={{ borderBottom: 'none', padding: '4px 0' }}
-                  onClick={() => goto(dimHash(row.key))}
-                >
-                  <span className="dim-swatch" style={{ background: color }} />
-                  <span className="dim-name">{def?.icon} {def?.label ?? row.label}</span>
-                  <span className="dim-val m-tnum">{val ?? '—'}</span>
-                  <span className="dim-bar-track">
-                    <span
-                      className="dim-bar-fill"
-                      style={{ width: '100%', transform: `scaleX(${val !== null ? val / 100 : 0})`, background: color }}
-                    />
-                  </span>
-                  <span className={`dim-delta ${delta === null ? 'm-dim' : delta >= 0 ? 'hhi-delta-up' : 'hhi-delta-dn'}`}>
-                    {delta === null ? '—' : `${delta >= 0 ? '▲' : '▼'}${Math.abs(delta)}`}
-                  </span>
+          <div className="dim-spectrum" style={{ marginTop: 12 }}>
+            {(breakdown?.rows ?? []).map((row) => {
+              const def = dimensionOf(row.key)
+              const color = def?.color ?? '#83949c'
+              const val = row.value !== null ? Math.round(row.value) : null
+              const ser = history30.data ? dimensionSeries(history30.data, row.key, todayIso) : null
+              const delta = ser?.delta ?? null
+              return (
+                <div key={row.key} style={{ borderBottom: '1px solid var(--hair)', padding: '14px 4px' }}>
+                  <button
+                    type="button"
+                    className="dim-line-row"
+                    style={{ borderBottom: 'none', padding: '4px 0' }}
+                    onClick={() => goto(dimHash(row.key))}
+                  >
+                    <span className="dim-swatch" style={{ background: color }} />
+                    <span className="dim-name">{def?.icon} {def?.label ?? row.label}</span>
+                    <span className="dim-val m-tnum">{val ?? '—'}</span>
+                    <span className="dim-bar-track">
+                      <span
+                        className="dim-bar-fill"
+                        style={{ width: '100%', transform: `scaleX(${val !== null ? val / 100 : 0})`, background: color }}
+                      />
+                    </span>
+                    <span className={`dim-delta ${delta === null ? 'm-dim' : delta >= 0 ? 'hhi-delta-up' : 'hhi-delta-dn'}`}>
+                      {delta === null ? '—' : `${delta >= 0 ? '▲' : '▼'}${Math.abs(delta)}`}
+                    </span>
+                  </button>
+                  {def && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', marginTop: 6, paddingLeft: 18, flexWrap: 'wrap' }}>
+                      <span className="m-muted" style={{ fontSize: '0.78rem' }}>{def.about.measures}</span>
+                      <button type="button" className="hair-btn sm accent" onClick={() => goto(dimHash(row.key))}>
+                        進入 {def.label} 頁 ▸
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+
+          {/* 面向快捷入口（含所有 6 面向確保沒分數時也點得到） */}
+          {(!breakdown || breakdown.rows.length === 0) && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
+              {DIMENSIONS.map((d) => (
+                <button key={d.key} type="button" className="hair-btn sm" onClick={() => goto(dimHash(d.key))}>
+                  {d.icon} {d.label}
                 </button>
-                {def && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', marginTop: 6, paddingLeft: 18, flexWrap: 'wrap' }}>
-                    <span className="m-muted" style={{ fontSize: '0.78rem' }}>{def.about.measures}</span>
-                    <button type="button" className="hair-btn sm accent" onClick={() => goto(dimHash(row.key))}>
-                      進入 {def.label} 頁 ▸
-                    </button>
-                  </div>
-                )}
-              </div>
-            )
-          })}
+              ))}
+            </div>
+          )}
         </div>
+      </StateFrame>
 
-        {/* 面向快捷入口（含所有 6 面向確保沒分數時也點得到） */}
-        {(!breakdown || breakdown.rows.length === 0) && (
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
-            {DIMENSIONS.map((d) => (
-              <button key={d.key} type="button" className="hair-btn sm" onClick={() => goto(dimHash(d.key))}>
-                {d.icon} {d.label}
-              </button>
-            ))}
+      {/* 想吃／想去最久沒去小盒＋想玩清單（對應舊 StatusAside st-fun-eat／st-fun-go 與 WishList） */}
+      <section className="m-present-panel" data-testid="present-fun-box" aria-label="想吃想去與想玩清單">
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
+          <span className="m-kicker m-kicker-now">FUN // 想吃・想去・想玩清單</span>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="hair-btn sm" onClick={() => goto('#present/food')}>開美食地圖 →</button>
+            <button type="button" className="hair-btn sm" onClick={() => goto('#present/play')}>開玩樂面向 →</button>
           </div>
-        )}
-      </div>
-    </StateFrame>
+        </div>
+        <StateFrame
+          status={foodSt}
+          source="想吃／想去地點"
+          onRequestUnlock={onRequestUnlock}
+          onRetry={food.reload}
+          empty={<p className="m-muted" style={{ margin: 0, fontSize: '0.82rem' }}>還沒有想吃或想去的地點紀錄。</p>}
+        >
+          <div className="present-want-grid">
+            <button
+              type="button"
+              className="present-want-card"
+              data-testid="st-fun-eat"
+              onClick={() => goto('#present/food')}
+            >
+              <span className="m-kicker">{KIND_ICON.food} 最久沒去的想吃</span>
+              {wantEat ? (
+                <>
+                  <strong>{wantEat.place.name}</strong>
+                  <span className="m-muted">
+                    {wantEat.place.area ? `${wantEat.place.area}・` : ''}{statusLabelFor(wantEat.place.kind, 'want')} {wantEat.days} 天了
+                  </span>
+                </>
+              ) : (
+                <span className="m-muted">目前沒有待吃的店</span>
+              )}
+            </button>
+            <button
+              type="button"
+              className="present-want-card"
+              data-testid="st-fun-go"
+              onClick={() => goto('#present/food')}
+            >
+              <span className="m-kicker">📍 最久沒去的想去</span>
+              {wantGo ? (
+                <>
+                  <strong>{wantGo.place.name}</strong>
+                  <span className="m-muted">
+                    {wantGo.place.area ? `${wantGo.place.area}・` : ''}{statusLabelFor(wantGo.place.kind, 'want')} {wantGo.days} 天了
+                  </span>
+                </>
+              ) : (
+                <span className="m-muted">目前沒有待去的景點</span>
+              )}
+            </button>
+          </div>
+        </StateFrame>
+        <WishList pw={pw} />
+      </section>
+
+      {/* 陪伴人物行動（歷年今天、很久沒聯絡＋已聯絡／暫緩 30 天／不再提醒、什麼事讓你變好） */}
+      <section className="m-present-panel" data-testid="present-companion-box" aria-label="陪伴與聯絡提醒">
+        <div className="m-kicker m-kicker-now" style={{ marginBottom: 10 }}>COMPANION // 陪伴與聯絡提醒</div>
+        <CompanionSection
+          st={companionSt}
+          data={companion.data}
+          insight={actInsight}
+          onRequestUnlock={onRequestUnlock}
+          onRetry={companion.reload}
+          pw={pw}
+          today={todayIso}
+          actions={personActions.data ?? undefined}
+          onActionsChange={personActions.reload}
+          actionsReady={personActions.data !== null}
+        />
+      </section>
+    </div>
   )
 }
 

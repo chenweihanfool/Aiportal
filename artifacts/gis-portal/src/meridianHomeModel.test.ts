@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { parseGoal, parseGoalAiFeed } from './goalsModel'
-import { goalAnchorSets, MAX_TODAY_SIGNALS, pickTodaySignals } from './meridianHomeModel'
+import {
+  activeBeamGoalCode, enterBeamHover, goalAnchorSets, INITIAL_BEAM_FOCUS, leaveBeamHover, MAX_TODAY_SIGNALS,
+  pickTodaySignals, toggleBeamLock,
+} from './meridianHomeModel'
 import type { LifeViewsPayload } from './lifeViewModel'
 
 const mkGoal = (code: string, angle: number, band: 'aligned' | 'drift' | 'off', status = 'active') =>
@@ -93,5 +96,42 @@ describe('goalAnchorSets', () => {
     expect([...sets.views]).toEqual(['V1'])
     expect([...sets.principles]).toEqual(['P3'])
     expect([...sets.dims]).toEqual(['fitness', 'calm'])
+  })
+})
+
+describe('跨時態光束狀態機（解除抑止 hover、離開後恢復、觸控不依賴 hover）', () => {
+  it('滑鼠在卡上鎖定再解除後，立刻不畫光束，直到滑鼠離開再進入才恢復 hover', () => {
+    let s = enterBeamHover(INITIAL_BEAM_FOCUS, 'G-01', true)
+    expect(activeBeamGoalCode(s)).toBe('G-01')
+
+    s = toggleBeamLock(s, 'G-01')
+    expect(s.locked).toBe('G-01')
+    expect(activeBeamGoalCode(s)).toBe('G-01')
+
+    // 滑鼠仍在卡上按下「✕ 解除關聯光束」→ 立刻不畫
+    s = toggleBeamLock(s, 'G-01')
+    expect(s.locked).toBeNull()
+    expect(activeBeamGoalCode(s)).toBeNull()
+
+    // 滑鼠未離開前再次觸發 enter 仍不畫
+    s = enterBeamHover(s, 'G-01', true)
+    expect(activeBeamGoalCode(s)).toBeNull()
+
+    // 滑鼠離開後再進入 → 恢復 hover 預覽
+    s = leaveBeamHover(s, 'G-01')
+    expect(s.suppressedHover).toBeNull()
+    s = enterBeamHover(s, 'G-01', true)
+    expect(activeBeamGoalCode(s)).toBe('G-01')
+  })
+
+  it('觸控裝置（canHover=false）不依賴 hover，只靠點擊鎖定／解除', () => {
+    let s = enterBeamHover(INITIAL_BEAM_FOCUS, 'G-01', false)
+    expect(activeBeamGoalCode(s)).toBeNull()
+
+    s = toggleBeamLock(s, 'G-01')
+    expect(activeBeamGoalCode(s)).toBe('G-01')
+
+    s = toggleBeamLock(s, 'G-01')
+    expect(activeBeamGoalCode(s)).toBeNull()
   })
 })

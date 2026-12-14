@@ -138,3 +138,60 @@ export function goalAnchorSets(goal: Goal | null | undefined): {
   }
   return { views, principles, dims: new Set(goal.dims) }
 }
+
+// ── 跨時態光束互動狀態機（純函式） ──
+export interface BeamFocusState {
+  locked: string | null
+  hovered: string | null
+  /** 剛按「✕ 解除關聯光束」解除的目標；在滑鼠離開該卡前忽略該卡 hover */
+  suppressedHover: string | null
+}
+
+export const INITIAL_BEAM_FOCUS: BeamFocusState = {
+  locked: null,
+  hovered: null,
+  suppressedHover: null,
+}
+
+/** 決定目前該畫哪個目標的跨時態光束 */
+export function activeBeamGoalCode(s: BeamFocusState): string | null {
+  if (s.locked !== null) return s.locked
+  if (s.hovered !== null && s.hovered !== s.suppressedHover) return s.hovered
+  return null
+}
+
+/** 點擊「⟡ 檢視跨時態關聯」／「✕ 解除關聯光束」：解除後立刻不畫，且抑止該卡 hover 直到滑鼠離開 */
+export function toggleBeamLock(s: BeamFocusState, code: string): BeamFocusState {
+  if (s.locked === code) {
+    return {
+      locked: null,
+      hovered: s.hovered === code ? null : s.hovered,
+      suppressedHover: code,
+    }
+  }
+  return {
+    locked: code,
+    hovered: s.hovered,
+    suppressedHover: null,
+  }
+}
+
+/** 滑鼠進入目標卡：觸控裝置（canHover=false）或剛被解除的同卡不觸發 hover */
+export function enterBeamHover(s: BeamFocusState, code: string, canHover: boolean): BeamFocusState {
+  if (!canHover) return s
+  if (s.suppressedHover === code) return s
+  return {
+    locked: s.locked,
+    hovered: code,
+    suppressedHover: null,
+  }
+}
+
+/** 滑鼠離開目標卡：清除該卡 hover 與抑止狀態，下次再進入即恢復 hover 預覽 */
+export function leaveBeamHover(s: BeamFocusState, code: string): BeamFocusState {
+  return {
+    locked: s.locked,
+    hovered: s.hovered === code ? null : s.hovered,
+    suppressedHover: s.suppressedHover === code ? null : s.suppressedHover,
+  }
+}

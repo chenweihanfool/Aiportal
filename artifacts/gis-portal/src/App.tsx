@@ -268,7 +268,9 @@ export default function App() {
         <MeridianHome
           unlocked={unlocked}
           unlockedPassword={unlockedPassword}
+          sites={sites}
           dashboard={dashboard}
+          onSiteSelect={handleSiteClick}
           onRequestUnlock={handleRequestUnlock}
         />
       ),

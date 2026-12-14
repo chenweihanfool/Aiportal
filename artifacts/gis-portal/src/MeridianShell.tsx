@@ -13,8 +13,8 @@ import { CorrectionsPanel, KnowledgeWeekPanel } from './KnowledgeWeekPanel'
 import { PushStatsPanel, SearchStatsPanel } from './StatsDrawers'
 import { apiFetchBoardPipeline, apiFetchBoardStatus, apiFetchPaidServices, apiFetchUsage } from './boardApi'
 import { apiFetchRepos } from './repoApi'
-import { apiFetchTopicsData } from './statsApi'
-import { knowledgeWeek, knowledgeWeekText, userCorrections } from './statusAsideModel'
+import { apiFetchTopicsData, fetchReportCatalog } from './statsApi'
+import { knowledgeWeek, knowledgeWeekText, reportDateText, reportFileHref, userCorrections } from './statusAsideModel'
 import { useAsync, useNow } from './homeHooks'
 import { badFeedNames, blockState, systemLight, taipeiDate } from './homeView'
 import { goto } from './navBack'
@@ -75,6 +75,7 @@ export function MeridianShell({
   const paid = useAsync(sysOpen ? pw : null, apiFetchPaidServices)
   const repos = useAsync(sysOpen ? pw : null, apiFetchRepos)
   const topicsFeed = useAsync(sysOpen ? pw : null, apiFetchTopicsData)
+  const reportLib = useAsync(sysOpen ? pw : null, fetchReportCatalog)
 
   const pusher = useMemo(() => pusherSummary(status.data?.pushers), [status.data])
   const light = useMemo(() => systemLight({
@@ -525,6 +526,49 @@ export function MeridianShell({
                       <button type="button" className="hair-btn sm" onClick={() => goto('#food/nearby')}>📍 附近美食</button>
                       <button type="button" className="hair-btn sm" onClick={() => { setSysOpen(false); onOpenAdmin() }}>⚙ 管理後台</button>
                     </div>
+
+                    {(() => {
+                      const base = import.meta.env.BASE_URL ?? '/'
+                      const rc = reportLib.data?.value ?? null
+                      return (
+                        <div className="m-drawer-section" data-testid="sys-reports">
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                            <span className="m-kicker">📑 報告庫</span>
+                            <a
+                              href={reportFileHref(base, 'index.html')}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="hair-btn sm accent"
+                              data-testid="sys-reports-all"
+                            >
+                              開啟全部報告{rc && rc.available ? `（${rc.count} 份）` : ''} ↗
+                            </a>
+                          </div>
+                          {rc && !rc.available && (
+                            <p className="m-muted" style={{ margin: 0, fontSize: '0.78rem' }}>{rc.reason}</p>
+                          )}
+                          {rc && rc.available && rc.latest.length > 0 && (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                              {rc.latest.slice(0, 5).map((r) => (
+                                <a
+                                  key={r.path}
+                                  href={reportFileHref(base, r.path)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="mini-idea-row"
+                                  data-testid="sys-report-item"
+                                  style={{ textDecoration: 'none' }}
+                                >
+                                  <span>{r.title}</span>
+                                  <span className="m-mono m-dim" style={{ flexShrink: 0 }}>{reportDateText(r.date)} ↗</span>
+                                </a>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })()}
+
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingTop: 12, borderTop: '1px solid var(--hair)' }}>
                       <VersionHistory />
                       <AccountBadge />
