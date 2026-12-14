@@ -54,7 +54,7 @@ describe.skipIf(!enabled)("goals API（真實 Postgres）", () => {
   it("401 without admin password on every endpoint", async () => {
     for (const [m, p] of [["GET", "/goals"], ["POST", "/goals"], ["PATCH", "/goals/G-01"], ["POST", "/goals/G-01/checkpoints"], ["PATCH", "/goals/G-01/checkpoints/1"],
       ["DELETE", "/goals/G-01/checkpoints/1"], ["POST", "/goals/G-01/links"], ["DELETE", "/goals/G-01/links/1"], ["POST", "/goals/verdicts"], ["GET", "/goals/verdicts"]] as const) {
-      expect((await call(m, p, {}, false)).status, `${m} ${p}`).toBe(401);
+      expect((await call(m, p, m === "GET" ? undefined : {}, false)).status, `${m} ${p}`).toBe(401);
     }
   });
 
