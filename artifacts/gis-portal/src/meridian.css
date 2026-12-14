@@ -1308,6 +1308,16 @@
   border: 1px solid var(--hair-strong);
   padding: 16px 18px 20px;
 }
+/* 5.0.2：寬螢幕放寬（原本寫死 760px，2K 螢幕左右各空一大片）；結果欄與閱讀面板改吃視窗高度 */
+@media (min-width: 1100px) {
+  .m-overlay-mask:has(.m-omni-sheet) { padding-top: 4vh; }
+  .m-omni-sheet { max-width: min(1680px, 92vw); }
+  .m-omni-sheet .om-results:not(.om-results-cmd) { grid-template-columns: minmax(380px, 0.85fr) minmax(0, 1.5fr); }
+  .m-omni-sheet :is(.om-ask, .om-guess, .om-lock, .om-toast, .om-modes, .om-recent) { max-width: none; }
+  .m-omni-sheet .om-results-cmd { max-width: 960px; }
+  .m-omni-sheet .om-rs { max-height: calc(92vh - 260px); }
+  .m-omni-sheet .om-body { max-height: calc(92vh - 460px); min-height: 200px; }
+}
 .m-omni-head {
   display: flex;
   align-items: center;
