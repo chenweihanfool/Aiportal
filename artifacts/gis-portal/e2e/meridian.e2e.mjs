@@ -230,7 +230,7 @@ async function openApp(viewport, goalsState) {
       return json({
         available: true,
         payload: {
-          computedAt: `${TODAY}T08:00:00Z`,
+          computedAt: new Date().toISOString(), // 陪伴資料每 10 分鐘一班，寫死時間下午跑會被判失效而整塊隱藏
           date: TODAY,
           onThisDay: [],
           quietPeople: [{ name: '阿明', lastDate: '2026-10-01', daysQuiet: 74, events: 3, lastEvent: '一起吃拉麵' }],
@@ -424,6 +424,12 @@ try {
   await page.locator('[data-testid="back-origin"]').click()
   await page.waitForSelector('[data-testid="meridian-home"]', { timeout: 5000 })
   check('點 ‹ 回到 首頁 成功返回首頁', true)
+  // 5.0.1：版本歷程對話框不可被頂欄（backdrop-filter → fixed 的包含區塊）困住、切掉上緣
+  await page.locator('.tb-ver').first().click()
+  const vh = await page.locator('.vh-dialog').boundingBox()
+  const vhInBody = await page.evaluate(() => !document.querySelector('.chrome-top .vh-dialog'))
+  check('版本歷程對話框完整落在視窗內、不在頂欄裡', !!vh && vh.y >= 0 && vh.y + vh.height <= 900 && vh.height > 300 && vhInBody, JSON.stringify(vh))
+  await page.keyboard.press('Escape')
   check('桌機主控台無 pageerror', errors.length === 0, errors.join(' | '))
   await ctx.close()
 

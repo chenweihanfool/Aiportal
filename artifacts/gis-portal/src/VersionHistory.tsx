@@ -1,5 +1,6 @@
 // 頁首的版本按鈕（點開版本歷程對話框）。
 import { useCallback, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { VersionHistoryDialog } from './VersionHistoryDialog'
 import { CV, FONT } from './theme'
 import { VERSION_HISTORY } from './versionHistoryModel'
@@ -24,7 +25,8 @@ export function VersionHistory() {
         <span style={{ color: CV.amber, fontWeight: 600 }}>v{latest.version}</span>
         <span style={{ color: CV.steelDim }}>版本歷程 ▸</span>
       </button>
-      {expanded && <VersionHistoryDialog entries={VERSION_HISTORY} onClose={closeHistory} />}
+      {/* 5.0.1：掛到 body。頂欄 .chrome-top 有 backdrop-filter，會把 position:fixed 的對話框困在 80px 高的頂欄裡、上緣被切掉 */}
+      {expanded && createPortal(<VersionHistoryDialog entries={VERSION_HISTORY} onClose={closeHistory} />, document.body)}
     </>
   )
 }
