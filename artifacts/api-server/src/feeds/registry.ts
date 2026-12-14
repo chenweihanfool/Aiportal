@@ -1823,4 +1823,93 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
       },
     },
   },
+  // 目標的 AI 提案與近況（2026-12-14，MERIDIAN 改版）：kb-pipeline 每晚推。提案只在使用者按 ✓ 後才套用
+  // （POST /api/goals/verdicts，在同一個交易裡寫判決與套用）。契約見 docs/goals-api.md。
+  "goal-ai": {
+    version: 1,
+    description: "目標：AI 提案（根據／改寫）與近 14 天往目標走或偏離的證據（kb-pipeline 每晚）",
+    schema: {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      title: "goal-ai v1：目標的 AI 提案與近況",
+      type: "object",
+      additionalProperties: false,
+      required: ["generatedAt", "goals"],
+      definitions: {
+        pid: { type: "string", pattern: "^[a-z0-9]{6,16}$" },
+        date: { type: "string", pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        why: { type: "string", maxLength: 120 },
+        rootRef: {
+          anyOf: [
+            { type: "object", properties: { kind: { const: "view" }, ref: { type: "string", pattern: "^V[0-9]{1,3}$" } } },
+            { type: "object", properties: { kind: { const: "principle" }, ref: { type: "string", pattern: "^P[0-9]{1,4}$" } } },
+            { type: "object", properties: { kind: { const: "insight" }, ref: { type: "string", pattern: "^INS-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{8}$" } } },
+            { type: "object", properties: { kind: { const: "idea" }, ref: { type: "string", pattern: "^IDEA-[0-9]{4,}$" } } },
+          ],
+        },
+      },
+      properties: {
+        generatedAt: { type: "string", minLength: 10, maxLength: 40 },
+        goals: {
+          type: "array",
+          maxItems: 10,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["code", "proposals", "evidence"],
+            properties: {
+              code: { type: "string", pattern: "^G-[0-9]{2,3}$" },
+              proposals: {
+                type: "array",
+                maxItems: 8,
+                items: {
+                  oneOf: [
+                    {
+                      type: "object",
+                      additionalProperties: false,
+                      required: ["id", "type", "kind", "ref", "why"],
+                      properties: {
+                        id: { $ref: "#/definitions/pid" },
+                        type: { const: "root" },
+                        kind: { enum: ["view", "principle", "insight", "idea"] },
+                        ref: { type: "string", maxLength: 40 },
+                        why: { $ref: "#/definitions/why" },
+                      },
+                      allOf: [{ $ref: "#/definitions/rootRef" }],
+                    },
+                    {
+                      type: "object",
+                      additionalProperties: false,
+                      required: ["id", "type", "text", "why"],
+                      properties: {
+                        id: { $ref: "#/definitions/pid" },
+                        type: { const: "retitle" },
+                        text: { type: "string", minLength: 1, maxLength: 80 },
+                        why: { $ref: "#/definitions/why" },
+                      },
+                    },
+                  ],
+                },
+              },
+              evidence: {
+                type: "array",
+                maxItems: 20,
+                items: {
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["date", "stance", "dim", "text", "source"],
+                  properties: {
+                    date: { $ref: "#/definitions/date" },
+                    stance: { enum: ["aligned", "drift"] },
+                    dim: { enum: ["lifeFreedom", "fitness", "calm", "mind", "social", "travel", null] },
+                    text: { type: "string", minLength: 1, maxLength: 80 },
+                    source: { enum: ["diary", "idea", "trip", "insight"] },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
 };

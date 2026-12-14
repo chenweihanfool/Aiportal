@@ -281,6 +281,13 @@
       "when": 1796903469561,
       "tag": "0039_thought_claim_verdicts",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797222492555,
+      "tag": "0040_daffy_madame_hydra",
+      "breakpoints": true
     }
   ]
 }
