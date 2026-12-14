@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  ABANDON_MS, COMMANDS, CTX_H, CTX_W, KIND_ORDER, RECENT_KEY, REPO_LIST_MAX, addRecent, cleanSnippet, commandAnswer, contextLayout, ctxLabel, filterCommands, flattenHits, keepKnownTools,
+  ABANDON_MS, COMMANDS, CTX_H, CTX_W, KIND_ORDER, RECENT_KEY, REPO_LIST_MAX, addRecent, cleanSnippet, commandAnswer, contextLayout, exactShortcut, ctxLabel, filterCommands, flattenHits, keepKnownTools,
   highlightSegments, isAbandoned, isRepoListQuery, kindLabel, loadRecent, logKey, moveIndex, openAction, parsePreview, parseQuery, parseSearchResponse, recentRepoHits,
   quickAnswer, saveRecent, shouldLog, type SearchGroup, type SearchHit,
 } from './omniSearchModel'
@@ -342,5 +342,15 @@ describe('最近找過（F11）', () => {
     expect(loadRecent(boom)).toEqual([])
     expect(() => saveRecent(['a'], boom)).not.toThrow()
     expect(loadRecent(null)).toEqual([])
+  })
+})
+
+describe('報告庫捷徑（5.2.0）', () => {
+  it('> 報告 第一筆是報告庫', () => { expect(filterCommands('報告')[0]?.id).toBe('reports') })
+  it('一般搜尋輸入完全等於關鍵字才給捷徑', () => {
+    expect(exactShortcut('報告')?.action).toEqual({ type: 'hash', hash: 'past/reports' })
+    expect(exactShortcut(' Reports ')?.id).toBe('reports')
+    expect(exactShortcut('報告書')).toBeNull()
+    expect(exactShortcut('')).toBeNull()
   })
 })

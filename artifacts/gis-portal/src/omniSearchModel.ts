@@ -89,7 +89,8 @@ export type OpenAction =
 export interface OmniCommand { id: string; label: string; hint: string; keywords: string[]; action: OpenAction }
 
 export const COMMANDS: readonly OmniCommand[] = [
-  { id: 'timeline', label: '時間軸', hint: '日／週／月／季／年報', keywords: ['時間軸', '日報', '週報', '月報', '報告', 'timeline'], action: { type: 'hash', hash: 'graph/timeline' } },
+  { id: 'timeline', label: '時間軸', hint: '日／週／月／季／年報', keywords: ['時間軸', '日報', '週報', '月報', 'timeline'], action: { type: 'hash', hash: 'graph/timeline' } },
+  { id: 'reports', label: '報告庫', hint: '定稿的 HTML 報告（過去 → 報告）', keywords: ['報告', '報告庫', '簡報', 'report', 'reports'], action: { type: 'hash', hash: 'past/reports' } },
   { id: 'ideas', label: '想法庫', hint: '來龍去脈、全部想法與狀態', keywords: ['想法', '想法庫', '想法地圖', 'ideas'], action: { type: 'ideas' } },
   { id: 'relations', label: '卷宗', hint: '案件／人物卷宗', keywords: ['關係', '人', '案件', '卷宗'], action: { type: 'hash', hash: 'dossier' } },
   { id: 'knowledge', label: '知識', hint: '知識頁與全樹', keywords: ['知識', '知識頁', 'knowledge'], action: { type: 'hash', hash: 'knowledge' } },
@@ -111,6 +112,13 @@ export function filterCommands(q: string): OmniCommand[] {
   // 名稱完全相同 → 名稱以輸入開頭 → 其他；同級維持原順序
   const rank = (c: OmniCommand) => { const l = c.label.toLowerCase(); return l === s ? 0 : l.startsWith(s) ? 1 : 2 }
   return hits.map((c, i) => ({ c, i })).sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i).map(x => x.c)
+}
+
+/** 一般搜尋時，輸入「完全等於」某個指令的名稱或關鍵字（不分大小寫）→ 回那個指令，給搜尋框下方的捷徑列；沒有就 null */
+export function exactShortcut(q: string): OmniCommand | null {
+  const s = q.trim().toLowerCase()
+  if (!s) return null
+  return COMMANDS.find(c => c.label.toLowerCase() === s || c.keywords.some(k => k.toLowerCase() === s)) ?? null
 }
 
 /** 摘要去掉 markdown 標記（標題 #、條列 -、粗體、[[連結]]、⟦n⟧、句尾 ^c001），只留文字 */

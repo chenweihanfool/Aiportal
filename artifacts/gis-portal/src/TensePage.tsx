@@ -28,6 +28,7 @@ import { KIND_ICON, statusLabelFor } from './foodMap'
 import { hhiTone } from './format'
 import { scoreByDate } from './hhiBorn'
 import { fetchHhiHistoryStrict } from './homeApi'
+import { ReportsShelf } from './ReportsShelf'
 import { useAsync, useNow } from './homeHooks'
 import { blockState, dimensionSeries, EXPECTED_EVERY_MIN, oldestWantPlace, taipeiDate } from './homeView'
 import { apiFetchDailyLife } from './milestones'
@@ -46,6 +47,7 @@ const PAST_TAB_LIST: ReadonlyArray<{ id: PastTab; label: string }> = [
   { id: 'timeline', label: '時間軸' },
   { id: 'dossier', label: '卷宗' },
   { id: 'thought', label: '思想脈絡' },
+  { id: 'reports', label: '報告' },
 ]
 
 const PRESENT_TAB_LIST: ReadonlyArray<{ id: PresentTab; label: string }> = [
@@ -446,6 +448,9 @@ export function TensePage({
         )}
         {route.tense === 'past' && route.tab === 'dossier' && (
           <DossierView unlockedPassword={pw} route="index" onRequestUnlock={onRequestUnlock} />
+        )}
+        {route.tense === 'past' && route.tab === 'reports' && (
+          <ReportsShelf pw={pw} onRequestUnlock={onRequestUnlock} />
         )}
         {route.tense === 'past' && route.tab === 'thought' && (
           <ThoughtPage unlockedPassword={pw} onRequestUnlock={onRequestUnlock} />

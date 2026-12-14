@@ -272,7 +272,7 @@ export function MeridianShell({
                 <span className="stop-dot" aria-hidden="true" />
                 <span>◂ 過去 PAST</span>
               </button>
-              <span className="axis-hint">心得 · 人生觀 · 判準</span>
+              <span className="axis-hint">心得 · 判準 · 報告</span>
             </div>
 
             <div className="ruler-seg center">

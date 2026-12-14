@@ -293,7 +293,10 @@ async function openApp(viewport, goalsState) {
     if (p === '/api/reports/catalog') {
       return json({
         available: true, count: 2, generatedAt: `${TODAY}T00:00:00Z`,
-        latest: [{ path: 'weekly-2026-12-14.html', title: '每週進度報告', date: TODAY, project: '入口網', tags: [], status: 'ok', summary: '' }],
+        latest: [
+          { path: 'weekly-2026-12-14.html', title: '每週進度報告', date: TODAY, project: '入口網', tags: [], status: 'ok', summary: '本週完成 MERIDIAN 改版' },
+          { path: '2026/11/kc-review.html', title: '十一月成果說明', date: '2026-11-20', project: '地政', tags: [], status: 'ok', summary: '' },
+        ],
       })
     }
     if (p === '/api/hermes-ideas') return json({ available: true, ideas: [{ id: 'IDEA-0001', title: '虛構聚焦想法', status: 'doing', category: '工具', bornAt: TODAY, lastMentioned: TODAY, mentions: 1 }], top: [] })
@@ -496,6 +499,34 @@ try {
   await page.locator('[data-testid="cell-stale-case"]').click()
   await page.waitForFunction(() => location.hash === '#dossier/case/' + encodeURIComponent('冷案'), null, { timeout: 5000 })
   check('點最冷案件跳到該案件卷宗', true)
+  // 5.2.0：報告庫回到看得見的地方——過去 → 報告、刻度尺副標、Ctrl+K「報告」捷徑
+  await page.evaluate(() => { location.hash = '#past' })
+  await page.waitForSelector('[data-testid="tense-tab-reports"]', { timeout: 5000 })
+  const hint = await page.locator('.axis-hint').first().innerText()
+  check('刻度尺過去副標含「報告」', hint.includes('報告'), hint)
+  await page.locator('[data-testid="tense-tab-reports"]').click()
+  await page.waitForSelector('[data-testid="past-report-item"]', { timeout: 5000 })
+  const rep = await page.evaluate(() => ({
+    hash: location.hash,
+    items: [...document.querySelectorAll('[data-testid="past-report-item"]')].map(a => ({ href: a.getAttribute('href'), target: a.getAttribute('target') })),
+    all: document.querySelector('[data-testid="past-reports-all"]')?.textContent,
+  }))
+  check('過去 → 報告列出報告、新分頁開、附全部報告', rep.hash === '#past/reports' && rep.items.length === 2 && rep.items.every(i => i.target === '_blank')
+    && rep.items[1].href.endsWith('/api/reports/file/2026/11/kc-review.html') && rep.all?.includes('2 份'), JSON.stringify(rep))
+  const activeTabs = await page.locator('.submode-tab.active').allInnerTexts()
+  check('過去分頁只有「報告」是選取中', activeTabs.length === 1 && activeTabs[0] === '報告', JSON.stringify(activeTabs))
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: path.join(SHOTS, 'reports-1440.png') })
+  await page.evaluate(() => { location.hash = '#reports' })
+  await page.waitForFunction(() => document.querySelector('[data-testid="tense-page-past"]')?.getAttribute('data-tab') === 'reports', null, { timeout: 5000 })
+  check('#reports 捷徑落到過去 → 報告', true)
+  await page.evaluate(() => { location.hash = '#home' })
+  await page.waitForSelector('[data-testid="meridian-home"]', { timeout: 5000 })
+  await page.locator('[data-testid="m-btn-omni"]').click()
+  await page.locator('[data-testid="m-omni-modal"] input').first().fill('報告')
+  await page.locator('[data-testid="om-shortcut"] button').click()
+  await page.waitForFunction(() => location.hash === '#past/reports', null, { timeout: 5000 })
+  check('Ctrl+K 輸入「報告」出現捷徑並跳到報告庫', true)
   check('桌機主控台無 pageerror', errors.length === 0, errors.join(' | '))
   await ctx.close()
 

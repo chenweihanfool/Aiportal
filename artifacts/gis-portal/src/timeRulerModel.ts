@@ -29,7 +29,7 @@ export function zoneOfHash(hash: string): TenseZone {
     h === '#insight' || h.startsWith('#insight/') ||
     h === '#graph/timeline' || h.startsWith('#graph/timeline/') ||
     h === '#dossier' || h.startsWith('#dossier/') ||
-    h === '#thought' ||
+    h === '#thought' || h === '#reports' ||
     h === '#knowledge' || h.startsWith('#knowledge/') ||
     h === '#year' || h.startsWith('#year/')
   ) return 'past'
@@ -80,7 +80,7 @@ export function parseGoalCode(hash: string): string | null {
   try { return decodeURIComponent(raw) } catch { return raw }
 }
 
-export type PastTab = 'views' | 'islands' | 'principles' | 'timeline' | 'dossier' | 'thought'
+export type PastTab = 'views' | 'islands' | 'principles' | 'timeline' | 'dossier' | 'thought' | 'reports'
 export type PresentTab = 'dims' | 'trips' | 'food' | 'play'
 export type FutureTab = 'goals' | 'ideas' | 'maybe'
 
@@ -89,7 +89,7 @@ export type TenseRoute =
   | { tense: 'present'; tab: PresentTab }
   | { tense: 'future'; tab: FutureTab }
 
-const PAST_TABS = new Set<string>(['views', 'islands', 'principles', 'timeline', 'dossier', 'thought'])
+const PAST_TABS = new Set<string>(['views', 'islands', 'principles', 'timeline', 'dossier', 'thought', 'reports'])
 const PRESENT_TABS = new Set<string>(['dims', 'trips', 'food', 'play'])
 const FUTURE_TABS = new Set<string>(['goals', 'ideas', 'maybe'])
 
@@ -102,6 +102,7 @@ export function parseTenseRoute(hash: string): TenseRoute | null {
     return { tense: 'past', tab }
   }
   if (h.startsWith('#view/')) return { tense: 'past', tab: 'views' }
+  if (h === '#reports') return { tense: 'past', tab: 'reports' } // 5.2.0：報告庫捷徑
   if (h === '#insight' || h.startsWith('#insight/')) return { tense: 'past', tab: 'islands' }
   if (h === '#present' || h.startsWith('#present/')) {
     const seg = h.slice('#present'.length).replace(/^\//, '').split('/')[0] ?? ''

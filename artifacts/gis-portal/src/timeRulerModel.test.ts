@@ -57,6 +57,9 @@ describe('parseTenseRoute 與 parseGoalCode', () => {
   it('解析時態與子分頁，非法分頁退回預設', () => {
     expect(parseTenseRoute('#past')).toEqual({ tense: 'past', tab: 'views' })
     expect(parseTenseRoute('#past/thought')).toEqual({ tense: 'past', tab: 'thought' })
+    expect(parseTenseRoute('#past/reports')).toEqual({ tense: 'past', tab: 'reports' })
+    expect(parseTenseRoute('#reports')).toEqual({ tense: 'past', tab: 'reports' })
+    expect(zoneOfHash('#reports')).toBe('past')
     expect(parseTenseRoute('#past/unknown')).toEqual({ tense: 'past', tab: 'views' })
     expect(parseTenseRoute('#view/V3')).toEqual({ tense: 'past', tab: 'views' })
     expect(parseTenseRoute('#insight/i1')).toEqual({ tense: 'past', tab: 'islands' })
