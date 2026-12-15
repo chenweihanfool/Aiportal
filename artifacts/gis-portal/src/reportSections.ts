@@ -10,8 +10,14 @@ const HEAD = /^(#{1,3})\s+(.+?)\s*#*\s*$/
 const BOLD_LINE = /^\*\*(.{1,40}?)\*\*\s*$/
 // 「⚡ **狀態與決策**」：emoji 在粗體外面（日報第三代格式的段落標題）
 const EMOJI_BOLD_LINE = /^((?:\p{Extended_Pictographic}[\uFE0E\uFE0F\u200D]*)+)\s*\*\*(.{1,40}?)\*\*\s*$/u
-// 日報條列模組：`- 📝 當日總結（約 90 字）：內容`；實際日報多半沒有開頭的「- 」：`🎯 高槓桿行動：內容`
+// 日報條列模組：`- 📝 當日總結（約 N 字）：內容`；實際日報多半沒有開頭的「- 」：`🎯 高槓桿行動：內容`
 const DAILY_MODULE = /^(?:[-*]\s*)?((?:\p{Extended_Pictographic}[\uFE0E\uFE0F\u200D]*)+)\s*([^：:（(]{1,30}?)\s*(?:[（(][^）)]*[）)])?\s*[：:]\s*(.*)$/u
+// 模型沒照格式時的寫法：模組名自成一行、沒有冒號，內文另起一段（2026-12-15 日報）。
+// 只認日報固定的模組名，免得「🌙 每日精煉洞察 2026-12-15」這種標題行或一般 emoji 句被當成模組
+export const DAILY_MODULE_NAMES = ['當日總結', '狀態與決策', '盲點與懸浮', '高槓桿行動', '歷史共鳴', '靈魂一問', '當日段子'] as const
+const DAILY_BARE_HEAD = new RegExp(
+  `^(?:[-*]\\s*)?((?:\\p{Extended_Pictographic}[\\uFE0E\\uFE0F\\u200D]*)+)\\s*(${DAILY_MODULE_NAMES.join('|')})\\s*(?:[（(][^）)]*[）)])?\\s*$`, 'u')
+const SCORE_BARE_HEAD = /^\s*📊\s*今日評分\s*$/u
 const FENCE = /^\s*(```|~~~)/
 const SCORE_HEAD = /^\s*📊\s*今日評分\s*[：:]\s*(.*)$/u
 // 開頭的 emoji（含變體選擇符、ZWJ 組合）
@@ -79,8 +85,11 @@ function parseDailyModules(lines: string[]): { intro: string; sections: ReportSe
     // 尾端的「📊 今日評分：60」與五行依據自成一段，不要黏在最後一個模組（😄／💭）裡
     const score = SCORE_HEAD.exec(line)
     if (score && mods.length > 0) { mods.push({ raw: line, icon: '📊', head: '今日評分', body: [score[1]!.trim()] }); continue }
+    if (mods.length > 0 && SCORE_BARE_HEAD.test(line)) { mods.push({ raw: line, icon: '📊', head: '今日評分', body: [] }); continue }
     const m = DAILY_MODULE.exec(line)
     if (m) { mods.push({ raw: line, icon: m[1]!, head: m[2]!.trim(), body: m[3] ? [m[3]] : [] }); continue }
+    const bare = DAILY_BARE_HEAD.exec(line)
+    if (bare) { mods.push({ raw: line, icon: bare[1]!, head: bare[2]!, body: [] }); continue }
     if (mods.length === 0) intro.push(line)
     else if (!/^#{1,6}\s/.test(line) && line.trim() !== '') mods[mods.length - 1]!.body.push(line.trim())
   }

@@ -202,6 +202,59 @@ describe('實際日報格式：模組行沒有開頭的「- 」', () => {
   })
 })
 
+describe('跑版日報：模組名自成一行、沒有冒號（2026-12-15）', () => {
+  const md = `🌙 每日精煉洞察 2026-12-15
+
+📝 當日總結
+早上勾報差，日間圖根外業收工。
+
+- 早上｜公務｜報差勾完成、補件計畫入日記
+- 全天｜外業｜44 筆觀測、40 點升已收2次
+
+⚡ 狀態與決策（約 50 字）
+決策集中在「一次到底」。
+- 一次到底↔分批試｜4｜模型一天換完
+
+🔦 盲點與懸浮
+- 3 天｜暫建 repo 待刪
+
+🎯 高槓桿行動
+明早先校正儀器。
+
+🕰️ 歷史共鳴
+- [[2025-12-15]]（365 天前）去年同日 → 今天
+
+💭 靈魂一問
+你還會親手做哪一件？
+
+😄 當日段子
+評分系統比你早下班。
+
+📊 今日評分：65
+- 推進 3：外業收工`
+  it('拆成七個模組＋📊，子項照樣畫成小圖', () => {
+    const { intro, sections } = parseReportSections(md)
+    expect(intro).toBe('🌙 每日精煉洞察 2026-12-15')
+    expect(sections.map((s) => s.title)).toEqual(['當日總結', '狀態與決策', '盲點與懸浮', '高槓桿行動', '歷史共鳴', '靈魂一問', '當日段子', '今日評分'])
+    expect(sections.map((s) => s.icon)).toEqual(['📝', '⚡', '🔦', '🎯', '🕰️', '💭', '😄', '📊'])
+    const hero = parseViz(sections[0]!.body)
+    expect(hero.lead).toBe('早上勾報差，日間圖根外業收工。')
+    expect(hero.items.map((i) => i.kind)).toEqual(['slot', 'slot'])
+    expect(parseViz(sections[1]!.body).items[0]!.kind).toBe('spectrum')
+    expect(parseEcho(sections[4]!.body).items[0]!.kind).toBe('day')
+    expect(sections[7]!.body).toBe('65\n- 推進 3：外業收工')
+  })
+  it('📊 今日評分自成一行也收成評分段', () => {
+    const { sections } = parseReportSections(`📝 當日總結\n甲。\n⚡ 狀態與決策\n乙。\n😄 當日段子\n丙。\n📊 今日評分\n70`)
+    expect(sections.map((s) => s.title)).toEqual(['當日總結', '狀態與決策', '當日段子', '今日評分'])
+    expect(sections[3]!.body).toBe('70')
+  })
+  it('不是日報模組名的 emoji 行不算模組（標題、一般句子）', () => {
+    const { sections } = parseReportSections(`🌙 每日精煉洞察 2026-12-15\n🎉 今天很順\n🚗 開車去縣府\n🍜 吃拉麵`)
+    expect(sections).toEqual([])
+  })
+})
+
 describe('視覺化子項（docs/report-visual-modules.md）', () => {
   it('每種固定格式各認成一種', () => {
     expect(parseVizLine('上午｜外業｜北港段界址測量')).toEqual({ kind: 'slot', slot: '上午', tag: '外業', text: '北港段界址測量' })
