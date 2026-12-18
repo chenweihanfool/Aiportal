@@ -724,6 +724,11 @@ export function MeridianHome({
           title="幸福指數：最近好不好・為什麼・什麼事讓你變好"
           onClose={closeDrawer}
         >
+          {!pw && (
+            <p className="hm-muted">
+              幸福指數明細需要解鎖。<button type="button" className="od-link" onClick={onRequestUnlock}>解鎖 →</button>
+            </p>
+          )}
           {pw && (
             <HhiDrawer
               pw={pw}

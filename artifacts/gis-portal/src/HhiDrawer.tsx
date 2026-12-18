@@ -135,6 +135,8 @@ export function HhiDrawer({ pw, history, today, life, prevYm, summaryData, onOpe
 
   const live = typeof summaryData?.['displayedScore'] === 'number' ? summaryData['displayedScore'] as number : null
   const score = live ?? now.latest?.v ?? null
+  // 即時分數讀不到時退回歷史最後一筆，那筆不是今天就標日期
+  const scoreLabel = live !== null || now.latest?.date === today ? '今天' : now.latest ? md(now.latest.date) : ''
   const provisional = summaryData?.['isSnapshotFinal'] === false
   const weights = summaryData?.['weights'] as Record<string, number | undefined> | undefined
   const weightOf = (key: string) => {
@@ -153,7 +155,7 @@ export function HhiDrawer({ pw, history, today, life, prevYm, summaryData, onOpe
           <div>
             <div className="hz-score" style={score !== null ? { color: toneColor(score) } : undefined}>{score !== null ? Math.round(score) : '—'}</div>
             <div className="hz-meta">
-              今天{now.avg7 !== null && <> · 近 7 天平均 <b className="hz-num">{now.avg7}</b></>}
+              {scoreLabel}{now.avg7 !== null && <> · 近 7 天平均 <b className="hz-num">{now.avg7}</b></>}
             </div>
             {score !== null && <span className="hz-chip" style={{ color: toneColor(score) }}>{hhiTone(score).label}</span>}
             {provisional && <span className="hz-chip hz-chip--warn">今日暫定</span>}

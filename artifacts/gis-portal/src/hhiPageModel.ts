@@ -3,7 +3,7 @@
 // 「合併重疊、次要的收合」、延續深色 Meridian；看過樣品後「照這版實作」。
 // 只用既有資料：/api/happiness/history 的 displayedScore 與每天各面向分數（components）、/api/daily-life 的生活項目。
 import type { HhiHistoryPoint } from './boardApi'
-import { INSIGHT_KEYS, MIN_INSIGHT_DAYS, SCALE_SINCE, monthlyRecipe } from './companion'
+import { INSIGHT_KEYS, MIN_INSIGHT_DAYS, MIN_RECIPE_DAYS, SCALE_SINCE } from './companion'
 import { DIMENSIONS } from './dimensions'
 import { shiftDate } from './diaryDigest'
 import type { DailyLife } from './milestones'
@@ -159,7 +159,7 @@ export interface RecipeRow {
   diff: number | null
   /** 1～3：兩邊較少那邊的天數 <10／10～19／≥20 */
   confidence: 1 | 2 | 3
-  /** 上個月的同一算法（每邊至少 3 天）；沒有＝null */
+  /** 上個月單月的同一算法（每邊至少 MIN_RECIPE_DAYS 天，四項都算，不像 monthlyRecipe 只留前 3）；沒有＝null */
   lastMonth: number | null
 }
 
@@ -171,22 +171,26 @@ export function recipeTable(history: readonly HhiHistoryPoint[], life: DailyLife
   if (!life) return []
   const score = new Map(history.filter((h) => h.date >= SCALE_SINCE && h.formula !== 'legacy' && Number.isFinite(h.displayedScore))
     .map((h) => [h.date.slice(0, 10), h.displayedScore]))
-  const last = new Map(monthlyRecipe(history, life, prevYm).items.map((it) => [it.label, it.diff]))
   return INSIGHT_KEYS.map((k): RecipeRow => {
     const yes: number[] = []
     const no: number[] = []
+    const mYes: number[] = []
+    const mNo: number[] = []
     for (const [d, v] of score) {
       const next = score.get(shiftDate(d, 1))
       if (next === undefined) continue
       const l = life[d]
-      ;(l && k.has(l) ? yes : no).push(next - v)
+      const did = !!l && k.has(l)
+      ;(did ? yes : no).push(next - v)
+      if (d.slice(0, 7) === prevYm) (did ? mYes : mNo).push(next - v)
     }
     const n = Math.min(yes.length, no.length)
+    const mn = Math.min(mYes.length, mNo.length)
     return {
       label: k.label, yes: yes.length, no: no.length,
       diff: n >= MIN_INSIGHT_DAYS ? round1(avg(yes) - avg(no)) : null,
       confidence: n >= 20 ? 3 : n >= 10 ? 2 : 1,
-      lastMonth: last.get(k.label) ?? null,
+      lastMonth: mn >= MIN_RECIPE_DAYS ? round1(avg(mYes) - avg(mNo)) : null,
     }
   })
 }
