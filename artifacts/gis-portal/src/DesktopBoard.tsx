@@ -1,4 +1,5 @@
 import { Component, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { CV, FONT, alpha, inkMix, themedColor } from './theme'
 import { apiFetchHermesGraph, type HermesGraphData } from './hermesGraphApi'
 import {
@@ -79,7 +80,10 @@ export function Drawer({ title, onClose, children }: { title: string; onClose: (
     window.addEventListener('keydown', onKey)
     return () => { window.removeEventListener('keydown', onKey); prev?.focus?.() }
   }, [onClose])
-  return (
+  // 掛到 .m-shell（沒有 z-index，不自成疊層；沒有才退回 body）：MERIDIAN 首頁的抽屜原本在 .m-scroll（z-index 1 自成疊層）裡，
+  // 會被頂欄與手機底部時態列（z 260）蓋住；掛在 .m-shell 底下又能沿用它的字型、字級與減少動態設定。
+  const host = document.querySelector<HTMLElement>('.m-shell') ?? document.body
+  return createPortal(
     <div className="bd-drawer-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
       <aside className="bd-drawer" role="dialog" aria-modal="true" aria-label={title}>
         <header style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0.9rem 1.2rem', borderBottom: `1px solid ${CV.line}` }}>
@@ -90,7 +94,8 @@ export function Drawer({ title, onClose, children }: { title: string; onClose: (
         </header>
         <div className="bd-drawer-body" style={{ flex: 1, overflowY: 'auto', padding: '1.1rem 1.3rem 2rem' }}><DrawerBoundary>{children}</DrawerBoundary></div>
       </aside>
-    </div>
+    </div>,
+    host,
   )
 }
 
