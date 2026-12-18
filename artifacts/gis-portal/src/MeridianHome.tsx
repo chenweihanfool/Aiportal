@@ -7,16 +7,15 @@ import { CrossBeams } from './CrossBeams'
 import { Drawer } from './DesktopBoard'
 import { DimensionGauge, MindIndexCard, SUMMARY_BODIES, SocialIndexCard } from './DimensionCards'
 import { GoalCompassMini } from './GoalCompass'
-import { HappinessHeroCard } from './HappinessHero'
+import { HhiDrawer } from './HhiDrawer'
 import { BriefSection, YearHeat } from './HomeSections'
-import { DayPanel, MonthDigestPanel, RecentBetter, type DigestSources } from './MemoryPanels'
+import { DayPanel, MonthDigestPanel, type DigestSources } from './MemoryPanels'
 import { QuickLog } from './QuickLog'
 import { StateFrame } from './StateFrame'
-import { SubLabel } from './panelUi'
 import { prefillHermesChat } from './chatView'
 import { apiFetchIdeas } from './boardApi'
 import { buildHhiBreakdown } from './boardView'
-import { activityInsight, apiFetchCompanion, apiFetchPersonActions, monthlyRecipe, prevMonth, recipeLine } from './companion'
+import { apiFetchCompanion, apiFetchPersonActions, prevMonth } from './companion'
 import { gaugeEntries } from './dimensionGauges'
 import { DIMENSIONS, dimensionBySubsystem, dimensionOf } from './dimensions'
 import { dimHash } from './dimensionPageModel'
@@ -335,9 +334,7 @@ export function MeridianHome({
     companion: companion.data,
   }), [histData, ideasRes.data, food.data, principles.data, companion.data])
 
-  const actInsight = useMemo(() => activityInsight(histData, dailyLife.data), [histData, dailyLife.data])
   const prevYm = prevMonth(todayIso)
-  const hhiRecipe = useMemo(() => monthlyRecipe(histData, dailyLife.data, prevYm), [histData, dailyLife.data, prevYm])
   const heat = useMemo(() => buildHeatmap(histData, todayIso, 365), [histData, todayIso])
   const places = food.data?.places ?? []
   const miles = useMemo(() => milestones({
@@ -721,56 +718,49 @@ export function MeridianHome({
         </details>
       </section>
 
-      {/* ── 幸福指數明細抽屜（沿用舊 HomeBoard drawer 'hhi' 全部元件） ── */}
+      {/* ── 幸福指數抽屜（5.3.0 改版，內容見 HhiDrawer.tsx；成長軌跡與六面向卡片收在「更多」） ── */}
       {drawer === 'hhi' && (
         <Drawer
-          title="幸福指數詳情：活動洞察・幸福配方・雷達・30 天洞察・趨勢・六維度子系統・成長軌跡"
+          title="幸福指數：最近好不好・為什麼・什麼事讓你變好"
           onClose={closeDrawer}
         >
-          <div data-testid="hhi-drawer-content">
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 10 }}>
-              <button type="button" className="hair-btn sm accent" onClick={() => { closeDrawer(); goto('#present') }}>
-                進入此刻分頁（六面向／想吃想玩／陪伴）→
-              </button>
-            </div>
-
-            <div className="st-dsec" data-testid="activity-insight">
-              <h3 className="hm-h3">🔍 什麼事讓你變好</h3>
-              {actInsight.lines.length > 0 && (
-                <ul className="hm-comp-list" style={{ marginBottom: 8 }}>
-                  {actInsight.lines.map((l) => <li key={l}>{l}</li>)}
-                </ul>
+          {pw && (
+            <HhiDrawer
+              pw={pw}
+              history={histData}
+              today={todayIso}
+              life={dailyLife.data}
+              prevYm={prevYm}
+              summaryData={hhiSummary?.data}
+              onOpenDay={(d) => openDay(d, 'hhi')}
+              onOpenMonth={openMonth}
+              onGotoDim={(key) => { closeDrawer(); goto(dimHash(key)) }}
+              growth={(
+                <div data-testid="st-hhi-growth">
+              <StateFrame
+                status={heatSt}
+                source="幸福指數歷史"
+                onRequestUnlock={onRequestUnlock}
+                onRetry={history.reload}
+                pendingText={`資料累積中：有紀錄的日子還不到 2 天（目前 ${heat.withData} 天）`}
+              >
+                <YearHeat heat={heat} toneOf={hhiTone} onOpenDay={pw ? (d) => openDay(d, 'hhi') : undefined} />
+              </StateFrame>
+              <div className="hm-sub">里程碑</div>
+              <ul className="hm-miles" aria-label="里程碑">
+                {miles.badges.length === 0
+                  ? <li className="hm-muted">{miles.next ? '還沒有達成的里程碑' : '資料累積到門檻才會出現（只列算得出來的）'}</li>
+                  : miles.badges.map((m) => <li key={m.id} className="hm-mile" title={m.detail}><span aria-hidden>{m.icon}</span>{m.title}</li>)}
+              </ul>
+              {miles.next && (
+                <p className="hm-note">
+                  <span aria-hidden>{miles.next.icon}</span> {miles.next.text}（{Math.round(miles.next.ratio * 100)}%）
+                </p>
               )}
-              {actInsight.pending !== '' && <p className="hm-muted" style={{ marginBottom: 8 }}>{actInsight.pending}</p>}
-              {pw && <RecentBetter pw={pw} history={histData} today={todayIso} onOpenDay={(d) => openDay(d, 'hhi')} />}
-
-              <div className="st-dsec" data-testid="hhi-recipe">
-                <div className="hm-sub">🧪 上月幸福配方（{Number(prevYm.slice(5, 7))} 月）</div>
-                {hhiRecipe.items.length > 0 ? (
-                  <ul className="hm-comp-list">
-                    {hhiRecipe.items.map((it) => <li key={it.label}>{recipeLine(it)}</li>)}
-                  </ul>
-                ) : (
-                  <p className="hm-muted" style={{ margin: '4px 0 8px' }}>
-                    {hhiRecipe.pending.length > 0 ? `配方累積中：${hhiRecipe.pending.join('、')}` : '上月樣本累積中。'}
-                  </p>
-                )}
-                <div className="hm-sub" style={{ marginTop: 10 }}>🗓️ 月度精華</div>
-                <button type="button" className="od-link" data-testid="hhi-open-digest" onClick={() => openMonth(prevYm)}>
-                  看 {Number(prevYm.slice(5))} 月精華 →
-                </button>
-              </div>
-            </div>
-
-            <HappinessHeroCard
-              summary={hhiSummary}
-              unlocked={unlocked}
-              unlockedPassword={unlockedPassword}
-              onRequestUnlock={onRequestUnlock}
-            />
-
-            <div style={{ marginTop: '1.4rem' }}>
-              <SubLabel>六維度子系統（點卡片可前往該系統）</SubLabel>
+                </div>
+              )}
+              gauges={(
+                <>
               <div className="ip-dim-row" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '1rem' }}>
                 {gauges.map(({ site, summary, virtual }) => {
                   const dim = dimensionBySubsystem(summary.subsystemId)
@@ -802,32 +792,13 @@ export function MeridianHome({
                   onSelect={onRequestUnlock}
                 />
               </div>
-            </div>
-
-            <div className="st-dsec" data-testid="st-hhi-growth">
-              <h3 className="hm-h3">🌱 成長軌跡</h3>
-              <StateFrame
-                status={heatSt}
-                source="幸福指數歷史"
-                onRequestUnlock={onRequestUnlock}
-                onRetry={history.reload}
-                pendingText={`資料累積中：有紀錄的日子還不到 2 天（目前 ${heat.withData} 天）`}
-              >
-                <YearHeat heat={heat} toneOf={hhiTone} onOpenDay={pw ? (d) => openDay(d, 'hhi') : undefined} />
-              </StateFrame>
-              <div className="hm-sub">里程碑</div>
-              <ul className="hm-miles" aria-label="里程碑">
-                {miles.badges.length === 0
-                  ? <li className="hm-muted">{miles.next ? '還沒有達成的里程碑' : '資料累積到門檻才會出現（只列算得出來的）'}</li>
-                  : miles.badges.map((m) => <li key={m.id} className="hm-mile" title={m.detail}><span aria-hidden>{m.icon}</span>{m.title}</li>)}
-              </ul>
-              {miles.next && (
-                <p className="hm-note">
-                  <span aria-hidden>{miles.next.icon}</span> {miles.next.text}（{Math.round(miles.next.ratio * 100)}%）
-                </p>
+                  <button type="button" className="hair-btn sm accent" style={{ marginTop: 12 }} onClick={() => { closeDrawer(); goto('#present') }}>
+                    進入此刻分頁（六面向／想吃想玩／陪伴）→
+                  </button>
+                </>
               )}
-            </div>
-          </div>
+            />
+          )}
         </Drawer>
       )}
 

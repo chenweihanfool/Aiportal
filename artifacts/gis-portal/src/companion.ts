@@ -133,7 +133,7 @@ export interface ActivityInsight { ready: boolean; lines: string[]; pending: str
 
 const nextDay = (d: string) => new Date(Date.parse(`${d}T12:00:00Z`) + DAY_MS).toISOString().slice(0, 10)
 
-const INSIGHT_KEYS: Array<{ key: string; label: string; has: (l: DailyLife[string]) => boolean }> = [
+export const INSIGHT_KEYS: Array<{ key: string; label: string; has: (l: DailyLife[string]) => boolean }> = [
   { key: 'social', label: '見人', has: (l) => l.socialPeople > 0 },
   { key: 'places', label: '新店', has: (l) => l.newPlaces.length > 0 },
   { key: 'trip', label: '旅行', has: (l) => l.trip !== null },
