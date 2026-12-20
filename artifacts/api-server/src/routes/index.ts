@@ -25,6 +25,7 @@ import companionActionsRouter from "./companionActions";
 import playWorksRouter from "./playWorks";
 import relationRouter from "./relation";
 import knowledgeCorrectionsRouter from "./knowledgeCorrections";
+import caseStatusRouter from "./caseStatus";
 import searchRouter from "./search";
 import templatesRouter from "./templates";
 import insightsRouter from "./insights";
@@ -66,6 +67,7 @@ router.use(companionActionsRouter);
 router.use(playWorksRouter);
 router.use(relationRouter);
 router.use(knowledgeCorrectionsRouter);
+router.use(caseStatusRouter);
 router.use(searchRouter);
 router.use(templatesRouter);
 // 先掛編織層的 /insights/weave/verdicts，再掛 /insights 與 /insights/:id（兩段路徑本來就不會撞，順序上更保險）。
