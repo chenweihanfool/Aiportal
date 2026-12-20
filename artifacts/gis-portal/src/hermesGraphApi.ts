@@ -12,6 +12,8 @@ export type EventDateSource = 'frontmatter' | 'diary' | 'extracted' | 'none'
 export interface HermesGraphEventNode {
   id: string; date: string; title: string; status: string | null; tags: string[]; case: string | null
   dateSource?: EventDateSource; time?: string | null; timeSource?: 'diary' | 'extracted' | null
+  /** 事件領域（公務／生活／系統）；舊版 graph 沒有這個欄位，案件領域由事件多數決 */
+  domain?: 'work' | 'life' | 'system' | null
 }
 // taskState：kb-pipeline 依 Vikunja 專案封存狀態寫在案件頁的標記，入口網只顯示；舊版伺服端／沒有標記的案件沒有這個欄位
 export type CaseTaskState = '進行中' | '已結案'
