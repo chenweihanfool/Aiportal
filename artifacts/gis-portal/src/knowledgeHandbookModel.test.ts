@@ -45,6 +45,17 @@ const T = (id: string, over: Partial<Topic> = {}, caseHits: Record<string, numbe
   ...over,
 } as Topic)
 
+describe('coverTopic 成長數字（實機 growth 寫法）', () => {
+  it('抓「新增 N 個來源」與「條目 +N」', () => {
+    const t = T('g1', { updated: '2026-12-17', newDocs: 3, docs: 11, growth: [
+      { date: '2026-12-10', text: '第 1 版：新增 2 個來源（甲）' },
+      { date: '2026-12-17', text: '第 2 版：新增 11 個來源（槍兵、盾衛）；條目 +22 ／改 0 ／退 0' },
+    ] })
+    const c = coverTopic([t], '2026-12-20', new Map())!
+    expect(c.growth).toMatchObject({ newSources: 11, claimsAdded: 22, sources: 11 })
+  })
+})
+
 describe('pickGrowthCount', () => {
   it('多種寫法', () => {
     expect(pickGrowthCount('新增 4 個判斷點、4 個踩過的坑', '判斷點')).toBe(4)

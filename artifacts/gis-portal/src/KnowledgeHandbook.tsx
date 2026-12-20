@@ -13,12 +13,14 @@ function safeStorage(): Storage | null {
 }
 
 /** 手冊首頁：封面＋手上的案子用得到＋書架 */
-export function KnowledgeHandbook({ topics, graph, today, summaryOf, onOpen }: {
+export function KnowledgeHandbook({ topics, graph, today, summaryOf, countsOf, onOpen }: {
   topics: Topic[]
   graph: GraphIndex | null
   today: string
   /** 題目的一句話（來自解析後的 summary）；沒有就退 why */
   summaryOf: (t: Topic) => string
+  /** 頁面現有的判斷點／踩過的坑條數（parsed）；沒給就不顯示 */
+  countsOf?: (t: Topic) => { decisions: number; pitfalls: number }
   onOpen: (id: string) => void
 }) {
   const readMap = useMemo(() => loadReadMap(safeStorage(), topics.map((t) => t.id)), [topics])
@@ -26,6 +28,7 @@ export function KnowledgeHandbook({ topics, graph, today, summaryOf, onOpen }: {
   const using = useMemo(() => (graph ? casesUsing(graph, topics, today) : null), [graph, topics, today])
   const shelves = useMemo(() => handbookShelves(topics, readMap), [topics, readMap])
 
+  const coverCounts = cover && countsOf ? countsOf(cover.topic) : null
   const kick = cover
     ? cover.mode === 'grown'
       ? `本週長出來的 · ${mmdd(cover.topic.updated)}`
@@ -40,9 +43,11 @@ export function KnowledgeHandbook({ topics, graph, today, summaryOf, onOpen }: {
             <span className="kb2-cover-t">{cover.topic.name}</span>
             <span className="kb2-cover-s">{summaryOf(cover.topic) || cover.topic.why}</span>
             <span className="kb2-grow">
-              {cover.growth.decisions !== undefined && <span>新增 <b>{cover.growth.decisions}</b> 個判斷點</span>}
-              {cover.growth.pitfalls !== undefined && <span><b>{cover.growth.pitfalls}</b> 個踩過的坑</span>}
-              <span>來源 <b>{cover.growth.sources}</b> 份</span>
+              {cover.growth.newSources !== undefined && <span>新增 <b>{cover.growth.newSources}</b> 個來源</span>}
+              {cover.growth.claimsAdded !== undefined && <span>條目 <b>+{cover.growth.claimsAdded}</b></span>}
+              {coverCounts && coverCounts.decisions > 0 && <span><b>{coverCounts.decisions}</b> 個判斷點</span>}
+              {coverCounts && coverCounts.pitfalls > 0 && <span><b>{coverCounts.pitfalls}</b> 個踩過的坑</span>}
+              <span>來源共 <b>{cover.growth.sources}</b> 份</span>
             </span>
           </button>
         )}

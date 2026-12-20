@@ -199,6 +199,7 @@ export function KnowledgeIslands({ data, pw, now, head, graph = null }: { data: 
     <KnowledgeHandbook
       topics={data.topics} graph={graph} today={taipeiDate(now.getTime())} onOpen={openTopic}
       summaryOf={(t) => { const sm = analyses.get(t.id)?.parsed?.summary; return sm ? stripMarks(sm.text) : '' }}
+      countsOf={(t) => { const pp = analyses.get(t.id)?.parsed; return { decisions: pp?.decisions.length ?? 0, pitfalls: pp?.pitfalls.length ?? 0 } }}
     />
   )
   if (mobile) {

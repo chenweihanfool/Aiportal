@@ -10,7 +10,9 @@ const MATURITY_FULL_DOCS = 20
 const CASES_USING_MAX = 6
 const CASES_PER_CASE = 3
 
-export interface CoverGrowth { decisions?: number; pitfalls?: number; sources: number }
+/** newSources／claimsAdded 取自 growth 最新一筆（實機寫法「第 1 版：新增 11 個來源（…）；條目 +22 ／改 0 ／退 0」）；
+ *  decisions／pitfalls 為舊寫法相容，實機頁面的判斷點與坑數由畫面直接數 parsed。 */
+export interface CoverGrowth { decisions?: number; pitfalls?: number; newSources?: number; claimsAdded?: number; sources: number }
 export interface Cover { topic: Topic; mode: 'grown' | 'stale'; growth: CoverGrowth }
 
 const day = (s: string | null | undefined): string => (s && DATE_RE.test(s) ? s.slice(0, 10) : '')
@@ -32,6 +34,10 @@ function growthOf(t: Topic): CoverGrowth {
     const p = pickGrowthCount(latest.text, '坑')
     if (d !== undefined) out.decisions = d
     if (p !== undefined) out.pitfalls = p
+    const ns = /新增\s*(\d+)\s*個?來源/.exec(latest.text)
+    if (ns) out.newSources = Number(ns[1])
+    const ca = /條目\s*[+＋]\s*(\d+)/.exec(latest.text)
+    if (ca) out.claimsAdded = Number(ca[1])
   }
   return out
 }
