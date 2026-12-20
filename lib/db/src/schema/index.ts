@@ -20,6 +20,7 @@ export * from "./feedSnapshot";
 export * from "./hermesChat";
 export * from "./companionPersonActions";
 export * from "./knowledgeCorrections";
+export * from "./caseStatusChanges";
 export * from "./searchLog";
 export * from "./pushFeedback";
 export * from "./pushPin";
