@@ -95,10 +95,12 @@ function ColdRow({ row, canAct, final, onAct }: {
   )
 }
 
-export function DossierIndex({ index, topics, overrides, today, onSetStatus }: {
+export function DossierIndex({ index, topics, overrides, keptAt, today, onSetStatus }: {
   index: GraphIndex
   topics: Topic[]
   overrides: StatusOverrides
+  /** 案名 → 最近按「還在跑」的日期（冷掉從它起算） */
+  keptAt?: ReadonlyMap<string, string>
   /** 台北今天 YYYY-MM-DD */
   today: string
   /** 案件狀態 API 可用時才給；失敗要 throw */
@@ -113,7 +115,7 @@ export function DossierIndex({ index, topics, overrides, today, onSetStatus }: {
     return () => { window.clearTimeout(t); window.removeEventListener('pagehide', write); write() }
   }, [today])
 
-  const desk = useMemo(() => buildDesk(index, topics, { today, lastVisit, overrides }), [index, topics, today, lastVisit, overrides])
+  const desk = useMemo(() => buildDesk(index, topics, { today, lastVisit, overrides, keptAt }), [index, topics, today, lastVisit, overrides, keptAt])
   const [q, setQ] = useState('')
   const found = useMemo(() => searchDesk(index, q), [index, q])
   const searching = q.trim() !== ''

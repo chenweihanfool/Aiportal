@@ -190,6 +190,13 @@ describe('buildDesk', () => {
     expect(desk.moving).toEqual([])
     expect(desk.cold.map(c => c.name)).toEqual(['w'])
   })
+  it('按過「還在跑」：冷掉改從保留日起算 60 天', () => {
+    const idx = buildIndex(graphOf([{ name: 'kept', dates: [d(120)] }, { name: 'old', dates: [d(120)] }, { name: 'longago', dates: [d(200)] }]))
+    const o: StatusOverrides = new Map([['kept', 'active'], ['longago', 'active']])
+    const keptAt = new Map([['kept', d(10)], ['longago', d(61)]])
+    const desk = buildDesk(idx, [], { today: TODAY, lastVisit: null, overrides: o, keptAt })
+    expect(desk.cold.map(c => c.name)).toEqual(['old', 'longago'])
+  })
   it('reopened：已結案但 baseline 之後又有事件，不進 moving', () => {
     const idx = buildIndex(graphOf([
       { name: 'again', dates: [d(40), d(2)], status: 'closed' },

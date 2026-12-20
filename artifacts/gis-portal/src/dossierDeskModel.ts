@@ -164,7 +164,8 @@ export interface Desk {
   fallback: DeskCard[]
 }
 
-export interface DeskOptions { today: string; lastVisit: string | null; overrides: StatusOverrides }
+/** keptAt：案名 → 最近一次按「還在跑」的日期（YYYY-MM-DD）。冷掉以「最近事件日」與它較晚者起算 60 天，按過保留就不會馬上又冒出來。 */
+export interface DeskOptions { today: string; lastVisit: string | null; overrides: StatusOverrides; keptAt?: ReadonlyMap<string, string> }
 
 /** 組出卷宗首頁（案件桌）的全部資料 */
 export function buildDesk(index: GraphIndex, topics: Topic[], opts: DeskOptions): Desk {
@@ -212,7 +213,11 @@ export function buildDesk(index: GraphIndex, topics: Topic[], opts: DeskOptions)
   }
 
   const coldRows = rows
-    .filter(r => isColdCandidate(index, r.name, overrides) && diffDays(today, r.lastDate) > COLD_DAYS)
+    .filter(r => {
+      const kept = opts.keptAt?.get(r.name) ?? ''
+      const since = kept > r.lastDate ? kept : r.lastDate
+      return isColdCandidate(index, r.name, overrides) && diffDays(today, since) > COLD_DAYS
+    })
     .sort((a, b) => b.lastDate.localeCompare(a.lastDate) || a.name.localeCompare(b.name))
   const cold = coldRows.slice(0, COLD_MAX).map(r => ({ name: r.name, lastDate: r.lastDate, total: r.total }))
 

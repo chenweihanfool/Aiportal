@@ -342,6 +342,7 @@ export function DossierView({ unlockedPassword, route, onRequestUnlock }: {
   const today = useMemo(() => taipeiDate(Date.now()), [])
   const [topicList, setTopicList] = useState<Topic[]>([])
   const [overrides, setOverrides] = useState<StatusOverrides>(() => new Map())
+  const [keptAt, setKeptAt] = useState<ReadonlyMap<string, string>>(() => new Map())
   // case-status API 還沒上線（404／網路錯）＝ off：冷掉清單照列，但不顯示結案按鈕
   const [statusApi, setStatusApi] = useState<'unknown' | 'on' | 'off'>('unknown')
   // graph、topics、case-status 各發一次，首頁與案件頁共用
@@ -353,6 +354,7 @@ export function DossierView({ unlockedPassword, route, onRequestUnlock }: {
       .then(rows => {
         if (dead) return
         setOverrides(new Map(rows.map(r => [r.caseName, r.status] as const)))
+        setKeptAt(new Map(rows.filter(r => r.status === 'active').map(r => [r.caseName, taipeiDate(Date.parse(r.createdAt))] as const)))
         setStatusApi('on')
       })
       .catch(() => { if (!dead) setStatusApi('off') })
@@ -362,7 +364,8 @@ export function DossierView({ unlockedPassword, route, onRequestUnlock }: {
     if (!unlockedPassword) throw new Error('locked')
     await apiPostCaseStatus(unlockedPassword, caseName, status)
     setOverrides(m => new Map(m).set(caseName, status))
-  }, [unlockedPassword])
+    if (status === 'active') setKeptAt(m => new Map(m).set(caseName, today))
+  }, [unlockedPassword, today])
   // 事件網址：圖譜載入後換成該事件的卷宗（案件優先、其次參與者）；換不掉就退回索引。
   const resolved = useMemo(
     () => (route !== 'index' && route.kind === 'event' && load.state === 'ok' ? dossierForEvent(load.index, route.id) : null),
@@ -392,7 +395,7 @@ export function DossierView({ unlockedPassword, route, onRequestUnlock }: {
         ) : load.state === 'empty' ? (
           <div className="dz-card"><p className="dz-note">圖譜還沒有資料。</p><button type="button" className="dz-btn" onClick={retry}>重試</button></div>
         ) : shown === 'index' ? (
-          <DossierIndex index={load.index} topics={topicList} overrides={overrides} today={today}
+          <DossierIndex index={load.index} topics={topicList} overrides={overrides} keptAt={keptAt} today={today}
             onSetStatus={statusApi === 'on' ? setStatus : undefined} />
         ) : shown === null ? (
           <div className="dz-card"><p className="dz-note">找不到這件事件的卷宗。<a className="dz-link" href="#dossier">看案件桌</a></p></div>
