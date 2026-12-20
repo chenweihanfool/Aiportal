@@ -6,6 +6,8 @@ import { useAsync, useNow } from './homeHooks'
 import { filterTopics, groupTopics, isStale, parseTopics, recentChangeOf, type TopicChange, type TopicsData } from './knowledgeViewModel'
 import { formatKnowledgeHash } from './knowledgeRoute'
 import { goto, setNavNames } from './navBack'
+import { apiFetchHermesGraph } from './hermesGraphApi'
+import { buildIndex, type GraphIndex } from './graphInsights'
 import { BackToOrigin } from './BackToOrigin'
 
 // 知識頁（3.21.0 起只有島嶼：#knowledge＝全景、#knowledge/<id>＝進島展開該題）。資料來自 feed `topics`（HERMES 每週推送）。
@@ -101,6 +103,11 @@ export function KnowledgeView({ unlockedPassword, onRequestUnlock }: {
 }) {
   const feed = useAsync(unlockedPassword, apiFetchTopics)
   const now = useNow()
+  // 手冊「手上的案子用得到」要用的圖譜；失敗就不顯示那張卡，不影響其他
+  const graphRes = useAsync(unlockedPassword, apiFetchHermesGraph)
+  const graph = useMemo<GraphIndex | null>(() => {
+    try { const g = graphRes.data; return g && g.available && g.graph ? buildIndex(g.graph) : null } catch { return null }
+  }, [graphRes.data])
   const unlocked = !!unlockedPassword
   const data = feed.data?.data ?? null
   // 3.27.0：從知識頁跳出去時，「‹ 回到 知識：<題名>」顯示題名而不是 id
@@ -120,7 +127,7 @@ export function KnowledgeView({ unlockedPassword, onRequestUnlock }: {
   } else if (!feed.data || !feed.data.available || !data) {
     content = <div className="kn-body"><p className="kn-empty">尚未收到推送，HERMES 部署後才會有資料。</p></div>
   } else {
-    content = <div className="kn-body"><KnowledgeIslands data={data} pw={unlockedPassword as string} now={now} head={<OverviewHead data={data} now={now} pw={unlockedPassword as string} />} /></div>
+    content = <div className="kn-body"><KnowledgeIslands data={data} pw={unlockedPassword as string} now={now} graph={graph} head={<OverviewHead data={data} now={now} pw={unlockedPassword as string} />} /></div>
   }
 
   return (

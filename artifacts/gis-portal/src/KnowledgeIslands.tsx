@@ -22,6 +22,10 @@ import { formatKnowledgeHash, parseKnowledgeHash, type KnowledgeRoute } from './
 import { RELATION_TEXT, foldVerdicts, verdictOf, type KbLink, type KbStep } from './insightWeaveModel'
 import type { Insight } from './insightModel'
 import { goto } from './navBack'
+import { KnowledgeHandbook, TopicDigest, TopicHero } from './KnowledgeHandbook'
+import { markRead } from './knowledgeHandbookModel'
+import { taipeiDate } from './pushTriggers'
+import type { GraphIndex } from './graphInsights'
 
 // 知識島（3.18.0）：知識頁的「島嶼」視圖。島＝知識樹的枝；點島飛入後橫軸是該題的做事順序（SOP）；疊加層顯示心得掛在哪一步、共用步驟（橋）與盲點。
 // 互動與外觀照首頁心得島（InsightIslands）；純函式在 knowledgeIslands.ts，樣式在 portal.css 的 kis-*。
@@ -56,7 +60,7 @@ function hashOf(w: Where): string {
   return formatKnowledgeHash({ view: 'topic', topicId: w.topicId, stationId: w.sel || null })
 }
 
-export function KnowledgeIslands({ data, pw, now, head }: { data: TopicsData; pw: string; now: Date; head?: ReactNode }) {
+export function KnowledgeIslands({ data, pw, now, head, graph = null }: { data: TopicsData; pw: string; now: Date; head?: ReactNode; graph?: GraphIndex | null }) {
   const theme = useTheme()
   const mobile = useMobile()
   const model = useMemo(() => buildIslandModel(buildTree(data)), [data])
@@ -90,6 +94,7 @@ export function KnowledgeIslands({ data, pw, now, head }: { data: TopicsData; pw
   }, [pw])
   const kbLinks: readonly KbLink[] | null = weave.data?.kbLinks ?? null
   const [hover, setHover] = useState<string | null>(null)
+  const [seaOpen, setSeaOpen] = useState(false)
   const recent = useMemo(() => recentChangeOf(data.topics, now, 7), [data.topics, now])
 
   const islandOf = useMemo(() => {
@@ -190,12 +195,22 @@ export function KnowledgeIslands({ data, pw, now, head }: { data: TopicsData; pw
       )
     }
   }
+  const handbook = (
+    <KnowledgeHandbook
+      topics={data.topics} graph={graph} today={taipeiDate(now.getTime())} onOpen={openTopic}
+      summaryOf={(t) => { const sm = analyses.get(t.id)?.parsed?.summary; return sm ? stripMarks(sm.text) : '' }}
+      countsOf={(t) => { const pp = analyses.get(t.id)?.parsed; return { decisions: pp?.decisions.length ?? 0, pitfalls: pp?.pitfalls.length ?? 0 } }}
+    />
+  )
   if (mobile) {
     return (
       <div className="kis-root kis-mobile" data-testid="kis-overview">
         {head}
         {notFound && <p className="kn-empty" role="alert">{NOT_FOUND_TEXT}</p>}
-        {model.map((d) => (
+        {handbook}
+        <details className="kb2-sea" onToggle={(e) => setSeaOpen((e.currentTarget as HTMLDetailsElement).open)}>
+          <summary>島嶼全景圖</summary>
+          {seaOpen && model.map((d) => (
           <section key={d.id} className="kis-m-dom">
             <h2 className="kis-m-domh">{d.name}</h2>
             {d.islands.map((i) => {
@@ -208,7 +223,8 @@ export function KnowledgeIslands({ data, pw, now, head }: { data: TopicsData; pw
               )
             })}
           </section>
-        ))}
+          ))}
+        </details>
       </div>
     )
   }
@@ -216,7 +232,11 @@ export function KnowledgeIslands({ data, pw, now, head }: { data: TopicsData; pw
     <>
       {head}
       {notFound && <p className="kn-empty" role="alert">{NOT_FOUND_TEXT}</p>}
-      <Sea model={model} analyses={analyses} bridges={bridges} aiBridges={aiBridges} kbLinks={kbLinks} colorOf={colorOf} hover={hover} setHover={setHover} onEnter={enter} plusOf={plusOf} recent={recent} />
+      {handbook}
+      <details className="kb2-sea" onToggle={(e) => setSeaOpen((e.currentTarget as HTMLDetailsElement).open)}>
+        <summary>島嶼全景圖</summary>
+        {seaOpen && <Sea model={model} analyses={analyses} bridges={bridges} aiBridges={aiBridges} kbLinks={kbLinks} colorOf={colorOf} hover={hover} setHover={setHover} onEnter={enter} plusOf={plusOf} recent={recent} />}
+      </details>
     </>
   )
 }
@@ -537,6 +557,10 @@ function IslandInside({ island, color, where, setWhere, analyses, bridges, aiBri
   names: ReadonlyMap<string, string>
 }) {
   const [panel, setPanel] = useState<{ key: string; q: string } | null>(null)
+  // 開題目＝標成今天看過（有更新／沒看過徽章用）；寫不進去就算了
+  useEffect(() => {
+    try { markRead(window.localStorage, where.topicId, taipeiDate(Date.now())) } catch { /* 沒有 localStorage 就不記 */ }
+  }, [where.topicId])
   const [band, setBand] = useState(false)
   const [full, setFull] = useState(false)
   const [headH, setHeadH] = useState(0)
@@ -796,7 +820,7 @@ function IslandInside({ island, color, where, setWhere, analyses, bridges, aiBri
       </div>
   )
 
-  const summary = a?.parsed?.summary ? stripMarks(a.parsed.summary.text) : ''
+  const summary = a?.parsed?.summary ? stripMarks(a.parsed.summary.text) : (topic.why ?? '')
   return (
     <div className="kis-root kis-in" style={cvar(color)} data-testid="kis-inside">
       <div className="kis-in-head">
@@ -816,12 +840,10 @@ function IslandInside({ island, color, where, setWhere, analyses, bridges, aiBri
         </div>
       </div>
 
-      <div className="kis-title" data-testid="kis-title">
-        <h3 className="kis-tn">{topic.name}</h3>
-        <span className="kn-kind" data-kind={topic.kind}>{kindLabel(topic.kind)}</span>
-        {summary && <p className="kis-sum">{summary}</p>}
+      <TopicHero topic={topic} parsed={a?.parsed ?? null} summary={summary}>
         <button type="button" className={`kis-bandbtn${band ? ' kis-on' : ''}`} aria-expanded={band} onClick={() => setBand((x) => !x)}>資訊帶</button>
-      </div>
+      </TopicHero>
+      {!seedLike && a?.parsed && <TopicDigest parsed={a.parsed} concept={a.parsed.format === 'concept'} />}
       {band && (
         <div className="kis-band" data-testid="kis-band">
           <ReaderSide t={topic} data={data} onOpen={onOpen} />
