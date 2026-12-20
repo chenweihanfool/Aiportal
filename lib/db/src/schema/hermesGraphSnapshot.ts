@@ -49,6 +49,9 @@ export const hermesGraphSnapshotTable = pgTable("hermes_graph_snapshot", {
       writtenAt?: string | null;
       concepts?: Array<{ name: string; relation?: string }>;
       methods?: Array<{ name: string; relation?: string }>;
+      // 2026-12 — 領域（work／life／system）：kb-pipeline pusher 從 Events frontmatter `domain:` 帶上來。可選欄位，jsonb 不需 migration；
+      // GET /hermes-graph 輸出時經 sanitizeEventDomain 正規化，非三值一律 null。
+      domain?: string | null;
     }>
   >(),
   personRelations: jsonb("person_relations").$type<

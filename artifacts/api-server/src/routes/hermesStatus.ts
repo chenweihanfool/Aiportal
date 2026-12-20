@@ -25,6 +25,7 @@ import { taipeiDateString } from "../lib/summarySources";
 import { notifyOnAlertTransition } from "../lib/notify";
 import { deriveAbstractions } from "../lib/hermesAbstractions";
 import { resolveEventDate } from "../lib/eventDate";
+import { sanitizeEventDomain } from "../lib/eventDomain";
 import { isActiveCase, sanitizeCaseTaskState } from "../lib/caseTaskState";
 import { diskAlertLevel, forecastDisk, parseStorage } from "../lib/diskForecast";
 
@@ -495,6 +496,7 @@ router.get("/hermes-graph", async (req: Request, res: Response) => {
         status: ev.status,
         tags: ev.tags ?? [],
         case: ev.case ?? null,
+        domain: sanitizeEventDomain(ev.domain),
       })),
       cases: cases.map((c) => ({
         name: c.name,
