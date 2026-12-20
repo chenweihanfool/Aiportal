@@ -1,0 +1,72 @@
+/* 知識頁「工作手冊」（首頁封面／書架、題目頁 hero 與三區）。class 一律 .kb2- 開頭，只用 --c-* token。 */
+.kb2 { margin-top: var(--sp-3); }
+.kb2-muted { color: var(--c-ink-2); font-size: 0.85rem; margin: 0; }
+.kb2-h2 { margin: var(--sp-5) 0 var(--sp-3); font-size: 0.95rem; letter-spacing: 1px; color: var(--c-accent-ink); }
+.kb2-h2--first { margin-top: 0; color: var(--c-ink); }
+.kb2-feat { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 14px; }
+.kb2-feat.kb2-solo { grid-template-columns: minmax(0, 1fr); }
+.kb2-cover { display: flex; flex-direction: column; gap: 8px; text-align: left; font: inherit; color: var(--c-ink); padding: 24px; border-radius: 18px; border: 1px solid var(--c-accent-dim); background: linear-gradient(135deg, color-mix(in srgb, var(--c-accent) 18%, var(--c-surface)), var(--c-surface) 70%); cursor: pointer; min-width: 0; }
+.kb2-cover:hover { border-color: var(--c-accent); }
+.kb2-cover:focus-visible, .kb2-book:focus-visible, .kb2-toc button:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+.kb2-kick { font-size: 0.78rem; letter-spacing: 2px; color: var(--c-accent-ink); }
+.kb2-cover-t { font-size: 1.5rem; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.kb2-cover-s { color: var(--c-ink-2); line-height: 1.7; font-size: 0.9rem; overflow-wrap: anywhere; }
+.kb2-grow { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 8px; font-size: 0.82rem; color: var(--c-ink-2); }
+.kb2-grow b { font-size: 1.25rem; color: var(--c-accent-ink); margin: 0 2px; }
+.kb2-card { background: var(--c-surface); border: 1px solid var(--c-line); border-radius: 14px; padding: 16px; min-width: 0; }
+.kb2-toc { list-style: none; margin: 0; padding: 0; }
+.kb2-toc li { border-bottom: 1px solid var(--c-line); }
+.kb2-toc li:last-child { border-bottom: 0; }
+.kb2-toc button { display: flex; align-items: baseline; gap: 10px; width: 100%; text-align: left; font: inherit; color: var(--c-ink); background: transparent; border: 0; padding: 10px 0; cursor: pointer; }
+.kb2-toc button:hover .kb2-toc-t { text-decoration: underline; }
+.kb2-n { flex: none; font-size: 0.75rem; color: var(--c-accent-ink); border: 1px solid var(--c-accent-dim); border-radius: 50%; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; }
+.kb2-toc-t { flex: 1; min-width: 0; font-size: 0.9rem; overflow-wrap: anywhere; }
+.kb2-p { flex: none; max-width: 40%; font-size: 0.72rem; color: var(--c-ink-2); overflow-wrap: anywhere; text-align: right; }
+.kb2-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.kb2-book { position: relative; display: flex; flex-direction: column; text-align: left; font: inherit; color: var(--c-ink); padding: 14px; border-radius: 12px; background: var(--c-surface); border: 1px solid var(--c-line); cursor: pointer; min-width: 0; }
+.kb2-book:hover { border-color: var(--c-accent-dim); background: var(--c-hover); }
+.kb2-ttl { font-size: 0.95rem; font-weight: 600; padding-right: 56px; overflow-wrap: anywhere; }
+.kb2-why { font-size: 0.78rem; color: var(--c-ink-2); margin: 6px 0 10px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.kb2-mat { display: block; height: 5px; border-radius: 9px; background: var(--c-raised); overflow: hidden; margin-top: auto; }
+.kb2-mat i { display: block; height: 100%; background: var(--c-accent); }
+.kb2-matl { display: block; font-size: 0.72rem; color: var(--c-ink-2); margin-top: 4px; }
+.kb2-badge { position: absolute; top: 10px; right: 10px; font-size: 0.68rem; padding: 0 8px; border-radius: 99px; background: var(--c-accent); color: var(--c-bg); font-weight: 700; }
+.kb2-badge--new { background: var(--c-warn); }
+.kb2-sea { margin-top: var(--sp-5); }
+.kb2-sea > summary { cursor: pointer; color: var(--c-ink-2); font-size: 0.85rem; padding: 6px 0; }
+
+/* 題目頁 */
+.kis-title.kb2-hero { display: block; padding: 26px 28px; border: 1px solid var(--c-accent-dim); border-radius: 18px; background: radial-gradient(ellipse at top left, color-mix(in srgb, var(--c-accent) 16%, var(--c-surface)) 0, var(--c-surface) 60%); margin-bottom: var(--sp-3); }
+.kb2-hero-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.kb2-chip { font-size: 0.75rem; padding: 2px 12px; border: 1px solid var(--c-accent-dim); border-radius: 999px; color: var(--c-accent-ink); }
+.kb2-hero-h { margin: 10px 0 0; font-size: 1.7rem; line-height: 1.3; color: var(--c-ink); overflow-wrap: anywhere; }
+.kb2-say { margin: 12px 0 18px; max-width: 900px; font-size: 20px; line-height: 1.7; color: var(--c-ink); overflow-wrap: anywhere; }
+.kb2-stats { display: flex; gap: 28px; flex-wrap: wrap; margin-top: 16px; }
+.kb2-stats div { font-size: 0.78rem; color: var(--c-ink-2); }
+.kb2-stats b { display: block; font-size: 1.5rem; color: var(--c-ink); font-variant-numeric: tabular-nums; }
+.kb2-fork { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.kb2-fk { border-radius: 12px; padding: 14px; background: var(--c-surface); border: 1px solid var(--c-line); min-width: 0; }
+.kb2-if { font-size: 0.75rem; color: var(--c-warn); letter-spacing: 1px; }
+.kb2-q { font-size: 0.95rem; color: var(--c-ink); margin: 4px 0 8px; line-height: 1.5; overflow-wrap: anywhere; }
+.kb2-then { font-size: 0.88rem; color: var(--c-accent-ink); line-height: 1.5; overflow-wrap: anywhere; }
+.kb2-then::before { content: "→ "; }
+.kb2-then--real::before { content: ""; }
+.kb2-pit { display: flex; gap: 12px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--c-crit) 8%, var(--c-surface)); border: 1px solid var(--c-crit); margin-bottom: 8px; line-height: 1.6; overflow-wrap: anywhere; }
+.kb2-stamp { flex: none; font-size: 0.7rem; color: var(--c-crit); border: 1.5px solid var(--c-crit); border-radius: 6px; padding: 1px 6px; height: fit-content; transform: rotate(-6deg); font-weight: 700; }
+.kb2-avoid { color: var(--c-ink-2); }
+.kb2-quest { list-style: none; margin: 0; padding: 0; }
+.kb2-quest li { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px dashed var(--c-line-strong); line-height: 1.6; overflow-wrap: anywhere; }
+.kb2-quest li::before { content: "？"; color: var(--c-warn); font-weight: 700; flex: none; }
+.kb2-digest { margin-bottom: var(--sp-4); }
+
+@media (max-width: 700px) {
+  .kb2-feat { grid-template-columns: minmax(0, 1fr); }
+  .kb2-shelf { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kb2-cover { padding: 18px; }
+  .kb2-cover-t { font-size: 1.25rem; }
+  .kis-title.kb2-hero { padding: 18px; }
+  .kb2-hero-h { font-size: 1.35rem; }
+  .kb2-say { font-size: 18px; }
+  .kb2-stats { gap: 16px 22px; }
+  .kb2-fork { grid-template-columns: minmax(0, 1fr); }
+}
