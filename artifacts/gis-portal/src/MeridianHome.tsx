@@ -399,7 +399,8 @@ export function MeridianHome({
   // 用 loadedAt 判斷有沒有回來過：有的來源「還沒有資料」就是回 null，loading 會一直是 true
   const settled = waited || (!!hhiSummary && [history, goalsRes, goalAiRes, insightsRes, trips, dailyLife, graphRes].every((r) => r.loadedAt !== null || r.error))
   // 歷史讀不到、或一天紀錄都沒有：沒有山可畫，用原本的首頁
-  const noTerrain = !history.loading && terrain.recorded === 0
+  // （讀不到時今天的即時分數仍有一天，不能只看天數，否則會把「讀不到」說成「沒有紀錄」）
+  const noTerrain = !history.loading && (history.data === null || terrain.recorded === 0)
   const horizon = wantHorizon && !noTerrain
   const briefLine = brief
     ? `${brief.label}${briefParsed?.tip ? `，${briefParsed.tip}` : briefParsed && briefParsed.tasks.length > 0 ? `，${briefParsed.tasks.length} 件要注意的事` : ''}`

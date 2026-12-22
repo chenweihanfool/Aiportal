@@ -175,7 +175,11 @@ await part('home', async () => {
   await T('home-hhi-open').click()
   await page.waitForSelector('.bd-drawer', { timeout: 5000 })
   check('點數字開幸福指數明細，標籤層收起', await page.evaluate(() => getComputedStyle(document.querySelector('.hsk-tags')).display === 'none'))
-  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+k')
+  await page.waitForTimeout(600)
+  check('抽屜開著按 Ctrl+K：開疊在上面的完整搜尋，海不在後面偷開', (await page.locator('.hsk-at-sea').count()) === 0 && await page.evaluate(() => [...document.querySelectorAll('input[placeholder^="找人"]')].some((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === e })))
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300)
+  if (await page.locator('.bd-drawer').count()) await page.keyboard.press('Escape')
   await page.evaluate(() => { const s = document.getElementById('meridian-scroll'); s.scrollTop = s.scrollHeight })
   await page.waitForTimeout(1200)
   await page.screenshot({ path: path.join(SHOTS, 'body-1440.png') })
@@ -281,6 +285,10 @@ await part('fallback', async () => {
   const bad = await open({ width: 1440, height: 900 }, { over: { '/api/happiness/history': null, '/api/dashboard': { summaries: [], unlocked: true } } })
   await bad.page.waitForSelector('[data-testid="meridian-home"]', { timeout: 20000 })
   check('歷史讀不到：用原本的首頁', bad.errors.length === 0)
+  const half = await open({ width: 1440, height: 900 }, { over: { '/api/happiness/history': null } })
+  await half.page.waitForSelector('[data-testid="meridian-home"]', { timeout: 20000 })
+  check('只有歷史讀不到、今天有分數：也用原本的首頁', (await half.page.locator('.hsk').count()) === 0 && half.errors.length === 0)
+  await half.ctx.close()
   await bad.ctx.close()
   const thin = await open({ width: 1440, height: 900 }, { over: { '/api/goals': { goals: [] }, '/api/feed/goal-ai': { available: false }, '/api/insights': null, '/api/hermes-graph': null, '/api/daily-life': null, '/api/happiness/history': { history: HISTORY.slice(-3) } } })
   await ready(thin.page); await thin.page.waitForTimeout(3000)
@@ -303,6 +311,28 @@ await part('fallback', async () => {
   await still.page.screenshot({ path: path.join(SHOTS, 'still-1440.png') })
   check('減少動態：直接到位、可用', (await still.page.locator('.hsk-word').count()) >= 1 && still.errors.length === 0)
   await still.ctx.close()
+})
+
+await part('labels', async () => {
+  for (const [w, h] of [[1280, 720], [1440, 900], [1920, 1080]]) {
+    const { page, ctx } = await open({ width: w, height: h })
+    await ready(page); await page.waitForTimeout(2500)
+    const bad = []; let shown = 0
+    for (const d of [89, 86, 80, 75, 67, 66, 60, 48, 30, 12, 0]) {
+      await page.locator('[data-testid="hsk-day"]').fill(String(d)); await page.waitForTimeout(1300)
+      const r = await page.evaluate(() => {
+        const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom] }
+        const text = [...document.querySelectorAll('.hsk-score > span, .hsk h1 span, .hsk-say p, .hsk-scrub output, .hsk-scrub input')].map(box)
+        const dims = [...document.querySelectorAll('.hsk-dim')].filter((e) => getComputedStyle(e).visibility === 'visible' && getComputedStyle(e).display !== 'none').map((e) => ({ t: e.textContent, b: box(e) }))
+        const hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] - 1 && a[3] > b[1] + 1
+        return { n: dims.length, bad: dims.flatMap((x, i) => [...(text.some((q) => hit(x.b, q)) ? [`${x.t}壓到文字`] : []), ...dims.slice(i + 1).filter((y) => hit(x.b, y.b)).map((y) => `${x.t}疊${y.t}`)]) }
+      })
+      shown += r.n; bad.push(...r.bad.map((x) => `第${d}天 ${x}`))
+      if (d === 89 || d === 80 || d === 66) await page.screenshot({ path: path.join(SHOTS, `label-${w}-${d}.png`) })
+    }
+    check(`${w} 寬：面向標籤不壓文字、不互疊`, bad.length === 0 && shown > 10, `${shown} 個標籤 ${bad.join('、')}`)
+    await ctx.close()
+  }
 })
 
 await part('software', async () => {

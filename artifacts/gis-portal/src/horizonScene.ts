@@ -2,6 +2,7 @@
 // 由 HorizonHome.tsx 懶載入。資料怎麼來見 horizonModel.ts；著色器在 horizonGlsl.ts。
 // 座標：x＝時間（-13 是 90 天前、0 是今天），z＝六道山脊（k 由後往前），y＝高度，水面 y=0。
 import { SHADERS } from './horizonGlsl'
+import { placeLabels, type Box } from './horizonModel'
 
 type V3 = [number, number, number]
 export interface SceneNote { id: string; title: string; dim: number; i: number }
@@ -313,6 +314,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     tags.append(b)
     return { b, v, w: 0 }
   })
+  let textBoxes: Box[] = [], textAt = 0
   const tip = document.createElement('div'); tip.className = 'hsk-tip'
   const tipHead = document.createElement('b'), tipDay = document.createElement('span'), tipNote = document.createElement('em')
   tip.append(tipHead, tipDay, tipNote)
@@ -509,17 +511,22 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     pass('fin', null, [f0.sc, bl[0], f0.ry], { t, ex: expo }); gl.activeTexture(gl.TEXTURE0)
 
     tags.style.opacity = s > 0.25 || grow < 0.75 ? '0' : '1'; tags.style.visibility = s > 0.3 ? 'hidden' : ''
-    // 六個標籤擠在一起時往上讓開
-    const boxes: number[][] = []
-    dimEls.forEach((e, i) => {
-      const a = home && !climb && !hover ? proj(crest(day, i, 0.2)) : null
-      if (!a || W <= 600 || a[0] < 0 || a[0] > 1 || a[1] < 0.1 || a[1] > 1) { e.b.style.visibility = 'hidden'; return }
+    // 六個標籤讓開彼此，也讓開大標題、說明和時間軸；那天沒紀錄的面向不掛標籤（下面那行字會說）
+    const showDims = home && !climb && !hover && W > 900 && s < 0.3
+    if (showDims && now > textAt) {
+      textAt = now + 250
+      textBoxes = Array.from(scroller.querySelectorAll('.hsk-score > span, .hsk h1 span, .hsk-say p, .hsk-scrub'), (e) => { const r = e.getBoundingClientRect(); return [r.left - 8, r.top - 2, r.right + 8, r.bottom + 2] as const })
+    }
+    const want = dimEls.map((e, i) => {
+      const a = showDims && data.values[i][view.day] !== null ? proj(crest(day, i, 0.2)) : null
+      if (!a || a[0] < 0 || a[0] > 1 || a[1] < 0.1 || a[1] > 1) return null
       e.w ||= e.b.offsetWidth
-      const x = clamp(a[0] * W, 10, W - e.w - 10)
-      let y = a[1] * H - 30
-      for (let n = 0; n < 6 && boxes.some((b) => x < b[0] + b[2] && x + e.w > b[0] && Math.abs(y - b[1]) < 27); n++) y -= 27
-      boxes.push([x, y, e.w])
-      e.b.style.visibility = ''; e.b.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`
+      return { x: clamp(a[0] * W, 10, W - e.w - 10), y: a[1] * H - 30, w: e.w }
+    })
+    placeLabels(want, textBoxes, 84).forEach((a, i) => {
+      const st = dimEls[i].b.style
+      st.visibility = a ? '' : 'hidden'
+      if (a) st.transform = `translate(${a.x.toFixed(1)}px,${a.y.toFixed(1)}px)`
     })
     const h = home && s < 0.25 ? hover ?? climb : null
     if (h) {
@@ -574,7 +581,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
 
   const set = (v: SceneView) => {
     const prev = view
-    view = v; lastInput = performance.now()
+    view = v; lastInput = performance.now(); textAt = 0
     dimEls.forEach((e, k) => { const x = data.values[k][v.day]; e.v.textContent = x === null ? '—' : String(Math.round(x)); e.w = 0 })
     if (v.day !== prev.day) data.values.forEach((a, k) => { const x = a[v.day], y = a[prev.day]; if (x !== null && y !== null && Math.abs(x - y) > 0.5) drop(2.1, ridgeZ(k), Math.min(0.07, Math.abs(x - y) * 0.02), 0.35) })
     if (v.page !== prev.page || !!v.climb !== !!prev.climb) { hover = null; probe = null; discHot = false; scroller.style.cursor = '' }

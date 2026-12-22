@@ -219,6 +219,28 @@ export function notesNear(notes: readonly Note[], day: number, span = 3, max = 3
     .slice(0, max).sort((a, b) => a.i - b.i)
 }
 
+// ── 面向標籤的位置 ──
+export type Box = readonly [x0: number, y0: number, x1: number, y1: number]
+export const LABEL_H = 29
+/** 離山頂太遠就看不出是誰的標籤，寧可不畫 */
+const MAX_LIFT = 110
+/** 標籤從山頂往上讓開彼此與畫面上的文字；讓不開就不畫（null）。at＝標籤左上角想放的位置 */
+export function placeLabels(want: ReadonlyArray<{ x: number; y: number; w: number } | null>, text: readonly Box[], minY: number): Array<{ x: number; y: number } | null> {
+  const taken: Box[] = [...text]
+  return want.map((a) => {
+    if (!a) return null
+    let y = a.y
+    for (;;) {
+      const hit = taken.find((b) => a.x < b[2] && a.x + a.w > b[0] && y < b[3] && y + LABEL_H > b[1])
+      if (!hit) break
+      y = hit[1] - LABEL_H
+    }
+    if (y < minY || a.y - y > MAX_LIFT) return null
+    taken.push([a.x, y, a.x + a.w, y + LABEL_H])
+    return { x: a.x, y }
+  })
+}
+
 // ── 日蝕 ──
 export interface EclipseView {
   code: string | null

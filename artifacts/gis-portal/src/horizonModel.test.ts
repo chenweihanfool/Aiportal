@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { DIMENSIONS } from './dimensions'
 import type { Goal, GoalAiFeed } from './goalsModel'
 import {
-  buildHeights, buildNotes, buildTerrain, campsOf, change, dateAt, dayIndex, DAYS, depthOf, eclipseOf, headline, MAX_CAMPS, notesNear, readHomeStyle, readPower,
-  sayDate, seaHits, seaWords, shortTitle, TODAY, waveOf, type Note,
+  buildHeights, buildNotes, buildTerrain, campsOf, change, dateAt, dayIndex, DAYS, depthOf, eclipseOf, headline, LABEL_H, MAX_CAMPS, notesNear, placeLabels, readHomeStyle, readPower,
+  sayDate, seaHits, seaWords, shortTitle, TODAY, waveOf, type Box, type Note,
 } from './horizonModel'
 import type { SearchHit, SearchResponse } from './omniSearchModel'
 
@@ -121,5 +121,21 @@ describe('這台裝置的選擇', () => {
     const s = (v: string | null) => ({ getItem: () => v, setItem: () => {} })
     expect(readHomeStyle(s(null))).toBe('horizon'); expect(readHomeStyle(s('classic'))).toBe('classic'); expect(readPower(s('???'))).toBe('full')
     expect(readHomeStyle({ getItem: () => { throw new Error('x') }, setItem: () => {} })).toBe('horizon')
+  })
+})
+
+describe('placeLabels 面向標籤', () => {
+  const hit = (a: readonly number[], b: readonly number[]) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]
+  it('讓開文字也讓開彼此', () => {
+    const text: Box[] = [[0, 300, 200, 360]], want = [0, 1, 2].map(() => ({ x: 100, y: 310, w: 80 }))
+    const out = placeLabels(want, text, 84)
+    const boxes: Box[] = [...text, ...out.flatMap((a) => (a ? [[a.x, a.y, a.x + 80, a.y + LABEL_H] as const] : []))]
+    expect(boxes.length).toBeGreaterThan(2)
+    boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => expect(hit(a, b)).toBe(false)))
+  })
+  it('離山頂太遠或頂到頂欄就不畫；沒有位置的維持 null', () => {
+    expect(placeLabels([{ x: 0, y: 310, w: 80 }], [[0, 100, 200, 400]], 84)).toEqual([null])
+    expect(placeLabels([{ x: 0, y: 90, w: 80 }], [[0, 85, 200, 100]], 84)).toEqual([null])
+    expect(placeLabels([null, { x: 5, y: 200, w: 80 }], [], 84)).toEqual([null, { x: 5, y: 200 }])
   })
 })

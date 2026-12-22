@@ -179,10 +179,12 @@ export function HorizonHome(p: HorizonHomeProps) {
   const closeSea = useCallback(() => { setSea(false); setRaw(''); setFind({ state: 'idle' }); setCard(null) }, [])
   const fullSearch = useCallback((q: string) => { closeSea(); window.dispatchEvent(new CustomEvent(OMNI_OPEN, { detail: q })) }, [closeSea])
   useEffect(() => {
+    // 抽屜開著時不接：海在抽屜後面看不到，讓外殼開疊在上面的完整搜尋
+    if (p.covered) return
     const on = (e: Event) => { e.preventDefault(); openSea() }
     window.addEventListener(SEA_OPEN, on)
     return () => window.removeEventListener(SEA_OPEN, on)
-  }, [openSea])
+  }, [openSea, p.covered])
   useEffect(() => {
     if (!sea) return
     if (parsed.mode === 'command') { fullSearch(raw); return }
@@ -362,8 +364,11 @@ export function HorizonHome(p: HorizonHomeProps) {
 }
 
 function CardBox({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+  // 點開的東西會收掉（山的標籤、海面的字），焦點接到卡片上，鍵盤才不會掉回頁首
+  const box = useRef<HTMLElement>(null)
+  useEffect(() => { box.current?.focus({ preventScroll: true }) }, [])
   return (
-    <aside className="hsk-card" data-testid="hsk-card" aria-live="polite">
+    <aside className="hsk-card" ref={box} tabIndex={-1} data-testid="hsk-card" aria-live="polite">
       <button type="button" className="hsk-x" aria-label={label} onClick={onClose}>×</button>
       {children}
     </aside>
