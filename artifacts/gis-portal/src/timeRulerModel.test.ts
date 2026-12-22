@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { axisKeyDirection, parseGoalCode, parseTenseRoute, stepZone, transitionKind, zoneOfHash, zoneToHash } from './timeRulerModel'
+import { axisKeyDirection, parseGoalCode, parseStage, parseTenseRoute, stepZone, transitionKind, zoneOfHash, zoneToHash } from './timeRulerModel'
 
 describe('zoneOfHash（刻度尺時態判斷）', () => {
   it('首頁與空 hash 對應 home', () => {
@@ -8,17 +8,17 @@ describe('zoneOfHash（刻度尺時態判斷）', () => {
     expect(zoneOfHash('#home')).toBe('home')
   })
   it('過去時態與既有深連結對應 past', () => {
-    for (const h of ['#past', '#past/islands', '#view/V2', '#insight/INS-2026-12-01-a1b2c3d4', '#graph/timeline', '#graph/timeline/day/2026-12-10', '#dossier', '#dossier/case/a', '#thought', '#knowledge', '#knowledge/t1', '#year/2026']) {
+    for (const h of ['#past', '#past/islands', '#past/unknown', '#thing/case/a', '#repos', '#reports', '#insight/INS-2026-12-01-a1b2c3d4', '#graph/timeline', '#graph/timeline/day/2026-12-10', '#dossier', '#dossier/case/a', '#knowledge', '#knowledge/t1']) {
       expect(zoneOfHash(h), h).toBe('past')
     }
   })
   it('此刻時態與既有深連結對應 present', () => {
-    for (const h of ['#present', '#present/food', '#dim/fitness', '#trips', '#trips/t1', '#food', '#food/nearby']) {
+    for (const h of ['#present', '#present/food', '#dim/fitness', '#trips', '#trips/t1', '#food', '#food/nearby', '#year', '#year/2026']) {
       expect(zoneOfHash(h), h).toBe('present')
     }
   })
   it('未來時態與目標／想法深連結對應 future', () => {
-    for (const h of ['#future', '#future/maybe', '#goal/G-01', '#ideas', '#ideas/IDEA-0001', '#ideas/maybe']) {
+    for (const h of ['#future', '#future/maybe', '#goal/G-01', '#ideas', '#ideas/IDEA-0001', '#ideas/maybe', '#view/V2', '#past/views', '#past/principles', '#past/thought', '#thought']) {
       expect(zoneOfHash(h), h).toBe('future')
     }
   })
@@ -29,10 +29,10 @@ describe('zoneOfHash（刻度尺時態判斷）', () => {
 
 describe('stepZone 與 transitionKind 與 axisKeyDirection', () => {
   it('左右平移在端點停住', () => {
-    expect(stepZone('home', -1)).toBe('past')
-    expect(stepZone('past', -1)).toBe('past')
+    expect(stepZone('home', -1)).toBe('home')
     expect(stepZone('home', 1)).toBe('present')
-    expect(stepZone('present', 1)).toBe('future')
+    expect(stepZone('present', 1)).toBe('past')
+    expect(stepZone('past', 1)).toBe('future')
     expect(stepZone('future', 1)).toBe('future')
     expect(zoneToHash('home')).toBe('')
     expect(zoneToHash('future')).toBe('#future')
@@ -54,18 +54,35 @@ describe('stepZone 與 transitionKind 與 axisKeyDirection', () => {
 })
 
 describe('parseTenseRoute 與 parseGoalCode', () => {
-  it('解析時態與子分頁，非法分頁退回預設', () => {
-    expect(parseTenseRoute('#past')).toEqual({ tense: 'past', tab: 'views' })
-    expect(parseTenseRoute('#past/thought')).toEqual({ tense: 'past', tab: 'thought' })
+  it('完整內容分頁照舊網址，山海頁回 null', () => {
+    for (const h of ['', '#past', '#past/unknown', '#present', '#present/dims', '#future', '#future/goals', '#goal/G-01', '#dim/calm']) expect(parseTenseRoute(h), h).toBeNull()
+    expect(parseTenseRoute('#past/views')).toEqual({ tense: 'future', tab: 'views' })
+    expect(parseTenseRoute('#past/thought')).toEqual({ tense: 'future', tab: 'thought' })
     expect(parseTenseRoute('#past/reports')).toEqual({ tense: 'past', tab: 'reports' })
     expect(parseTenseRoute('#reports')).toEqual({ tense: 'past', tab: 'reports' })
     expect(zoneOfHash('#reports')).toBe('past')
-    expect(parseTenseRoute('#past/unknown')).toEqual({ tense: 'past', tab: 'views' })
-    expect(parseTenseRoute('#view/V3')).toEqual({ tense: 'past', tab: 'views' })
+    expect(parseTenseRoute('#view/V3')).toEqual({ tense: 'future', tab: 'views' })
     expect(parseTenseRoute('#insight/i1')).toEqual({ tense: 'past', tab: 'islands' })
     expect(parseTenseRoute('#present/trips')).toEqual({ tense: 'present', tab: 'trips' })
     expect(parseTenseRoute('#future/maybe')).toEqual({ tense: 'future', tab: 'maybe' })
     expect(parseTenseRoute('#dossier')).toBeNull()
+  })
+  it('山海頁', () => {
+    for (const h of ['', '#', '#home', '#亂打的']) expect(parseStage(h), h).toEqual({ page: 'home' })
+    for (const h of ['#present', '#present/dims']) expect(parseStage(h), h).toEqual({ page: 'life', dim: null })
+    expect(parseStage('#present/play')).toEqual({ page: 'life', dim: 'travel' })
+    expect(parseStage('#dim/calm')).toEqual({ page: 'life', dim: 'calm' })
+    for (const h of ['#past', '#past/unknown', '#thing/', '#thing/case']) expect(parseStage(h), h).toEqual({ page: 'find' })
+    for (const h of ['#future', '#future/goals']) expect(parseStage(h), h).toEqual({ page: 'way', code: null })
+    expect(parseStage('#goal/G-02')).toEqual({ page: 'way', code: 'G-02' })
+    expect(parseStage('#thing/case/' + encodeURIComponent('甲/乙 案'))).toEqual({ page: 'thing', kind: 'case', id: '甲/乙 案' })
+    expect(parseStage('#thing/case/%E0%A4%A')).toEqual({ page: 'thing', kind: 'case', id: '%E0%A4%A' })
+  })
+  it('每個網址不是山海頁就是完整頁，舊分頁都還在', () => {
+    for (const h of ['#past/islands', '#past/timeline', '#past/dossier', '#past/reports', '#past/views', '#past/principles', '#past/thought', '#present/trips', '#present/food', '#future/ideas', '#future/maybe', '#view/V1', '#insight/i', '#reports']) {
+      expect(parseStage(h), h).toBeNull(); expect(parseTenseRoute(h), h).not.toBeNull()
+    }
+    for (const h of ['#dossier/case/a', '#knowledge/t', '#graph/timeline', '#year', '#trips/t', '#food', '#ideas', '#thought', '#repos', '#architecture']) expect(parseStage(h), h).toBeNull()
   })
   it('parseGoalCode', () => {
     expect(parseGoalCode('#goal/G-01')).toBe('G-01')

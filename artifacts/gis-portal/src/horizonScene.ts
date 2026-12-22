@@ -1,5 +1,5 @@
-// 立體首頁「山海日蝕」的場景引擎（5.6.0，原生 WebGL2，沒有函式庫）。只管畫與點選，不抓資料、不碰路由。
-// 由 HorizonHome.tsx 懶載入。資料怎麼來見 horizonModel.ts；著色器在 horizonGlsl.ts。
+// 山海日蝕的場景引擎（5.6.0 首頁，6.0.0 起全站共用，原生 WebGL2，沒有函式庫）。只管畫與點選，不抓資料、不碰路由。
+// 由 HorizonStage.tsx 懶載入，各頁共用同一個，換頁只換鏡頭。資料怎麼來見 horizonModel.ts；著色器在 horizonGlsl.ts。
 // 座標：x＝時間（-13 是 90 天前、0 是今天），z＝六道山脊（k 由後往前），y＝高度，水面 y=0。
 import { SHADERS } from './horizonGlsl'
 import { LABEL_H, placeLabels, rowLabels, type Box } from './horizonModel'
@@ -12,11 +12,14 @@ export interface SceneData {
   heights: ReadonlyArray<ReadonlyArray<number>>
   values: ReadonlyArray<ReadonlyArray<number | null>>
   camps: readonly SceneNote[]
-  evidence: ReadonlyArray<{ i: number; k: number }>
   dayLabel: (i: number) => string
 }
+/** 目標的一件依據：掛在哪條山脊的哪一天 */
+export interface SceneEvidence { id: string; i: number; k: number; title: string; meta: string }
 export interface SceneView {
-  page: 'home' | 'sea'
+  /** home＝山海全景（climb 時沿著一條稜線）、sea＝海面、thing＝海面但左邊留給標題、goal＝對著日蝕 */
+  page: 'home' | 'sea' | 'thing' | 'goal'
+  evidence: readonly SceneEvidence[]
   day: number
   climb: { k: number; i: number } | null
   /** 大數字；空字串＝這天沒有分數，不畫 */
@@ -31,6 +34,7 @@ export interface SceneView {
 export interface SceneHooks {
   onRidge: (k: number, i: number) => void
   onSea: (id: string) => void
+  onEvidence: (id: string) => void
   onDisc: () => void
   /** 畫不動或顯示卡掉線：呼叫端要換回一般畫面 */
   onFail: (why: 'gl' | 'slow' | 'lost') => void
@@ -76,9 +80,11 @@ const ROWS = 6, ROW_H = 208, ROW_W = 1536, FONT_PX = 84
 const SANS = '"Noto Sans TC","Noto Sans CJK TC","PingFang TC","Microsoft JhengHei",sans-serif'
 
 type Shot = [V3, V3]
-const WIDE: Record<string, Shot> = { home: [[-4.6, 2.9, 9.6], [2.6, 2.4, -1.4]], sea: [[2.4, 4.4, 8], [7.2, 1.7, 0.3]], map: [[-2.5, 14, 8], [-3, 0, -0.6]] }
+const WIDE: Record<string, Shot> = { home: [[-4.6, 2.9, 9.6], [2.6, 2.4, -1.4]], sea: [[2.4, 4.4, 8], [7.2, 1.7, 0.3]], goal: [[-5.6, 3.3, 5.2], [1.3, 3.5, -5.4]], map: [[-2.5, 14, 8], [-3, 0, -0.6]] }
 const TALL: Shot = [[-7.4, 4.6, 12.4], [1.4, 3.1, -1.4]]
 const PHONE: Shot = [[-7.4, 4.6, 12.4], [3.1, 3.2, -1.4]]
+const TALL_GOAL: Shot = [[-6.6, 4.4, 6.4], [2.6, 3.6, -4.6]]
+const PHONE_GOAL: Shot = [[-6.6, 4.6, 6.4], [3.4, 6, -4.6]]
 
 export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, data: SceneData, hooks: SceneHooks, opt: { still: boolean; save: boolean }): HorizonScene {
   const N = data.heights[0].length, still = opt.still
@@ -97,7 +103,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
   tags.className = 'hsk-tags'
   host.append(cv, tags)
 
-  let view: SceneView = { page: 'home', day: N - 1, climb: null, score: '', sea: [], sel: null, near: null, rough: 1, disc: null }
+  let view: SceneView = { page: 'home', evidence: [], day: N - 1, climb: null, score: '', sea: [], sel: null, near: null, rough: 1, disc: null }
   let save = opt.save, paused = false, dead = false
   let W = innerWidth, H = innerHeight
   const xOf = (i: number) => X0 - (i / (N - 1)) * X0
@@ -299,8 +305,9 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
   const spot = (i: number, n: number): [number, number, number] => {
     if (view.page === 'home') return [Math.min(0.83, 1 - 250 / W), (view.day < N - 10 ? [0.59, 0.665, 0.74] : [0.635, 0.725, 0.825])[i] ?? 0.8, [21, 24, 27][i] ?? 24]
     const u = n > 1 ? i / (n - 1) : 0
-    if (W < 900) return [0.5 + [-0.04, 0.05, -0.03, 0.04, -0.05, 0.03][i], 0.83 - u * 0.38, (W < 600 ? 23 : 29) - u * 4]
-    return [[0.27, 0.52, 0.3, 0.53, 0.29, 0.5][i], 0.87 - u * 0.47, 36 - u * 12]
+    const sea = view.page === 'sea'
+    if (W < 900) return [0.5 + [-0.04, 0.05, -0.03, 0.04, -0.05, 0.03][i], (sea ? 0.7 : 0.62) - u * (sea ? 0.2 : 0.24), (W < 600 ? 20 : 27) - u * 4]
+    return sea ? [[0.58, 0.8, 0.55, 0.78, 0.6, 0.8][i], 0.68 - u * 0.38, 32 - u * 10] : [[0.6, 0.8, 0.56, 0.77, 0.62, 0.8][i], 0.66 - u * 0.36, 31 - u * 8]
   }
 
   // ── 標籤（真的按鈕，鍵盤也點得到） ──
@@ -314,7 +321,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     tags.append(b)
     return { b, v, w: 0, at: null as [number, number] | null }
   })
-  let textBoxes: Box[] = [], textAt = 0, row: [number, number] = [20, 84], inRow = false
+  let textBoxes: Box[] = [], textAt = 0, row: [number, number] = [20, 84], inRow = false, rowLock = false, setAt = performance.now()
   const tip = document.createElement('div'); tip.className = 'hsk-tip'
   const tipHead = document.createElement('b'), tipDay = document.createElement('span'), tipNote = document.createElement('em')
   tip.append(tipHead, tipDay, tipNote)
@@ -335,7 +342,23 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
   // ── 每一格 ──
   let C: Shot = [[-9, 1.1, 11], [3, 1.8, -2]], scan = 0, numFade = 0, expo = still ? 1 : 0, moon = 0.05, rough = 1.2
   let mx = 0, my = 0, sx = 0, sy = 0, last = 0, t = 20, raf = 0, lastInput = performance.now()
-  const beams = data.evidence.map((e) => ({ ...e, w: 0, p: [0, 0, 0] as V3, q: [0, 0, 0] as V3 }))
+  interface Beam { i: number; k: number; w: number; p: V3; q: V3; el: HTMLButtonElement }
+  let beams: Beam[] = [], beamKey = '', hotBeam = -1
+  const setBeams = (list: readonly SceneEvidence[]) => {
+    const key = list.map((e) => `${e.id}|${e.i}|${e.k}|${e.title}`).join('\n')
+    if (key === beamKey) return
+    beamKey = key; hotBeam = -1
+    beams.forEach((e) => e.el.remove())
+    beams = list.slice(0, 3).map((e, n) => {
+      const el = document.createElement('button'), day2 = document.createElement('span')
+      el.type = 'button'; el.className = 'hsk-ev'; el.style.visibility = 'hidden'; day2.textContent = e.meta; el.append(e.title, day2)
+      el.onclick = () => hooks.onEvidence(e.id)
+      el.onpointerenter = el.onfocus = () => { hotBeam = n }
+      el.onpointerleave = el.onblur = () => { if (hotBeam === n) hotBeam = -1 }
+      tags.append(el)
+      return { i: e.i, k: e.k, w: 0, p: [0, 0, 0], q: [0, 0, 0], el }
+    })
+  }
   const target = (r: Target | null) => { gl.bindFramebuffer(gl.FRAMEBUFFER, r ? r.b : null); gl.viewport(0, 0, r ? r.w : cv.width, r ? r.h : cv.height) }
 
   const frame = (now: number) => {
@@ -358,16 +381,16 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     if (crawl > 20 && q <= 0.45) { fail('slow'); return }
 
     const E = (r: number) => (still ? 1 : 1 - Math.exp(-dt * r)), k = E(1.7)
-    const { page, climb, day } = view, home = page === 'home'
+    const { page, climb, day } = view, home = page === 'home', goal = page === 'goal'
     expo += (1 - expo) * E(0.9)
     if (expo > 0.2) grow += (1 - grow) * E(0.95)
     scan += (xOf(day) - scan) * E(9); sx += (mx - sx) * k; sy += (my - sy) * k
     numFade += ((home && !climb && view.score ? 1 : 0) - numFade) * E(3.5)
     const tall = asp < 0.95
-    let g: Shot = !home ? WIDE.sea : asp < 0.6 ? PHONE : tall ? TALL : WIDE.home
+    let g: Shot = goal ? (asp < 0.6 ? PHONE_GOAL : tall ? TALL_GOAL : WIDE.goal) : !home ? WIDE.sea : asp < 0.6 ? PHONE : tall ? TALL : WIDE.home
     if (climb && home) {
       const x = xOf(climb.i), h = data.heights[climb.k][climb.i], z = ridgeZ(climb.k)
-      g = tall ? [[x - 1.9, h * 0.7 + 2.6, z + 8.6], [x + (asp < 0.6 ? 0.7 : 2), h * 0.4 - (asp < 0.6 ? 1.5 : 0.3), z - 0.6]] : [[x - 1.7, h * 0.55 + 1.75, z + 7.4], [x + 2.3, h * 0.5 + 1.25, z - 0.6]]
+      g = tall ? [[x - 1.9, h * 0.7 + 2.6, z + 8.6], [x + (asp < 0.6 ? 0.7 : 2), h * 0.4 - (asp < 0.6 ? 0.5 : 0.3), z - 0.6]] : [[x - 2.6, h * 0.55 + 2, z + 7], [x - 0.1, h * 0.5 + 1.15, z - 0.6]]
     }
     const base = g, s = Math.min(1, scroller.scrollTop / (H * 0.9))
     if (s > 0) { const e = s * s * (3 - 2 * s); g = [mix(g[0], WIDE.map[0], e), mix(g[1], WIDE.map[1], e)] }
@@ -393,7 +416,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     // 沒用到的光束長度也要大於 0，否則著色器除以 0，整個畫面變死白
     const f = Math.tan(fov / 2), rays = new Float32Array([1, 0, 1.6, 0, 1, 0, 1.6, 0, 1, 0, 1.6, 0])
     beams.forEach((e, i) => {
-      e.w += ((home && !climb && discHot ? 0.8 : 0) - e.w) * E(5)
+      e.w += ((goal ? (hotBeam < 0 ? 0.34 : hotBeam === i ? 1 : 0.1) : home && !climb && discHot ? 0.8 : 0) - e.w) * E(5)
       const a = crest(e.i, e.k, -0.05), d = norm(sub(a, C[0])), v = [dot(d, SX), dot(d, SY)], l = Math.hypot(...v) || 1
       e.p = a; e.q = S.map((x, j) => x + (SX[j] * (v[0] / l) + SY[j] * (v[1] / l)) * SUN_R * 1.1) as V3
       rays.set([v[0] / l, v[1] / l, 1.6, e.w * 0.9], i * 4)
@@ -428,7 +451,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
       gl.blendFunc(gl.ONE, gl.ONE)
       if (beams.some((e) => e.w > 0.01)) {
         p = use('beam', m)
-        const beam = (e: (typeof beams)[number], h: number, c: number[], side: number[], up: number[], flow: number) => {
+        const beam = (e: Beam, h: number, c: number[], side: number[], up: number[], flow: number) => {
           gl.uniform3fv(p.u('at'), e.p); gl.uniform3fv(p.u('bx'), side); gl.uniform3fv(p.u('up'), up); gl.uniform1f(p.u('fl'), flow); gl.uniform1f(p.u('k'), h); gl.uniform3fv(p.u('tint'), c); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
         }
         for (const e of beams) {
@@ -438,11 +461,11 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
           beam(e, 1, [2.2 * e.w, 1.3 * e.w, 0.7 * e.w], norm(cross(u, sub(e.p, C[0]))).map((v) => v * 0.62), u, 1)
         }
       }
-      if (!m && home) {
+      if (!m && (home || goal)) {
         p = use('camp', m); gl.uniform3f(p.u('tint'), 1, 0.72, 0.42)
         for (const d of data.camps) {
           gl.uniform3fv(p.u('at'), crest(d.i, d.dim, 0.05))
-          gl.uniform1f(p.u('k'), (0.5 + focusAll * focus[d.dim] * 1.1) * Math.min(1, grow) * (climb ? 1 - sink + sink * focus[d.dim] : 1)); gl.drawArrays(gl.POINTS, 0, 1)
+          gl.uniform1f(p.u('k'), (0.5 + focusAll * focus[d.dim] * 1.1) * Math.min(1, grow) * (climb ? 1 - sink + sink * focus[d.dim] : goal ? 0.6 : 1)); gl.drawArrays(gl.POINTS, 0, 1)
         }
       }
       gl.depthMask(true); gl.disable(gl.BLEND)
@@ -519,8 +542,10 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
       const rects = Array.from(scroller.querySelectorAll('.hsk-score > span, .hsk h1 span, .hsk-say p, .hsk-scrub'), (e) => e.getBoundingClientRect())
       const left = Math.max(20, (W - 1320) / 2)
       textBoxes = rects.map((r) => [r.left - 8, r.top - 2, r.right + 8, r.bottom + 2] as const)
-      if (view.score) textBoxes.push([left, H * 0.19, left + H * 0.25 * numAsp + 90, H * 0.46])
-      if (rects[0]) row = [rects[0].left - 6, rects[0].top - LABEL_H - 8]
+      const numR = left + H * 0.25 * numAsp + 90
+      if (view.score) textBoxes.push([left, H * 0.19, numR, H * 0.46])
+      // 矮螢幕：標題上方就是大數字，整列改從數字右邊開始
+      if (rects[0]) { const y = rects[0].top - LABEL_H - 8; row = [view.score && y < H * 0.48 ? numR : rects[0].left - 6, y] }
     }
     const width = dimEls.map((e, i) => (showDims && data.values[i][view.day] !== null ? (e.w ||= e.b.offsetWidth) : null))
     const want = width.map((w, i) => {
@@ -528,8 +553,10 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
       return w === null || !a || a[0] < 0.01 || a[0] > 0.99 || a[1] < 0.1 || a[1] > 1 ? null : { x: clamp(a[0] * W, 10, W - w - 10), y: a[1] * H - 30, w }
     })
     // 已經排成一列時，要更寬裕才回到山頂，免得在邊界上來回跳
+    // 鏡頭停穩後若是一列，這一天就固定成一列（鏡頭會輕輕晃，邊界上的日子才不會來回跳）
     let spots = placeLabels(want, textBoxes, 84, inRow ? 70 : undefined)
-    inRow = spots.some((a, i) => !a && width[i] !== null)
+    inRow = rowLock || spots.some((a, i) => !a && width[i] !== null)
+    if (inRow && now - setAt > 1800) rowLock = true
     if (inRow) spots = rowLabels(width, row[0], row[1])
     spots.forEach((a, i) => {
       const e = dimEls[i], st = e.b.style
@@ -549,10 +576,11 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     } else tip.style.visibility = 'hidden'
     // 日蝕的圓面：字寫在月亮上
     const c = proj(S.map((v, i) => v + (SX[i] * 0.8 + SY[i] * 0.6) * moon * SUN_R), 0), rr = SUN_R * H / 2 / Math.tan(fov / 2) * 1.02
-    if (c && view.disc && home && !climb && expo > 0.5 && s < 0.25 && c[0] * W + rr * 0.7 < W && c[1] * H > rr) {
+    if (c && view.disc && (goal || (home && !climb)) && expo > 0.5 && s < 0.25 && c[0] * W + rr * 0.7 < W && c[1] * H > rr) {
       discTitle.textContent = view.disc.title; discWord.textContent = view.disc.word
       disc.style.cssText = `width:${(rr * 2).toFixed(0)}px;height:${(rr * 2).toFixed(0)}px;padding:0 ${(rr * 0.26).toFixed(0)}px;transform:translate(${(c[0] * W - rr).toFixed(1)}px,${(c[1] * H - rr).toFixed(1)}px)`
     } else disc.style.visibility = 'hidden'
+    beams.forEach((e) => place(e.el, goal && W > 600 && s < 0.25 && expo > 0.5 ? [e.p[0], e.p[1] + 0.3, e.p[2]] : null, -0.5, -1))
   }
   const wake = () => { if (!raf && !dead && !paused && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame) } }
   const fail = (why: 'slow' | 'lost') => { if (dead) return; destroy(); hooks.onFail(why) }
@@ -587,16 +615,17 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
   }, on)
   // 標籤層不在捲動區裡，滾輪要轉交過去
   tags.addEventListener('wheel', (e) => { scroller.scrollBy(0, e.deltaY) }, { ...on, passive: true })
-  addEventListener('resize', () => { if (innerWidth !== W || Math.abs(innerHeight - H) > 90 || !small) size() }, on)
+  addEventListener('resize', () => { rowLock = false; if (innerWidth !== W || Math.abs(innerHeight - H) > 90 || !small) size() }, on)
   document.addEventListener('visibilitychange', () => { cancelAnimationFrame(raf); raf = 0; wake() }, on)
   cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fail('lost') }, on)
 
   const set = (v: SceneView) => {
     const prev = view
-    view = v; lastInput = performance.now(); textAt = 0
+    view = v; lastInput = performance.now(); textAt = 0; setBeams(v.evidence)
+    if (v.day !== prev.day || v.page !== prev.page || v.climb !== prev.climb) { rowLock = false; setAt = lastInput }
     dimEls.forEach((e, k) => { const x = data.values[k][v.day]; e.v.textContent = x === null ? '—' : String(Math.round(x)); e.w = 0 })
     if (v.day !== prev.day) data.values.forEach((a, k) => { const x = a[v.day], y = a[prev.day]; if (x !== null && y !== null && Math.abs(x - y) > 0.5) drop(2.1, ridgeZ(k), Math.min(0.07, Math.abs(x - y) * 0.02), 0.35) })
-    if (v.page !== prev.page || !!v.climb !== !!prev.climb) { hover = null; probe = null; discHot = false; scroller.style.cursor = '' }
+    if (v.page !== prev.page || !!v.climb !== !!prev.climb) { hover = null; probe = null; discHot = false; hotBeam = -1; scroller.style.cursor = '' }
   }
   const destroy = () => {
     if (dead) return

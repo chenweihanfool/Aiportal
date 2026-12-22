@@ -68,40 +68,6 @@ export async function apiUpdateGoal(
   return g
 }
 
-/** POST /api/goals/:code/checkpoints */
-export async function apiAddCheckpoint(pw: string, code: string, body: { text: string; due?: string | null }): Promise<void> {
-  const r = await fetch(`${API_BASE}api/goals/${encodeURIComponent(code)}/checkpoints`, {
-    method: 'POST',
-    headers: { 'x-admin-password': pw, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  await jsonOrThrow(r, '新增檢查點失敗')
-}
-
-/** PATCH /api/goals/:code/checkpoints/:id */
-export async function apiUpdateCheckpoint(
-  pw: string,
-  code: string,
-  id: number,
-  body: { text?: string; due?: string | null; done?: boolean },
-): Promise<void> {
-  const r = await fetch(`${API_BASE}api/goals/${encodeURIComponent(code)}/checkpoints/${id}`, {
-    method: 'PATCH',
-    headers: { 'x-admin-password': pw, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  await jsonOrThrow(r, '更新檢查點失敗')
-}
-
-/** DELETE /api/goals/:code/checkpoints/:id */
-export async function apiDeleteCheckpoint(pw: string, code: string, id: number): Promise<void> {
-  const r = await fetch(`${API_BASE}api/goals/${encodeURIComponent(code)}/checkpoints/${id}`, {
-    method: 'DELETE',
-    headers: { 'x-admin-password': pw },
-  })
-  await jsonOrThrow(r, '刪除檢查點失敗')
-}
-
 /** POST /api/goals/:code/links */
 export async function apiAddGoalLink(pw: string, code: string, body: { kind: GoalLinkKind; ref: string }): Promise<void> {
   const r = await fetch(`${API_BASE}api/goals/${encodeURIComponent(code)}/links`, {

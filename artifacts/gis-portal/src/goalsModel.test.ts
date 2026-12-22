@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  activeDaysSince, bandFromAngle, checkpointStats, compassTelemetry, evidenceForGoal, filterLinkCandidates,
+  activeDaysSince, bandFromAngle, compassTelemetry, evidenceForGoal, evidenceId, filterLinkCandidates,
   isValidLinkRef, parseGoal, parseGoalAiFeed, parseGoalsResponse, parseGoalVerdicts, pendingProposalsForGoal, sortGoals,
+ withoutWrong,
 } from './goalsModel'
 
 describe('bandFromAngle 與 compassTelemetry', () => {
@@ -15,20 +16,20 @@ describe('bandFromAngle 與 compassTelemetry', () => {
     expect(bandFromAngle(-45)).toBe('off')
     expect(bandFromAngle(5, false)).toBe('unknown')
   })
-  it('compassTelemetry 產出指針角度與正負字樣，角度超出範圍會 clamp', () => {
+  it('compassTelemetry 產出指針角度與字樣（不分左右），角度超出範圍會 clamp', () => {
     const a = compassTelemetry({ angle: 6, band: 'aligned', parts: { dims: 0.5, ideas: null, checkpoints: 0.8, evidence: 0.4 }, note: '' })
     expect(a.needleDeg).toBe(6)
-    expect(a.signStr).toBe('+06°')
+    expect(a.signStr).toBe('06°')
     expect(a.tagClass).toBe('tag-ok')
 
     const d = compassTelemetry({ angle: -19, band: 'drift', parts: { dims: -0.3, ideas: null, checkpoints: 0, evidence: -0.2 }, note: '' })
     expect(d.needleDeg).toBe(-19)
-    expect(d.signStr).toBe('-19°')
+    expect(d.signStr).toBe('19°')
     expect(d.tagClass).toBe('tag-warn')
 
     const o = compassTelemetry({ angle: 99, band: 'off', parts: { dims: -1, ideas: -1, checkpoints: -1, evidence: -1 }, note: '' })
     expect(o.needleDeg).toBe(45)
-    expect(o.signStr).toBe('+45°')
+    expect(o.signStr).toBe('45°')
     expect(o.tagClass).toBe('tag-crit')
 
     const u = compassTelemetry({ angle: 12, band: 'unknown', parts: { dims: null, ideas: null, checkpoints: null, evidence: null }, note: '' })
@@ -119,13 +120,9 @@ describe('輔助函式', () => {
     expect(isValidLinkRef('idea', 'IDEA-0042')).toBe(true)
     expect(isValidLinkRef('idea', 'IDEA-1')).toBe(false)
   })
-  it('activeDaysSince 與 checkpointStats 與 sortGoals', () => {
+  it('activeDaysSince 與 sortGoals', () => {
     expect(activeDaysSince('2026-12-01T08:00:00Z', '2026-12-14')).toBe(13)
     expect(activeDaysSince('bad', '2026-12-14')).toBeNull()
-    expect(checkpointStats([
-      { id: 1, goalId: 1, text: 'a', due: null, doneAt: '2026-12-10', sort: 0, createdAt: '' },
-      { id: 2, goalId: 1, text: 'b', due: null, doneAt: null, sort: 1, createdAt: '' },
-    ])).toEqual({ done: 1, total: 2 })
     const g1 = parseGoal({ code: 'G-02', title: 'B', status: 'paused' })!
     const g2 = parseGoal({ code: 'G-01', title: 'A', status: 'active' })!
     expect(sortGoals([g1, g2]).map((g) => g.code)).toEqual(['G-01', 'G-02'])
@@ -141,5 +138,23 @@ describe('輔助函式', () => {
     expect(filterLinkCandidates(items, '身體 訓練').map((x) => x.ref)).toEqual(['V2'])
     expect(filterLinkCandidates(items, 'p1').map((x) => x.ref)).toEqual(['P1'])
     expect(filterLinkCandidates(items, '不存在')).toEqual([])
+  })
+})
+
+describe('出處的「不對」', () => {
+  it('編號跟後端同一組答案，且符合後端收的格式', () => {
+    expect(evidenceId('G-01', { date: '2026-12-20', text: '週末把報告做完' })).toBe('evce8c32226c40b9')
+    expect(evidenceId('G-02', { date: '2026-12-20', text: '週末把報告做完' })).toBe('evaf3fa5154ad7e8')
+    expect(evidenceId('G-01', { date: '', text: '' })).toMatch(/^[a-z0-9]{16}$/)
+  })
+  it('conclusion／ref 是選填；拿掉說不對的，其他不動', () => {
+    const ev = (text: string, more = {}) => ({ date: '2026-12-20', stance: 'aligned', dim: null, text, source: 'diary', ...more })
+    const feed = parseGoalAiFeed({ generatedAt: '', goals: [{ code: 'G-01', proposals: [], evidence: [ev('a', { ref: 'i1' }), ev('b')], conclusion: { text: '有在走', date: '2026-12-21' } }, { code: 'G-02', proposals: [], evidence: [ev('a')] }] })!
+    expect(feed.goals[0]!.conclusion).toEqual({ text: '有在走', date: '2026-12-21' })
+    expect(feed.goals[1]!.conclusion).toBeNull()
+    expect(feed.goals[0]!.evidence.map((e) => e.ref)).toEqual(['i1', null])
+    const left = withoutWrong(feed, new Set([evidenceId('G-01', { date: '2026-12-20', text: 'a' })]))!
+    expect(left.goals.map((g) => g.evidence.map((e) => e.text))).toEqual([['b'], ['a']])
+    expect(withoutWrong(null, new Set(['x']))).toBeNull()
   })
 })

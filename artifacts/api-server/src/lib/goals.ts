@@ -204,6 +204,24 @@ export function wouldExceedActiveLimit(currentActiveCount: number): boolean {
   return currentActiveCount >= MAX_ACTIVE_GOALS;
 }
 
+// ── 出處的「不對」（goal-ai feed 的 evidence 沒有 id，用內容算一個） ──────────────
+const fnv = (s: string, seed: number): string => {
+  let h = seed >>> 0;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, "0");
+};
+/** 目標代號＋日期＋內容 → 固定的 id（前端 goalsModel.ts 有同一份，兩邊的測試用同一組答案釘住） */
+export function evidenceId(goalCode: string, e: { date: string; text: string }): string {
+  const s = `${goalCode}|${e.date}|${e.text}`;
+  return `ev${fnv(s, 0x811c9dc5)}${fnv(s, 0x9e3779b9).slice(0, 6)}`;
+}
+/** goal-ai feed 裡某目標底下有沒有這則出處 */
+export function hasEvidence(payload: unknown, goalCode: string, id: string): boolean {
+  if (!isObj(payload) || !Array.isArray(payload["goals"])) return false;
+  return payload["goals"].some((g) => isObj(g) && g["code"] === goalCode && Array.isArray(g["evidence"])
+    && g["evidence"].some((e) => isObj(e) && typeof e["date"] === "string" && typeof e["text"] === "string" && evidenceId(goalCode, { date: e["date"], text: e["text"] }) === id));
+}
+
 // ── AI 提案（goal-ai feed） ─────────────────────────────────────────────
 export type GoalProposal =
   | { id: string; type: "root"; kind: LinkKind; ref: string; why: string }

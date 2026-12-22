@@ -1,8 +1,8 @@
-// MERIDIAN 全站外殼（5.0.0）：頂欄（品牌、⌘K 知識搜尋、系統一顆燈、HERMES）＋36px 連續時間刻度尺（[ / ] 平移）＋手機底欄＋工具層（OmniSearch 浮層、系統戰情抽屜、HERMES 浮動對話）。
+// 全站外殼：頂欄（四個地方、⌘K 搜尋、系統一顆燈、HERMES；[ / ] 平移）＋手機底欄＋工具層（OmniSearch 浮層、系統戰情抽屜、HERMES 浮動對話）。
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AccountBadge } from './AuthGate'
 import { ChatDock } from './ChatPanel'
-import { OMNI_OPEN, SEA_OPEN } from './HorizonHome'
+import { OMNI_OPEN, SEA_OPEN } from './horizonActions'
 import { OmniSearch } from './OmniSearch'
 import { VersionHistory } from './VersionHistory'
 import { prefillHermesChat } from './chatView'
@@ -17,11 +17,11 @@ import { apiFetchRepos } from './repoApi'
 import { apiFetchTopicsData, fetchReportCatalog } from './statsApi'
 import { knowledgeWeek, knowledgeWeekText, reportDateText, reportFileHref, userCorrections } from './statusAsideModel'
 import { useAsync, useNow } from './homeHooks'
-import { badFeedNames, blockState, systemLight, taipeiDate } from './homeView'
+import { badFeedNames, blockState, systemLight } from './homeView'
 import { goto } from './navBack'
 import type { DashboardSummary, SiteData } from './portalApi'
 import {
-  axisKeyDirection, stepZone, TENSE_META, transitionKind, zoneOfHash, zoneToHash, type TenseZone,
+  axisKeyDirection, stepZone, TENSE_META, TENSE_ORDER, transitionKind, zoneOfHash, zoneToHash, type TenseZone,
 } from './timeRulerModel'
 
 type SysTab = 'ops' | 'svc' | 'repos' | 'kb' | 'links'
@@ -35,6 +35,7 @@ export function MeridianShell({
   onRequestUnlock,
   onOpenAdmin,
   embed = false,
+  stage = false,
   children,
 }: {
   hashRoute: string
@@ -47,13 +48,13 @@ export function MeridianShell({
   onOpenAdmin: () => void
   /** 內嵌既有全頁子頁時去掉外層 max-width padding，讓子頁保有自己寬度 */
   embed?: boolean
+  /** 山海頁：換頁時內容元件不重掛，場景才留得住 */
+  stage?: boolean
   children: ReactNode
 }) {
   const pw = unlocked && unlockedPassword ? unlockedPassword : null
   const now = useNow()
   const nowMs = now.getTime()
-  const todayIso = taipeiDate(now)
-  const mmdd = `${todayIso.slice(5, 7)}.${todayIso.slice(8, 10)}`
 
   const [omniOpen, setOmniOpen] = useState(false)
   const [sysOpen, setSysOpen] = useState(false)
@@ -101,51 +102,7 @@ export function MeridianShell({
     expectedEveryMin: 30,
   }), [pw, repos.loading, repos.error, repos.data, nowMs])
 
-  // ── 雷射游標位置量測（useEffect + ResizeObserver，不用 useLayoutEffect） ──
-  const rulerRef = useRef<HTMLDivElement>(null)
-  const [laserStyle, setLaserStyle] = useState<{ transform: string; color: string; visible: boolean }>({
-    transform: 'translateX(0px) scaleX(1)',
-    color: 'var(--now)',
-    visible: false,
-  })
-
-  useEffect(() => {
-    const ruler = rulerRef.current
-    if (!ruler) return
-    let rafId = 0
-    const measure = () => {
-      cancelAnimationFrame(rafId)
-      rafId = requestAnimationFrame(() => {
-        const el = rulerRef.current
-        if (!el) return
-        const btn = el.querySelector<HTMLElement>(`.axis-stop[data-zone="${activeZone}"]`)
-        if (!btn || btn.offsetWidth === 0) {
-          setLaserStyle((s) => (s.visible ? { ...s, visible: false } : s))
-          return
-        }
-        const pr = el.getBoundingClientRect()
-        const br = btn.getBoundingClientRect()
-        const dx = br.left - pr.left - 24
-        const sx = br.width / 120
-        setLaserStyle({
-          transform: `translateX(${dx.toFixed(1)}px) scaleX(${sx.toFixed(3)})`,
-          color: TENSE_META[activeZone].colorVar,
-          visible: true,
-        })
-      })
-    }
-    measure()
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
-    ro?.observe(ruler)
-    window.addEventListener('resize', measure, { passive: true })
-    return () => {
-      cancelAnimationFrame(rafId)
-      ro?.disconnect()
-      window.removeEventListener('resize', measure)
-    }
-  }, [activeZone])
-
-  // 立體首頁自己有「知識海」：先問它，沒有人接手才開浮層
+  // 山海頁的搜尋就是「記得什麼」：先問它，沒有人接手（完整內容頁）才開浮層
   const [seed, setSeed] = useState<{ q: string; n: number } | undefined>(undefined)
   const openSearch = useCallback(() => {
     setSysOpen(false)
@@ -162,7 +119,7 @@ export function MeridianShell({
     return () => window.removeEventListener(OMNI_OPEN, on)
   }, [])
 
-  // ── 鍵盤快捷鍵：[ / ] 沿時間軸切換時態、⌘K／Ctrl+K 開知識搜尋、Esc 關浮層 ──
+  // ── 鍵盤快捷鍵：[ / ] 切換四個地方、⌘K／Ctrl+K 開知識搜尋、Esc 關浮層 ──
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -197,10 +154,6 @@ export function MeridianShell({
     window.dispatchEvent(new Event('hermes-chat-toggle'))
   }, [pw, onRequestUnlock])
 
-  const navToZone = useCallback((z: TenseZone) => {
-    goto(zoneToHash(z))
-  }, [])
-
   const kbTopics = topicsFeed.data?.value?.topics ?? null
   const openKbTopic = useCallback((id: string) => {
     goto(`#knowledge/${encodeURIComponent(id)}`)
@@ -217,13 +170,14 @@ export function MeridianShell({
               type="button"
               className="m-brand"
               data-testid="m-brand"
-              aria-label="翰翰儀表板時間總覽"
+              aria-label="翰翰儀表板，回到今天"
               onClick={() => goto('')}
             >
-              <span className="m-brand-crosshair" aria-hidden="true"><span className="m-brand-core" /></span>
               <span className="m-brand-name">翰翰儀表板</span>
-              <span className="m-brand-code">MERIDIAN // v5.0</span>
             </button>
+            <nav className="m-places" aria-label="主要頁面" data-testid="m-places">
+              {TENSE_ORDER.map((z) => <button key={z} type="button" data-zone={z} aria-current={activeZone === z ? 'page' : undefined} onClick={() => goto(zoneToHash(z))}>{TENSE_META[z].label}</button>)}
+            </nav>
 
             <div className="m-top-tools">
               <button
@@ -234,7 +188,7 @@ export function MeridianShell({
                 onClick={openSearch}
               >
                 <span className="m-mono" style={{ color: 'var(--now)' }} aria-hidden="true">⌕</span>
-                <span className="m-tool-lbl">知識搜尋</span>
+                <span className="m-tool-lbl">想找什麼？</span>
                 <span className="m-tool-kbd">⌘K</span>
               </button>
 
@@ -270,81 +224,12 @@ export function MeridianShell({
                 <span className="m-tool-lbl">HERMES</span>
               </button>
 
-              <span className="m-tool-sep m-tool-lbl" aria-hidden="true" />
-              <span className="m-tool-lbl"><VersionHistory /></span>
-              <span className="m-tool-lbl"><AccountBadge /></span>
+              <span className="m-tool-sep m-tool-lbl m-tool-wide" aria-hidden="true" />
+              <span className="m-tool-lbl m-tool-wide"><VersionHistory /></span>
+              <span className="m-tool-lbl m-tool-wide"><AccountBadge /></span>
             </div>
           </div>
         </header>
-
-        {/* 連續時間標尺（36px，桌機） */}
-        <nav className="ruler-bar" aria-label="連續時間軸導覽" data-testid="time-ruler">
-          <div className="ruler-in" ref={rulerRef}>
-            <div className="ruler-seg">
-              <button
-                type="button"
-                className="axis-stop"
-                data-zone="past"
-                aria-current={activeZone === 'past' ? 'page' : undefined}
-                onClick={() => navToZone('past')}
-              >
-                <span className="stop-dot" aria-hidden="true" />
-                <span>◂ 過去 PAST</span>
-              </button>
-              <span className="axis-hint">心得 · 判準 · 報告</span>
-            </div>
-
-            <div className="ruler-seg center">
-              <button
-                type="button"
-                className="axis-stop"
-                data-zone="home"
-                aria-current={activeZone === 'home' ? 'page' : undefined}
-                onClick={() => navToZone('home')}
-              >
-                <span className="stop-dot" aria-hidden="true" />
-                <span>全景軸線</span>
-              </button>
-              <span className="m-dim m-mono" aria-hidden="true">/</span>
-              <button
-                type="button"
-                className="axis-stop"
-                data-zone="present"
-                aria-current={activeZone === 'present' ? 'page' : undefined}
-                onClick={() => navToZone('present')}
-              >
-                <span className="stop-dot" aria-hidden="true" />
-                <span>● 此刻 {mmdd}</span>
-              </button>
-            </div>
-
-            <div className="ruler-seg right">
-              <span className="axis-hint">目標 · 想法 · [ ] 切換</span>
-              <button
-                type="button"
-                className="axis-stop"
-                data-zone="future"
-                aria-current={activeZone === 'future' ? 'page' : undefined}
-                onClick={() => navToZone('future')}
-              >
-                <span>未來 FUTURE ▸</span>
-                <span className="stop-dot" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="ruler-ticks" aria-hidden="true" />
-            <div
-              className="ruler-laser"
-              aria-hidden="true"
-              style={{
-                transform: laserStyle.transform,
-                backgroundColor: laserStyle.color,
-                boxShadow: `0 0 12px ${laserStyle.color}`,
-                opacity: laserStyle.visible ? 1 : 0,
-              }}
-            />
-          </div>
-        </nav>
 
         {/* 系統異常浮升細條 */}
         {alert && (
@@ -365,51 +250,16 @@ export function MeridianShell({
       <div className="m-scroll" id="meridian-scroll">
         <main
           className={`viewport-stage m-stage-wrap${embed ? ' viewport-stage--embed' : ''} ${transCls}`}
-          key={activeZone}
+          key={stage ? 'stage' : activeZone}
         >
           {children}
         </main>
       </div>
 
-      {/* 手機底部四鍵時態列（≤760px） */}
-      <nav className="mobile-rail" aria-label="手機時間軸導覽" data-testid="mobile-rail">
+      {/* 手機底部四鍵（≤760px），跟頂欄同四個地方 */}
+      <nav className="mobile-rail" aria-label="主要頁面" data-testid="mobile-rail">
         <div className="mobile-rail-grid">
-          <button
-            type="button"
-            className="mrail-btn"
-            data-zone="home"
-            aria-current={activeZone === 'home' ? 'page' : undefined}
-            onClick={() => navToZone('home')}
-          >
-            <span aria-hidden="true">◎</span><span>全景</span>
-          </button>
-          <button
-            type="button"
-            className="mrail-btn"
-            data-zone="past"
-            aria-current={activeZone === 'past' ? 'page' : undefined}
-            onClick={() => navToZone('past')}
-          >
-            <span style={{ color: 'var(--past)' }} aria-hidden="true">◂</span><span>過去</span>
-          </button>
-          <button
-            type="button"
-            className="mrail-btn"
-            data-zone="present"
-            aria-current={activeZone === 'present' ? 'page' : undefined}
-            onClick={() => navToZone('present')}
-          >
-            <span style={{ color: 'var(--now)' }} aria-hidden="true">●</span><span>此刻</span>
-          </button>
-          <button
-            type="button"
-            className="mrail-btn"
-            data-zone="future"
-            aria-current={activeZone === 'future' ? 'page' : undefined}
-            onClick={() => navToZone('future')}
-          >
-            <span style={{ color: 'var(--future)' }} aria-hidden="true">▸</span><span>未來</span>
-          </button>
+          {TENSE_ORDER.map((z) => <button key={z} type="button" className="mrail-btn" data-zone={z} aria-current={activeZone === z ? 'page' : undefined} onClick={() => goto(zoneToHash(z))}>{TENSE_META[z].label}</button>)}
         </div>
       </nav>
 
@@ -425,7 +275,7 @@ export function MeridianShell({
         >
           <div className="m-omni-sheet">
             <div className="m-omni-head">
-              <span className="m-kicker m-kicker-now">OMNISEARCH // 知識搜尋與指令（輸入 &gt; 看捷徑）</span>
+              <span className="m-kicker m-kicker-now">完整搜尋與指令（輸入 &gt; 看捷徑）</span>
               <button type="button" className="hair-btn sm" onClick={() => setOmniOpen(false)}>ESC 關閉</button>
             </div>
             <OmniSearch
@@ -458,7 +308,7 @@ export function MeridianShell({
           <div className="m-drawer-sheet">
             <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
               <div>
-                <div className="m-kicker">UTILITY LAYER // 退居幕後</div>
+                <div className="m-kicker">系統</div>
                 <h2 style={{ margin: '4px 0 0', fontSize: '1.08rem', fontWeight: 600 }}>系統戰情與維運工具</h2>
               </div>
               <button type="button" className="hair-btn sm" onClick={() => setSysOpen(false)}>關閉 ×</button>

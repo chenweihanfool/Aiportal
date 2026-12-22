@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DIMENSIONS } from './dimensions'
-import type { Goal, GoalAiFeed } from './goalsModel'
+import { evidenceId, type Goal, type GoalAiFeed } from './goalsModel'
 import {
   buildHeights, buildNotes, buildTerrain, campsOf, change, dateAt, dayIndex, DAYS, depthOf, eclipseOf, headline, LABEL_H, MAX_CAMPS, notesNear, placeLabels, rowLabels, readHomeStyle, readPower,
   sayDate, seaHits, seaWords, shortTitle, TODAY, waveOf, type Box, type Note,
@@ -8,6 +8,7 @@ import {
 import type { SearchHit, SearchResponse } from './omniSearchModel'
 
 const T = '2026-12-22'
+const evid = (date: string, text: string) => `ev:G-01:${evidenceId('G-01', { date, text })}`
 const empty = { todayIso: T, goalAi: null, insights: [], trips: [], life: null, graph: null }
 const goal = (o: Partial<Goal> = {}, angle = 0, band: Goal['alignment']['band'] = 'aligned'): Goal => ({
   id: 1, code: 'G-01', title: '目標', detail: '', status: 'active', dims: [], createdAt: '', updatedAt: '', checkpoints: [], links: [], titleHistory: [],
@@ -72,7 +73,7 @@ describe('事情', () => {
       graph: { available: true, computedAt: null, graph: { events: [{ id: 'E1', date: '2026-12-14', title: '同步失敗', status: null, tags: [], case: null, domain: 'system' }, { id: 'E2', date: '2026-12-13', title: '走山', status: null, tags: [], case: null }, { id: 'E3', date: '', title: '無日期', status: null, tags: [], case: null }] } } as never,
     })
     const dim = (id: string) => notes.find((n) => n.id === id)?.dim
-    expect(dim('ev:G-01:0')).toBe(2); expect(dim('ev:G-01:1')).toBeNull(); expect(dim('in:I1')).toBeNull(); expect(dim('tr:T1')).toBe(5); expect(dim('wk:2026-12-15')).toBe(1); expect(dim('ge:E2')).toBeNull()
+    expect(dim(evid('2026-12-20', '例會改隔週'))).toBe(2); expect(dim(evid('2026-12-19', '沒標面向'))).toBeNull(); expect(dim('in:I1')).toBeNull(); expect(dim('tr:T1')).toBe(5); expect(dim('wk:2026-12-15')).toBe(1); expect(dim('ge:E2')).toBeNull()
     expect(notes.map((n) => n.id)).not.toEqual(expect.arrayContaining(['ge:E1']))
     expect(notes.some((n) => ['ge:E3', 'tr:T2'].includes(n.id))).toBe(false)
     expect(notes.find((n) => n.id === 'in:I1')).toMatchObject({ title: '慢下來才看得到路', kin: [{ label: '知識：節奏', href: '#knowledge/a%2Fb' }] })
@@ -98,7 +99,10 @@ describe('日蝕', () => {
     expect(eclipseOf([goal({}, -30, 'off')], ai, T).near).toBe(eclipseOf([goal({}, 30, 'off')], ai, T).near)
     expect(eclipseOf([goal({}, 0, 'unknown')], ai, T)).toMatchObject({ near: null, word: '還看不出來' })
     expect(eclipseOf([goal({ status: 'done' })], ai, T).code).toBeNull()
-    expect(eclipseOf([goal()], ai, T).evidence).toEqual([{ i: 87, k: 2, stance: 'aligned', text: 'a' }])
+    expect(eclipseOf([goal()], ai, T).evidence).toEqual([{ id: `ev:G-01:${evidenceId('G-01', { date: '2026-12-20', text: 'a' })}`, i: 87, k: 2, stance: 'aligned', text: 'a', date: '2026-12-20' }])
+    // 光束標籤點得到同一則筆記
+    expect(buildNotes({ ...empty, goalAi: ai }).map((n) => n.id)).toContain(eclipseOf([goal()], ai, T).evidence[0].id)
+    expect(eclipseOf([goal(), goal({ code: 'G-02', title: '另一個' })], ai, T, 'G-02')).toMatchObject({ code: 'G-02', evidence: [] })
   })
 })
 

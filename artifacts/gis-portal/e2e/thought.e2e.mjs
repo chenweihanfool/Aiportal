@@ -157,7 +157,7 @@ try {
     await ctx.close()
   }
 
-  // 回到原頁：從首頁帶 aiFrom 進來，左上角出現「‹ 回到 首頁」，按了回到首頁
+  // 回到原頁：從首頁帶 aiFrom 進來，左上角出現「‹ 回到 今天」，按了回到首頁
   {
     const { ctx, page } = await open({ width: 1280, height: 800 }, { hash: '', wait: null })
     await page.waitForTimeout(800)
@@ -165,7 +165,7 @@ try {
     await page.locator('#x-to-thought').click()
     await page.waitForSelector('[data-testid="thought-page"]')
     const back = page.locator('[data-testid="back-origin"]')
-    check('站內跳進 #thought：有「‹ 回到 首頁」', (await back.count()) === 1 && /回到 首頁/.test(await back.innerText()))
+    check('站內跳進 #thought：有「‹ 回到 今天」', (await back.count()) === 1 && /回到 今天/.test(await back.innerText()))
     await back.click()
     await page.waitForFunction(() => location.hash === '' || location.hash === '#')
     check('按「回到」回到首頁（#thought 頁消失）', (await page.locator('[data-testid="thought-page"]').count()) === 0)

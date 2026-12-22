@@ -42,13 +42,14 @@ MERIDIAN 改版（2026-12-14）新增的「目標」：總體方向。串接過�
 ```
 
 ### 對準度（`alignment`）
-由純函式 `lib/goalAlignment.ts` 計算（資料讀取在 `routes/goals.ts`，數學與資料庫分開）。輸入：目標的 `dims`、近 28 天 `happiness_index_history` 該些面向分數（`v4Dims` 有值優先）、檢查點、掛在目標上的想法（對 `hermes_ideas_snapshot`）、`goal-ai` feed 裡該目標的 `evidence`。
-- `dims`（權重 0.4）：各面向「近 7 天均 − 前 14 天均」的平均，±10 分＝±1；兩段都沒資料的面向略過。
+由純函式 `lib/goalAlignment.ts` 計算（資料讀取在 `routes/goals.ts`，數學與資料庫分開）。輸入：目標的 `dims`、近 28 天 `happiness_index_history` 該些面向分數（`v4Dims` 有值優先）、掛在目標上的想法（對 `hermes_ideas_snapshot`）、`goal-ai` feed 裡該目標的 `evidence`（扣掉使用者說「不對」的）。
+
+- `dims`（0.4）：相關面向近期的水準與趨勢。
 - `evidence`（0.3）：近 14 天 (aligned − drift) / max(總數, 1)。
-- `checkpoints`（0.2）：沒有過期未完成 → 完成占比（0～1）；有「已過期限未完成」→ 負值（−過期占比，至少 −0.25）。
-- `ideas`（0.1）：掛載的想法近 14 天有前進（狀態歷程或最後提及落在近 14 天）的比例 ×2 − 1；沒有掛想法時此項權重重分給其他項。
-- 缺資料的項目（`parts` 為 null）不計入，權重在其餘項目間重分；score ∈ [−1, 1]。`deviation = round((1 − score) / 2 × 45)`，`angle = (score ≥ 0 ? +1 : −1) × deviation`（正＝大致朝著走但有偏差；負＝正在遠離）。
-- `band`：|angle| ≤ 10 `aligned`、≤ 25 `drift`、否則 `off`；四項都沒有資料 → `unknown`（angle 0）。
+- `ideas`（0.1）：掛載的想法近 14 天有前進（狀態歷程或最後提及落在近 14 天）的比例 ×2 − 1；沒掛想法＝null。
+- `checkpoints`：6.0.0 起停用，固定 null（使用者 2026-12-22：不要自己打勾，由知識庫判斷）。資料表與 API 保留，畫面不再使用。
+- 缺資料的項目（`parts` 為 null）不計入，權重在其餘項目間重分；score ∈ [−1, 1]，`angle = round((1 − score) / 2 × 45)`，0～45、不分正負，0＝正對。`contrib` 是各項加權後對 score 的貢獻。
+- `band`：|angle| ≤ 10 `aligned`、≤ 25 `drift`、否則 `off`；三項都沒有資料 → `unknown`（angle 0）。
 
 ## Feed `goal-ai`（v1）
 kb-pipeline 每晚整份覆寫推上來（`POST /api/admin/feed/goal-ai`）。
@@ -60,13 +61,16 @@ kb-pipeline 每晚整份覆寫推上來（`POST /api/admin/feed/goal-ai`）。
   "evidence": [ { "date": "YYYY-MM-DD", "stance": "aligned|drift", "dim": "fitness|…|null", "text": "≤80字", "source": "diary|idea|trip|insight" } ]
 } ] }
 ```
+選填（6.0.0）：目標的 `conclusion: { text ≤160 字, date }`＝知識庫寫的一句結論；出處的 `ref`（≤60 字）＝那則想法／遊記／心得的 id，給畫面直接連過去。
+
 上限：goals ≤ 10、proposals ≤ 8／目標、evidence ≤ 20／目標。`root` 的 `ref` 必須符合 `kind` 的格式。前端已判過的 `proposalId` 不顯示。
 
 ## 判決流程
 1. 管線推 `goal-ai`；前端 `GET /api/feed/goal-ai` 讀提案，過濾掉已判的 `proposalId`（`GET /api/goals/verdicts`）。
 2. 使用者按 ✓／✕ → `POST /api/goals/verdicts`。伺服器在**同一個資料庫交易**裡：確認目標存在（否則 404）→ 確認 `proposalId` 沒判過（409）→ 從**最新**的 `goal-ai` feed 找到該目標底下的 `proposalId`（找不到 404，例如已被新一輪取代）→ `yes` 時套用（`root`：加一筆 `goal_links` source=`ai`，已存在就略過；`retitle`：改 `goals.title`、加一筆 `goal_title_history` source=`ai`）→ 寫判決。任一步失敗整筆回滾，不會留下只有判決沒套用的狀態。
 3. `no` 只寫判決，不改目標。
-4. 管線用 `GET /api/goals/verdicts?after=<上次最大 id>` 增量拉取：已判 `no` 的 (goalCode, kind, ref) 與 retitle 文字不再提。
+4. 出處的「不對」（6.0.0）：出處沒有 id，用內容算 `ev`＋14 位十六進位（`lib/goals.ts` 與前端 `goalsModel.ts` 的 `evidenceId`，兩邊測試釘同一組答案），同一支 `POST /api/goals/verdicts` 只收 `no`（`yes` 回 400；不在最新 feed 裡 404；重複 409）。記下後該出處不再列入對準度。管線目前只認得自己提過的 `proposalId`，會略過 `ev…`。
+5. 管線用 `GET /api/goals/verdicts?after=<上次最大 id>` 增量拉取：已判 `no` 的 (goalCode, kind, ref) 與 retitle 文字不再提。
 
 ## 部署順序
 1. 先部署 api-server（含 migration `0040`，見 `docs/deploy-migrate.md`）。

@@ -1,10 +1,10 @@
 // 立體首頁「山海日蝕」（5.6.0）的純邏輯：把真實資料換成場景要畫的東西。不碰 DOM、不發請求。
 // 場景引擎在 horizonScene.ts，畫面在 HorizonHome.tsx。
-//   山＝六面向近 90 天的分數；海＝從容（浪）與文字（今天的事、那幾天的事、搜尋結果）；日蝕＝目標離對準多近。
+//   山＝六面向近 90 天的分數；海＝從容（浪）與文字（今天的事、那幾天的事、搜尋結果）；日蝕＝目標離對準多近；整座海也是「記得什麼」。
 // 鐵則：沒有紀錄的日子就是 null，畫成平的、寫「沒有紀錄」，不補值。
 import type { HhiHistoryPoint } from './boardApi'
 import { DIMENSIONS } from './dimensions'
-import { compassTelemetry, type Goal, type GoalAiFeed, type GoalEvidence } from './goalsModel'
+import { compassTelemetry, evidenceId, type Goal, type GoalAiFeed, type GoalEvidence } from './goalsModel'
 import type { HermesGraphData } from './hermesGraphApi'
 import type { Insight } from './insightModel'
 import type { DailyLife } from './milestones'
@@ -125,6 +125,8 @@ export interface Note {
   /** 出處：日期＋哪裡來的 */
   meta: string
   body: string
+  /** YYYY-MM-DD */
+  date: string
   /** 第幾天；不在 90 天內可為負 */
   i: number
   /** 屬於哪座山（DIMENSIONS 的順序）；知識庫沒寫明就是 null，不畫在山上 */
@@ -161,13 +163,13 @@ export interface NoteSources {
 /** 有日期的事全部攤平。掛得上山的只有：目標證據（管線標了面向）、運動→身體、相處→關係、旅行／新店／作品→玩樂 */
 export function buildNotes(s: NoteSources): Note[] {
   const out: Note[] = []
-  const add = (n: Omit<Note, 'i' | 'meta' | 'title'> & { date: string; from: string; title: string }) => {
+  const add = (n: Omit<Note, 'i' | 'meta' | 'title'> & { from: string; title: string }) => {
     const i = dayIndex(n.date, s.todayIso)
     if (i === null || i > TODAY || !n.title.trim()) return
-    out.push({ id: n.id, title: shortTitle(n.title), body: n.body, dim: n.dim, href: n.href, kin: n.kin, i, meta: `${sayDate(n.date, s.todayIso)}・${n.from}` })
+    out.push({ id: n.id, title: shortTitle(n.title), body: n.body, dim: n.dim, href: n.href, kin: n.kin, date: n.date.slice(0, 10), i, meta: `${sayDate(n.date, s.todayIso)}・${n.from}` })
   }
   for (const g of s.goalAi?.goals ?? []) {
-    g.evidence.forEach((e, n) => add({ id: `ev:${g.code}:${n}`, date: e.date, from: EV_SOURCE[e.source], title: e.text, body: e.text, dim: dimIndex(e.dim), href: `#goal/${g.code}`, kin: [] }))
+    g.evidence.forEach((e) => add({ id: `ev:${g.code}:${evidenceId(g.code, e)}`, date: e.date, from: EV_SOURCE[e.source], title: e.text, body: e.text, dim: dimIndex(e.dim), href: `#goal/${g.code}`, kin: [] }))
   }
   for (const x of s.insights) {
     add({
@@ -255,17 +257,19 @@ export interface EclipseView {
   word: string
   /** 露出多少光 0～1；null＝還看不出來 */
   near: number | null
-  evidence: Array<{ i: number; k: number; stance: 'aligned' | 'drift'; text: string }>
+  /** 最近幾件依據；id＝對應筆記（buildNotes）的 id */
+  evidence: Array<{ id: string; i: number; k: number; stance: 'aligned' | 'drift'; text: string; date: string }>
 }
 
-export function eclipseOf(goals: readonly Goal[], goalAi: GoalAiFeed | null, todayIso: string): EclipseView {
-  const g = goals.find((x) => x.status === 'active')
+/** code 給了就看那個目標（目標頁），沒給看第一個進行中的 */
+export function eclipseOf(goals: readonly Goal[], goalAi: GoalAiFeed | null, todayIso: string, code: string | null = null): EclipseView {
+  const g = (code && goals.find((x) => x.code === code)) || goals.find((x) => x.status === 'active')
   if (!g) return { code: null, title: '還沒有目標', word: '點這裡寫一個方向', near: null, evidence: [] }
   const t = compassTelemetry(g.alignment)
   const word = { aligned: '走在這個方向上', drift: '偏了一點', off: '離得有點遠', unknown: '還看不出來' }[t.band]
   const evidence = (goalAi?.goals.find((x) => x.code === g.code)?.evidence ?? []).flatMap((e) => {
     const i = dayIndex(e.date, todayIso), k = dimIndex(e.dim)
-    return i !== null && i >= 0 && i <= TODAY && k !== null ? [{ i, k, stance: e.stance, text: e.text }] : []
+    return i !== null && i >= 0 && i <= TODAY && k !== null ? [{ id: `ev:${g.code}:${evidenceId(g.code, e)}`, i, k, stance: e.stance, text: e.text, date: e.date }] : []
   }).sort((a, b) => b.i - a.i).slice(0, 3)
   return { code: g.code, title: g.title, word, near: t.band === 'unknown' ? null : 1 - Math.min(45, Math.abs(t.angle)) / 45, evidence }
 }

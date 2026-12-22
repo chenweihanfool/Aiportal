@@ -3,11 +3,11 @@ import {
   db, feedSnapshotTable, goalCheckpointsTable, goalLinksTable, goalProposalVerdictsTable, goalTitleHistoryTable, goalsTable,
   happinessIndexHistoryTable, hermesIdeasSnapshotTable,
 } from "@workspace/db";
-import { and, asc, eq, gt, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, like, sql } from "drizzle-orm";
 import { isAuthorized } from "../lib/adminSession";
 import { computeAlignment, ideaAdvanced, type AlignmentEvidence, type AlignmentHistoryRow } from "../lib/goalAlignment";
 import {
-  GOAL_CODE, MAX_ACTIVE_GOALS, dimScoresOfHistoryRow, findProposal, nextGoalCode, parseAfter, parseCreateCheckpointBody, parseCreateGoalBody,
+  GOAL_CODE, MAX_ACTIVE_GOALS, dimScoresOfHistoryRow, evidenceId, findProposal, hasEvidence, nextGoalCode, parseAfter, parseCreateCheckpointBody, parseCreateGoalBody,
   parseGoalVerdictBody, parseLinkBody, parsePatchCheckpointBody, parsePatchGoalBody, planProposalApply, wouldExceedActiveLimit,
 } from "../lib/goals";
 
@@ -58,25 +58,27 @@ async function loadGoals(codes?: string[]) {
 
   const today = taipeiToday();
   const since = new Date(Date.parse(`${today}T00:00:00Z`) - 27 * 86_400_000).toISOString().slice(0, 10);
-  const [hhiRows, ideasSnap, feedPayload] = await Promise.all([
+  const [hhiRows, ideasSnap, feedPayload, wrong] = await Promise.all([
     db.select().from(happinessIndexHistoryTable).where(gte(happinessIndexHistoryTable.date, since)),
     db.select().from(hermesIdeasSnapshotTable).limit(1),
     loadGoalAiPayload(),
+    // 使用者說「不對」的出處不列入計算
+    db.select({ id: goalProposalVerdictsTable.proposalId }).from(goalProposalVerdictsTable).where(and(eq(goalProposalVerdictsTable.verdict, "no"), like(goalProposalVerdictsTable.proposalId, "ev%"))),
   ]);
+  const wrongIds = new Set(wrong.map((w) => w.id));
   const history: AlignmentHistoryRow[] = hhiRows.map((r) => ({ date: dayStr(r.date), scores: dimScoresOfHistoryRow({ ...r, v4Dims: r.v4Dims }) }));
   const ideas = ideasSnap[0]?.ideas ?? [];
-  const feedGoals = (feedPayload && typeof feedPayload === "object" && Array.isArray((feedPayload as { goals?: unknown }).goals) ? (feedPayload as { goals: Array<{ code?: string; evidence?: AlignmentEvidence[] }> }).goals : []);
+  const feedGoals = (feedPayload && typeof feedPayload === "object" && Array.isArray((feedPayload as { goals?: unknown }).goals) ? (feedPayload as { goals: Array<{ code?: string; evidence?: Array<AlignmentEvidence & { text?: unknown }> }> }).goals : []);
 
   return goals.map((g) => {
     const cps = checkpoints.filter((c) => c.goalId === g.id);
     const lks = links.filter((l) => l.goalId === g.id);
     const linkedIdeas = lks.filter((l) => l.kind === "idea").map((l) => ideas.find((i) => i.id === l.ref)).filter((i): i is NonNullable<typeof i> => !!i);
-    const evidence = (feedGoals.find((f) => f.code === g.code)?.evidence ?? []).filter((e) => typeof e?.date === "string" && (e.stance === "aligned" || e.stance === "drift"));
+    const evidence = (feedGoals.find((f) => f.code === g.code)?.evidence ?? []).filter((e) => typeof e?.date === "string" && (e.stance === "aligned" || e.stance === "drift") && !wrongIds.has(evidenceId(g.code, { date: e.date, text: String(e.text ?? "") })));
     const alignment = computeAlignment({
       today,
       dims: g.dims,
       history,
-      checkpoints: cps.map((c) => ({ due: c.due, done: c.doneAt !== null })),
       ideas: linkedIdeas.map((i) => ({ advanced: ideaAdvanced(i, today) })),
       evidence,
     });
@@ -127,8 +129,11 @@ router.post("/goals/verdicts", async (req: Request, res: Response) => {
       // 提案必須在最新的 goal-ai feed 裡（yes、no 都檢查，避免亂填 id）
       const [feed] = await tx.select().from(feedSnapshotTable).where(eq(feedSnapshotTable.name, GOAL_AI_FEED)).limit(1);
       const proposal = findProposal(feed ? feed.payload : null, parsed.goalCode, parsed.proposalId);
-      if (!proposal) throw new HttpError(404, "找不到這個提案（可能已被新一輪取代）");
-      if (parsed.verdict === "yes") {
+      if (!proposal) {
+        // 不是提案，就可能是某則出處的「不對」：只收 no，不改目標
+        if (!hasEvidence(feed ? feed.payload : null, parsed.goalCode, parsed.proposalId)) throw new HttpError(404, "找不到這個提案（可能已被新一輪取代）");
+        if (parsed.verdict !== "no") throw new HttpError(400, "出處只能回報不對");
+      } else if (parsed.verdict === "yes") {
         const plan = planProposalApply(proposal);
         if (plan.op === "addLink") {
           await tx.insert(goalLinksTable).values({ goalId: goal.id, kind: plan.kind, ref: plan.ref, source: plan.source }).onConflictDoNothing();

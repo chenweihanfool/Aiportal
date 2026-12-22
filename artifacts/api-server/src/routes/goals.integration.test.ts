@@ -4,6 +4,7 @@
 // 安全閘：資料庫名必須以 `_test` 結尾，否則整組測試拒絕執行（測試會清空目標相關資料表與 goal-ai feed）。
 import type { Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { evidenceId } from "../lib/goals";
 
 const TEST_DB = process.env["TEST_DATABASE_URL"];
 const dbName = TEST_DB ? new URL(TEST_DB).pathname.replace(/^\//, "") : "";
@@ -141,5 +142,21 @@ describe.skipIf(!enabled)("goals API（真實 Postgres）", () => {
     expect(verdicts["verdicts"].map((v: any) => [v.proposalId, v.verdict])).toEqual([["root0001", "yes"], ["root0002", "no"], ["title001", "yes"]]);
     const inc = await json(await call("GET", `/goals/verdicts?after=${verdicts["verdicts"][1].id}`));
     expect(inc["verdicts"]).toHaveLength(1);
+  });
+
+  it("evidence「不對」: only no is accepted, unknown 404, duplicate 409, and it no longer counts", async () => {
+    const g = await makeGoal("方向");
+    const code = g["code"] as string;
+    const today = new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10);
+    const ev = { date: today, stance: "drift", dim: null, text: "臨時會議又切掉下午", source: "diary" };
+    await putFeed({ generatedAt: today, goals: [{ code, proposals: [], evidence: [ev], conclusion: { text: "偏了一點", date: today } }] });
+    const id = evidenceId(code, ev);
+    const partOf = async () => (await json(await call("GET", "/goals")))["goals"].find((x: any) => x.code === code).alignment.parts.evidence;
+    expect(await partOf()).toBeLessThan(0);
+    expect((await call("POST", "/goals/verdicts", { proposalId: id, goalCode: code, verdict: "yes" })).status).toBe(400);
+    expect((await call("POST", "/goals/verdicts", { proposalId: "ev00000000000000", goalCode: code, verdict: "no" })).status).toBe(404);
+    expect((await call("POST", "/goals/verdicts", { proposalId: id, goalCode: code, verdict: "no" })).status).toBe(201);
+    expect((await call("POST", "/goals/verdicts", { proposalId: id, goalCode: code, verdict: "no" })).status).toBe(409);
+    expect(await partOf()).toBeNull();
   });
 });

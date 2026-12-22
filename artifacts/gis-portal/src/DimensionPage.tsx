@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { biggestDrag, buildHhiBreakdown } from './boardView'
-import { SCORE_NOTE, deltaText, dimHash, dimHref, dimNeighbors, dimOverview, rangeStats, recentDigest } from './dimensionPageModel'
+import { SCORE_NOTE, dimHash, dimHref, dimOverview, rangeStats, recentDigest } from './dimensionPageModel'
 import { fetchHhiHistoryStrict } from './homeApi'
-import { DIMENSIONS, DIMENSION_FALLBACK_COLOR, dimensionOf } from './dimensions'
+import { DIMENSION_FALLBACK_COLOR, dimensionOf } from './dimensions'
 import { useAsync, useNow } from './homeHooks'
 import { EXPECTED_EVERY_MIN, blockState, buildDimensionHeatmap, dimensionSeries, historyUpdatedAtMs, sparkGeometry, taipeiDate, type DimSeries } from './homeView'
 import { YearHeat } from './HomeSections'
@@ -10,12 +10,11 @@ import { MindCharts } from './MindCharts'
 import { Skeleton, StateFrame } from './StateFrame'
 import { TaskGantt } from './TaskGantt'
 import { TravelCharts } from './TravelCharts'
-import { CV, FONT, themedColor } from './theme'
-import { goBack, goto, gotoLateral } from './navBack'
-import { BackToOrigin } from './BackToOrigin'
+import { CV } from './theme'
+import { goto, gotoLateral } from './navBack'
 
-// 面向頁（#dim/<key>）：從首頁點某個面向進來，看這一個面向自己的東西——
-// 現在的分數與權重、近 30／90 天走勢與統計、這個分數怎麼來（原始數據與算法）、相關連結。
+// 一個面向的明細（#dim/<key> 稜線頁的下半部，6.0.0 起分數與切換面向由 HorizonPages 的 LifePage 負責）：
+// 近 30／90 天走勢與統計、這個分數怎麼來（原始數據與算法）、相關連結。
 // 版面（2.62.0，使用者 2026-10-25「電腦版沒有善用空間」）：寬螢幕三欄＝左「六個面向一覽」｜中主內容｜右「近況＋相關」；
 // 中等寬度兩欄（側欄併到右邊）；手機單欄依常看程度排序。「分數怎麼來」預設收起放在主欄最下面。
 // 資料全部來自既有接口：/api/dashboard 的 hhi 摘要（分數、權重）、/api/happiness/history（每面向的 components）、
@@ -52,13 +51,6 @@ export function DimensionPage({ dimKey, hhiData, hhiFetchedAt, hhiError, unlocke
   const nowMs = now.getTime()
   const todayIso = taipeiDate(now)
   const [range, setRange] = useState<30 | 90>(30)
-  // Esc 回首頁（燈箱、對話框之類在上層的東西自己會攔掉 Esc）
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) goBack('') }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
-
   const breakdown = useMemo(() => buildHhiBreakdown(hhiData), [hhiData])
   const row = breakdown?.rows.find((r) => r.key === dimKey) ?? null
   const drag = breakdown ? biggestDrag(breakdown.rows) : null
@@ -68,64 +60,25 @@ export function DimensionPage({ dimKey, hhiData, hhiFetchedAt, hhiError, unlocke
   const stats = useMemo(() => rangeStats(series), [series])
   const heat = useMemo(() => (history.data ? buildDimensionHeatmap(history.data, dimKey, todayIso, 365) : null), [history.data, dimKey, todayIso])
   const digest = useMemo(() => (history.data ? recentDigest(history.data, dimKey, todayIso) : null), [history.data, dimKey, todayIso])
-  const overview = useMemo(() => (breakdown ? dimOverview(breakdown.rows, dimKey) : null), [breakdown, dimKey])
+  const gain = useMemo(() => (breakdown ? dimOverview(breakdown.rows, dimKey).gain10 : null), [breakdown, dimKey])
   const [detailOpen, setDetailOpen] = useState(readDetailOpen)
   useEffect(() => { try { localStorage.setItem(DETAIL_OPEN_KEY, detailOpen ? '1' : '0') } catch { /* 無痕或封鎖儲存：只是不記得 */ } }, [detailOpen])
 
-  const heroSt = blockState({
-    unlocked: !!pw, loading: !hhiData && !hhiError, error: !!hhiError, hasData: !!row && row.value !== null, nowMs,
-    updatedAtMs: hhiFetchedAt ? Date.parse(hhiFetchedAt) : null, expectedEveryMin: EXPECTED_EVERY_MIN.hhi,
-  })
   const trendSt = blockState({
     unlocked: !!pw, loading: history.loading, error: history.error, hasData: history.data !== null, nowMs,
     updatedAtMs: history.data ? historyUpdatedAtMs(history.data) : null, expectedEveryMin: EXPECTED_EVERY_MIN.hhiHistory,
   })
-  const nb = dimNeighbors(dimKey)
-  const about = dim?.about ?? null
-  const tone = row && row.value !== null ? toneOf(row.value) : null
-  const delta = deltaText(series?.delta ?? null)
 
-  if (!dim) {
-    return (
-      <Shell title="面向" dimKey={dimKey}>
-        <div className="dp-body"><div className="dp-wrap"><p className="hm-note">找不到這個面向。<a href="#" onClick={(e) => { e.preventDefault(); goto('') }} style={{ color: CV.amber }}>回首頁</a></p></div></div>
-      </Shell>
-    )
-  }
+  if (!dim) return null
 
   return (
-    <Shell title={dim.label} dimKey={dimKey}>
       <div className="dp-body" data-testid="dim-page" data-dim={dimKey}>
         <div className="dp-wrap" style={{ ['--dim' as string]: color }}>
           <div className="dp-layout">
             <div className="dp-main">
-              <section className="hm-card dp-hero" aria-label={`${dim.label}現況`}>
-                <div className="dp-hero-top">
-                  <span className="dp-ico" aria-hidden>{dim.icon}</span>
-                  <h2 className="dp-name">{dim.label}</h2>
-                  {isDrag && <span className="hm-chip hm-chip--warn" title="權重 × 離滿分的差最大，補它最能拉高總分">目前最大短板</span>}
-                </div>
-                <div className="dp-hero-row">
-                  <StateFrame status={heroSt} source="幸福指數" onRequestUnlock={onRequestUnlock} skeleton={<Skeleton lines={2} />}
-                    empty="這個面向現在沒有分數（來源系統還沒有資料）。" className="dp-hero-frame">
-                    {row && row.value !== null && tone && (
-                      <div className="dp-hero-body">
-                        <div className="dp-score" aria-label={`${dim.label} ${Math.round(row.value)} 分，${tone.label}`}>
-                          <span className="dp-score-n" style={{ color: `color-mix(in srgb, ${color} 55%, var(--c-ink))` }}>{Math.round(row.value)}</span><span className="dp-score-of">/100</span>
-                        </div>
-                        <div className="dp-meta">
-                          <span className="dp-tone" style={{ color: themedColor(tone.color) }}>{tone.label}</span>
-                          {delta && <span className="dp-delta" title="與前一個有資料的日子相比" style={{ color: (series?.delta ?? 0) > 0 ? CV.ok : (series?.delta ?? 0) < 0 ? CV.concern : CV.steelDim }}>{delta}</span>}
-                          <span className="dp-wt">權重 {row.weightPct}%・貢獻 {row.points ?? '—'} 分</span>
-                        </div>
-                      </div>
-                    )}
-                  </StateFrame>
-                  <div className="dp-hero-text">
-                    {about && <p className="dp-about"><b>衡量什麼：</b>{about.measures}<span className="dp-src">資料來源：{about.source}</span></p>}
-                    <p className="dp-note">{SCORE_NOTE}</p>
-                  </div>
-                </div>
+              <section className="dp-intro" aria-label={`${dim.label}衡量什麼`}>
+                <p>{dim.about.measures}{row && `權重 ${row.weightPct}%，貢獻 ${row.points ?? '—'} 分。`}{gain !== null && `再高 10 分，幸福指數大約多 ${gain} 分。`}{isDrag && '現在補這一面最有感。'}<span className="dp-src">資料來源：{dim.about.source}</span></p>
+                <details><summary>分數怎麼看</summary><p className="dp-note">{SCORE_NOTE}</p></details>
               </section>
 
               {dimKey === 'calm' && <TaskGantt pw={pw} now={now} color={color} onRequestUnlock={onRequestUnlock} />}
@@ -180,37 +133,6 @@ export function DimensionPage({ dimKey, hhiData, hhiFetchedAt, hhiError, unlocke
             </div>
 
             <div className="dp-aside">
-              <aside className="dp-side dp-side--l" aria-label="六個面向一覽">
-                <section className="hm-card dp-ov" data-testid="dp-overview">
-                  <h2 className="hm-h">六個面向{breakdown && <span className="hm-h-right">幸福指數 <b className="dp-ov-total">{Math.round(breakdown.displayed)}</b></span>}</h2>
-                  <StateFrame status={heroSt} source="幸福指數" onRequestUnlock={onRequestUnlock} skeleton={<Skeleton lines={4} />} className="dp-ov-frame">
-                    {overview && (
-                      <>
-                        <ul className="dp-ov-list">
-                          {overview.rows.map((r) => {
-                            const d = dimensionOf(r.key)
-                            const on = r.key === dimKey
-                            return (
-                              <li key={r.key}>
-                                <a href={dimHref(r.key)} className={`dp-ov-row${on ? ' is-on' : ''}`} aria-current={on ? 'page' : undefined} style={{ ['--dim' as string]: d?.color ?? DIMENSION_FALLBACK_COLOR }}
-                                  title={r.gap === null ? `${r.label}：沒有分數` : `${r.label} ${Math.round(r.value!)} 分・權重 ${r.weightPct}%・還能補 ${r.gap} 分`}
-                                  onClick={(e) => { e.preventDefault(); gotoLateral(dimHash(r.key)) }}>
-                                  <span className="dp-ov-name"><span aria-hidden>{d?.icon}</span>{r.label}{drag?.key === r.key && <em title="權重 × 離滿分的差最大">短板</em>}</span>
-                                  <span className="dp-ov-n">{r.value === null ? '—' : Math.round(r.value)}</span>
-                                  <span className="dp-ov-bar" aria-hidden><i style={{ width: `${r.value ?? 0}%` }} /></span>
-                                  <span className="dp-ov-gap">{r.gap === null ? '' : `可補 ${r.gap}`}</span>
-                                </a>
-                              </li>
-                            )
-                          })}
-                        </ul>
-                        {overview.gain10 !== null && <p className="dp-note">{dim.label}再 +10 分，總分約 <b className="dp-hl">+{overview.gain10}</b>。「可補」＝權重 × 離滿分的差，越大越值得補。</p>}
-                      </>
-                    )}
-                  </StateFrame>
-                </section>
-              </aside>
-
               <aside className="dp-side dp-side--r" aria-label="近況與相關">
                 <section className="hm-card dp-recent" data-testid="dp-recent">
                   <h2 className="hm-h">近況</h2>
@@ -240,36 +162,8 @@ export function DimensionPage({ dimKey, hhiData, hhiFetchedAt, hhiError, unlocke
               </aside>
             </div>
           </div>
-          {nb && (
-            <nav className="dp-pager" aria-label="切換面向">
-              <a href={dimHref(nb.prev)} data-testid="dp-prev" onClick={(e) => { e.preventDefault(); gotoLateral(dimHash(nb.prev)) }}>← {dimensionOf(nb.prev)?.label}</a>
-              <a href={dimHref(nb.next)} data-testid="dp-next" onClick={(e) => { e.preventDefault(); gotoLateral(dimHash(nb.next)) }}>{dimensionOf(nb.next)?.label} →</a>
-            </nav>
-          )}
         </div>
       </div>
-    </Shell>
-  )
-}
-
-function Shell({ title, dimKey, children }: { title: string; dimKey: string; children: ReactNode }) {
-  return (
-    <div className="dp-page" style={{ position: 'fixed', inset: 0, background: CV.panelDeep, display: 'flex', flexDirection: 'column', zIndex: 200, color: CV.ink, fontFamily: FONT.body }}>
-      <header className="dp-head">
-        <BackToOrigin testId="dp-back" fallback={<a href="#" data-testid="dp-back" className="dp-back" onClick={(e) => { e.preventDefault(); goto('') }}>← 首頁</a>} />
-        <nav className="dp-nav" aria-label="六個面向">
-          {DIMENSIONS.map((d) => (
-            <a key={d.key} href={dimHref(d.key)} data-testid={`dp-nav-${d.key}`} className={`dp-chip${d.key === dimKey ? ' is-on' : ''}`} style={{ ['--dim' as string]: d.color }}
-              aria-current={d.key === dimKey ? 'page' : undefined} aria-label={d.label} title={d.label}
-              onClick={(e) => { e.preventDefault(); gotoLateral(dimHash(d.key)) }}>
-              <span aria-hidden>{d.icon}</span><span className="dp-chip-t">{d.label}</span>
-            </a>
-          ))}
-        </nav>
-        <span className="dp-title" aria-hidden>{title}</span>
-      </header>
-      {children}
-    </div>
   )
 }
 
