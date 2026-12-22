@@ -1,6 +1,6 @@
 // 🤝 關係面向的資料讀取（純計算在 relationScore.ts）。summarySources 的 "social-index" 來源改呼叫這裡：
 // 舊社交欄位（廣度、強度…，social_index_history）照舊附上給前端，socialScore 換成關係分。
-import { db, companionPersonActionsTable, feedSnapshotTable, happinessIndexHistoryTable, hermesGraphSnapshotTable, relationContactsTable, relationMarksTable } from "@workspace/db";
+import { db, companionPersonActionsTable, feedSnapshotTable, happinessIndexHistoryTable, hermesGraphSnapshotTable, relationContactsTable, relationMarksTable, relationNearTable } from "@workspace/db";
 import { desc, eq, lt } from "drizzle-orm";
 import { computeRelation, coreStatesOf, type ContactType, type CoreState, type ManualContact, type Mark, type Quality, type RelationResult, type RelationSources } from "./relationScore";
 import { fetchSocialIndex } from "./socialIndex";
@@ -26,11 +26,12 @@ export async function loadPreviousCore(today: string): Promise<{ date: string; c
 }
 
 export async function loadRelationData(): Promise<RelationData> {
-  const [feedRows, actions, marks, contacts, graph, retired] = await Promise.all([
+  const [feedRows, actions, marks, contacts, near, graph, retired] = await Promise.all([
     db.select({ payload: feedSnapshotTable.payload, receivedAt: feedSnapshotTable.receivedAt }).from(feedSnapshotTable).where(eq(feedSnapshotTable.name, "companion")).limit(1),
     db.select().from(companionPersonActionsTable),
     db.select().from(relationMarksTable),
     db.select().from(relationContactsTable),
+    db.select({ date: relationNearTable.date }).from(relationNearTable),
     db.select({ firstSeen: hermesGraphSnapshotTable.peopleFirstSeen }).from(hermesGraphSnapshotTable).limit(1),
     loadRetired(),
   ]);
@@ -40,6 +41,7 @@ export async function loadRelationData(): Promise<RelationData> {
     companion: feed.payload,
     receivedAt: feed.receivedAt,
     manual: contacts.map((c): ManualContact => ({ name: c.name, date: c.date, type: c.type as ContactType, quality: c.quality as Quality })),
+    near: near.map((n) => n.date),
     contacted: actions.filter((a) => a.action === "contacted").map((a) => ({ name: a.name, date: taipeiToday(a.updatedAt) })),
     never: new Set(actions.filter((a) => a.action === "never").map((a) => a.name)),
     marks: new Map(marks.map((m): [string, Mark] => [m.name, { pinned: m.pinned, daily: m.daily, removed: m.removed }])),
@@ -54,6 +56,7 @@ export function relationTodayOf(data: RelationData, previousCore: RelationSource
   const events = now.core
     .filter((m) => m.lastDate === today)
     .map((m) => ({ label: now.reconnected.includes(m.name) ? `久違重聯：${m.name}` : `和${m.name}相處`, points: 1 }));
+  if (now.score !== null && data.near?.includes(today)) events.push({ label: "好時光", points: 1 }); // 明細不寫原因
   return { without, events };
 }
 

@@ -6,6 +6,7 @@ import { useAsync } from './homeHooks'
 import { apiDeletePlayWork, apiFetchPlayWorks, playEventIcon, remainText, starsText, type PlayData } from './playView'
 import { coreChangeLines, type RelationData } from './relationView'
 import { QuickLog } from './QuickLog'
+import { NearLog } from './NearLog'
 import { useHhiChanged } from './HhiChanged'
 import { CoreCircle, RetiredSwitch, WishList } from './HhiV4Panels'
 import { relationFormulaText } from './hhiV4Api'
@@ -74,6 +75,7 @@ export function RelationPanel({ relation, pw }: { relation: RelationData; pw: st
     <section className="hm-card" data-testid="relation-panel" aria-label="核心圈與快速登記">
       <CoreChanges relation={relation} />
       <CoreCircle core={relation.core} pw={pw} />
+      <NearLog pw={pw} />
       <div style={{ marginTop: '0.8rem' }}><QuickLog pw={pw} names={relation.core.map((p) => p.name)} others={relation.others} defaultTab="contact" /></div>
       <RetiredSwitch pw={pw} />
     </section>

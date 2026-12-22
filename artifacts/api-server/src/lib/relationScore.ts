@@ -8,6 +8,7 @@
 //   釘選＝一定在圈內；移出／不再提醒＝不進圈；日常（同住）＝在圈內但不算照顧率，好時光只算有品質的互動（使用者 2026-11-29「照建議改」：不然天天見面會讓好時光固定滿分）。
 //   照顧率：每人自己的節奏 g＝互動間隔中位數（至少 7 天；只有一次＝30 天）；≤1.5g 滿分，線性降到 3.5g 歸零。
 //   好時光：核心圈互動權重（久違重聯另加 2），半衰期 7 天，100×(1−0.5^(池÷6))。
+//   親近登記：每筆 9 點直接加進好時光的池（不跟同日的互動取最大），同樣半衰期 7 天；不影響核心圈與照顧率。
 //   關係分＝0.6×照顧率＋0.4×好時光；退休模式 0.45＋0.25＋0.3×廣度。圈內全是日常時，照顧率不計、權重歸其他項。
 // 已知限制：只看得到日記寫到、陪伴卡按「已聯絡」與快速登記的互動。
 import { clamp, roundHalfUp } from "./happinessIndex";
@@ -24,6 +25,8 @@ export const GOOD_TIME_HALF_LIFE = 7;
 export const GOOD_TIME_HALF_POOL = 6;
 export const RECONNECT_MIN_DAYS = 30;
 export const RECONNECT_POINTS = 2;
+/** 親近登記一筆的點數（使用者 2026-12-23 選 9；吃飯出遊是 6） */
+export const NEAR_POINTS = 9;
 export const TENURE_MAX = 1;
 export const WORK_WEIGHTS = { care: 0.6, good: 0.4, breadth: 0 } as const;
 export const RETIRED_WEIGHTS = { care: 0.45, good: 0.25, breadth: 0.3 } as const;
@@ -57,6 +60,8 @@ export interface RelationSources {
   manual?: readonly ManualContact[];
   /** 陪伴卡「已聯絡」 */
   contacted?: ReadonlyArray<{ name: string; date: string }>;
+  /** 親近登記的日期 */
+  near?: readonly string[];
   marks?: ReadonlyMap<string, Mark>;
   /** 陪伴卡「不再提醒」 */
   never?: ReadonlySet<string>;
@@ -220,6 +225,10 @@ export function computeRelation(src: RelationSources, today: string): RelationRe
       if (d === today) reconnected.push(p.name);
     }
   }
+  for (const d of new Set(src.near ?? [])) {
+    const ago = t - dayNo(d);
+    if (ago >= 0 && ago <= WINDOW_DAYS && d !== src.excludeDate) pool += NEAR_POINTS * 0.5 ** (ago / GOOD_TIME_HALF_LIFE);
+  }
   const goodTimeScore = roundHalfUp(100 * (1 - 0.5 ** (pool / GOOD_TIME_HALF_POOL)));
   const cared = members.filter((m) => m.care !== null);
   const careScore = cared.length === 0 ? null : roundHalfUp((100 * cared.reduce((s, m) => s + m.care!, 0)) / cared.length);
@@ -266,6 +275,14 @@ export function parseContactBody(body: unknown, today: string): ManualContact | 
   const quality = b["quality"] ?? "none";
   if (!has(QUALITIES, quality)) return `quality 必須是 ${QUALITIES.join("、")}`;
   return { date: b["date"], name, type: b["type"], quality };
+}
+
+/** POST /api/relation/near 的 body：只收今天或昨天；回 { date } 或錯誤訊息 */
+export function parseNearBody(body: unknown, today: string): { date: string } | string {
+  const date = (body as { date?: unknown } | null | undefined)?.date;
+  if (!realDate(date)) return "date 必須是 YYYY-MM-DD";
+  const ago = dayNo(today) - dayNo(date);
+  return ago === 0 || ago === 1 ? { date } : "只能登記今天或昨天";
 }
 
 /** PUT /api/relation/marks/:name 的 body：三個布林，沒帶的＝false；釘選與移出互斥 */
