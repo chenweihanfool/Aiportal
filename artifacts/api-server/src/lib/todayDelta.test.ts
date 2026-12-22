@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeHappinessComponents } from "./happinessIndex";
+import { compatibleConfigVersions, computeHappinessComponents, getHappinessConfigVersion } from "./happinessIndex";
 import { mindAt } from "./mindCombinedSource";
 import { retiredOf, toggleRetired } from "./portalSettings";
 import { comparableOf, todayDeltaOf } from "./summarySources";
@@ -18,6 +18,12 @@ describe("comparableOf", () => {
       date: "2026-11-30", score: 66, dims: { lifeFreedom: null, fitness: null, calm: null, mind: null, travel: 20, social: null },
     });
     expect(comparableOf(null, "v")).toBeNull();
+  });
+  it("升版那天仍能跟同一把尺的前一版比（6.1.1 的版本雜湊寫死；退休模式各自一組）", () => {
+    expect(compatibleConfigVersions()).toEqual(["6075d7056e33"]);
+    expect(compatibleConfigVersions()).not.toContain(getHappinessConfigVersion());
+    expect(compatibleConfigVersions(true)).not.toEqual(compatibleConfigVersions());
+    expect(comparableOf({ ...row, configVersion: "6075d7056e33" }, "new", compatibleConfigVersions())?.score).toBe(70);
   });
 });
 

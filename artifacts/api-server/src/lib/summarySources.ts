@@ -15,6 +15,7 @@ import {
   clamp,
   computeDisplayedScore,
   computeHappinessComponents,
+  compatibleConfigVersions,
   getHappinessConfigVersion,
   type HappinessInputs,
   type HappinessResult,
@@ -338,10 +339,11 @@ export interface TodayDelta {
 /** 比較對象：v4 的列用當天的分數；舊公式的列有重算值就用重算的；都沒有＝null（不同一把尺不比） */
 export function comparableOf(
   row: (Pick<HappinessIndexHistoryRow, "date" | "displayedScore" | "configVersion" | "v4Score" | "v4Dims" | "lifeFreedomRaw" | "fitnessHabitRaw" | "calmRaw" | "mindRaw" | "travelRaw" | "socialRaw">) | null,
-  configVersion: string
+  configVersion: string,
+  compatible: readonly string[] = []
 ): { date: string; score: number; dims: DimensionScores } | null {
   if (!row) return null;
-  if (row.configVersion === configVersion) return { date: String(row.date), score: row.displayedScore, dims: scoresOfRaws(rawsOfRow({ ...row, date: String(row.date) })) };
+  if (row.configVersion === configVersion || compatible.includes(row.configVersion)) return { date: String(row.date), score: row.displayedScore, dims: scoresOfRaws(rawsOfRow({ ...row, date: String(row.date) })) };
   if (row.v4Score === null || row.v4Dims === null) return null;
   const dims = scoresOfRaws(Object.fromEntries(DIMENSION_KEYS.map((k) => [k, row.v4Dims![k] ?? null])) as DimensionRaws);
   return { date: String(row.date), score: row.v4Score, dims };
@@ -459,7 +461,7 @@ async function buildHappinessDisplayData(
     configVersion,
     weights: HAPPINESS_WEIGHTS,
     mindCombined,   // 心智維度的原始分數與組成（想法分數、心得分數、採用的日報分數與日期），給心智卡片顯示
-    today: todayDeltaOf(displayedScore, result, comparableOf(priorRow ?? null, configVersion), parts), // 幸福值今天的變化與事件明細；沒有可比的前一筆＝null
+    today: todayDeltaOf(displayedScore, result, comparableOf(priorRow ?? null, configVersion, compatibleConfigVersions(retired)), parts), // 幸福值今天的變化與事件明細；沒有可比的前一筆＝null
     retired,
     day,            // 今天的每日評分與日分修正（total／achievement／ai／baseline／adjust）；讀不到＝null
   };

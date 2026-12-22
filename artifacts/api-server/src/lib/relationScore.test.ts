@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { careOf, computeRelation, contactsOf, coreDaysOf, coreStatesOf, parseContactBody, parseMarkBody, reconnectDays, type RelationSources } from "./relationScore";
+import { careOf, computeRelation, contactsOf, coreDaysOf, coreStatesOf, parseContactBody, parseMarkBody, parseNearBody, reconnectDays, type RelationSources } from "./relationScore";
 
 const T = "2026-11-28";
 const shift = (d: number) => new Date(Date.parse(`${T}T00:00:00Z`) - d * 86_400_000).toISOString().slice(0, 10);
@@ -162,5 +162,33 @@ describe("驗證", () => {
     expect(parseMarkBody({ pinned: true })).toEqual({ pinned: true, daily: false, removed: false });
     expect(typeof parseMarkBody({ pinned: true, removed: true })).toBe("string");
     expect(typeof parseMarkBody({ daily: 1 })).toBe("string");
+  });
+});
+
+describe("親近登記", () => {
+  const base = [row("媽", 0, { quality: "together" })];
+  const good = (near: string[], over: Partial<RelationSources> = {}) => computeRelation(src(base, { near, ...over }), T).goodTimeScore!;
+  it("9 點另外加進池子，不跟同日互動取最大；7 天剩一半", () => {
+    expect(good([])).toBe(50);
+    expect(good([T])).toBe(Math.floor(100 * (1 - 0.5 ** (15 / 6)) + 0.5));
+    expect(good([shift(7)])).toBe(Math.floor(100 * (1 - 0.5 ** (10.5 / 6)) + 0.5));
+  });
+  it("同一天重複只算一次；未來與 excludeDate 那天不算", () => {
+    expect(good([T, T])).toBe(good([T]));
+    expect(good([shift(-1)])).toBe(50);
+    expect(computeRelation(src([row("媽", 1)], { near: [T], excludeDate: T }), T).goodTimeScore).toBe(computeRelation(src([row("媽", 1)]), T).goodTimeScore);
+  });
+  it("不影響核心圈與照顧率，也不進活動量", () => {
+    const a = computeRelation(src(base), T);
+    const b = computeRelation(src(base, { near: [T] }), T);
+    expect(b.core).toEqual(a.core);
+    expect(b.careScore).toBe(a.careScore);
+    expect(coreDaysOf(src(base, { near: [T, shift(1)] }), b.core, T)).toEqual(coreDaysOf(src(base), a.core, T));
+  });
+  it("只收今天或昨天", () => {
+    expect(parseNearBody({ date: T }, T)).toEqual({ date: T });
+    expect(parseNearBody({ date: shift(1) }, T)).toEqual({ date: shift(1) });
+    for (const d of [shift(2), shift(-1), "2026-02-30", "", null, 5]) expect(typeof parseNearBody({ date: d }, T)).toBe("string");
+    expect(typeof parseNearBody(undefined, T)).toBe("string");
   });
 });

@@ -10,6 +10,13 @@ export const relationMarksTable = pgTable("relation_marks", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// 親近登記（6.2.0）：只存日期，一天最多一筆。只給關係面向的好時光用，不匯出、不進活動明細、不送 HERMES 或 AI
+export const relationNearTable = pgTable("relation_near", {
+  id: serial("id").primaryKey(),
+  date: text("date").notNull().unique(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 // 快速登記「今天跟誰聊得不錯」（一律當社交性質）
 export const relationContactsTable = pgTable(
   "relation_contacts",

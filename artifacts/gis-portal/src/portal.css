@@ -3183,6 +3183,8 @@ a.it-chip:hover, button.it-chip:hover { border-color: var(--c-accent); backgroun
 .ql-tabs { display: flex; gap: 6px; margin-bottom: 0.5rem; flex-wrap: wrap; }
 .ql-tab { background: none; border: 1px solid var(--c-line-strong); color: var(--c-ink-2); border-radius: 999px; padding: 0.35rem 0.8rem; min-height: 36px; font-size: 0.8rem; cursor: pointer; }
 .ql-tab[aria-selected='true'] { color: var(--c-ink); border-color: var(--c-accent); }
+.ql-tab[aria-pressed='true'] { color: var(--c-accent-ink); border-color: var(--c-accent); }
+.near-fix { background: none; border: 0; color: var(--c-ink-2); font-size: 0.8rem; min-height: 36px; padding: 0 0.4rem; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .ql-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .ql-in { background: var(--c-bg, var(--c-surface)); color: var(--c-ink); border: 1px solid var(--c-line-strong); border-radius: 6px; padding: 0 0.5rem; min-height: 36px; font-size: 0.8rem; max-width: 100%; box-sizing: border-box; }
 .ql-grow { flex: 1 1 8rem; min-width: 0; }
