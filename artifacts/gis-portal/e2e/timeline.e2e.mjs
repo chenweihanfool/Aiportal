@@ -182,7 +182,7 @@ const check = (name, ok, extra = '') => { results.push({ name, ok }); console.lo
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/opt/pw-browsers/chromium', args: ['--no-sandbox'] })
 async function newPage(viewport, unlocked = true) {
   const ctx = await browser.newContext({ viewport })
-  if (unlocked) await ctx.addInitScript(k => localStorage.setItem('portal_unlocked', k), PWD)
+  if (unlocked) await ctx.addInitScript(k => { localStorage.setItem('portal_unlocked', k); localStorage.setItem('home-style', 'classic') }, PWD)
   const page = await ctx.newPage()
   const errors = []
   page.on('pageerror', e => errors.push(String(e)))

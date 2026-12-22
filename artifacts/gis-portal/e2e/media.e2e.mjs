@@ -47,7 +47,7 @@ const tripsBody = (cover) => ({
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/opt/pw-browsers/chromium', args: ['--no-sandbox'] })
 async function open({ unlocked = true, noThumbFor = [], cover = U('IMG_1'), hash = 'trips' } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } })
-  if (unlocked) await ctx.addInitScript((k) => localStorage.setItem('portal_unlocked', k), PWD)
+  if (unlocked) await ctx.addInitScript((k) => { localStorage.setItem('portal_unlocked', k); localStorage.setItem('home-style', 'classic') }, PWD)
   const page = await ctx.newPage()
   const errors = [], media = [], external = []
   page.on('pageerror', (e) => errors.push(String(e.stack || e).slice(0, 400)))

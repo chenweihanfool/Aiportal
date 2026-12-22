@@ -59,7 +59,7 @@ const PAYLOAD = {
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, channel: process.env.CHROMIUM_PATH ? undefined : 'chrome', args: ['--no-sandbox'] })
 async function open(viewport, { hash = '#thought', feed = { available: true, payload: PAYLOAD }, feedCode = 200, rows = [], failNext = false, wait = '[data-testid="thought-page"]', colorScheme = 'dark' } = {}) {
   const ctx = await browser.newContext({ viewport, colorScheme })
-  await ctx.addInitScript((x) => localStorage.setItem('portal_unlocked', x), PWD)
+  await ctx.addInitScript((x) => { localStorage.setItem('portal_unlocked', x); localStorage.setItem('home-style', 'classic') }, PWD)
   await ctx.addInitScript(() => { try { localStorage.setItem('hm-layout', 'v3') } catch { /* 略過 */ } })
   const page = await ctx.newPage()
   const errors = [], st = { rows: [...rows], posts: [], failNext }

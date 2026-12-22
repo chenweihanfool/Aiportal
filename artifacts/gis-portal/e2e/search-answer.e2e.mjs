@@ -74,7 +74,7 @@ const SEARCH = {
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, channel: process.env.CHROMIUM_PATH ? undefined : 'chrome', args: ['--no-sandbox'] })
 async function open(viewport) {
   const ctx = await browser.newContext({ viewport, acceptDownloads: true })
-  await ctx.addInitScript((k) => localStorage.setItem('portal_unlocked', k), PWD)
+  await ctx.addInitScript((k) => { localStorage.setItem('portal_unlocked', k); localStorage.setItem('home-style', 'classic') }, PWD)
   const page = await ctx.newPage()
   const errors = []
   const downloads = []

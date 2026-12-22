@@ -1,0 +1,118 @@
+/* 立體首頁「山海日蝕」（5.6.0）。畫布與標籤掛在 .m-shell 底下，內文在 .m-scroll 裡；疊層：畫布 0 < 內文 1 < 標籤 2 < 卡片 3 < 頂欄 260 */
+.m-shell:has(.hsk) { --hsk-now: #ffd2a0; --hsk-num: "Saira Condensed", "Arial Narrow", sans-serif; background: radial-gradient(70% 60% at 90% 40%, #4a2a26, #0a171d 55%, #04080c); }
+.m-shell:has(.hsk)::before { display: none; }
+.m-shell:has(.hsk) .chrome-top { background: linear-gradient(#04080ce0, #04080c66); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.m-shell:has(.hsk) .m-topbar, .m-shell:has(.hsk) .ruler-bar { background: none; border-color: transparent; }
+.m-shell:has(.hsk) .ruler-ticks, .m-shell:has(.hsk) .axis-hint { display: none; }
+/* 頂欄那顆燈已經會變色，首頁不再多佔一條 */
+.m-shell:has(.hsk) .alert-ticker { display: none; }
+.viewport-stage:has(.hsk) { max-width: none; padding: 0; animation: none; }
+
+.hsk-layer { position: absolute; inset: 0; pointer-events: none; }
+.hsk-gl { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; }
+.hsk-tags { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; transition: opacity 0.4s; }
+.hsk-tags > * { position: absolute; left: 0; top: 0; white-space: nowrap; will-change: transform; font: inherit; border: 0; background: none; cursor: pointer; pointer-events: auto; }
+/* 高度跟 horizonModel 的 LABEL_H 對齊，避讓才算得準 */
+.hsk-dim { font-size: 14px; color: #dfe6e6; display: flex; gap: 7px; align-items: center; height: 28px; line-height: 20px; padding: 0 6px; text-shadow: 0 0 12px #000, 0 0 4px #000; }
+.hsk-dim::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--c); align-self: center; box-shadow: 0 0 9px var(--c); }
+.hsk-dim b { font: 600 21px/1 var(--hsk-num); color: #fff; }
+.hsk-tags .hsk-tip { pointer-events: none; padding: 9px 14px; border-radius: 10px; background: #060d12e0; border: 1px solid #ffffff24; line-height: 1.4; }
+.hsk-tip b { font-size: 19px; color: #fff; }
+.hsk-tip b::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 8px; vertical-align: 2px; }
+.hsk-tip span { margin-left: 10px; color: #b9c7ca; font-size: 14px; }
+.hsk-tip em { display: block; font-style: normal; color: var(--hsk-now); font-size: 15px; }
+.hsk-tip em:empty { display: none; }
+.hsk-tags .hsk-disc { border-radius: 50%; display: grid; place-content: center; gap: 2px; color: #e9ddd0; line-height: 1.35; white-space: normal; text-align: center; box-sizing: border-box; }
+.hsk-disc b { font-size: clamp(14px, 1.35vw, 20px); font-weight: 900; color: #fff; }
+.hsk-disc span { color: var(--hsk-now); font-size: 14px; text-wrap: balance; }
+.hsk-tags .hsk-word { color: transparent; font-size: 12px; overflow: hidden; border-radius: 10px; padding: 0; }
+.hsk-tags :focus-visible, .hsk :focus-visible, .hsk-card :focus-visible { outline: 2px solid var(--hsk-now); outline-offset: 2px; }
+
+.hsk { position: relative; font-size: 16px; line-height: 1.6; color: #f4f6f3; font-family: "Noto Sans TC", var(--sans); }
+.hsk *, .hsk-card * { box-sizing: border-box; min-width: 0; }
+.hsk button, .hsk-card button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+.hsk h1, .hsk h2, .hsk p, .hsk ul, .hsk blockquote, .hsk-card h2, .hsk-card p, .hsk-card ul { margin: 0; padding: 0; }
+.hsk ul, .hsk-card ul { list-style: none; }
+.hsk-in { width: min(1320px, 100% - 40px); margin-inline: auto; }
+.hsk .hsk-src, .hsk-card .hsk-src { color: #b9c7ca; font-size: 15px; font-weight: 400; }
+.hsk .hsk-link { color: var(--hsk-now); padding: 9px 0; }
+.hsk .hsk-link:hover, .hsk-card .hsk-kin button:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+.hsk-hero { height: calc(100dvh - 80px); min-height: 520px; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; padding-block: 8px 20px; }
+.hsk .hsk-score { display: flex; align-items: baseline; gap: 12px; width: fit-content; color: #dfe5e3; font-size: 17px; text-shadow: 0 0 12px #000; min-height: 44px; }
+/* 數字由場景畫；DOM 裡這份給螢幕閱讀器與測試 */
+.hsk-score b { position: absolute; opacity: 0; }
+.hsk-score em { font: 400 24px/1.1 var(--hsk-num); color: var(--hsk-now); margin-right: 12px; }
+.hsk-score em:empty { display: none; }
+.hsk h1 { font-weight: 900; font-size: clamp(26px, 3.5vw, 48px); line-height: 1.24; text-shadow: 0 2px 30px #04080c; letter-spacing: 0; }
+.hsk h1 span { display: block; width: fit-content; }
+.hsk-say { transition: opacity 0.4s; }
+.hsk-say p { margin-top: 10px; min-height: 46px; font-size: 17px; color: #d7e0df; width: fit-content; max-width: 32em; text-shadow: 0 0 14px #04080c; }
+.hsk-climbing .hsk-say { opacity: 0; pointer-events: none; visibility: hidden; }
+.hsk-scrub { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 18px; align-items: center; font-size: 14px; color: #b9c7ca; }
+.hsk-scrub output { grid-column: 1 / -1; color: #fff; font-size: 15px; min-height: 24px; text-shadow: 0 0 10px #000; }
+.hsk input[type="range"] { appearance: none; width: 100%; height: 44px; background: none; margin: 0; cursor: ew-resize; }
+.hsk input[type="range"]::-webkit-slider-runnable-track { height: 2px; background: linear-gradient(90deg, #ffffff30, #ffd2a0); }
+.hsk input[type="range"]::-moz-range-track { height: 2px; background: linear-gradient(90deg, #ffffff30, #ffd2a0); }
+.hsk input[type="range"]::-webkit-slider-thumb { appearance: none; width: 12px; height: 30px; margin-top: -14px; border-radius: 6px; background: #fff; box-shadow: 0 0 22px 4px var(--hsk-now); }
+.hsk input[type="range"]::-moz-range-thumb { width: 12px; height: 30px; border: 0; border-radius: 6px; background: #fff; box-shadow: 0 0 22px 4px var(--hsk-now); }
+
+.hsk-body { background: linear-gradient(#04080c00, #04080cd9 90px, #04080cf0); padding-block: 90px 96px; }
+.hsk-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 48px 72px; }
+.hsk h2 { font-size: 23px; font-weight: 900; margin-bottom: 12px; }
+.hsk h2 .hsk-src { margin-left: 12px; }
+.hsk-do li, .hsk .hsk-row { border-top: 1px solid #ffffff1f; }
+.hsk .hsk-do button, .hsk .hsk-row { display: block; width: 100%; padding: 18px 0; }
+.hsk-do b, .hsk-row b { font-size: 19px; display: block; line-height: 1.45; }
+.hsk-do span, .hsk-row span { color: #b9c7ca; font-size: 15px; }
+.hsk-do button:hover b, .hsk-row:hover b, .hsk-dims li button:hover { color: var(--hsk-now); }
+.hsk-dims li { display: grid; grid-template-columns: 4.6em 2em minmax(0, 1fr) 3em; gap: 14px; align-items: center; }
+.hsk .hsk-dims li button { padding: 12px 0; }
+.hsk-dims b, .hsk-dims em { font: 600 24px/1 var(--hsk-num); color: #fff; }
+.hsk-dims em { font-size: 18px; text-align: right; color: #8a9ca1; }
+.hsk-dims .up { color: var(--hsk-now); }
+.hsk-dims .dn { color: #ff8a78; }
+.hsk-dims svg { width: 100%; height: 34px; overflow: visible; }
+.hsk-creed { padding-top: 44px; margin-top: 44px; border-top: 1px solid #ffffff1f; }
+.hsk-creed blockquote { font-weight: 900; font-size: clamp(22px, 2.8vw, 36px); line-height: 1.45; max-width: 24em; text-wrap: balance; }
+.hsk-fold { margin-top: 44px; border-top: 1px solid #ffffff1f; }
+.hsk-fold summary { cursor: pointer; padding: 18px 0; color: #b9c7ca; }
+.hsk-foot { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: center; border-top: 1px solid #ffffff1f; padding-top: 12px; color: #b9c7ca; font-size: 15px; }
+.hsk-foot label { display: flex; gap: 9px; align-items: center; min-height: 44px; cursor: pointer; }
+.hsk-foot input { width: 18px; height: 18px; accent-color: var(--hsk-now); }
+
+.hsk-at-sea .hsk-hero { justify-content: flex-start; padding-top: 3vh; }
+.hsk-ask input { width: min(15em, 100%); font-family: inherit; font-weight: 900; font-size: clamp(28px, 4vw, 54px); line-height: 1.3; color: #fff; background: none; border: 0; border-bottom: 1px solid #ffd2a066; border-radius: 0; padding: 4px 0; outline: none; text-shadow: 0 2px 30px #04080c; appearance: none; }
+.hsk-ask input:focus-visible { outline: none; border-bottom: 2px solid var(--hsk-now); }
+.hsk-ask input::placeholder { color: #ffffff80; }
+.hsk-ask p { margin-top: 12px; color: #d7e0df; font-size: 17px; text-shadow: 0 0 14px #04080c; }
+.hsk-ask-links { display: flex; gap: 24px; }
+.hsk .hsk-ask-links button { color: var(--hsk-now); min-height: 44px; }
+
+.hsk-card { position: fixed; z-index: 3; right: max(20px, calc((100vw - 1320px) / 2)); bottom: 26px; width: min(390px, calc(100vw - 40px)); max-height: 62dvh; overflow: auto; padding: 22px 24px; border-radius: 16px; background: #060d12fa; border: 1px solid #ffd2a040; box-shadow: 0 20px 60px #000a; font-family: "Noto Sans TC", var(--sans); font-size: 16px; line-height: 1.6; color: #f4f6f3; }
+.hsk-card:focus { outline: none; }
+.hsk-card h2 { font-size: 22px; font-weight: 900; line-height: 1.4; margin: 4px 36px 10px 0; }
+.hsk-card .hsk-x { position: absolute; right: 8px; top: 8px; width: 44px; height: 44px; font-size: 22px; color: #b9c7ca; text-align: center; }
+.hsk-card .hsk-kin { margin-top: 14px; padding-top: 12px; border-top: 1px solid #ffffff1f; display: grid; }
+.hsk-card .hsk-kin button { padding: 9px 0; color: var(--hsk-now, #ffd2a0); }
+.hsk-kin small { color: #8a9ca1; margin-left: 10px; font-size: 14px; }
+.hsk-card .hsk-points { margin-top: 10px; display: grid; gap: 6px; color: #d7e0df; font-size: 15px; }
+.m-shell:has(.hsk-climbing) .hsk-card { bottom: 122px; max-height: 56dvh; }
+
+@media (max-width: 900px) {
+  .hsk-grid { grid-template-columns: minmax(0, 1fr); }
+  .hsk-tags .hsk-dim { display: none; }
+}
+@media (max-width: 760px) {
+  .hsk-hero { height: calc(100dvh - 44px); padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+  .hsk-body { padding-bottom: calc(120px + env(safe-area-inset-bottom, 0px)); }
+  .hsk-card { bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+  .m-shell:has(.hsk-climbing) .hsk-card { bottom: calc(176px + env(safe-area-inset-bottom, 0px)); max-height: 34dvh; padding: 16px 20px; }
+}
+@media (max-width: 600px) {
+  .hsk-dims li { gap: 9px; }
+  .hsk h2 .hsk-src { display: block; margin-left: 0; }
+  .hsk:not(.hsk-at-sea) .hsk-hero { position: relative; isolation: isolate; }
+  .hsk:not(.hsk-at-sea):not(.hsk-climbing) .hsk-hero::before { content: ""; position: absolute; z-index: -1; inset: 52% -20px 0; background: linear-gradient(#05080c00, #05080cb0 32%, #05080cc8); pointer-events: none; }
+}
+@media (prefers-reduced-motion: reduce) { .hsk-tags, .hsk-say { transition: none; } }

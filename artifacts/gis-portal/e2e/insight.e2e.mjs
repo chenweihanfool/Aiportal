@@ -115,7 +115,7 @@ const searchBody = {
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, channel: process.env.CHROMIUM_PATH ? undefined : 'chrome', args: ['--no-sandbox'] })
 async function open(viewport, { unlocked = true, hash = '', mode = 'ok', colorScheme = 'dark', reducedMotion = 'no-preference' } = {}) {
   const ctx = await browser.newContext({ viewport, colorScheme, reducedMotion })
-  if (unlocked) await ctx.addInitScript((k) => localStorage.setItem('portal_unlocked', k), PWD)
+  if (unlocked) await ctx.addInitScript((k) => { localStorage.setItem('portal_unlocked', k); localStorage.setItem('home-style', 'classic') }, PWD)
   await ctx.addInitScript(() => { try { localStorage.setItem('hm-layout', 'v3') } catch { /* 略過 */ } })
   const page = await ctx.newPage()
   const errors = []

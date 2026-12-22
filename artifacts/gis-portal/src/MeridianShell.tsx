@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AccountBadge } from './AuthGate'
 import { ChatDock } from './ChatPanel'
+import { OMNI_OPEN, SEA_OPEN } from './HorizonHome'
 import { OmniSearch } from './OmniSearch'
 import { VersionHistory } from './VersionHistory'
 import { prefillHermesChat } from './chatView'
@@ -144,6 +145,23 @@ export function MeridianShell({
     }
   }, [activeZone])
 
+  // 立體首頁自己有「知識海」：先問它，沒有人接手才開浮層
+  const [seed, setSeed] = useState<{ q: string; n: number } | undefined>(undefined)
+  const openSearch = useCallback(() => {
+    setSysOpen(false)
+    if (window.dispatchEvent(new Event(SEA_OPEN, { cancelable: true }))) { setSeed(undefined); setOmniOpen(true) }
+  }, [])
+  useEffect(() => {
+    const on = (e: Event) => {
+      const q = (e as CustomEvent<string>).detail
+      setSeed((s) => (q ? { q, n: (s?.n ?? 0) + 1 } : undefined))
+      setSysOpen(false)
+      setOmniOpen(true)
+    }
+    window.addEventListener(OMNI_OPEN, on)
+    return () => window.removeEventListener(OMNI_OPEN, on)
+  }, [])
+
   // ── 鍵盤快捷鍵：[ / ] 沿時間軸切換時態、⌘K／Ctrl+K 開知識搜尋、Esc 關浮層 ──
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -155,7 +173,8 @@ export function MeridianShell({
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setSysOpen(false)
-        setOmniOpen((v) => !v)
+        if (omniOpen) setOmniOpen(false)
+        else openSearch()
         return
       }
       if (omniOpen || sysOpen) return
@@ -171,7 +190,7 @@ export function MeridianShell({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [activeZone, omniOpen, sysOpen])
+  }, [activeZone, omniOpen, sysOpen, openSearch])
 
   const openHermes = useCallback(() => {
     if (!pw) { onRequestUnlock(); return }
@@ -212,7 +231,7 @@ export function MeridianShell({
                 className="m-tool-item"
                 data-testid="m-btn-omni"
                 aria-label="知識搜尋與指令"
-                onClick={() => { setSysOpen(false); setOmniOpen(true) }}
+                onClick={openSearch}
               >
                 <span className="m-mono" style={{ color: 'var(--now)' }} aria-hidden="true">⌕</span>
                 <span className="m-tool-lbl">知識搜尋</span>
@@ -411,6 +430,7 @@ export function MeridianShell({
             </div>
             <OmniSearch
               pw={pw}
+              seed={seed}
               sites={sites}
               onSelectSite={(site) => { setOmniOpen(false); onSiteSelect(site) }}
               onOpenIdeas={() => { setOmniOpen(false); goto('#ideas') }}
