@@ -29,7 +29,7 @@ import { DIMENSIONS, dimensionBySubsystem, dimensionOf } from './dimensions'
 import { dimHash } from './dimensionPageModel'
 import { apiFetchFood } from './foodApi'
 import { hhiTone } from './format'
-import { apiFetchGoalAi, apiFetchGoals, apiFetchGoalVerdicts } from './goalsApi'
+import { apiFetchGoalAi, apiFetchGoals, apiFetchGoalVerdicts, apiFetchThingDims } from './goalsApi'
 import { activeDaysSince, compassTelemetry, goalHash, sortGoals, withoutWrong } from './goalsModel'
 import { apiFetchHermesGraph } from './hermesGraphApi'
 import { boostCard } from './hhiBoost'
@@ -189,6 +189,8 @@ export function MeridianHome({
   const goalAi = useMemo(() => withoutWrong(goalAiRaw.data, new Set((verdictsRes.data ?? []).filter((v) => v.verdict === 'no').map((v) => v.proposalId))), [goalAiRaw.data, verdictsRes.data])
   const ideasRes = useAsync(pw, apiFetchIdeas)
   const graphRes = useAsync(pw, apiFetchHermesGraph)
+  const thingDimsRes = useAsync(pw, apiFetchThingDims)
+  const thingDims = thingDimsRes.data ?? undefined
 
   // ── NowSection 推播來源（用於底部「今天該看的」） ──
   const nudges = useAsync(pw, apiFetchTopicNudges)
@@ -411,8 +413,8 @@ export function MeridianHome({
     displayed: breakdown.displayed, dims: Object.fromEntries(breakdown.rows.map((r) => [r.key, r.value])),
   } : null), [histData, todayIso, breakdown])
   const notes = useMemo(() => (onStage ? buildNotes({
-    todayIso, goalAi: goalAi, insights: insightsRes.data?.insights ?? [], trips: trips.data && !trips.data.sample ? trips.data.trips : [], life: dailyLife.data, graph: graphRes.data,
-  }) : []), [onStage, todayIso, goalAi, insightsRes.data, trips.data, dailyLife.data, graphRes.data])
+    todayIso, goalAi: goalAi, insights: insightsRes.data?.insights ?? [], trips: trips.data && !trips.data.sample ? trips.data.trips : [], life: dailyLife.data, graph: graphRes.data, things: thingDims,
+  }) : []), [onStage, todayIso, goalAi, insightsRes.data, trips.data, dailyLife.data, graphRes.data, thingDims])
   const wayCode = stage.page === 'way' ? stage.code : null
   const eclipse = useMemo(() => eclipseOf(allGoals, goalAi, todayIso, wayCode), [allGoals, goalAi, todayIso, wayCode])
   const face = visibleFaces[0]
@@ -422,7 +424,7 @@ export function MeridianHome({
   const [waited, setWaited] = useState(false)
   useEffect(() => { const id = setTimeout(() => setWaited(true), 6000); return () => clearTimeout(id) }, [])
   // 用 loadedAt 判斷有沒有回來過：有的來源「還沒有資料」就是回 null，loading 會一直是 true
-  const settled = waited || (!!hhiSummary && [history, goalsRes, goalAiRaw, verdictsRes, insightsRes, trips, dailyLife, graphRes].every((r) => r.loadedAt !== null || r.error))
+  const settled = waited || (!!hhiSummary && [history, goalsRes, goalAiRaw, verdictsRes, insightsRes, trips, dailyLife, graphRes, thingDimsRes].every((r) => r.loadedAt !== null || r.error))
   // 歷史讀不到、或一天紀錄都沒有：沒有山可畫，用原本的首頁
   // （讀不到時今天的即時分數仍有一天，不能只看天數，否則會把「讀不到」說成「沒有紀錄」）
   const noTerrain = !history.loading && (history.data === null || terrain.recorded === 0)
@@ -436,8 +438,8 @@ export function MeridianHome({
   const rules = useMemo(() => principles.data?.items ?? [], [principles.data])
   const insights = useMemo(() => insightsRes.data?.insights ?? [], [insightsRes.data])
   const ideas = useMemo(() => ideasRes.data?.ideas ?? [], [ideasRes.data])
-  const thingOf = useCallback((kind: string, id: string) => buildThing(kind, id, { todayIso, graph: graphRes.data, insights, ideas, notes, goals: allGoals, faces, principles: rules }),
-    [todayIso, graphRes.data, insights, ideas, notes, allGoals, faces, rules])
+  const thingOf = useCallback((kind: string, id: string) => buildThing(kind, id, { todayIso, graph: graphRes.data, insights, ideas, notes, goals: allGoals, faces, principles: rules, things: thingDims }),
+    [todayIso, graphRes.data, insights, ideas, notes, allGoals, faces, rules, thingDims])
   const { reload: reloadGoals } = goalsRes, { reload: reloadVerdicts } = verdictsRes
   const goalsChanged = useCallback(() => { reloadGoals(); reloadVerdicts() }, [reloadGoals, reloadVerdicts])
   // 登記名稱給「‹ 回到 目標：<標題>」

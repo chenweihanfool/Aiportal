@@ -69,7 +69,7 @@ kb-pipeline 每晚整份覆寫推上來（`POST /api/admin/feed/goal-ai`）。
 1. 管線推 `goal-ai`；前端 `GET /api/feed/goal-ai` 讀提案，過濾掉已判的 `proposalId`（`GET /api/goals/verdicts`）。
 2. 使用者按 ✓／✕ → `POST /api/goals/verdicts`。伺服器在**同一個資料庫交易**裡：確認目標存在（否則 404）→ 確認 `proposalId` 沒判過（409）→ 從**最新**的 `goal-ai` feed 找到該目標底下的 `proposalId`（找不到 404，例如已被新一輪取代）→ `yes` 時套用（`root`：加一筆 `goal_links` source=`ai`，已存在就略過；`retitle`：改 `goals.title`、加一筆 `goal_title_history` source=`ai`）→ 寫判決。任一步失敗整筆回滾，不會留下只有判決沒套用的狀態。
 3. `no` 只寫判決，不改目標。
-4. 出處的「不對」（6.0.0）：出處沒有 id，用內容算 `ev`＋14 位十六進位（`lib/goals.ts` 與前端 `goalsModel.ts` 的 `evidenceId`，兩邊測試釘同一組答案），同一支 `POST /api/goals/verdicts` 只收 `no`（`yes` 回 400；不在最新 feed 裡 404；重複 409）。記下後該出處不再列入對準度。管線目前只認得自己提過的 `proposalId`，會略過 `ev…`。
+4. 出處的「不對」（6.0.0）：出處沒有 id，用內容算 `ev`＋14 位十六進位（`lib/goals.ts` 與前端 `goalsModel.ts` 的 `evidenceId`，兩邊測試釘同一組答案），同一支 `POST /api/goals/verdicts` 只收 `no`（`yes` 回 400；不在最新 feed 裡 404；重複 409）。記下後該出處不再列入對準度。管線讀回後不再提同一則、同一天換句話說的、同一天出自同一個來源的（kb-pipeline `docs/goals-ai.md`）。
 5. 管線用 `GET /api/goals/verdicts?after=<上次最大 id>` 增量拉取：已判 `no` 的 (goalCode, kind, ref) 與 retitle 文字不再提。
 
 ## 部署順序
