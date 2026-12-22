@@ -501,7 +501,7 @@ await part('turn', async () => {
     for (let y = 200; y <= 740; y += 60) for (let x = 60; x <= 1380; x += 88) {
       await page.mouse.move(x, y); await page.waitForTimeout(34)
       const t = await page.evaluate(() => { const e = document.querySelector('.hsk-tip'); return e && e.style.visibility !== 'hidden' ? e.querySelector('b').textContent.split(' ')[0] : null })
-      if (t) got[t] = [x, y]
+      if (t) (got[t] ??= []).push([x, y])
     }
     return got
   }
@@ -509,6 +509,13 @@ await part('turn', async () => {
   check('滑到山上，六個標籤還在', (await shown()) === 6 && await page.locator('.hsk-tip').isVisible(), String(await shown()))
   check('一開始沒有轉回鈕', !(await back.isVisible()))
   await page.screenshot({ path: path.join(SHOTS, 'turn-0.png') })
+  for (const [dx, dy] of [[40, 0], [90, 0], [0, 80]]) {
+    await drag(dx, dy)
+    const r = await page.evaluate(() => { const b = (q) => document.querySelector(q).getBoundingClientRect(), a = b('.hsk-turn'), d = b('.hsk-disc'); return { op: getComputedStyle(document.querySelector('.hsk-score b')).opacity, hit: document.querySelector('.hsk-disc').style.visibility !== 'hidden' && a.left < d.right && a.right > d.left && a.top < d.bottom && a.bottom > d.top } })
+    check(`只拖一點（${dx},${dy}）：分數完整、轉回鈕不壓日蝕`, r.op === '1' && !r.hit, JSON.stringify(r))
+    if (dx === 90) await page.screenshot({ path: path.join(SHOTS, 'turn-small.png') })
+    await back.click(); await page.waitForTimeout(900)
+  }
   await drag(-300, 0)
   check('拖曳轉視角：沒有順便點進去、出現轉回正面、分數還看得到', (await hash()) === '' && await back.isVisible() && await page.locator('[data-testid="home-hhi-score"]').evaluate((e) => getComputedStyle(e).opacity === '1'))
   await page.screenshot({ path: path.join(SHOTS, 'turn-side.png') })
@@ -517,7 +524,12 @@ await part('turn', async () => {
   a = await looksAlive(page); check('高處畫面正常', a.ok, JSON.stringify(a))
   const got = await reach()
   check('轉過視角後六座山都指得到，包括最矮的', Object.keys(got).length === 6, JSON.stringify(got))
-  if (got['從容']) { await page.mouse.move(...got['從容']); await page.waitForTimeout(150); await page.mouse.click(...got['從容']) }
+  // 指到寫著「從容」的地方，等鏡頭飄一下再按：進的要是提示框寫的那座
+  for (const [x, y] of got['從容'] ?? []) {
+    await page.mouse.move(x, y); await page.waitForTimeout(120)
+    if (!((await page.locator('.hsk-tip').textContent()) ?? '').startsWith('從容')) continue
+    await page.waitForTimeout(900); await page.mouse.down(); await page.mouse.up(); break
+  }
   await page.waitForSelector(AT('life'), { timeout: 5000 })
   check('點矮的山走上去', (await hash()) === '#dim/calm', await hash())
   await page.waitForTimeout(2200); await drag(-260, 60); await page.screenshot({ path: path.join(SHOTS, 'turn-life.png') })
@@ -542,6 +554,10 @@ await part('turn', async () => {
   await swipe(300, 400, 120, 405)
   check('手機左右滑：轉視角、沒捲頁', await m.page.locator('[data-testid="hsk-turn"]').isVisible() && (await top()) === 0, String(await top()))
   await m.page.screenshot({ path: path.join(SHOTS, 'turn-390.png') })
+  await m.page.locator('[data-testid="hsk-turn"]').click(); await m.page.waitForTimeout(500)
+  await swipe(160, 420, 235, 160)
+  await m.page.evaluate(() => document.getElementById('meridian-scroll').scrollTo(0, 0)); await m.page.waitForTimeout(600)
+  check('手機斜著捲頁不會把視角弄歪', !(await m.page.locator('[data-testid="hsk-turn"]').isVisible()))
   await swipe(200, 420, 205, 160)
   check('手機上下滑：照樣捲頁', (await top()) > 100 && m.errors.length === 0, String(await top()))
   await m.ctx.close()

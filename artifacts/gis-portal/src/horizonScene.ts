@@ -404,7 +404,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     expo += (1 - expo) * E(0.9)
     if (expo > 0.2) grow += (1 - grow) * E(0.95)
     scan += (xOf(day) - scan) * E(9); sx += (mx - sx) * k; sy += (my - sy) * k
-    const away = Math.hypot(turn[0], turn[1]) > 0.25
+    const away = Math.hypot(turn[0], turn[1]) > 0.04
     numFade += ((home && !climb && view.score && !away ? 1 : 0) - numFade) * E(away ? 8 : 3.5)
     // 轉過視角，立在海上的大數字會跑出畫面：改由頁面上的小數字接手
     scroller.toggleAttribute('data-turned', away && home)
@@ -603,9 +603,9 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
       tipDay.textContent = data.dayLabel(h.i); tipNote.textContent = camp?.title ?? ''
       place(tip, crest(h.i, h.k, 0.32), h.i > N * 0.78 ? -0.9 : -0.12, -1)
     } else tip.style.visibility = 'hidden'
-    // 日蝕的圓面：字寫在月亮上
+    // 日蝕的圓面：字寫在月亮上（被山擋住、或轉到「轉回正面」底下時不寫）
     const c = proj(S.map((v, i) => v + (SX[i] * 0.8 + SY[i] * 0.6) * moon * SUN_R), 0), rr = SUN_R * H / 2 / Math.tan(fov / 2) * 1.02
-    if (c && view.disc && (goal || (home && !climb)) && expo > 0.5 && s < 0.25 && c[0] * W + rr * 0.7 < W && c[1] * H > rr && (turned < 0.05 || !onRidge(c[0], c[1]))) {
+    if (c && view.disc && (goal || (home && !climb)) && expo > 0.5 && s < 0.25 && c[0] * W + rr * 0.7 < W && c[1] * H > rr && (turned < 0.05 || (!onRidge(c[0], c[1]) && !(c[0] * W - rr < Math.max(20, (W - 1320) / 2) + 124 && c[1] * H - rr < 120)))) {
       discTitle.textContent = view.disc.title; discWord.textContent = view.disc.word
       disc.style.cssText = `width:${(rr * 2).toFixed(0)}px;height:${(rr * 2).toFixed(0)}px;padding:0 ${(rr * 0.26).toFixed(0)}px;transform:translate(${(c[0] * W - rr).toFixed(1)}px,${(c[1] * H - rr).toFixed(1)}px)`
     } else disc.style.visibility = 'hidden'
@@ -631,7 +631,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     if (grab && e.pointerId === grab.id) {
       const dx = e.clientX - grab.x, dy = e.clientY - grab.y
       if (e.pointerType === 'mouse' && !(e.buttons & 1)) letGo()
-      else if (grab.moved || Math.hypot(dx, dy) > 6) {
+      else if (grab.moved || (e.pointerType === 'touch' ? Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 2 : Math.hypot(dx, dy) > 6)) {
         if (!grab.moved) { grab.moved = true; hover = null; probe = null; scroller.style.cursor = 'grabbing' }
         aim = [clamp(grab.from[0] - dx / Math.min(W, 1100) * 2.6, -0.9, 1.5), clamp(grab.from[1] + (e.pointerType === 'touch' ? 0 : dy / H * 1.8), -0.2, 1)]
         rowLock = false; setAt = lastInput
@@ -645,7 +645,8 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     }
     stir(e, false)
   }, on)
-  const letGo = () => { if (grab?.moved) { dragged = true; scroller.style.cursor = '' } grab = null }
+  // 手機斜著滑：瀏覽器決定捲頁時會取消這次觸控，已經轉的退回去
+  const letGo = (e?: Event) => { if (grab?.moved) { if (e?.type === 'pointercancel') aim = grab.from; dragged = true; scroller.style.cursor = '' } grab = null }
   addEventListener('pointerdown', (e) => {
     lastInput = performance.now(); stir(e, true)
     if (!e.isPrimary) { letGo(); return }
@@ -654,12 +655,13 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
   }, on)
   addEventListener('pointerup', letGo, on); addEventListener('pointercancel', letGo, on); addEventListener('blur', letGo, on)
   // 拖曳轉視角時不要順便選到標題的字
-  scroller.addEventListener('selectstart', (e) => { if (grab) e.preventDefault() }, on)
+  document.addEventListener('selectstart', (e) => { if (grab) e.preventDefault() }, on)
   scroller.addEventListener('scroll', () => { lastInput = performance.now() }, { ...on, passive: true })
   scroller.addEventListener('click', (e) => {
     if (dragged) { dragged = false; return }
     if (view.page !== 'home' || scroller.scrollTop > H * 0.25 || !bare(e)) return
-    const h = onRidge(e.clientX / W, e.clientY / H)
+    // 鏡頭會輕輕飄：滑鼠指著時以提示框寫的那座為準，看到什麼就點到什麼
+    const h = hover && (e as PointerEvent).pointerType !== 'touch' ? hover : onRidge(e.clientX / W, e.clientY / H)
     if (h) hooks.onRidge(h.k, h.i)
   }, on)
   // 標籤層不在捲動區裡，滾輪要轉交過去

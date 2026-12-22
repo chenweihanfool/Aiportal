@@ -24,7 +24,7 @@
 .hsk-tags .hsk-disc { border-radius: 50%; display: grid; place-content: center; gap: 2px; color: #e9ddd0; line-height: 1.35; white-space: normal; text-align: center; box-sizing: border-box; }
 .hsk-disc b { font-size: clamp(14px, 1.35vw, 20px); font-weight: 900; color: #fff; }
 .hsk-disc span { color: var(--hsk-now); font-size: 14px; text-wrap: balance; }
-.hsk-tags .hsk-turn { left: 50%; top: 72px; margin-left: -56px; width: 112px; min-height: 40px; border-radius: 20px; background: #060d12d9; border: 1px solid #ffffff3d; color: #fff; font-size: 15px; }
+.hsk-tags .hsk-turn { left: max(20px, calc((100% - 1320px) / 2)); top: 72px; width: 112px; min-height: 40px; border-radius: 20px; background: #060d12d9; border: 1px solid #ffffff3d; color: #fff; font-size: 15px; }
 .hsk-tags .hsk-turn:hover { border-color: var(--hsk-now); color: var(--hsk-now); }
 .hsk-tags .hsk-word { color: transparent; font-size: 12px; overflow: hidden; border-radius: 10px; padding: 0; }
 .hsk-tags :focus-visible, .hsk :focus-visible, .hsk-card :focus-visible { outline: 2px solid var(--hsk-now); outline-offset: 2px; }
