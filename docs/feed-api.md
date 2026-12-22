@@ -62,6 +62,11 @@
 - `appliedCorrections`：已套用的更正 id 陣列，最多 200 筆，每筆為 ≥ 1 的整數。
 同時把每題 `sources` 上限由 40 放寬到 120；`maxBytes` 維持 4 MiB。更正的來源是 `knowledge_corrections` 表（管線用 `GET /api/knowledge/corrections` 讀，見 `docs/knowledge-corrections-api.md`）。
 
+## thing-dims（事情影響到哪個面向，6.1.0）
+- payload：`{generatedAt, things[]}`，schema 見 `schemas/feeds/thing-dims.v1.schema.json`。每筆 `kind`（`event｜insight`）、`id`（與 `hermes-graph` 事件 id、心得 id 相同）、`dims`（1～2 個面向 key，第一個最主要）、選填 `why`（≤40 字）。
+- kb-pipeline 每晚整份覆寫（`docs/thing-dims.md`），只送有標到面向的，沒標的不送。最多 6000 筆。
+- 前端用在事情頁的「影響到」與山上的光點；沒有這份 feed 時照舊顯示「知識庫還沒寫明」。
+
 ## templates（公文範本索引，3.9.0）
 - payload：`{computedAt, total, problems, templates[]}`，schema 見 `schemas/feeds/templates.v1.schema.json`。每筆必填 `id`（`tpl_` 加 10 位小寫十六進位）、`name`、`family`、`category`、`docType`、`subject`、`version`（`YYYY-MM-DD` 或 null）、`latest`、`aliases`、`root`、`rel`、`ext`、`size`、`copies`。
 - 檔案不進資料庫：`root` 是根目錄代號、`rel` 是該根目錄之下的相對路徑。api-server 用環境變數 `TEMPLATE_ROOTS` 對照，格式 `official=/a;office-pc=/b;vault-attach=/c`；**沒設定時**用實機預設值：

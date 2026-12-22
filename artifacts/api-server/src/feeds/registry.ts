@@ -1919,4 +1919,35 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
       },
     },
   },
+  // 事情影響到哪個面向（6.1.0）：kb-pipeline 每晚替事件與心得標六面向，只送有標到的。前端用在事情頁的「影響到」與山上的光點。
+  "thing-dims": {
+    version: 1,
+    description: "事件與心得各影響到哪個面向（kb-pipeline 每晚）",
+    maxBytes: 2 * 1024 * 1024,
+    schema: {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      title: "thing-dims v1：事件與心得影響到的面向",
+      type: "object",
+      additionalProperties: false,
+      required: ["generatedAt", "things"],
+      properties: {
+        generatedAt: { type: "string", minLength: 10, maxLength: 40 },
+        things: {
+          type: "array",
+          maxItems: 6000,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["kind", "id", "dims"],
+            properties: {
+              kind: { enum: ["event", "insight"] },
+              id: { type: "string", minLength: 1, maxLength: 200 },
+              dims: { type: "array", minItems: 1, maxItems: 2, uniqueItems: true, items: { enum: ["lifeFreedom", "fitness", "calm", "mind", "social", "travel"] } },
+              why: { type: "string", minLength: 1, maxLength: 40 },
+            },
+          },
+        },
+      },
+    },
+  },
 };

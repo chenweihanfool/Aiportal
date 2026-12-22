@@ -151,6 +151,19 @@ const dimIndex = (key: string | null): number | null => {
   return k < 0 ? null : k
 }
 
+/** 事件與心得影響到的面向（thing-dims feed）：`event:<id>`／`insight:<id>` → 面向順位與一句理由。知識庫沒標的不在裡面 */
+export type ThingDims = ReadonlyMap<string, { dims: number[]; why: string }>
+export function parseThingDims(raw: unknown): ThingDims {
+  const out = new Map<string, { dims: number[]; why: string }>()
+  const things = (raw as { things?: unknown } | null)?.things
+  for (const t of Array.isArray(things) ? (things as Array<Record<string, unknown> | null>) : []) {
+    if (!t || (t.kind !== 'event' && t.kind !== 'insight') || typeof t.id !== 'string' || !Array.isArray(t.dims)) continue
+    const dims = [...new Set(t.dims.flatMap((d) => { const k = typeof d === 'string' ? dimIndex(d) : null; return k === null ? [] : [k] }))]
+    if (dims.length > 0) out.set(`${t.kind}:${t.id}`, { dims, why: typeof t.why === 'string' ? t.why.trim() : '' })
+  }
+  return out
+}
+
 export interface NoteSources {
   todayIso: string
   goalAi: GoalAiFeed | null
@@ -158,9 +171,10 @@ export interface NoteSources {
   trips: readonly Trip[]
   life: DailyLife | null
   graph: HermesGraphData | null
+  things?: ThingDims
 }
 
-/** 有日期的事全部攤平。掛得上山的只有：目標證據（管線標了面向）、運動→身體、相處→關係、旅行／新店／作品→玩樂 */
+/** 有日期的事全部攤平。掛得上山的只有：目標證據、心得、事件（管線標了面向的）、運動→身體、相處→關係、旅行／新店／作品→玩樂 */
 export function buildNotes(s: NoteSources): Note[] {
   const out: Note[] = []
   const add = (n: Omit<Note, 'i' | 'meta' | 'title'> & { from: string; title: string }) => {
@@ -173,7 +187,7 @@ export function buildNotes(s: NoteSources): Note[] {
   }
   for (const x of s.insights) {
     add({
-      id: `in:${x.id}`, date: x.date, from: '心得', title: x.text, body: x.text, dim: null, href: `#insight/${encodeURIComponent(x.id)}`,
+      id: `in:${x.id}`, date: x.date, from: '心得', title: x.text, body: x.text, dim: s.things?.get(`insight:${x.id}`)?.dims[0] ?? null, href: `#insight/${encodeURIComponent(x.id)}`,
       kin: [
         ...x.links.ideas.slice(0, 2).map((l) => ({ label: `想法：${l.title}`, href: `#ideas/${encodeURIComponent(l.id)}` })),
         ...x.links.topics.slice(0, 2).map((l) => ({ label: `知識：${l.name}`, href: `#knowledge/${encodeURIComponent(l.id)}` })),
@@ -196,7 +210,7 @@ export function buildNotes(s: NoteSources): Note[] {
   }
   for (const e of s.graph?.graph?.events ?? []) {
     if (e.domain === 'system') continue
-    add({ id: `ge:${e.id}`, date: e.date, from: e.case ? `事件，${e.case}` : '事件', title: e.title, body: e.title, dim: null, href: `#dossier/event/${encodeURIComponent(e.id)}`, kin: e.case ? [{ label: `案件：${e.case}`, href: `#dossier/case/${encodeURIComponent(e.case)}` }] : [] })
+    add({ id: `ge:${e.id}`, date: e.date, from: e.case ? `事件，${e.case}` : '事件', title: e.title, body: e.title, dim: s.things?.get(`event:${e.id}`)?.dims[0] ?? null, href: `#dossier/event/${encodeURIComponent(e.id)}`, kin: e.case ? [{ label: `案件：${e.case}`, href: `#dossier/case/${encodeURIComponent(e.case)}` }] : [] })
   }
   return out
 }

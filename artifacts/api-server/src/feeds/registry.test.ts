@@ -42,6 +42,15 @@ describe("feed registry", () => {
     expect(validateFeedRequest("kb-arch-stats", body({ computedAt: ok.computedAt, nodes: { L1: { metrics: [{ label: "x" }] } } })).ok).toBe(false);
   });
 
+  it("thing-dims：推送端的形狀通過；空面向、重複、未知種類、理由過長被擋", () => {
+    const body = (things: unknown) => ({ schemaVersion: 1, generatedAt: "2026-12-23", payload: { generatedAt: "2026-12-23T23:00:00+08:00", things } });
+    const t = { kind: "event", id: "L1-2026-12-22-001", dims: ["calm"], why: "趕了三天" };
+    for (const ok of [[], [t], [{ kind: "insight", id: "INS-2026-12-01-0123abcd", dims: ["mind", "calm"] }]]) expect(validateFeedRequest("thing-dims", body(ok)).ok).toBe(true);
+    for (const bad of [{ ...t, dims: [] }, { ...t, dims: ["calm", "calm"] }, { ...t, dims: ["money"] }, { ...t, dims: ["calm", "mind", "social"] }, { ...t, kind: "person" }, { ...t, why: "字".repeat(41) }, { ...t, why: "" }, { ...t, x: 1 }]) {
+      expect(validateFeedRequest("thing-dims", body([bad])).ok, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
   it("vikunja-gantt：推送端實際產出的形狀通過、日期格式或多餘欄位被擋", () => {
     const body = (payload: unknown) => ({ schemaVersion: 1, generatedAt: "2026-10-24", payload });
     const task = { id: 8, title: "T8", projectId: 2, start: null, end: null, due: "2026-11-02", done: false, doneAt: null, priority: 5, percentDone: 46 };

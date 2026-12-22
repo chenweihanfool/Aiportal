@@ -459,6 +459,33 @@ await part('labels', async () => {
   }
 })
 
+await part('affects', async () => {
+  const things = [{ kind: 'event', id: 'E2', dims: ['calm', 'mind'], why: '<b>會</b>後少跑一趟' }, { kind: 'event', id: 'E3', dims: ['calm'] }, { kind: 'insight', id: 'INS-2026-12-18-a1b2c3d4', dims: ['mind'], why: '想通先後' }]
+  const at = async (page, hash) => { await go(page, hash); await page.waitForFunction((h) => location.hash === h, hash); await page.waitForSelector(AT('thing')); await page.waitForTimeout(400); return page.locator('[data-testid="thing-moves"]') }
+  const CASE = '#thing/case/' + encodeURIComponent('圖資系統更新')
+  const { ctx, page, errors } = await open({ width: 1440, height: 900 }, { over: { '/api/feed/thing-dims': { available: true, payload: { generatedAt: `${TODAY}T15:00:00Z`, things } } } })
+  await ready(page)
+  let m = await at(page, '#thing/event/E2'), t = await m.textContent()
+  await page.screenshot({ path: path.join(SHOTS, 'affects-1440.png') })
+  check('事件頁列出影響到的面向與理由（當純文字）', t.includes('從容') && t.includes('心智') && t.includes('<b>會</b>後少跑一趟') && (await m.locator('b b').count()) === 0, t)
+  await m.locator('button', { hasText: '從容' }).click(); await page.waitForSelector(AT('life'))
+  check('點面向走上那座山，那座山看得到這件事', (await page.evaluate(() => location.hash)) === '#dim/calm' && ((await page.locator('[data-testid="horizon-life"]').textContent()) ?? '').includes('定版會議'))
+  t = await (await at(page, CASE)).textContent()
+  check('案件統計自己的事', /從容.*其中 2 件事/.test(t) && /心智.*其中 1 件事/.test(t), t)
+  t = await (await at(page, '#thing/insight/INS-2026-12-18-a1b2c3d4')).textContent()
+  check('心得頁也有', t.includes('心智') && t.includes('想通先後'), t)
+  t = await (await at(page, '#thing/event/E4')).textContent()
+  check('沒標的照實說還沒寫明', t.includes('還沒寫明'), t)
+  check('沒有執行錯誤', errors.length === 0, errors.join())
+  await ctx.close()
+  for (const [name, body] of [['讀取失敗', null], ['還沒推過', { available: false }], ['格式壞掉', { available: true, payload: { things: [null, 3, { kind: 'event', id: 'E2', dims: 'calm' }] } }]]) {
+    const o = await open({ width: 390, height: 844 }, { over: { '/api/feed/thing-dims': body } })
+    await ready(o.page); t = await (await at(o.page, '#thing/event/E2')).textContent()
+    check(`面向資料${name}：其他照常`, t.includes('還沒寫明') && o.errors.length === 0 && !(await wide(o.page)), t + o.errors.join())
+    await o.ctx.close()
+  }
+})
+
 await part('software', async () => {
   const soft = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
   const { page, errors } = await open({ width: 1440, height: 900 }, { on: soft })

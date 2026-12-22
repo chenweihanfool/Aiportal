@@ -6,7 +6,7 @@ import { dimHref } from './dimensionPageModel'
 import type { FoodPlace } from './foodMap'
 import type { Goal } from './goalsModel'
 import type { HermesGraphData } from './hermesGraphApi'
-import { dayIndex, sayDate, shortTitle, TODAY, type Note, type Terrain } from './horizonModel'
+import { dayIndex, sayDate, shortTitle, TODAY, type Note, type Terrain, type ThingDims } from './horizonModel'
 import { RELATION_LABEL, type Insight } from './insightModel'
 import type { Topic } from './knowledgeViewModel'
 import { STATUS_LABEL } from './ideasView'
@@ -125,6 +125,7 @@ export interface ThingSources {
   goals: readonly Goal[]
   faces: readonly LifeFace[]
   principles: readonly Principle[]
+  things?: ThingDims
 }
 
 const STEPS = 12
@@ -139,6 +140,18 @@ function rootsOf(kind: 'insight' | 'idea', id: string, s: ThingSources): Link[] 
     ...(kind === 'insight' ? s.faces.filter((f) => f.ev.includes(id) || f.rounds.some((r) => r.ev.includes(id))).map((f) => ({ label: `你的${f.name}`, sub: '寫進了人生觀', href: `#view/${f.id}` })) : []),
     ...(kind === 'insight' ? s.principles.filter((p) => p.rounds.some((r) => r.ev.includes(id))).map((p) => ({ label: p.name, sub: '成了一條判準', href: '#past/principles' })) : []),
   ]
+}
+
+/** 知識庫標的：這件事影響到哪個面向 */
+const dimsOf = (kind: 'event' | 'insight', id: string, s: ThingSources): Link[] => {
+  const t = s.things?.get(`${kind}:${id}`)
+  return t ? t.dims.map((k, n) => lifeOf(k, n === 0 && t.why ? t.why : n === 0 ? '屬於這個面向' : '也跟這個面向有關')) : []
+}
+/** 案件、人、物件：看自己那些事各影響到哪個面向，多的在前 */
+function dimsAcross(ids: readonly string[], s: ThingSources): Link[] {
+  const n = new Map<number, number>()
+  ids.forEach((id) => s.things?.get(`event:${id}`)?.dims.forEach((k) => n.set(k, (n.get(k) ?? 0) + 1)))
+  return [...n].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, 3).map(([k, c]) => lifeOf(k, `其中 ${c} 件事`))
 }
 
 /** 不靠網路就能組出來的部分；認不得（要等預覽）回 null */
@@ -164,7 +177,7 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
     return {
       title: id, from: `${kind === 'person' ? '人' : kind === 'case' ? '案件' : '物件'}${state ? `・${state}` : ''}・${own.length} 件事`, date: null,
       say: tell(kind) || (own[0] ? `最近一次：${day(last)}，${own[0].title}` : '還沒有連到任何事。'),
-      steps: own.slice(0, STEPS).map((e) => eventStep(e)), kin: uniq([...rel, ...cases, ...folk]), moves: [],
+      steps: own.slice(0, STEPS).map((e) => eventStep(e)), kin: uniq([...rel, ...cases, ...folk]), moves: dimsAcross(own.map((e) => e.id), s),
       full: { label: own.length > STEPS ? `看全部 ${own.length} 件事` : '打開完整卷宗', hash: `#dossier/${kind}/${encodeURIComponent(id)}` },
     }
   }
@@ -182,7 +195,7 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
         ...cases.map((c) => ({ label: c, sub: '案件', href: thingHash('case', c) })),
         ...g.edges.filter((x) => x.eventId === id).map((x) => ({ label: x.person, sub: x.role || '在場', href: thingHash('person', x.person) })),
         ...g.objectEdges.filter((x) => x.eventId === id).map((x) => ({ label: x.object, sub: '物件', href: thingHash('object', x.object) })),
-      ]), moves: [], full: { label: '打開這件事的紀錄', hash: `#dossier/event/${encodeURIComponent(id)}` },
+      ]), moves: dimsOf('event', id, s), full: { label: '打開這件事的紀錄', hash: `#dossier/event/${encodeURIComponent(id)}` },
     }
   }
   if (kind === 'insight') {
@@ -196,7 +209,7 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
         ...x.links.ideas.map((l) => ({ label: l.title, sub: '想法', href: thingHash('idea', l.id) })),
         ...x.links.topics.map((l) => ({ label: l.name, sub: '知識', href: thingHash('topic', l.id) })),
         ...x.links.people.map((l) => ({ label: l.name, sub: '人', href: thingHash('person', l.dossier ?? l.name) })),
-      ]), moves: rootsOf('insight', id, s), full: { label: '在心得島上看', hash: `#insight/${encodeURIComponent(id)}` },
+      ]), moves: [...rootsOf('insight', id, s), ...dimsOf('insight', id, s)], full: { label: '在心得島上看', hash: `#insight/${encodeURIComponent(id)}` },
     }
   }
   if (kind === 'idea') {

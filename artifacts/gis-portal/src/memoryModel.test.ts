@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HermesGraphData } from './hermesGraphApi'
 import type { Goal } from './goalsModel'
-import { TODAY, type Note, type Terrain } from './horizonModel'
+import { TODAY, type Note, type Terrain, type ThingDims } from './horizonModel'
 import type { Insight } from './insightModel'
 import { buildMemory, buildThing, memKindOf, mergeThing, noteHref, pickMemory, thatDay, type ThingSources } from './memoryModel'
 import { parseStage } from './timeRulerModel'
@@ -56,6 +56,14 @@ describe('事情頁', () => {
   })
   it('心得：是哪個目標的根據', () => {
     expect(buildThing('insight', 'i1', src({ insights: [insight('i1', '2026-12-15', '心得一')], goals: [goal] }))!.moves).toEqual([{ label: '活得自由', sub: '這個方向的根據', href: '#goal/G-01' }])
+  })
+  it('知識庫標過面向的事件、心得列出面向與理由；案件統計自己的事', () => {
+    const things: ThingDims = new Map([['event:e1', { dims: [2], why: '' }], ['event:e2', { dims: [2, 1], why: '趕了三天' }], ['event:e3', { dims: [1], why: '' }], ['event:s1', { dims: [0], why: '' }], ['insight:i1', { dims: [3], why: '想通一件事' }]])
+    expect(buildThing('event', 'e2', src({ things }))!.moves.map((m) => [m.label, m.sub])).toEqual([['從容', '趕了三天'], ['身體', '也跟這個面向有關']])
+    expect(buildThing('event', 'e1', src({ things }))!.moves[0]!.sub).toBe('屬於這個面向')
+    expect(buildThing('insight', 'i1', src({ things, insights: [insight('i1', '2026-12-15', '心得一')], goals: [goal] }))!.moves.map((m) => m.label)).toEqual(['活得自由', '心智'])
+    expect(buildThing('case', '甲案', src({ things }))!.moves.map((m) => [m.label, m.sub])).toEqual([['身體', '其中 2 件事'], ['從容', '其中 2 件事']])
+    expect(buildThing('person', '阿明', src({ things }))!.moves.map((m) => [m.label, m.sub])).toEqual([['身體', '其中 1 件事'], ['從容', '其中 1 件事']])
   })
   it('目標出處的筆記連回目標；找不到回 null', () => {
     expect(buildThing('note', 'ev:G-01:evabc', src({ goals: [goal], notes: [note({ id: 'ev:G-01:evabc' })] }))!.moves[0]).toMatchObject({ href: '#goal/G-01' })

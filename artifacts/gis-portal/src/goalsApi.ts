@@ -3,6 +3,7 @@ import {
   parseGoal, parseGoalAiFeed, parseGoalsResponse, parseGoalVerdicts,
   type Goal, type GoalAiFeed, type GoalDimKey, type GoalLinkKind, type GoalStatus, type GoalVerdict,
 } from './goalsModel'
+import { parseThingDims, type ThingDims } from './horizonModel'
 
 const API_BASE = import.meta.env.BASE_URL ?? '/'
 
@@ -125,4 +126,13 @@ export async function apiFetchGoalAi(pw: string, signal?: AbortSignal): Promise<
   if (typeof j !== 'object' || j === null) return null
   const o = j as { available?: unknown; payload?: unknown }
   return o.available === false || o.payload == null ? null : parseGoalAiFeed(o.payload)
+}
+
+/** GET /api/feed/thing-dims → 事件與心得影響到的面向；還沒有就回空的 */
+export async function apiFetchThingDims(pw: string, signal?: AbortSignal): Promise<ThingDims> {
+  const r = await fetch(`${API_BASE}api/feed/thing-dims`, { headers: { 'x-admin-password': pw }, signal })
+  if (r.status === 404) return new Map()
+  if (!r.ok) throw new GoalApiError('無法載入事情影響到的面向', r.status)
+  const j = (await r.json()) as { available?: unknown; payload?: unknown } | null
+  return j && j.available !== false ? parseThingDims(j.payload) : new Map()
 }

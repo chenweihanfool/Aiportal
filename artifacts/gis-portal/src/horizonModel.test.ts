@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DIMENSIONS } from './dimensions'
 import { evidenceId, type Goal, type GoalAiFeed } from './goalsModel'
 import {
-  buildHeights, buildNotes, buildTerrain, campsOf, change, dateAt, dayIndex, DAYS, depthOf, eclipseOf, headline, LABEL_H, MAX_CAMPS, notesNear, placeLabels, rowLabels, readHomeStyle, readPower,
+  buildHeights, buildNotes, buildTerrain, campsOf, change, dateAt, dayIndex, DAYS, depthOf, eclipseOf, headline, LABEL_H, MAX_CAMPS, notesNear, parseThingDims, placeLabels, rowLabels, readHomeStyle, readPower,
   sayDate, seaHits, seaWords, shortTitle, TODAY, waveOf, type Box, type Note,
 } from './horizonModel'
 import type { SearchHit, SearchResponse } from './omniSearchModel'
@@ -78,6 +78,20 @@ describe('事情', () => {
     expect(notes.some((n) => ['ge:E3', 'tr:T2'].includes(n.id))).toBe(false)
     expect(notes.find((n) => n.id === 'in:I1')).toMatchObject({ title: '慢下來才看得到路', kin: [{ label: '知識：節奏', href: '#knowledge/a%2Fb' }] })
     expect(campsOf(notes).every((n) => n.dim !== null)).toBe(true)
+  })
+  it('知識庫標了面向的心得與事件掛上山；認不得的面向、壞掉的列略過', () => {
+    const things = parseThingDims({ things: [
+      { kind: 'insight', id: 'I1', dims: ['calm', 'mind'], why: ' 說的是步調 ' }, { kind: 'event', id: 'E2', dims: ['fitness'] },
+      { kind: 'event', id: 'E9', dims: ['money'] }, { kind: 'person', id: 'P', dims: ['calm'] }, null, { kind: 'event', id: 3, dims: ['calm'] },
+    ] })
+    expect([...things]).toEqual([['insight:I1', { dims: [2, 3], why: '說的是步調' }], ['event:E2', { dims: [1], why: '' }]])
+    for (const bad of [null, undefined, {}, { things: 'x' }]) expect(parseThingDims(bad).size).toBe(0)
+    const notes = buildNotes({
+      ...empty, things,
+      insights: [{ id: 'I1', date: '2026-12-18', time: null, text: '慢下來', provenance: 'quote', cluster: 'c', thread: 't', relation: 'new', parent: null, links: { people: [], ideas: [], topics: [] } }],
+      graph: { available: true, computedAt: null, graph: { events: [{ id: 'E2', date: '2026-12-13', title: '走山', status: null, tags: [], case: null }, { id: 'E4', date: '2026-12-12', title: '沒標', status: null, tags: [], case: null }] } } as never,
+    })
+    expect(notes.map((n) => [n.id, n.dim])).toEqual([['in:I1', 2], ['ge:E2', 1], ['ge:E4', null]])
   })
   const note = (id: string, i: number, dim: number | null = 0, title = id): Note => ({ id, i, dim, title, meta: '', body: '', href: null, kin: [] })
   it('光點有上限、同一天一個；附近的事最多 3 則照時間排', () => {
