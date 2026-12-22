@@ -49,7 +49,7 @@ const MAP = {
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, channel: process.env.CHROMIUM_PATH ? undefined : 'chrome', args: ['--no-sandbox'] })
 async function open(viewport, { hash = '#ideas', unlocked = true, colorScheme = 'dark', map = MAP, ideas = IDEAS_BODY, mapCode = 200, latest = false, wait = '[data-testid="idea-map"]' } = {}) {
   const ctx = await browser.newContext({ viewport, colorScheme })
-  if (unlocked) await ctx.addInitScript((x) => localStorage.setItem('portal_unlocked', x), PWD)
+  if (unlocked) await ctx.addInitScript((x) => { localStorage.setItem('portal_unlocked', x); localStorage.setItem('home-style', 'classic') }, PWD)
   await ctx.addInitScript(() => { try { localStorage.setItem('hm-layout', 'v3') } catch { /* 略過 */ } })
   const page = await ctx.newPage()
   const errors = [], st = { rows: [], posts: [], failNext: false }

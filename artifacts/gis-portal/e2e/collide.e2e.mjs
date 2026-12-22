@@ -34,7 +34,7 @@ const MAP = { generatedAt: '2026-11-29', threads: [{ id: 'kb', name: '知識庫'
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, channel: process.env.CHROMIUM_PATH ? undefined : 'chrome', args: ['--no-sandbox'] })
 async function open(viewport, { hash = '', colorScheme = 'dark', cards = CARDS, code = 200, unlocked = true, initScript = null } = {}) {
   const ctx = await browser.newContext({ viewport, colorScheme })
-  if (unlocked) await ctx.addInitScript((x) => localStorage.setItem('portal_unlocked', x), PWD)
+  if (unlocked) await ctx.addInitScript((x) => { localStorage.setItem('portal_unlocked', x); localStorage.setItem('home-style', 'classic') }, PWD)
   await ctx.addInitScript(() => localStorage.setItem('hm-layout', 'v3'))
   if (initScript) await ctx.addInitScript(initScript)
   const page = await ctx.newPage(), errors = [], st = { rows: [], posts: [], failNext: false }

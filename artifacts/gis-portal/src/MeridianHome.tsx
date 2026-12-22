@@ -2,12 +2,14 @@
 // 三欄連續時間骨架（左過去：人生觀＋判準／中此刻：幸福指數＋走勢＋六面向／右未來：目標羅盤＋聚焦想法）
 // ＋動態 SVG 跨時態光束（CrossBeams）＋底部「今天該看的」最多 3 則＋折疊快速登記與知識庫統計。
 // 所有缺資料狀態嚴格沿用 StateFrame，絕不放示範值。
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CrossBeams } from './CrossBeams'
 import { Drawer } from './DesktopBoard'
 import { DimensionGauge, MindIndexCard, SUMMARY_BODIES, SocialIndexCard } from './DimensionCards'
 import { GoalCompassMini } from './GoalCompass'
 import { HhiDrawer } from './HhiDrawer'
+import { HorizonHome } from './HorizonHome'
+import { buildNotes, buildTerrain, eclipseOf, readHomeStyle, saveHomeStyle, sayDate, type HomeStyle } from './horizonModel'
 import { BriefSection, YearHeat } from './HomeSections'
 import { DayPanel, MonthDigestPanel, type DigestSources } from './MemoryPanels'
 import { QuickLog } from './QuickLog'
@@ -96,6 +98,14 @@ function Sparkline30({ values }: { values: readonly number[] }) {
   )
 }
 
+/** 立體首頁丟例外就換回原本的首頁，不讓整頁空白 */
+class HorizonBoundary extends Component<{ onFail: () => void; children: ReactNode }, { broken: boolean }> {
+  state = { broken: false }
+  static getDerivedStateFromError() { return { broken: true } }
+  componentDidCatch() { this.props.onFail() }
+  render() { return this.state.broken ? null : this.props.children }
+}
+
 function nowCardToPushSummary(c: NowCard): NowPushSummary {
   const href = c.href ?? (c.topicId ? knowledgeHref(c.topicId) : '#present')
   return {
@@ -175,9 +185,16 @@ export function MeridianHome({
   const reports = useAsync(pw, apiFetchReports)
   const fetchYearAgo = useMemo(() => yearAgoFetcher(todayIso), [todayIso])
   const yearAgoHit = useAsync(pw, fetchYearAgo)
-  // 抽屜用資料（展開對應抽屜才抓，減輕首頁負擔）
-  const dailyLife = useAsync(drawer === 'hhi' ? pw : null, apiFetchDailyLife)
-  const trips = useAsync(drawer === 'hhi' ? pw : null, apiFetchTrips)
+  // 首頁樣式（5.6.0）：立體／原本，記在這台裝置；立體起不來只換這一次，不改使用者的選擇
+  const [style, setStyle] = useState<HomeStyle>(() => readHomeStyle())
+  const [horizonBroken, setHorizonBroken] = useState(false)
+  const pickStyle = useCallback((v: HomeStyle) => { saveHomeStyle(v); setStyle(v); setHorizonBroken(false); document.getElementById('meridian-scroll')?.scrollTo({ top: 0 }) }, [])
+  const failHorizon = useCallback(() => setHorizonBroken(true), [])
+  const wantHorizon = on && style === 'horizon' && !horizonBroken
+
+  // 原本的首頁：展開抽屜才抓；立體首頁要拿來放山上的光點
+  const dailyLife = useAsync(wantHorizon || drawer === 'hhi' ? pw : null, apiFetchDailyLife)
+  const trips = useAsync(wantHorizon || drawer === 'hhi' ? pw : null, apiFetchTrips)
   const gantt = useAsync(drawer === 'brief' ? pw : null, apiFetchGantt)
 
   const hhiSummary = useMemo(() => dashboard.find((d) => d.subsystemId === 'hhi'), [dashboard])
@@ -365,8 +382,200 @@ export function MeridianHome({
     ? (heat.withData < 2 ? { ...histSt, state: 'pending' } : { ...histSt, state: 'fresh' })
     : histSt
 
+  // ── 立體首頁 ──
+  const terrain = useMemo(() => buildTerrain(histData, todayIso, breakdown ? {
+    displayed: breakdown.displayed, dims: Object.fromEntries(breakdown.rows.map((r) => [r.key, r.value])),
+  } : null), [histData, todayIso, breakdown])
+  const notes = useMemo(() => (wantHorizon ? buildNotes({
+    todayIso, goalAi: goalAiRes.data, insights: insightsRes.data?.insights ?? [], trips: trips.data && !trips.data.sample ? trips.data.trips : [], life: dailyLife.data, graph: graphRes.data,
+  }) : []), [wantHorizon, todayIso, goalAiRes.data, insightsRes.data, trips.data, dailyLife.data, graphRes.data])
+  const eclipse = useMemo(() => eclipseOf(allGoals, goalAiRes.data, todayIso), [allGoals, goalAiRes.data, todayIso])
+  const face = visibleFaces[0]
+  const faceDate = face ? [...face.rounds].reverse().find((r) => r.text)?.date ?? face.rounds[face.rounds.length - 1]?.date : undefined
+  const creed = useMemo(() => (face && faceDate ? { claim: face.claim, name: face.name, date: sayDate(faceDate, todayIso), href: viewHash(face.id) } : null), [face, faceDate, todayIso])
+  // 等第一輪資料到齊再蓋場景，免得山建好又重建；等太久就先蓋
+  const [waited, setWaited] = useState(false)
+  useEffect(() => { const id = setTimeout(() => setWaited(true), 6000); return () => clearTimeout(id) }, [])
+  // 用 loadedAt 判斷有沒有回來過：有的來源「還沒有資料」就是回 null，loading 會一直是 true
+  const settled = waited || (!!hhiSummary && [history, goalsRes, goalAiRes, insightsRes, trips, dailyLife, graphRes].every((r) => r.loadedAt !== null || r.error))
+  // 歷史讀不到、或一天紀錄都沒有：沒有山可畫，用原本的首頁
+  const noTerrain = !history.loading && terrain.recorded === 0
+  const horizon = wantHorizon && !noTerrain
+  const briefLine = brief
+    ? `${brief.label}${briefParsed?.tip ? `，${briefParsed.tip}` : briefParsed && briefParsed.tasks.length > 0 ? `，${briefParsed.tasks.length} 件要注意的事` : ''}`
+    : reports.loading ? '載入中…' : '每晚 21:00 整理'
+
+  const drawers = (
+    <>
+      {/* ── 幸福指數抽屜（5.3.0 改版，內容見 HhiDrawer.tsx；成長軌跡與六面向卡片收在「更多」） ── */}
+      {drawer === 'hhi' && (
+        <Drawer
+          title="幸福指數：最近好不好・為什麼・什麼事讓你變好"
+          onClose={closeDrawer}
+        >
+          {!pw && (
+            <p className="hm-muted">
+              幸福指數明細需要解鎖。<button type="button" className="od-link" onClick={onRequestUnlock}>解鎖 →</button>
+            </p>
+          )}
+          {pw && (
+            <HhiDrawer
+              pw={pw}
+              history={histData}
+              today={todayIso}
+              life={dailyLife.data}
+              prevYm={prevYm}
+              summaryData={hhiSummary?.data}
+              onOpenDay={(d) => openDay(d, 'hhi')}
+              onOpenMonth={openMonth}
+              onGotoDim={(key) => { closeDrawer(); goto(dimHash(key)) }}
+              growth={(
+                <div data-testid="st-hhi-growth">
+              <StateFrame
+                status={heatSt}
+                source="幸福指數歷史"
+                onRequestUnlock={onRequestUnlock}
+                onRetry={history.reload}
+                pendingText={`資料累積中：有紀錄的日子還不到 2 天（目前 ${heat.withData} 天）`}
+              >
+                <YearHeat heat={heat} toneOf={hhiTone} onOpenDay={pw ? (d) => openDay(d, 'hhi') : undefined} />
+              </StateFrame>
+              <div className="hm-sub">里程碑</div>
+              <ul className="hm-miles" aria-label="里程碑">
+                {miles.badges.length === 0
+                  ? <li className="hm-muted">{miles.next ? '還沒有達成的里程碑' : '資料累積到門檻才會出現（只列算得出來的）'}</li>
+                  : miles.badges.map((m) => <li key={m.id} className="hm-mile" title={m.detail}><span aria-hidden>{m.icon}</span>{m.title}</li>)}
+              </ul>
+              {miles.next && (
+                <p className="hm-note">
+                  <span aria-hidden>{miles.next.icon}</span> {miles.next.text}（{Math.round(miles.next.ratio * 100)}%）
+                </p>
+              )}
+                </div>
+              )}
+              gauges={(
+                <>
+              <div className="ip-dim-row" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '1rem' }}>
+                {gauges.map(({ site, summary, virtual }) => {
+                  const dim = dimensionBySubsystem(summary.subsystemId)
+                  const onSelect = virtual
+                    ? () => { if (!unlocked) onRequestUnlock(); else if (dim) { closeDrawer(); goto(dimHash(dim.key)) } }
+                    : onSiteSelect
+                  return (
+                    <DimensionGauge
+                      key={site.id}
+                      site={site}
+                      summary={summary}
+                      hhiSummary={hhiSummary}
+                      unlocked={unlocked}
+                      onSelect={onSelect}
+                    />
+                  )
+                })}
+                <MindIndexCard
+                  summary={dashboard.find((d) => d.subsystemId === 'mind-index')}
+                  hhiSummary={hhiSummary}
+                  unlocked={unlocked}
+                  onSelect={onRequestUnlock}
+                />
+                <SocialIndexCard
+                  summary={dashboard.find((d) => d.subsystemId === 'social-index')}
+                  hhiSummary={hhiSummary}
+                  unlocked={unlocked}
+                  pw={pw}
+                  onSelect={onRequestUnlock}
+                />
+              </div>
+                  <button type="button" className="hair-btn sm accent" style={{ marginTop: 12 }} onClick={() => { closeDrawer(); goto('#present') }}>
+                    進入此刻分頁（六面向／想吃想玩／陪伴）→
+                  </button>
+                </>
+              )}
+            />
+          )}
+        </Drawer>
+      )}
+
+      {/* ── 明日報告抽屜 ── */}
+      {drawer === 'brief' && pw && (
+        <Drawer title="明日報告" onClose={closeDrawer}>
+          <BriefSection
+            st={briefSt}
+            brief={brief}
+            parsed={briefParsed}
+            crowd={briefCrowd}
+            onRequestUnlock={onRequestUnlock}
+            onRetry={reports.reload}
+          />
+        </Drawer>
+      )}
+
+      {/* ── 那天回顧抽屜（DayPanel） ── */}
+      {drawer === 'day' && pw && memArg.date && (
+        <Drawer title={`那天：${memArg.date}`} onClose={closeDrawer}>
+          <DayPanel
+            pw={pw}
+            date={memArg.date}
+            today={todayIso}
+            companion={companion.data}
+            history={histData}
+            onGo={(d) => setMemArg({ ...memArg, date: d })}
+            onBack={memArg.back === 'hhi' ? () => setDrawer('hhi') : memArg.back ? () => openMonth(memArg.back!) : undefined}
+            backLabel={memArg.back === 'hhi' ? '← 回幸福指數' : '← 回精華'}
+          />
+        </Drawer>
+      )}
+
+      {/* ── 月度精華抽屜（MonthDigestPanel） ── */}
+      {drawer === 'month' && pw && memArg.ym && (
+        <Drawer title={`${Number(memArg.ym.slice(5, 7))} 月精華`} onClose={closeDrawer}>
+          <MonthDigestPanel
+            pw={pw}
+            ym={memArg.ym}
+            today={todayIso}
+            sources={digestSources}
+            onOpenDay={(d) => openDay(d, memArg.ym)}
+            onGo={openMonth}
+          />
+        </Drawer>
+      )}
+    </>
+  )
+
+  if (horizon) {
+    return (
+      <HorizonBoundary onFail={failHorizon}>
+        {!settled || history.loading ? (
+          <div className="hsk" data-testid="horizon-loading"><p className="hsk-in hsk-src" style={{ paddingTop: '30vh' }}>正在把山搬過來…</p></div>
+        ) : (
+          <HorizonHome
+            pw={pw!}
+            todayIso={todayIso}
+            terrain={terrain}
+            notes={notes}
+            eclipse={eclipse}
+            signals={todaySignals}
+            sentence={sentence}
+            creed={creed}
+            brief={briefLine}
+            covered={drawer !== null}
+            quickLog={<QuickLog pw={pw} names={relationNames.core} others={relationNames.others} onLocked={onRequestUnlock} />}
+            onOpenHhi={openHhi}
+            onOpenBrief={openBrief}
+            onOpenDay={openDay}
+            onAsk={prefillHermesChat}
+            onClassic={() => pickStyle('classic')}
+            onFail={failHorizon}
+          />
+        )}
+        {drawers}
+      </HorizonBoundary>
+    )
+  }
+
   return (
     <div className="horizon-stage" ref={stageRef} data-testid="meridian-home">
+      {horizonBroken && <p className="m-muted" role="status" data-testid="horizon-broken" style={{ margin: '0 0 12px', fontSize: '0.82rem' }}>這台裝置現在跑不動立體首頁，先用原本的畫面。</p>}
       <CrossBeams stageRef={stageRef} activeGoal={activeGoal} measureKey={measureKey} />
 
       <section className="continuum-plane" aria-label="過去、此刻與未來連續時間軸">
@@ -718,138 +927,10 @@ export function MeridianHome({
         </details>
       </section>
 
-      {/* ── 幸福指數抽屜（5.3.0 改版，內容見 HhiDrawer.tsx；成長軌跡與六面向卡片收在「更多」） ── */}
-      {drawer === 'hhi' && (
-        <Drawer
-          title="幸福指數：最近好不好・為什麼・什麼事讓你變好"
-          onClose={closeDrawer}
-        >
-          {!pw && (
-            <p className="hm-muted">
-              幸福指數明細需要解鎖。<button type="button" className="od-link" onClick={onRequestUnlock}>解鎖 →</button>
-            </p>
-          )}
-          {pw && (
-            <HhiDrawer
-              pw={pw}
-              history={histData}
-              today={todayIso}
-              life={dailyLife.data}
-              prevYm={prevYm}
-              summaryData={hhiSummary?.data}
-              onOpenDay={(d) => openDay(d, 'hhi')}
-              onOpenMonth={openMonth}
-              onGotoDim={(key) => { closeDrawer(); goto(dimHash(key)) }}
-              growth={(
-                <div data-testid="st-hhi-growth">
-              <StateFrame
-                status={heatSt}
-                source="幸福指數歷史"
-                onRequestUnlock={onRequestUnlock}
-                onRetry={history.reload}
-                pendingText={`資料累積中：有紀錄的日子還不到 2 天（目前 ${heat.withData} 天）`}
-              >
-                <YearHeat heat={heat} toneOf={hhiTone} onOpenDay={pw ? (d) => openDay(d, 'hhi') : undefined} />
-              </StateFrame>
-              <div className="hm-sub">里程碑</div>
-              <ul className="hm-miles" aria-label="里程碑">
-                {miles.badges.length === 0
-                  ? <li className="hm-muted">{miles.next ? '還沒有達成的里程碑' : '資料累積到門檻才會出現（只列算得出來的）'}</li>
-                  : miles.badges.map((m) => <li key={m.id} className="hm-mile" title={m.detail}><span aria-hidden>{m.icon}</span>{m.title}</li>)}
-              </ul>
-              {miles.next && (
-                <p className="hm-note">
-                  <span aria-hidden>{miles.next.icon}</span> {miles.next.text}（{Math.round(miles.next.ratio * 100)}%）
-                </p>
-              )}
-                </div>
-              )}
-              gauges={(
-                <>
-              <div className="ip-dim-row" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '1rem' }}>
-                {gauges.map(({ site, summary, virtual }) => {
-                  const dim = dimensionBySubsystem(summary.subsystemId)
-                  const onSelect = virtual
-                    ? () => { if (!unlocked) onRequestUnlock(); else if (dim) { closeDrawer(); goto(dimHash(dim.key)) } }
-                    : onSiteSelect
-                  return (
-                    <DimensionGauge
-                      key={site.id}
-                      site={site}
-                      summary={summary}
-                      hhiSummary={hhiSummary}
-                      unlocked={unlocked}
-                      onSelect={onSelect}
-                    />
-                  )
-                })}
-                <MindIndexCard
-                  summary={dashboard.find((d) => d.subsystemId === 'mind-index')}
-                  hhiSummary={hhiSummary}
-                  unlocked={unlocked}
-                  onSelect={onRequestUnlock}
-                />
-                <SocialIndexCard
-                  summary={dashboard.find((d) => d.subsystemId === 'social-index')}
-                  hhiSummary={hhiSummary}
-                  unlocked={unlocked}
-                  pw={pw}
-                  onSelect={onRequestUnlock}
-                />
-              </div>
-                  <button type="button" className="hair-btn sm accent" style={{ marginTop: 12 }} onClick={() => { closeDrawer(); goto('#present') }}>
-                    進入此刻分頁（六面向／想吃想玩／陪伴）→
-                  </button>
-                </>
-              )}
-            />
-          )}
-        </Drawer>
+      {on && (
+        <button type="button" className="hair-btn sm" data-testid="home-to-horizon" style={{ marginTop: 16 }} onClick={() => pickStyle('horizon')}>換成立體首頁</button>
       )}
-
-      {/* ── 明日報告抽屜 ── */}
-      {drawer === 'brief' && pw && (
-        <Drawer title="明日報告" onClose={closeDrawer}>
-          <BriefSection
-            st={briefSt}
-            brief={brief}
-            parsed={briefParsed}
-            crowd={briefCrowd}
-            onRequestUnlock={onRequestUnlock}
-            onRetry={reports.reload}
-          />
-        </Drawer>
-      )}
-
-      {/* ── 那天回顧抽屜（DayPanel） ── */}
-      {drawer === 'day' && pw && memArg.date && (
-        <Drawer title={`那天：${memArg.date}`} onClose={closeDrawer}>
-          <DayPanel
-            pw={pw}
-            date={memArg.date}
-            today={todayIso}
-            companion={companion.data}
-            history={histData}
-            onGo={(d) => setMemArg({ ...memArg, date: d })}
-            onBack={memArg.back === 'hhi' ? () => setDrawer('hhi') : memArg.back ? () => openMonth(memArg.back!) : undefined}
-            backLabel={memArg.back === 'hhi' ? '← 回幸福指數' : '← 回精華'}
-          />
-        </Drawer>
-      )}
-
-      {/* ── 月度精華抽屜（MonthDigestPanel） ── */}
-      {drawer === 'month' && pw && memArg.ym && (
-        <Drawer title={`${Number(memArg.ym.slice(5, 7))} 月精華`} onClose={closeDrawer}>
-          <MonthDigestPanel
-            pw={pw}
-            ym={memArg.ym}
-            today={todayIso}
-            sources={digestSources}
-            onOpenDay={(d) => openDay(d, memArg.ym)}
-            onGo={openMonth}
-          />
-        </Drawer>
-      )}
+      {drawers}
     </div>
   )
 }

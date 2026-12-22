@@ -204,7 +204,7 @@ const browser = await chromium.launch({
 
 async function openApp(viewport, goalsState) {
   const ctx = await browser.newContext({ viewport, colorScheme: 'dark' })
-  await ctx.addInitScript((x) => localStorage.setItem('portal_unlocked', x), PWD)
+  await ctx.addInitScript((x) => { localStorage.setItem('portal_unlocked', x); localStorage.setItem('home-style', 'classic') }, PWD)
   const page = await ctx.newPage()
   // 假資料的時間戳都寫在 TODAY 早上；固定瀏覽器時鐘，免得晚上跑時各區塊被判「資料過期」而整塊隱藏
   await page.clock.setFixedTime(new Date(`${TODAY}T09:00:00Z`))

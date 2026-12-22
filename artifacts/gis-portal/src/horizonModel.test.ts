@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest'
+import { DIMENSIONS } from './dimensions'
+import type { Goal, GoalAiFeed } from './goalsModel'
+import {
+  buildHeights, buildNotes, buildTerrain, campsOf, change, dateAt, dayIndex, DAYS, depthOf, eclipseOf, headline, MAX_CAMPS, notesNear, readHomeStyle, readPower,
+  sayDate, seaHits, seaWords, shortTitle, TODAY, waveOf, type Note,
+} from './horizonModel'
+import type { SearchHit, SearchResponse } from './omniSearchModel'
+
+const T = '2026-12-22'
+const empty = { todayIso: T, goalAi: null, insights: [], trips: [], life: null, graph: null }
+const goal = (o: Partial<Goal> = {}, angle = 0, band: Goal['alignment']['band'] = 'aligned'): Goal => ({
+  id: 1, code: 'G-01', title: '目標', detail: '', status: 'active', dims: [], createdAt: '', updatedAt: '', checkpoints: [], links: [], titleHistory: [],
+  alignment: { angle, band, parts: { dims: null, ideas: null, checkpoints: null, evidence: null }, note: '' }, ...o,
+})
+
+describe('日期軸', () => {
+  it('今天是 89，跨年與格式錯誤', () => {
+    expect(dayIndex(T, T)).toBe(TODAY)
+    expect(dayIndex('2026-09-24T03:00:00Z', T)).toBe(0)
+    expect(dayIndex('2025-12-22', T)).toBe(TODAY - 365)
+    for (const x of [null, '', '亂寫', '2026-13-40']) expect(dayIndex(x, T)).toBeNull()
+    for (const i of [0, 41, TODAY]) expect(dayIndex(dateAt(i, T), T)).toBe(i)
+    expect(sayDate('2025-03-04', T)).toBe('2025 年 3 月 4 日')
+  })
+})
+
+describe('地形', () => {
+  it('沒有紀錄就是 null，不補值；舊公式總分不混入；今天用即時值', () => {
+    const t = buildTerrain([
+      { date: '2026-12-20', displayedScore: 70, components: { calm: 60, mind: null } },
+      { date: '2026-12-19', displayedScore: 99, formula: 'legacy', components: { calm: 50 } },
+      { date: '2026-01-01', displayedScore: 10, components: { calm: 10 } },
+    ], T, { displayed: 78, dims: { calm: 68 } })
+    const calm = DIMENSIONS.findIndex((d) => d.key === 'calm')
+    expect(t.V[calm].slice(-4)).toEqual([50, 60, null, 68])
+    expect(t.total.slice(-4)).toEqual([null, 70, null, 78])
+    expect(t.recorded).toBe(3)
+    expect(t.V.every((a) => a.length === DAYS)).toBe(true)
+  })
+  it('高度不出 NaN：全空是平的、同分也可以；高分比低分高', () => {
+    const none = buildTerrain([], T, null)
+    expect(buildHeights(none.V).flat().every((h) => h === 0)).toBe(true)
+    const V = DIMENSIONS.map((_, k) => Array<number | null>(DAYS).fill(k === 0 ? 90 : k === 1 ? 30 : k === 2 ? null : 60))
+    const H = buildHeights(V)
+    expect(H.flat().every((h) => Number.isFinite(h) && h >= 0 && h <= 3.0001)).toBe(true)
+    expect(H[0][40]).toBeGreaterThan(H[3][40]); expect(H[3][40]).toBeGreaterThan(H[1][40]); expect(H[2][40]).toBe(0)
+  })
+  it('標題只講有紀錄的差值', () => {
+    const V = DIMENSIONS.map(() => Array<number | null>(DAYS).fill(60))
+    expect(headline(V, TODAY)[0]).toBe('六座山都很穩，')
+    V[3][TODAY] = 70; V[2][TODAY] = 50
+    expect(headline(V, TODAY)).toEqual(['心智在長高，', '從容往下掉。'])
+    expect(headline(V, 5)[0]).toBe('這時候的紀錄還不夠，')
+    expect(change([1, null, 3], 2, 1)).toBeNull()
+  })
+  it('浪：越不從容越大，沒紀錄給中間值', () => {
+    expect(waveOf(90)).toBeLessThan(waveOf(60)); expect(waveOf(null)).toBe(1)
+    expect(seaWords(null)).toContain('沒有紀錄')
+  })
+})
+
+describe('事情', () => {
+  const life = (date: string, o: object) => ({ [date]: { date, socialPeople: 0, socialNames: [], newPlaces: [], trip: null, workouts: [], works: [], insights: [], coreNames: [], reconnected: [], ...o } })
+  it('只有知識庫寫明面向的才掛上山；心得與事件只在海面；系統事件與未來不收', () => {
+    const notes = buildNotes({
+      ...empty,
+      goalAi: { generatedAt: '', goals: [{ code: 'G-01', proposals: [], evidence: [{ date: '2026-12-20', stance: 'aligned', dim: 'calm', text: '例會改隔週', source: 'diary' }, { date: '2026-12-19', stance: 'drift', dim: null, text: '沒標面向', source: 'diary' }] }] },
+      insights: [{ id: 'I1', date: '2026-12-18', time: null, text: '慢下來才看得到路。後面省略', provenance: 'quote', cluster: 'c', thread: 't', relation: 'new', parent: null, links: { people: [], ideas: [], topics: [{ id: 'a/b', name: '節奏' }] } }],
+      trips: [{ id: 'T1', name: '看海', start: '2026-12-01', end: '2026-12-02', status: 'done', area: null, summary: null, cover: null, placeIds: [], days: [] }, { id: 'T2', name: '計畫中', start: '2026-12-10', end: '2026-12-11', status: 'planned', area: null, summary: null, cover: null, placeIds: [], days: [] }],
+      life: life('2026-12-15', { workouts: ['慢跑'] }) as never,
+      graph: { available: true, computedAt: null, graph: { events: [{ id: 'E1', date: '2026-12-14', title: '同步失敗', status: null, tags: [], case: null, domain: 'system' }, { id: 'E2', date: '2026-12-13', title: '走山', status: null, tags: [], case: null }, { id: 'E3', date: '', title: '無日期', status: null, tags: [], case: null }] } } as never,
+    })
+    const dim = (id: string) => notes.find((n) => n.id === id)?.dim
+    expect(dim('ev:G-01:0')).toBe(2); expect(dim('ev:G-01:1')).toBeNull(); expect(dim('in:I1')).toBeNull(); expect(dim('tr:T1')).toBe(5); expect(dim('wk:2026-12-15')).toBe(1); expect(dim('ge:E2')).toBeNull()
+    expect(notes.map((n) => n.id)).not.toEqual(expect.arrayContaining(['ge:E1']))
+    expect(notes.some((n) => ['ge:E3', 'tr:T2'].includes(n.id))).toBe(false)
+    expect(notes.find((n) => n.id === 'in:I1')).toMatchObject({ title: '慢下來才看得到路', kin: [{ label: '知識：節奏', href: '#knowledge/a%2Fb' }] })
+    expect(campsOf(notes).every((n) => n.dim !== null)).toBe(true)
+  })
+  const note = (id: string, i: number, dim: number | null = 0, title = id): Note => ({ id, i, dim, title, meta: '', body: '', href: null, kin: [] })
+  it('光點有上限、同一天一個；附近的事最多 3 則照時間排', () => {
+    const many = Array.from({ length: 20 }, (_, i) => note(`ev:${i}`, 60 + i))
+    expect(campsOf([...many, note('ev:x', 79)])).toHaveLength(MAX_CAMPS)
+    expect(notesNear([note('ge:a', 50), note('in:b', 50), note('ev:c', 52), note('ev:d', 49), note('ev:e', 90)], 50).map((n) => n.id)).toEqual(['ev:d', 'in:b', 'ge:a'])
+    expect(notesNear([note('ev:a', 50, 0, '同名'), note('ge:b', 51, 0, '同名')], 50)).toHaveLength(1)
+  })
+  it('短標題', () => {
+    expect(shortTitle('一二三四五六七八九十一二三四五六七八')).toHaveLength(16)
+    expect(shortTitle('好。但是後面才是重點')).toBe('好。但是後面才是重點')
+  })
+})
+
+describe('日蝕', () => {
+  const ai: GoalAiFeed = { generatedAt: '', goals: [{ code: 'G-01', proposals: [], evidence: [{ date: '2026-12-20', stance: 'aligned', dim: 'calm', text: 'a', source: 'diary' }, { date: '2026-01-01', stance: 'aligned', dim: 'calm', text: '太早', source: 'diary' }, { date: '2026-12-10', stance: 'aligned', dim: null, text: '沒面向', source: 'diary' }] }] }
+  it('越準露越多；正負偏角一樣；沒目標／看不出來', () => {
+    expect(eclipseOf([goal({}, 0)], ai, T)).toMatchObject({ near: 1, code: 'G-01' })
+    expect(eclipseOf([goal({}, -30, 'off')], ai, T).near).toBe(eclipseOf([goal({}, 30, 'off')], ai, T).near)
+    expect(eclipseOf([goal({}, 0, 'unknown')], ai, T)).toMatchObject({ near: null, word: '還看不出來' })
+    expect(eclipseOf([goal({ status: 'done' })], ai, T).code).toBeNull()
+    expect(eclipseOf([goal()], ai, T).evidence).toEqual([{ i: 87, k: 2, stance: 'aligned', text: 'a' }])
+  })
+})
+
+describe('搜尋', () => {
+  const h = (kind: SearchHit['kind'], id: string, date: string | null = null): SearchHit => ({ kind, id, title: id, snippet: '', date })
+  const resp = (groups: SearchHit[][], best: SearchHit | null): SearchResponse => ({ q: 'x', total: 99, tookMs: 1, best, facets: { months: [] }, groups: groups.map((items) => ({ kind: items[0].kind, count: items.length, items })) })
+  it('最多 6 則、含最佳命中、各類都有、不重複、新的在前', () => {
+    const cases = Array.from({ length: 9 }, (_, i) => h('case', `c${i}`, `2026-01-0${i + 1}`))
+    const out = seaHits(resp([cases, [h('insight', 'i1', '2026-12-01')]], cases[8]))
+    expect(out).toHaveLength(6); expect(out[0].id).toBe('i1'); expect(out.filter((x) => x.id === 'c8')).toHaveLength(1)
+    expect(seaHits(resp([], null))).toEqual([])
+  })
+  it('越舊越深', () => {
+    expect(depthOf(T, T)).toBe(0); expect(depthOf('2026-12-01', T)).toBeLessThan(depthOf('2025-01-01', T)); expect(depthOf(null, T)).toBe(0.4); expect(depthOf('2010-01-01', T)).toBe(0.82)
+  })
+})
+
+describe('這台裝置的選擇', () => {
+  it('預設立體、全開；存壞了照預設', () => {
+    const s = (v: string | null) => ({ getItem: () => v, setItem: () => {} })
+    expect(readHomeStyle(s(null))).toBe('horizon'); expect(readHomeStyle(s('classic'))).toBe('classic'); expect(readPower(s('???'))).toBe('full')
+    expect(readHomeStyle({ getItem: () => { throw new Error('x') }, setItem: () => {} })).toBe('horizon')
+  })
+})

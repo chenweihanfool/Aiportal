@@ -55,7 +55,7 @@ const SEARCH = { '送件': [{ kind: 'topic', count: 1, items: [{ kind: 'topic', 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, channel: process.env.CHROMIUM_PATH ? undefined : 'chrome', args: ['--no-sandbox'] })
 async function open(url) {
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 420 } })
-  await ctx.addInitScript((k) => { localStorage.setItem('portal_unlocked', k); localStorage.setItem('hm-layout', 'v3') }, PWD)
+  await ctx.addInitScript((k) => { localStorage.setItem('portal_unlocked', k); localStorage.setItem('home-style', 'classic'); localStorage.setItem('hm-layout', 'v3') }, PWD)
   const page = await ctx.newPage()
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e.stack || e).slice(0, 400)))
