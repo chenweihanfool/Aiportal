@@ -24,6 +24,8 @@
 .hsk-tags .hsk-disc { border-radius: 50%; display: grid; place-content: center; gap: 2px; color: #e9ddd0; line-height: 1.35; white-space: normal; text-align: center; box-sizing: border-box; }
 .hsk-disc b { font-size: clamp(14px, 1.35vw, 20px); font-weight: 900; color: #fff; }
 .hsk-disc span { color: var(--hsk-now); font-size: 14px; text-wrap: balance; }
+.hsk-tags .hsk-turn { left: 50%; top: 72px; margin-left: -56px; width: 112px; min-height: 40px; border-radius: 20px; background: #060d12d9; border: 1px solid #ffffff3d; color: #fff; font-size: 15px; }
+.hsk-tags .hsk-turn:hover { border-color: var(--hsk-now); color: var(--hsk-now); }
 .hsk-tags .hsk-word { color: transparent; font-size: 12px; overflow: hidden; border-radius: 10px; padding: 0; }
 .hsk-tags :focus-visible, .hsk :focus-visible, .hsk-card :focus-visible { outline: 2px solid var(--hsk-now); outline-offset: 2px; }
 
@@ -41,12 +43,15 @@
 .hsk .hsk-score { display: flex; align-items: baseline; gap: 12px; width: fit-content; color: #dfe5e3; font-size: 17px; text-shadow: 0 0 12px #000; min-height: 44px; }
 /* 數字由場景畫；DOM 裡這份給螢幕閱讀器與測試 */
 .hsk-score b { position: absolute; opacity: 0; }
+[data-turned] .hsk-home .hsk-score b { position: static; opacity: 1; font: 300 64px/1 var(--hsk-num); color: #fff; }
 .hsk-score em { font: 400 24px/1.1 var(--hsk-num); color: var(--hsk-now); margin-right: 12px; }
 .hsk-score em:empty { display: none; }
 .hsk h1 { font-weight: 900; font-size: clamp(26px, 3.5vw, 48px); line-height: 1.24; text-shadow: 0 2px 30px #04080c; letter-spacing: 0; }
 .hsk h1 span { display: block; width: fit-content; }
 .hsk-say { transition: opacity 0.4s; }
 .hsk-say p { margin-top: 10px; min-height: 46px; font-size: 17px; color: #d7e0df; width: fit-content; max-width: 32em; text-shadow: 0 0 14px #04080c; }
+/* 左右拖＝轉視角，上下滑照樣捲頁 */
+.hsk-home .hsk-hero, .hsk-life .hsk-hero { touch-action: pan-y pinch-zoom; }
 .hsk-scrub { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 18px; align-items: center; font-size: 14px; color: #b9c7ca; }
 .hsk-scrub output { grid-column: 1 / -1; color: #fff; font-size: 15px; min-height: 24px; text-shadow: 0 0 10px #000; }
 .hsk input[type="range"] { appearance: none; width: 100%; height: 44px; background: none; margin: 0; cursor: ew-resize; }

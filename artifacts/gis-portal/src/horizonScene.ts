@@ -155,11 +155,28 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     for (let q = 1; q < 30; q += 0.1 + q * 0.006) {
       const x = cam[0] + d[0] * q, y = cam[1] + d[1] * q, z = cam[2] + d[2] * q
       if (y < -0.1 || (y > 6 && d[1] > 0)) return null
-      if (x < X0 - 0.2 || x > 0.9 || Math.abs(z) > 4.4) continue
+      if (x < X0 - 0.2 || x > 0.3 || Math.abs(z) > 3.9) continue
       const k = clamp(Math.round(z / 1.3 + 2.5), 0, 5), l = land(x, z)
-      if (y < l[0] * grow * rise(k) + l[1]) return l[0] > 0.12 ? { k, i: clamp(Math.round((x - X0) / -X0 * (N - 1)), 0, N - 1) } : null
+      // 分數低的山幾乎是平的，甚至在水面下：只要點在那條稜線的位置就算
+      if (y < Math.max(0, l[0] * grow * rise(k) + l[1])) return { k, i: clamp(Math.round((x - X0) / -X0 * (N - 1)), 0, N - 1) }
     }
     return null
+  }
+
+  // ── 轉視角：拖曳時繞著山轉，左右 yaw、上下 pitch；aim 是拖到的角度，turn 是畫面上慢慢跟過去的 ──
+  let turn: [number, number] = [0, 0], aim: [number, number] = [0, 0]
+  let grab: { id: number; x: number; y: number; from: [number, number]; moved: boolean } | null = null, dragged = false
+  const orbit = (c: Shot, pivot: V3, k: number): Shot => {
+    const yaw = turn[0] * k, pitch = turn[1] * k
+    if (Math.abs(yaw) + Math.abs(pitch) < 1e-4) return c
+    const o = sub(c[0], pivot), r = Math.hypot(...o), a = Math.atan2(o[0], o[2]) + yaw, e = clamp(Math.asin(clamp(o[1] / r, -1, 1)) + pitch, 0.06 + Math.max(0, -yaw) * 0.85, 1.25)
+    const eye: V3 = [pivot[0] + Math.sin(a) * Math.cos(e) * r, pivot[1] + Math.sin(e) * r, pivot[2] + Math.cos(a) * Math.cos(e) * r]
+    // 不鑽進山裡（往過去那側轉時，上面那行會順便抬高，從山頂上方看過去）
+    const l = land(eye[0], eye[2]); eye[1] = Math.max(eye[1], l[0] + l[1] + 0.7, 0.7)
+    // 轉得越多，越把山擺到畫面中間
+    const q = sub(c[1], pivot), cs = Math.cos(yaw), sn = Math.sin(yaw)
+    const look: V3 = [pivot[0] + q[0] * cs + q[2] * sn, c[1][1], pivot[2] + q[2] * cs - q[0] * sn]
+    return [eye, mix(look, pivot, 0.75 * Math.min(1, Math.abs(yaw) / 0.8 + Math.abs(pitch) / 0.5))]
   }
 
   // ── 顯示卡資源 ──
@@ -330,7 +347,9 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
   disc.append(discTitle, discWord); disc.onclick = () => hooks.onDisc()
   disc.onpointerenter = disc.onfocus = () => { discHot = true }
   disc.onpointerleave = disc.onblur = () => { discHot = false }
-  tags.append(tip, disc)
+  const back = document.createElement('button'); back.type = 'button'; back.className = 'hsk-turn'; back.dataset.testid = 'hsk-turn'; back.textContent = '轉回正面'; back.style.visibility = 'hidden'
+  back.onclick = () => { aim = [0, 0]; rowLock = false; setAt = lastInput = performance.now() }
+  tags.append(tip, disc, back)
   const place = (el: HTMLElement, p: number[] | null, ax: number, ay: number) => {
     const a = p && proj(p)
     if (!a || a[0] < -0.02 || a[0] > 1.02 || a[1] < 0.1 || a[1] > 1) { el.style.visibility = 'hidden'; return }
@@ -385,7 +404,10 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     expo += (1 - expo) * E(0.9)
     if (expo > 0.2) grow += (1 - grow) * E(0.95)
     scan += (xOf(day) - scan) * E(9); sx += (mx - sx) * k; sy += (my - sy) * k
-    numFade += ((home && !climb && view.score ? 1 : 0) - numFade) * E(3.5)
+    const away = Math.hypot(turn[0], turn[1]) > 0.25
+    numFade += ((home && !climb && view.score && !away ? 1 : 0) - numFade) * E(away ? 8 : 3.5)
+    // 轉過視角，立在海上的大數字會跑出畫面：改由頁面上的小數字接手
+    scroller.toggleAttribute('data-turned', away && home)
     const tall = asp < 0.95
     let g: Shot = goal ? (asp < 0.6 ? PHONE_GOAL : tall ? TALL_GOAL : WIDE.goal) : !home ? WIDE.sea : asp < 0.6 ? PHONE : tall ? TALL : WIDE.home
     if (climb && home) {
@@ -397,10 +419,15 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     const pull = home && !climb ? (day - (N - 1)) / (N - 1) * 2.4 : 0, sway = still ? 0 : Math.sin(t * 0.11) * 0.3
     C = [mix(C[0], [g[0][0] + pull + sx * 0.8, Math.max(0.7, g[0][1] - sy * 0.5), g[0][2] + sway + sx * 0.4], k), mix(C[1], [g[1][0] + pull * 1.3, g[1][1], g[1][2]], k)]
     fov = tall ? 0.92 : 0.7
+    turn = [turn[0] + (aim[0] - turn[0]) * E(9), turn[1] + (aim[1] - turn[1]) * E(9)]
+    // 往下捲時收回來，下面的內文配固定的俯瞰鏡頭
+    const eye = orbit(C, climb && home ? [xOf(climb.i), data.heights[climb.k][climb.i] * 0.5, ridgeZ(climb.k)] : [-3, 0.9, 0], 1 - Math.min(1, s * 1.6))
+    const turned = Math.hypot(turn[0], turn[1])
+    back.style.visibility = home && s < 0.25 && Math.hypot(aim[0], aim[1]) > 0.04 ? '' : 'hidden'
     if (probe && home && s < 0.25) {
       const h: typeof hover = onRidge(probe[0], probe[1])
       if (h) { const n = data.camps.filter((c) => c.dim === h.k && Math.abs(c.i - h.i) <= 2).sort((a, b) => Math.abs(a.i - h.i) - Math.abs(b.i - h.i))[0]; if (n) { h.i = n.i; h.title = n.title } }
-      hover = h; probe = null; scroller.style.cursor = h ? 'pointer' : ''
+      hover = h; probe = null; scroller.style.cursor = h ? 'pointer' : 'grab'
     }
     const F = home ? hover ?? climb ?? (hotDim >= 0 ? { k: hotDim, i: day } : null) : null, main = climb ?? F
     focusAll += ((F ? 1 : 0) - focusAll) * E(6)
@@ -410,14 +437,14 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     // 露出的光：越近越多；看不出來就只留一線
     moon += (((view.near === null ? 0.03 : Math.pow(0.15 + 0.4 * view.near, 1.5) * 0.5) + (discHot ? 0.13 : 0)) - moon) * E(3)
     rough += ((home ? view.rough : 0.5) - rough) * E(1.4)
-    setCam(C[0], C[1])
+    setCam(eye[0], eye[1])
     drawNum()
 
     // 沒用到的光束長度也要大於 0，否則著色器除以 0，整個畫面變死白
     const f = Math.tan(fov / 2), rays = new Float32Array([1, 0, 1.6, 0, 1, 0, 1.6, 0, 1, 0, 1.6, 0])
     beams.forEach((e, i) => {
       e.w += ((goal ? (hotBeam < 0 ? 0.34 : hotBeam === i ? 1 : 0.1) : home && !climb && discHot ? 0.8 : 0) - e.w) * E(5)
-      const a = crest(e.i, e.k, -0.05), d = norm(sub(a, C[0])), v = [dot(d, SX), dot(d, SY)], l = Math.hypot(...v) || 1
+      const a = crest(e.i, e.k, -0.05), d = norm(sub(a, cam)), v = [dot(d, SX), dot(d, SY)], l = Math.hypot(...v) || 1
       e.p = a; e.q = S.map((x, j) => x + (SX[j] * (v[0] / l) + SY[j] * (v[1] / l)) * SUN_R * 1.1) as V3
       rays.set([v[0] / l, v[1] / l, 1.6, e.w * 0.9], i * 4)
     })
@@ -457,8 +484,8 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
         for (const e of beams) {
           beam(e, 1.5, [1.5 * e.w, 0.8 * e.w, 0.4 * e.w], B[0], [0, 1, 0], 0)
           if (m) continue
-          const u = e.q.map((v, i) => C[0][i] + v * 46 - e.p[i])
-          beam(e, 1, [2.2 * e.w, 1.3 * e.w, 0.7 * e.w], norm(cross(u, sub(e.p, C[0]))).map((v) => v * 0.62), u, 1)
+          const u = e.q.map((v, i) => cam[i] + v * 46 - e.p[i])
+          beam(e, 1, [2.2 * e.w, 1.3 * e.w, 0.7 * e.w], norm(cross(u, sub(e.p, cam))).map((v) => v * 0.62), u, 1)
         }
       }
       if (!m && (home || goal)) {
@@ -479,7 +506,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
       if (gone || still) { wordKey = key; setWords(view.sea) }
     } else for (const it of words) {
       if ((it.wait -= dt) > 0 && !still) continue
-      const on = expo > 0.6 && !climb, hot = hotWord === it.id || view.sel === it.id
+      const on = expo > 0.6 && !climb && turned < 0.55, hot = hotWord === it.id || view.sel === it.id
       it.a += ((on ? (view.sel && !hot ? 0.4 : 1) : 0) - it.a) * E(1.8); it.d += ((hot ? 0 : it.depth) - it.d) * E(hot ? 6 : 1.6)
       if (on && !it.rung && it.c) { it.rung = true; drop(it.c[0], it.c[1], 0.05, 0.5) }
     }
@@ -536,16 +563,18 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     tags.style.opacity = s > 0.25 || grow < 0.75 ? '0' : '1'; tags.style.visibility = s > 0.3 ? 'hidden' : ''
     // 六個標籤跟著各自的山頂，讓開彼此、大數字、標題、說明和時間軸；那天沒紀錄的面向不掛（下面那行字會說）。
     // 只要有一個放不下（較早的日子，山頂在標題底下），就六個一起在標題上方排成一列，不會有人不見
-    const showDims = home && !climb && !hover && W > 900 && s < 0.3
+    // 滑到山上時也留著：前面高的山會擋住後面矮的，標籤是點得到矮山的路
+    const showDims = home && !climb && !grab?.moved && W > 900 && s < 0.3
     if (showDims && now > textAt) {
       textAt = now + 250
-      const rects = Array.from(scroller.querySelectorAll('.hsk-score > span, .hsk h1 span, .hsk-say p, .hsk-scrub'), (e) => e.getBoundingClientRect())
+      const rects = Array.from(scroller.querySelectorAll('.hsk-score > span, [data-turned] .hsk-score b, .hsk h1 span, .hsk-say p, .hsk-scrub'), (e) => e.getBoundingClientRect())
       const left = Math.max(20, (W - 1320) / 2)
       textBoxes = rects.map((r) => [r.left - 8, r.top - 2, r.right + 8, r.bottom + 2] as const)
       const numR = left + H * 0.25 * numAsp + 90
-      if (view.score) textBoxes.push([left, H * 0.19, numR, H * 0.46])
+      const num = view.score && !away
+      if (num) textBoxes.push([left, H * 0.19, numR, H * 0.46])
       // 矮螢幕：標題上方就是大數字，整列改從數字右邊開始
-      if (rects[0]) { const y = rects[0].top - LABEL_H - 8; row = [view.score && y < H * 0.48 ? numR : rects[0].left - 6, y] }
+      if (rects[0]) { const y = Math.min(rects[0].top, rects[1]?.top ?? H) - LABEL_H - 8; row = [num && y < H * 0.48 ? numR : rects[0].left - 6, y] }
     }
     const width = dimEls.map((e, i) => (showDims && data.values[i][view.day] !== null ? (e.w ||= e.b.offsetWidth) : null))
     const want = width.map((w, i) => {
@@ -576,7 +605,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     } else tip.style.visibility = 'hidden'
     // 日蝕的圓面：字寫在月亮上
     const c = proj(S.map((v, i) => v + (SX[i] * 0.8 + SY[i] * 0.6) * moon * SUN_R), 0), rr = SUN_R * H / 2 / Math.tan(fov / 2) * 1.02
-    if (c && view.disc && (goal || (home && !climb)) && expo > 0.5 && s < 0.25 && c[0] * W + rr * 0.7 < W && c[1] * H > rr) {
+    if (c && view.disc && (goal || (home && !climb)) && expo > 0.5 && s < 0.25 && c[0] * W + rr * 0.7 < W && c[1] * H > rr && (turned < 0.05 || !onRidge(c[0], c[1]))) {
       discTitle.textContent = view.disc.title; discWord.textContent = view.disc.word
       disc.style.cssText = `width:${(rr * 2).toFixed(0)}px;height:${(rr * 2).toFixed(0)}px;padding:0 ${(rr * 0.26).toFixed(0)}px;transform:translate(${(c[0] * W - rr).toFixed(1)}px,${(c[1] * H - rr).toFixed(1)}px)`
     } else disc.style.visibility = 'hidden'
@@ -599,16 +628,36 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
   const ctl = new AbortController(), on = { signal: ctl.signal }
   addEventListener('pointermove', (e) => {
     lastInput = performance.now()
+    if (grab && e.pointerId === grab.id) {
+      const dx = e.clientX - grab.x, dy = e.clientY - grab.y
+      if (e.pointerType === 'mouse' && !(e.buttons & 1)) letGo()
+      else if (grab.moved || Math.hypot(dx, dy) > 6) {
+        if (!grab.moved) { grab.moved = true; hover = null; probe = null; scroller.style.cursor = 'grabbing' }
+        aim = [clamp(grab.from[0] - dx / Math.min(W, 1100) * 2.6, -0.9, 1.5), clamp(grab.from[1] + (e.pointerType === 'touch' ? 0 : dy / H * 1.8), -0.2, 1)]
+        rowLock = false; setAt = lastInput
+        return
+      }
+    }
     if (e.pointerType === 'mouse') {
       mx = e.clientX / W * 2 - 1; my = e.clientY / H * 2 - 1
       if (bare(e)) probe = [e.clientX / W, e.clientY / H]
-      else if (hover) { hover = null; scroller.style.cursor = '' }
+      else { hover = null; probe = null; scroller.style.cursor = '' }
     }
     stir(e, false)
   }, on)
-  addEventListener('pointerdown', (e) => { lastInput = performance.now(); stir(e, true) }, on)
+  const letGo = () => { if (grab?.moved) { dragged = true; scroller.style.cursor = '' } grab = null }
+  addEventListener('pointerdown', (e) => {
+    lastInput = performance.now(); stir(e, true)
+    if (!e.isPrimary) { letGo(); return }
+    dragged = false; grab = null
+    if (e.button === 0 && view.page === 'home' && scroller.scrollTop <= H * 0.25 && bare(e)) grab = { id: e.pointerId, x: e.clientX, y: e.clientY, from: [aim[0], aim[1]], moved: false }
+  }, on)
+  addEventListener('pointerup', letGo, on); addEventListener('pointercancel', letGo, on); addEventListener('blur', letGo, on)
+  // 拖曳轉視角時不要順便選到標題的字
+  scroller.addEventListener('selectstart', (e) => { if (grab) e.preventDefault() }, on)
   scroller.addEventListener('scroll', () => { lastInput = performance.now() }, { ...on, passive: true })
   scroller.addEventListener('click', (e) => {
+    if (dragged) { dragged = false; return }
     if (view.page !== 'home' || scroller.scrollTop > H * 0.25 || !bare(e)) return
     const h = onRidge(e.clientX / W, e.clientY / H)
     if (h) hooks.onRidge(h.k, h.i)
@@ -625,11 +674,11 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     if (v.day !== prev.day || v.page !== prev.page || v.climb !== prev.climb) { rowLock = false; setAt = lastInput }
     dimEls.forEach((e, k) => { const x = data.values[k][v.day]; e.v.textContent = x === null ? '—' : String(Math.round(x)); e.w = 0 })
     if (v.day !== prev.day) data.values.forEach((a, k) => { const x = a[v.day], y = a[prev.day]; if (x !== null && y !== null && Math.abs(x - y) > 0.5) drop(2.1, ridgeZ(k), Math.min(0.07, Math.abs(x - y) * 0.02), 0.35) })
-    if (v.page !== prev.page || !!v.climb !== !!prev.climb) { hover = null; probe = null; discHot = false; hotBeam = -1; scroller.style.cursor = '' }
+    if (v.page !== prev.page || !!v.climb !== !!prev.climb) { hover = null; probe = null; discHot = false; hotBeam = -1; grab = null; aim = [0, 0]; scroller.style.cursor = '' }
   }
   const destroy = () => {
     if (dead) return
-    dead = true; cancelAnimationFrame(raf); ctl.abort(); scroller.style.cursor = ''
+    dead = true; cancelAnimationFrame(raf); ctl.abort(); scroller.style.cursor = ''; scroller.removeAttribute('data-turned')
     cv.remove(); tags.remove(); gl.getExtension('WEBGL_lose_context')?.loseContext()
   }
   size()
