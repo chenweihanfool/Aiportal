@@ -526,9 +526,9 @@ await part('turn', async () => {
   check('轉過視角後六座山都指得到，包括最矮的', Object.keys(got).length === 6, JSON.stringify(got))
   // 指到寫著「從容」的地方，等鏡頭飄一下再按：進的要是提示框寫的那座
   for (const [x, y] of got['從容'] ?? []) {
-    await page.mouse.move(x, y); await page.waitForTimeout(120)
+    await page.mouse.move(x, y); await page.waitForTimeout(700); await page.mouse.move(x + 1, y); await page.waitForTimeout(120)
     if (!((await page.locator('.hsk-tip').textContent()) ?? '').startsWith('從容')) continue
-    await page.waitForTimeout(900); await page.mouse.down(); await page.mouse.up(); break
+    await page.waitForTimeout(500); await page.mouse.down(); await page.mouse.up(); break
   }
   await page.waitForSelector(AT('life'), { timeout: 5000 })
   check('點矮的山走上去', (await hash()) === '#dim/calm', await hash())
