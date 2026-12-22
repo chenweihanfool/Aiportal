@@ -145,7 +145,7 @@ function rootsOf(kind: 'insight' | 'idea', id: string, s: ThingSources): Link[] 
 /** 知識庫標的：這件事影響到哪個面向 */
 const dimsOf = (kind: 'event' | 'insight', id: string, s: ThingSources): Link[] => {
   const t = s.things?.get(`${kind}:${id}`)
-  return t ? t.dims.map((k) => lifeOf(k, t.why || '屬於這個面向')) : []
+  return t ? t.dims.map((k, n) => lifeOf(k, n === 0 && t.why ? t.why : n === 0 ? '屬於這個面向' : '也跟這個面向有關')) : []
 }
 /** 案件、人、物件：看自己那些事各影響到哪個面向，多的在前 */
 function dimsAcross(ids: readonly string[], s: ThingSources): Link[] {

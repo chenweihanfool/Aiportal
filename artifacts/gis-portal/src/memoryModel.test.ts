@@ -59,7 +59,7 @@ describe('事情頁', () => {
   })
   it('知識庫標過面向的事件、心得列出面向與理由；案件統計自己的事', () => {
     const things: ThingDims = new Map([['event:e1', { dims: [2], why: '' }], ['event:e2', { dims: [2, 1], why: '趕了三天' }], ['event:e3', { dims: [1], why: '' }], ['event:s1', { dims: [0], why: '' }], ['insight:i1', { dims: [3], why: '想通一件事' }]])
-    expect(buildThing('event', 'e2', src({ things }))!.moves.map((m) => [m.label, m.sub])).toEqual([['從容', '趕了三天'], ['身體', '趕了三天']])
+    expect(buildThing('event', 'e2', src({ things }))!.moves.map((m) => [m.label, m.sub])).toEqual([['從容', '趕了三天'], ['身體', '也跟這個面向有關']])
     expect(buildThing('event', 'e1', src({ things }))!.moves[0]!.sub).toBe('屬於這個面向')
     expect(buildThing('insight', 'i1', src({ things, insights: [insight('i1', '2026-12-15', '心得一')], goals: [goal] }))!.moves.map((m) => m.label)).toEqual(['活得自由', '心智'])
     expect(buildThing('case', '甲案', src({ things }))!.moves.map((m) => [m.label, m.sub])).toEqual([['身體', '其中 2 件事'], ['從容', '其中 2 件事']])
