@@ -2,7 +2,7 @@
 // 由 HorizonHome.tsx 懶載入。資料怎麼來見 horizonModel.ts；著色器在 horizonGlsl.ts。
 // 座標：x＝時間（-13 是 90 天前、0 是今天），z＝六道山脊（k 由後往前），y＝高度，水面 y=0。
 import { SHADERS } from './horizonGlsl'
-import { placeLabels, type Box } from './horizonModel'
+import { LABEL_H, placeLabels, rowLabels, type Box } from './horizonModel'
 
 type V3 = [number, number, number]
 export interface SceneNote { id: string; title: string; dim: number; i: number }
@@ -312,9 +312,9 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     b.onpointerenter = b.onfocus = () => { hotDim = k }
     b.onpointerleave = b.onblur = () => { hotDim = -1 }
     tags.append(b)
-    return { b, v, w: 0 }
+    return { b, v, w: 0, at: null as [number, number] | null }
   })
-  let textBoxes: Box[] = [], textAt = 0
+  let textBoxes: Box[] = [], textAt = 0, row: [number, number] = [20, 84], inRow = false
   const tip = document.createElement('div'); tip.className = 'hsk-tip'
   const tipHead = document.createElement('b'), tipDay = document.createElement('span'), tipNote = document.createElement('em')
   tip.append(tipHead, tipDay, tipNote)
@@ -511,22 +511,34 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     pass('fin', null, [f0.sc, bl[0], f0.ry], { t, ex: expo }); gl.activeTexture(gl.TEXTURE0)
 
     tags.style.opacity = s > 0.25 || grow < 0.75 ? '0' : '1'; tags.style.visibility = s > 0.3 ? 'hidden' : ''
-    // 六個標籤讓開彼此，也讓開大標題、說明和時間軸；那天沒紀錄的面向不掛標籤（下面那行字會說）
+    // 六個標籤跟著各自的山頂，讓開彼此、大數字、標題、說明和時間軸；那天沒紀錄的面向不掛（下面那行字會說）。
+    // 只要有一個放不下（較早的日子，山頂在標題底下），就六個一起在標題上方排成一列，不會有人不見
     const showDims = home && !climb && !hover && W > 900 && s < 0.3
     if (showDims && now > textAt) {
       textAt = now + 250
-      textBoxes = Array.from(scroller.querySelectorAll('.hsk-score > span, .hsk h1 span, .hsk-say p, .hsk-scrub'), (e) => { const r = e.getBoundingClientRect(); return [r.left - 8, r.top - 2, r.right + 8, r.bottom + 2] as const })
+      const rects = Array.from(scroller.querySelectorAll('.hsk-score > span, .hsk h1 span, .hsk-say p, .hsk-scrub'), (e) => e.getBoundingClientRect())
+      const left = Math.max(20, (W - 1320) / 2)
+      textBoxes = rects.map((r) => [r.left - 8, r.top - 2, r.right + 8, r.bottom + 2] as const)
+      if (view.score) textBoxes.push([left, H * 0.19, left + H * 0.25 * numAsp + 90, H * 0.46])
+      if (rects[0]) row = [rects[0].left - 6, rects[0].top - LABEL_H - 8]
     }
-    const want = dimEls.map((e, i) => {
-      const a = showDims && data.values[i][view.day] !== null ? proj(crest(day, i, 0.2)) : null
-      if (!a || a[0] < 0 || a[0] > 1 || a[1] < 0.1 || a[1] > 1) return null
-      e.w ||= e.b.offsetWidth
-      return { x: clamp(a[0] * W, 10, W - e.w - 10), y: a[1] * H - 30, w: e.w }
+    const width = dimEls.map((e, i) => (showDims && data.values[i][view.day] !== null ? (e.w ||= e.b.offsetWidth) : null))
+    const want = width.map((w, i) => {
+      const a = w === null ? null : proj(crest(day, i, 0.2))
+      return w === null || !a || a[0] < 0.01 || a[0] > 0.99 || a[1] < 0.1 || a[1] > 1 ? null : { x: clamp(a[0] * W, 10, W - w - 10), y: a[1] * H - 30, w }
     })
-    placeLabels(want, textBoxes, 84).forEach((a, i) => {
-      const st = dimEls[i].b.style
+    // 已經排成一列時，要更寬裕才回到山頂，免得在邊界上來回跳
+    let spots = placeLabels(want, textBoxes, 84, inRow ? 70 : undefined)
+    inRow = spots.some((a, i) => !a && width[i] !== null)
+    if (inRow) spots = rowLabels(width, row[0], row[1])
+    spots.forEach((a, i) => {
+      const e = dimEls[i], st = e.b.style
       st.visibility = a ? '' : 'hidden'
-      if (a) st.transform = `translate(${a.x.toFixed(1)}px,${a.y.toFixed(1)}px)`
+      if (!a) { e.at = null; return }
+      // 換位置時滑過去；平常跟著鏡頭走，不拖尾巴
+      const far = e.at && Math.hypot(a.x - e.at[0], a.y - e.at[1]) > 14, q2 = far ? E(12) : 1
+      e.at = e.at ? [e.at[0] + (a.x - e.at[0]) * q2, e.at[1] + (a.y - e.at[1]) * q2] : [a.x, a.y]
+      st.transform = `translate(${e.at[0].toFixed(1)}px,${e.at[1].toFixed(1)}px)`
     })
     const h = home && s < 0.25 ? hover ?? climb : null
     if (h) {

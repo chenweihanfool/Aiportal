@@ -227,6 +227,10 @@ await part('search', async () => {
   check('點結果開預覽、有關聯、記了搜尋', ((await T('hsk-card').textContent()) ?? '').includes('知識：專注') && seen.some((x) => x.startsWith('/api/search/log')))
   await page.screenshot({ path: path.join(SHOTS, 'sea-card-1440.png') })
   await page.keyboard.press('Escape')
+  await T('hsk-find').focus(); await page.keyboard.press('Enter')
+  await T('hsk-card').waitFor({ timeout: 5000 })
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200)
+  check('Enter 看完結果按 Esc，焦點回到搜尋框', await T('hsk-find').evaluate((e) => e === document.activeElement))
   await T('hsk-find').fill('沒有這個')
   await page.waitForFunction(() => document.querySelector('[data-testid="hsk-find-status"]')?.textContent.includes('海裡沒有'), null, { timeout: 5000 })
   check('查無結果有說明', true)
@@ -317,8 +321,8 @@ await part('labels', async () => {
   for (const [w, h] of [[1280, 720], [1440, 900], [1920, 1080]]) {
     const { page, ctx } = await open({ width: w, height: h })
     await ready(page); await page.waitForTimeout(2500)
-    const bad = []; let shown = 0
-    for (const d of [89, 86, 80, 75, 67, 66, 60, 48, 30, 12, 0]) {
+    const bad = []; let shown = 0, none = 0
+    for (const d of [89, 86, 80, 75, 70, 67, 60, 49, 45, 30, 15, 0]) {
       await page.locator('[data-testid="hsk-day"]').fill(String(d)); await page.waitForTimeout(1300)
       const r = await page.evaluate(() => {
         const box = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom] }
@@ -327,10 +331,14 @@ await part('labels', async () => {
         const hit = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] - 1 && a[3] > b[1] + 1
         return { n: dims.length, bad: dims.flatMap((x, i) => [...(text.some((q) => hit(x.b, q)) ? [`${x.t}壓到文字`] : []), ...dims.slice(i + 1).filter((y) => hit(x.b, y.b)).map((y) => `${x.t}疊${y.t}`)]) }
       })
+      // 有資料的面向一個都不能少（分數以下方沒紀錄的「—」為準）
+      const have = await page.evaluate(() => [...document.querySelectorAll('.hsk-dim b')].filter((e) => e.textContent !== '—').length)
+      if (r.n !== have) bad.push(`第${d}天 有 ${have} 個面向只看到 ${r.n} 個`)
+      if (r.n === 0) none++
       shown += r.n; bad.push(...r.bad.map((x) => `第${d}天 ${x}`))
-      if (d === 89 || d === 80 || d === 66) await page.screenshot({ path: path.join(SHOTS, `label-${w}-${d}.png`) })
+      if (d === 80 || d === 45 || d === 15) await page.screenshot({ path: path.join(SHOTS, `label-${w}-${d}.png`) })
     }
-    check(`${w} 寬：面向標籤不壓文字、不互疊`, bad.length === 0 && shown > 10, `${shown} 個標籤 ${bad.join('、')}`)
+    check(`${w} 寬：面向標籤不壓文字、不互疊、一個不少`, bad.length === 0 && shown > 40 && none <= 2, `${shown} 個標籤 ${bad.join('、')}`)
     await ctx.close()
   }
 })

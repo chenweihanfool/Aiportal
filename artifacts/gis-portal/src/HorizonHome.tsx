@@ -236,7 +236,7 @@ export function HorizonHome(p: HorizonHomeProps) {
     <div className={`hsk${sea ? ' hsk-at-sea' : ''}${climb !== null ? ' hsk-climbing' : ''}`} data-testid="horizon-home" data-ready={scene !== null}>
       {host && createPortal(<div className="hsk-layer" ref={layerRef} />, host, 'hsk-layer')}
       {host && card && !p.covered && createPortal(
-        <CardBox onClose={shut} label={card.kind === 'climb' ? '下山' : '關掉'}>
+        <CardBox onClose={shut} showing={card.kind === 'climb' ? 'climb' : card.kind === 'signal' ? card.s.id : card.kind === 'note' ? card.n.title : `${card.h.kind}:${card.h.id}`} label={card.kind === 'climb' ? '下山' : '關掉'}>
           {card.kind === 'climb' && climb !== null && <ClimbCard k={climb} terrain={terrain} notes={notes} todayIso={todayIso} onStep={(n) => { setDay(n.i); setCard({ kind: 'note', n }) }} />}
           {card.kind === 'signal' && (
             <>
@@ -363,10 +363,17 @@ export function HorizonHome(p: HorizonHomeProps) {
   )
 }
 
-function CardBox({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+function CardBox({ label, showing, onClose, children }: { label: string; showing: string; onClose: () => void; children: ReactNode }) {
   // 點開的東西會收掉（山的標籤、海面的字），焦點接到卡片上，鍵盤才不會掉回頁首
   const box = useRef<HTMLElement>(null)
-  useEffect(() => { box.current?.focus({ preventScroll: true }) }, [])
+  useEffect(() => {
+    const from = document.activeElement as HTMLElement | null
+    return () => { // 關掉後焦點還給原本的地方（例如搜尋框）；使用者已經點了別處就不搶
+      setTimeout(() => { if (from?.isConnected && document.activeElement === document.body) from.focus({ preventScroll: true }) }, 0)
+    }
+  }, [])
+  // 內容換掉時，剛按的那顆按鈕也不見了，一樣接回卡片
+  useEffect(() => { box.current?.focus({ preventScroll: true }) }, [showing])
   return (
     <aside className="hsk-card" ref={box} tabIndex={-1} data-testid="hsk-card" aria-live="polite">
       <button type="button" className="hsk-x" aria-label={label} onClick={onClose}>×</button>

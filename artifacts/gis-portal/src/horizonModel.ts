@@ -225,7 +225,7 @@ export const LABEL_H = 29
 /** 離山頂太遠就看不出是誰的標籤，寧可不畫 */
 const MAX_LIFT = 110
 /** 標籤從山頂往上讓開彼此與畫面上的文字；讓不開就不畫（null）。at＝標籤左上角想放的位置 */
-export function placeLabels(want: ReadonlyArray<{ x: number; y: number; w: number } | null>, text: readonly Box[], minY: number): Array<{ x: number; y: number } | null> {
+export function placeLabels(want: ReadonlyArray<{ x: number; y: number; w: number } | null>, text: readonly Box[], minY: number, maxLift = MAX_LIFT): Array<{ x: number; y: number } | null> {
   const taken: Box[] = [...text]
   return want.map((a) => {
     if (!a) return null
@@ -235,10 +235,16 @@ export function placeLabels(want: ReadonlyArray<{ x: number; y: number; w: numbe
       if (!hit) break
       y = hit[1] - LABEL_H
     }
-    if (y < minY || a.y - y > MAX_LIFT) return null
+    if (y < minY || a.y - y > maxLift) return null
     taken.push([a.x, y, a.x + a.w, y + LABEL_H])
     return { x: a.x, y }
   })
+}
+
+/** 山頂旁放不下時的排法：有分數的面向排成一列，(x, y) 是第一個的左上角 */
+export function rowLabels(widths: ReadonlyArray<number | null>, x: number, y: number): Array<{ x: number; y: number } | null> {
+  let at = x
+  return widths.map((w) => { if (w === null) return null; const p = { x: at, y }; at += w + 8; return p })
 }
 
 // ── 日蝕 ──

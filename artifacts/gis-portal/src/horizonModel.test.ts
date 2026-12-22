@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DIMENSIONS } from './dimensions'
 import type { Goal, GoalAiFeed } from './goalsModel'
 import {
-  buildHeights, buildNotes, buildTerrain, campsOf, change, dateAt, dayIndex, DAYS, depthOf, eclipseOf, headline, LABEL_H, MAX_CAMPS, notesNear, placeLabels, readHomeStyle, readPower,
+  buildHeights, buildNotes, buildTerrain, campsOf, change, dateAt, dayIndex, DAYS, depthOf, eclipseOf, headline, LABEL_H, MAX_CAMPS, notesNear, placeLabels, rowLabels, readHomeStyle, readPower,
   sayDate, seaHits, seaWords, shortTitle, TODAY, waveOf, type Box, type Note,
 } from './horizonModel'
 import type { SearchHit, SearchResponse } from './omniSearchModel'
@@ -132,6 +132,9 @@ describe('placeLabels 面向標籤', () => {
     const boxes: Box[] = [...text, ...out.flatMap((a) => (a ? [[a.x, a.y, a.x + 80, a.y + LABEL_H] as const] : []))]
     expect(boxes.length).toBeGreaterThan(2)
     boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => expect(hit(a, b)).toBe(false)))
+  })
+  it('排成一列：沒紀錄的跳過、互不重疊', () => {
+    expect(rowLabels([80, null, 60], 50, 500)).toEqual([{ x: 50, y: 500 }, null, { x: 138, y: 500 }])
   })
   it('離山頂太遠或頂到頂欄就不畫；沒有位置的維持 null', () => {
     expect(placeLabels([{ x: 0, y: 310, w: 80 }], [[0, 100, 200, 400]], 84)).toEqual([null])
