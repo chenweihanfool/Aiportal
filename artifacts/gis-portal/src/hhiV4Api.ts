@@ -93,6 +93,19 @@ export function validateContact(f: ContactInput, today: string): string | null {
   return null
 }
 
+// ── 親近登記（只存日期，後端一天最多一筆） ──
+export interface NearDay { id: number; date: string }
+
+export async function apiFetchNear(pw: string): Promise<NearDay[]> {
+  const j = await call<{ days?: NearDay[] }>(pw, 'relation/near', {}, '讀取登記失敗')
+  return Array.isArray(j?.days) ? j.days : []
+}
+export const apiPostNear = (pw: string, date: string) => call<unknown>(pw, 'relation/near', { method: 'POST', body: { date } }, '登記失敗')
+export const apiDeleteNear = (pw: string, id: number) => call<void>(pw, `relation/near/${encodeURIComponent(String(id))}`, { method: 'DELETE' }, '刪除失敗')
+
+/** YYYY-MM-DD 的前一天 */
+export const dayBefore = (date: string): string => new Date(Date.parse(`${date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10)
+
 /** 人名候選：核心圈＋核心圈之外有互動的人，去重、去空白，維持先核心圈後其他 */
 export function nameChoices(core: readonly string[], others: readonly string[]): string[] {
   const seen = new Set<string>()

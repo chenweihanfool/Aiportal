@@ -80,6 +80,11 @@ export interface HappinessConfig {
 //   - 權重：使用者選「甲」（2026-11-29）：底盤組（財務、身體、從容）40%、近況組（心智、玩樂、關係）60%，
 //     組內比例照核定的 25/18/15 與 15/15/12 → 17.2／12.4／10.4 與 21.4／21.4／17.2。
 //   - 日對日平滑 0.7／0.3 拿掉（1／0）：事件池本身會慢慢退，當天的事要當天全額反映。
+//
+// 2026-12-23（6.2.0）：關係的好時光多一個來源（親近登記，一筆 9 點）。權重與舊來源的算法都沒動，
+//   沒有登記的日子新舊算出來一樣，所以前一版的列仍可直接比較（compatibleConfigVersions）。
+const SCORING_MODE_BEFORE_NEAR = "v4-40/60-pools(play,relation,mind-insights)";
+
 export const HAPPINESS_CONFIG: HappinessConfig = {
   lifeFreedomWeight: 0.172,
   fitnessWeight: 0.124,
@@ -90,7 +95,7 @@ export const HAPPINESS_CONFIG: HappinessConfig = {
   weakestLinkWeight: 0.15,
   smoothingTodayWeight: 1,
   smoothingYesterdayWeight: 0,
-  scoringMode: "v4-40/60-pools(play,relation,mind-insights)",
+  scoringMode: "v4-40/60-pools(play,relation+near,mind-insights)",
 };
 
 if (
@@ -118,6 +123,11 @@ if (
 export function getHappinessConfigVersion(config: HappinessConfig = HAPPINESS_CONFIG, retired = false): string {
   const serialized = JSON.stringify(config, Object.keys(config).sort()) + (retired ? "|retired" : "");
   return createHash("sha256").update(serialized).digest("hex").slice(0, 12);
+}
+
+/** 跟現在同一把尺的舊版本：升版那天的「今天 ▲」仍能跟前一天比 */
+export function compatibleConfigVersions(retired = false): string[] {
+  return [getHappinessConfigVersion({ ...HAPPINESS_CONFIG, scoringMode: SCORING_MODE_BEFORE_NEAR }, retired)];
 }
 
 // JavaScript's Math.round() already rounds half-up for non-negative inputs
