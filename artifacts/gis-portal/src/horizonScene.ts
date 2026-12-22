@@ -388,7 +388,8 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     setCam(C[0], C[1])
     drawNum()
 
-    const f = Math.tan(fov / 2), rays = new Float32Array(12)
+    // 沒用到的光束長度也要大於 0，否則著色器除以 0，整個畫面變死白
+    const f = Math.tan(fov / 2), rays = new Float32Array([1, 0, 1.6, 0, 1, 0, 1.6, 0, 1, 0, 1.6, 0])
     beams.forEach((e, i) => {
       e.w += ((home && !climb && discHot ? 0.8 : 0) - e.w) * E(5)
       const a = crest(e.i, e.k, -0.05), d = norm(sub(a, C[0])), v = [dot(d, SX), dot(d, SY)], l = Math.hypot(...v) || 1

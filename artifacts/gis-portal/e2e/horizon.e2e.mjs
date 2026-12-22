@@ -66,6 +66,19 @@ const responses = {
 }
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--no-sandbox', ...(process.env.CHROMIUM_ARGS || '--use-angle=gl-egl --ignore-gpu-blocklist --enable-gpu').split(' ')] })
 let live = null // 失敗時截這一頁
+/** 畫面有沒有壞掉：大片死白或天空全黑＝著色器算出無效數值（DOM 檢查看不出來） */
+async function looksAlive(page) {
+  const b64 = (await page.screenshot()).toString('base64')
+  return page.evaluate(async (b) => {
+    const img = new Image(); img.src = `data:image/png;base64,${b}`; await img.decode()
+    const c = document.createElement('canvas'); c.width = 144; c.height = 90
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0, 144, 90)
+    const d = g.getImageData(0, 0, 144, 90).data; let white = 0, black = 0, sky = 0
+    for (let y = 0; y < 90; y++) for (let x = 0; x < 144; x++) { const i = (y * 144 + x) * 4, m = Math.max(d[i], d[i + 1], d[i + 2]); if (Math.min(d[i], d[i + 1], d[i + 2]) > 215) white++; if (y > 10 && y < 38) { sky++; if (m < 4) black++ } }
+    const r = { white: +(white / 12960).toFixed(3), blackSky: +(black / sky).toFixed(3) }
+    return { ok: r.white < 0.12 && r.blackSky < 0.5, ...r }
+  }, b64)
+}
 const HOME = '[data-testid="horizon-home"][data-ready="true"]'
 async function open(viewport, { init, over = {}, media, on = browser } = {}) {
   const ctx = await on.newContext({ viewport, ...(media ?? {}), hasTouch: viewport.width < 700 })
@@ -273,7 +286,18 @@ await part('fallback', async () => {
   await ready(thin.page); await thin.page.waitForTimeout(3000)
   await thin.page.screenshot({ path: path.join(SHOTS, 'thin-1440.png') })
   check('只有 3 天資料、沒目標、其他來源壞掉也不崩', /還沒有目標/.test((await thin.page.locator('[data-testid="hsk-disc"]').textContent()) ?? '') && thin.errors.length === 0, thin.errors.join(' | '))
+  const alive = await looksAlive(thin.page)
+  check('沒有目標時畫面正常（不死白、天空不全黑）', alive.ok, JSON.stringify(alive))
   await thin.ctx.close()
+  for (const n of [0, 1, 2, 3]) {
+    const feed = responses['/api/feed/goal-ai'], few = structuredClone(feed)
+    few.payload.goals[0].evidence = few.payload.goals[0].evidence.slice(0, n)
+    const p = await open({ width: 1440, height: 900 }, { over: { '/api/feed/goal-ai': few } })
+    await ready(p.page); await p.page.waitForTimeout(3000)
+    const a = await looksAlive(p.page)
+    check(`目標只有 ${n} 件證據時畫面正常`, a.ok, JSON.stringify(a))
+    await p.ctx.close()
+  }
   const still = await open({ width: 1440, height: 900 }, { media: { reducedMotion: 'reduce' } })
   await ready(still.page); await still.page.waitForTimeout(1500)
   await still.page.screenshot({ path: path.join(SHOTS, 'still-1440.png') })
