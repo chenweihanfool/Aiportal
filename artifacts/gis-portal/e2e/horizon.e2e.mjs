@@ -486,6 +486,83 @@ await part('affects', async () => {
   }
 })
 
+await part('turn', async () => {
+  // 一個面向長期很低（山幾乎是平的），前面的山很高：矮的也要點得到
+  const history = HISTORY.map((h) => ({ ...h, components: { ...h.components, calm: 42, travel: 88, social: 86 } }))
+  const { ctx, page, errors } = await open({ width: 1440, height: 900 }, { over: { '/api/happiness/history': { history } } })
+  await ready(page); await page.waitForTimeout(2800)
+  const hash = () => page.evaluate(() => location.hash)
+  const shown = () => page.evaluate(() => [...document.querySelectorAll('.hsk-dim')].filter((e) => getComputedStyle(e).visibility === 'visible').length)
+  const back = page.locator('[data-testid="hsk-turn"]')
+  const drag = async (dx, dy) => { await page.mouse.move(760, 560); await page.mouse.down(); await page.mouse.move(760 + dx / 2, 560 + dy / 2, { steps: 4 }); await page.mouse.move(760 + dx, 560 + dy, { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(900) }
+  /** 掃過畫面，看滑鼠指得到哪些山 */
+  const reach = async () => {
+    const got = {}
+    for (let y = 200; y <= 740; y += 60) for (let x = 60; x <= 1380; x += 88) {
+      await page.mouse.move(x, y); await page.waitForTimeout(34)
+      const t = await page.evaluate(() => { const e = document.querySelector('.hsk-tip'); return e && e.style.visibility !== 'hidden' ? e.querySelector('b').textContent.split(' ')[0] : null })
+      if (t) (got[t] ??= []).push([x, y])
+    }
+    return got
+  }
+  await page.mouse.move(480, 540); await page.waitForTimeout(400)
+  check('滑到山上，六個標籤還在', (await shown()) === 6 && await page.locator('.hsk-tip').isVisible(), String(await shown()))
+  check('一開始沒有轉回鈕', !(await back.isVisible()))
+  await page.screenshot({ path: path.join(SHOTS, 'turn-0.png') })
+  for (const [dx, dy] of [[40, 0], [90, 0], [0, 80]]) {
+    await drag(dx, dy)
+    const r = await page.evaluate(() => { const b = (q) => document.querySelector(q).getBoundingClientRect(), a = b('.hsk-turn'), d = b('.hsk-disc'); return { op: getComputedStyle(document.querySelector('.hsk-score b')).opacity, hit: document.querySelector('.hsk-disc').style.visibility !== 'hidden' && a.left < d.right && a.right > d.left && a.top < d.bottom && a.bottom > d.top } })
+    check(`只拖一點（${dx},${dy}）：分數完整、轉回鈕不壓日蝕`, r.op === '1' && !r.hit, JSON.stringify(r))
+    if (dx === 90) await page.screenshot({ path: path.join(SHOTS, 'turn-small.png') })
+    await back.click(); await page.waitForTimeout(900)
+  }
+  await drag(-300, 0)
+  check('拖曳轉視角：沒有順便點進去、出現轉回正面、分數還看得到', (await hash()) === '' && await back.isVisible() && await page.locator('[data-testid="home-hhi-score"]').evaluate((e) => getComputedStyle(e).opacity === '1'))
+  await page.screenshot({ path: path.join(SHOTS, 'turn-side.png') })
+  let a = await looksAlive(page); check('側面畫面正常', a.ok, JSON.stringify(a))
+  await drag(0, 260); await page.screenshot({ path: path.join(SHOTS, 'turn-high.png') })
+  a = await looksAlive(page); check('高處畫面正常', a.ok, JSON.stringify(a))
+  const got = await reach()
+  check('轉過視角後六座山都指得到，包括最矮的', Object.keys(got).length === 6, JSON.stringify(got))
+  // 指到寫著「從容」的地方，等鏡頭飄一下再按：進的要是提示框寫的那座
+  for (const [x, y] of got['從容'] ?? []) {
+    await page.mouse.move(x, y); await page.waitForTimeout(700); await page.mouse.move(x + 1, y); await page.waitForTimeout(120)
+    if (!((await page.locator('.hsk-tip').textContent()) ?? '').startsWith('從容')) continue
+    await page.waitForTimeout(500); await page.mouse.down(); await page.mouse.up(); break
+  }
+  await page.waitForSelector(AT('life'), { timeout: 5000 })
+  check('點矮的山走上去', (await hash()) === '#dim/calm', await hash())
+  await page.waitForTimeout(2200); await drag(-260, 60); await page.screenshot({ path: path.join(SHOTS, 'turn-life.png') })
+  check('走在稜線上也能轉', (await hash()) === '#dim/calm' && await back.isVisible())
+  await back.click(); await page.waitForTimeout(500)
+  check('轉回正面', !(await back.isVisible()))
+  await page.goBack(); await page.waitForSelector(HOME); await page.waitForTimeout(2500)
+  check('換頁後視角歸位', !(await back.isVisible()))
+  await drag(500, -200); await page.screenshot({ path: path.join(SHOTS, 'turn-other.png') })
+  a = await looksAlive(page); check('另一側畫面正常', a.ok, JSON.stringify(a))
+  check('沒有執行錯誤', errors.length === 0, errors.join())
+  await ctx.close()
+  // 手機：左右滑轉視角，上下滑照樣捲頁
+  const m = await open({ width: 390, height: 844 }); await ready(m.page); await m.page.waitForTimeout(2500)
+  const cdp = await m.ctx.newCDPSession(m.page)
+  const swipe = async (x0, y0, x1, y1) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] })
+    for (let i = 1; i <= 8; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (x1 - x0) * i / 8, y: y0 + (y1 - y0) * i / 8 }] }); await m.page.waitForTimeout(16) }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await m.page.waitForTimeout(900)
+  }
+  const top = () => m.page.evaluate(() => document.getElementById('meridian-scroll').scrollTop)
+  await swipe(300, 400, 120, 405)
+  check('手機左右滑：轉視角、沒捲頁', await m.page.locator('[data-testid="hsk-turn"]').isVisible() && (await top()) === 0, String(await top()))
+  await m.page.screenshot({ path: path.join(SHOTS, 'turn-390.png') })
+  await m.page.locator('[data-testid="hsk-turn"]').click(); await m.page.waitForTimeout(500)
+  await swipe(160, 420, 235, 160)
+  await m.page.evaluate(() => document.getElementById('meridian-scroll').scrollTo(0, 0)); await m.page.waitForTimeout(600)
+  check('手機斜著捲頁不會把視角弄歪', !(await m.page.locator('[data-testid="hsk-turn"]').isVisible()))
+  await swipe(200, 420, 205, 160)
+  check('手機上下滑：照樣捲頁', (await top()) > 100 && m.errors.length === 0, String(await top()))
+  await m.ctx.close()
+})
+
 await part('software', async () => {
   const soft = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
   const { page, errors } = await open({ width: 1440, height: 900 }, { on: soft })
