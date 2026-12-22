@@ -338,7 +338,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     tags.append(b)
     return { b, v, w: 0, at: null as [number, number] | null }
   })
-  let textBoxes: Box[] = [], textAt = 0, row: [number, number] = [20, 84], inRow = false, rowLock = false, setAt = performance.now()
+  let textBoxes: Box[] = [], wordBoxes: Box[] = [], clear = true, textAt = 0, row: [number, number] = [20, 84], inRow = false, rowLock = false, setAt = performance.now()
   const tip = document.createElement('div'); tip.className = 'hsk-tip'
   const tipHead = document.createElement('b'), tipDay = document.createElement('span'), tipNote = document.createElement('em')
   tip.append(tipHead, tipDay, tipNote)
@@ -348,7 +348,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
   disc.onpointerenter = disc.onfocus = () => { discHot = true }
   disc.onpointerleave = disc.onblur = () => { discHot = false }
   const back = document.createElement('button'); back.type = 'button'; back.className = 'hsk-turn'; back.dataset.testid = 'hsk-turn'; back.textContent = '轉回正面'; back.style.visibility = 'hidden'
-  back.onclick = () => { aim = [0, 0]; rowLock = false; setAt = lastInput = performance.now() }
+  back.onclick = () => { aim = [0, 0]; hover = null; probe = null; rowLock = false; setAt = lastInput = performance.now() }
   tags.append(tip, disc, back)
   const place = (el: HTMLElement, p: number[] | null, ax: number, ay: number) => {
     const a = p && proj(p)
@@ -404,7 +404,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     expo += (1 - expo) * E(0.9)
     if (expo > 0.2) grow += (1 - grow) * E(0.95)
     scan += (xOf(day) - scan) * E(9); sx += (mx - sx) * k; sy += (my - sy) * k
-    const away = Math.hypot(turn[0], turn[1]) > 0.04
+    const away = Math.hypot(aim[0], aim[1]) > 0.01 || Math.hypot(turn[0], turn[1]) > 0.02
     numFade += ((home && !climb && view.score && !away ? 1 : 0) - numFade) * E(away ? 8 : 3.5)
     // 轉過視角，立在海上的大數字會跑出畫面：改由頁面上的小數字接手
     scroller.toggleAttribute('data-turned', away && home)
@@ -423,7 +423,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     // 往下捲時收回來，下面的內文配固定的俯瞰鏡頭
     const eye = orbit(C, climb && home ? [xOf(climb.i), data.heights[climb.k][climb.i] * 0.5, ridgeZ(climb.k)] : [-3, 0.9, 0], 1 - Math.min(1, s * 1.6))
     const turned = Math.hypot(turn[0], turn[1])
-    back.style.visibility = home && s < 0.25 && Math.hypot(aim[0], aim[1]) > 0.04 ? '' : 'hidden'
+    back.style.visibility = home && s < 0.25 && Math.hypot(aim[0], aim[1]) > 0.01 ? '' : 'hidden'
     if (probe && home && s < 0.25) {
       const h: typeof hover = onRidge(probe[0], probe[1])
       if (h) { const n = data.camps.filter((c) => c.dim === h.k && Math.abs(c.i - h.i) <= 2).sort((a, b) => Math.abs(a.i - h.i) - Math.abs(b.i - h.i))[0]; if (n) { h.i = n.i; h.title = n.title } }
@@ -506,7 +506,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
       if (gone || still) { wordKey = key; setWords(view.sea) }
     } else for (const it of words) {
       if ((it.wait -= dt) > 0 && !still) continue
-      const on = expo > 0.6 && !climb && turned < 0.55, hot = hotWord === it.id || view.sel === it.id
+      const on = expo > 0.6 && !climb && turned < 0.4, hot = hotWord === it.id || view.sel === it.id
       it.a += ((on ? (view.sel && !hot ? 0.4 : 1) : 0) - it.a) * E(1.8); it.d += ((hot ? 0 : it.depth) - it.d) * E(hot ? 6 : 1.6)
       if (on && !it.rung && it.c) { it.rung = true; drop(it.c[0], it.c[1], 0.05, 0.5) }
     }
@@ -573,6 +573,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
       const numR = left + H * 0.25 * numAsp + 90
       const num = view.score && !away
       if (num) textBoxes.push([left, H * 0.19, numR, H * 0.46])
+      wordBoxes = words.filter((w) => w.el.style.visibility !== 'hidden').map((w) => { const b = w.el.getBoundingClientRect(), y = b.height * 0.12; return [b.left, b.top + y, b.right, b.bottom - y] as const })
       // 矮螢幕：標題上方就是大數字，整列改從數字右邊開始
       if (rects[0]) { const y = Math.min(rects[0].top, rects[1]?.top ?? H) - LABEL_H - 8; row = [num && y < H * 0.48 ? numR : rects[0].left - 6, y] }
     }
@@ -583,7 +584,10 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     })
     // 已經排成一列時，要更寬裕才回到山頂，免得在邊界上來回跳
     // 鏡頭停穩後若是一列，這一天就固定成一列（鏡頭會輕輕晃，邊界上的日子才不會來回跳）
-    let spots = placeLabels(want, textBoxes, 84, inRow ? 70 : undefined)
+    // 先試著連海面上的字也讓開；讓不開才只顧頁面上的字
+    let spots = placeLabels(want, [...textBoxes, ...wordBoxes], 84, clear ? undefined : 80)
+    clear = !spots.some((a, i) => !a && want[i] !== null)
+    if (!clear || inRow) spots = placeLabels(want, textBoxes, 84, inRow ? 70 : undefined)
     inRow = rowLock || spots.some((a, i) => !a && width[i] !== null)
     if (inRow && now - setAt > 1800) rowLock = true
     if (inRow) spots = rowLabels(width, row[0], row[1])
@@ -631,7 +635,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     if (grab && e.pointerId === grab.id) {
       const dx = e.clientX - grab.x, dy = e.clientY - grab.y
       if (e.pointerType === 'mouse' && !(e.buttons & 1)) letGo()
-      else if (grab.moved || (e.pointerType === 'touch' ? Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 2 : Math.hypot(dx, dy) > 6)) {
+      else if (grab.moved || (e.pointerType === 'touch' ? Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) : Math.hypot(dx, dy) > 6)) {
         if (!grab.moved) { grab.moved = true; hover = null; probe = null; scroller.style.cursor = 'grabbing' }
         aim = [clamp(grab.from[0] - dx / Math.min(W, 1100) * 2.6, -0.9, 1.5), clamp(grab.from[1] + (e.pointerType === 'touch' ? 0 : dy / H * 1.8), -0.2, 1)]
         rowLock = false; setAt = lastInput
@@ -645,8 +649,8 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     }
     stir(e, false)
   }, on)
-  // 手機斜著滑：瀏覽器決定捲頁時會取消這次觸控，已經轉的退回去
-  const letGo = (e?: Event) => { if (grab?.moved) { if (e?.type === 'pointercancel') aim = grab.from; dragged = true; scroller.style.cursor = '' } grab = null }
+  // 只碰歪一點點就彈回正面。手機斜著滑：瀏覽器決定捲頁時會取消這次觸控，已經轉的退回去
+  const letGo = (e?: Event) => { if (grab?.moved) { if (e?.type === 'pointercancel') aim = grab.from; else if (Math.hypot(aim[0], aim[1]) < 0.05) aim = [0, 0]; dragged = true; scroller.style.cursor = '' } grab = null }
   addEventListener('pointerdown', (e) => {
     lastInput = performance.now(); stir(e, true)
     if (!e.isPrimary) { letGo(); return }
@@ -661,7 +665,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     if (dragged) { dragged = false; return }
     if (view.page !== 'home' || scroller.scrollTop > H * 0.25 || !bare(e)) return
     // 鏡頭會輕輕飄：滑鼠指著時以提示框寫的那座為準，看到什麼就點到什麼
-    const h = hover && (e as PointerEvent).pointerType !== 'touch' ? hover : onRidge(e.clientX / W, e.clientY / H)
+    const h = hover && (e as PointerEvent).pointerType === 'mouse' ? hover : onRidge(e.clientX / W, e.clientY / H)
     if (h) hooks.onRidge(h.k, h.i)
   }, on)
   // 標籤層不在捲動區裡，滾輪要轉交過去
