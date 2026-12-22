@@ -142,6 +142,8 @@ describe("evidence ids (使用者說「不對」的出處)", () => {
   it("matches the frontend copy and the verdict id format", () => {
     expect(evidenceId("G-01", e)).toBe("evce8c32226c40b9");
     expect(evidenceId("G-02", e)).toBe("evaf3fa5154ad7e8");
+    // 前端讀 feed 時會去頭尾空白，編號不能因此不同
+    expect(evidenceId("G-01", { date: e.date, text: ` ${e.text}\n` })).toBe("evce8c32226c40b9");
     expect(typeof parseGoalVerdictBody({ proposalId: evidenceId("G-01", e), goalCode: "G-01", verdict: "no" })).toBe("object");
   });
   it("hasEvidence only finds evidence of that goal and tolerates bad payloads", () => {

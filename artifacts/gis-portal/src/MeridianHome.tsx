@@ -105,11 +105,16 @@ function Sparkline30({ values }: { values: readonly number[] }) {
 }
 
 /** 立體首頁丟例外就換回原本的首頁，不讓整頁空白 */
-class HorizonBoundary extends Component<{ onFail: () => void; children: ReactNode }, { broken: boolean }> {
-  state = { broken: false }
-  static getDerivedStateFromError() { return { broken: true } }
+/** 首頁出錯＝換回原本的首頁；其他山海頁沒有舊版可換，錯誤往外丟給 PageBoundary 顯示 */
+class HorizonBoundary extends Component<{ home: boolean; onFail: () => void; children: ReactNode }, { failed: { error: unknown } | null }> {
+  state: { failed: { error: unknown } | null } = { failed: null }
+  static getDerivedStateFromError(error: unknown) { return { failed: { error } } }
   componentDidCatch() { this.props.onFail() }
-  render() { return this.state.broken ? null : this.props.children }
+  render() {
+    if (!this.state.failed) return this.props.children
+    if (!this.props.home) throw this.state.failed.error
+    return null
+  }
 }
 
 function nowCardToPushSummary(c: NowCard): NowPushSummary {
@@ -584,7 +589,7 @@ export function MeridianHome({
   if (onStage && (scenic || !isHome)) {
     const waiting = !settled || history.loading
     return (
-      <HorizonBoundary onFail={failHorizon}>
+      <HorizonBoundary home={isHome} onFail={failHorizon}>
         {waiting && (isHome || stage.page === 'life') ? (
           <div className="hsk" data-testid="horizon-loading"><p className="hsk-in hsk-src" style={{ paddingTop: '30vh' }}>正在把山搬過來…</p></div>
         ) : (
@@ -601,8 +606,8 @@ export function MeridianHome({
             brief={briefLine}
             memory={memory}
             way={{
-              goals: allGoals, goalsState: { loading: goalsRes.loading, error: goalsRes.error && goalsRes.data === null, loadedAt: goalsRes.loadedAt }, goalAi, judged: judgedGoalProposals,
-              faces, principles: rules, insights, ideas, onChanged: goalsChanged,
+              goals: allGoals, goalsState: { loading: goalsRes.loading, error: goalsRes.error, loadedAt: goalsRes.loadedAt }, goalAi, judged: judgedGoalProposals,
+              faces, principles: rules, insights, ideas, onChanged: goalsChanged, onRequestUnlock,
             }}
             thingOf={thingOf}
             scenic={scenic}

@@ -48,8 +48,10 @@ const readHash = () => {
 }
 
 /** 一頁的資料壞掉只影響那一頁，不讓整站空白 */
-class PageBoundary extends Component<{ children: ReactNode }, { broken: boolean }> {
+class PageBoundary extends Component<{ at: string; children: ReactNode }, { broken: boolean }> {
   state = { broken: false }
+  // 山海頁共用同一個 key（換頁不重建場景），所以換了地方要自己清掉錯誤，不然四個地方會一起卡住
+  componentDidUpdate(prev: { at: string }) { if (this.state.broken && prev.at !== this.props.at) this.setState({ broken: false }) }
   static getDerivedStateFromError() { return { broken: true } }
   componentDidCatch(e: unknown) { console.error('這一頁顯示失敗', e) }
   render() {
@@ -272,7 +274,7 @@ export default function App() {
         embed={embed}
         stage={stage !== null}
       >
-        <PageBoundary key={stage ? 'stage' : hashRoute}>{content}</PageBoundary>
+        <PageBoundary key={stage ? 'stage' : hashRoute} at={hashRoute}>{content}</PageBoundary>
       </MeridianShell>
       {adminOpen && unlockedPassword && (
         <AdminPanel adminPassword={unlockedPassword} onClose={() => setAdminOpen(false)} />

@@ -217,11 +217,11 @@ export function HorizonStage(p: HorizonStageProps) {
   useEffect(() => {
     if (p.covered) return
     const on = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('.m-overlay-mask,.m-drawer-mask,.bd-drawer-backdrop')) return
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || document.querySelector('.m-overlay-mask,.m-drawer-mask,.bd-drawer-backdrop')) return
       const el = e.target as HTMLElement | null
       if (picked) setPicked(null)
       else if (page === 'find' && raw) setRaw('')
-      else if (page !== 'home' && !el?.closest?.('textarea,select,input:not([type="range"],[type="search"])')) goBack('')
+      else if (page !== 'home' && !el?.closest?.(page === 'find' ? 'textarea,select,input:not([type="range"],[type="search"])' : 'textarea,select,input:not([type="range"])')) goBack('')
     }
     window.addEventListener('keydown', on)
     return () => window.removeEventListener('keydown', on)

@@ -407,7 +407,7 @@ const fnv = (t: string, seed: number): string => {
   return h.toString(16).padStart(8, '0')
 }
 export function evidenceId(goalCode: string, e: Pick<GoalEvidence, 'date' | 'text'>): string {
-  const t = `${goalCode}|${e.date}|${e.text}`
+  const t = `${goalCode}|${e.date.trim()}|${e.text.trim()}`
   return `ev${fnv(t, 0x811c9dc5)}${fnv(t, 0x9e3779b9).slice(0, 6)}`
 }
 /** 拿掉使用者說「不對」的出處 */

@@ -32,6 +32,7 @@ export interface WayData {
   ideas: readonly IdeaItem[]
   /** 目標或提案有變動：重抓 */
   onChanged: () => void
+  onRequestUnlock: () => void
 }
 
 const EV_SOURCE_LABEL: Record<GoalEvidence['source'], string> = { diary: '日記', idea: '想法', trip: '遊記', insight: '心得' }
@@ -69,6 +70,7 @@ function GoalLinkPicker({
   const [query, setQuery] = useState('')
   const [picked, setPicked] = useState<LinkCandidate | null>(null)
 
+  const already = !!picked && candidates.some((c) => c.kind === picked.kind && c.ref === picked.ref && c.alreadyLinked)
   const filtered = useMemo(() => filterLinkCandidates(candidates, query, 25), [candidates, query])
 
   // 切換類型時清除舊選取
@@ -79,7 +81,7 @@ function GoalLinkPicker({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!picked || picked.alreadyLinked || busy) return
+    if (!picked || already || busy) return
     const ok = await onAdd(picked.kind, picked.ref)
     if (ok) {
       setPicked(null)
@@ -158,7 +160,7 @@ function GoalLinkPicker({
           type="submit"
           className={`hair-btn sm ${tone}`}
           data-testid={`${testIdPrefix}-submit`}
-          disabled={busy || !picked || picked.alreadyLinked}
+          disabled={busy || !picked || already}
         >
           {submitLabel}
         </button>
@@ -168,7 +170,7 @@ function GoalLinkPicker({
 }
 
 
-export function WayPage({ pw, code, todayIso, terrain, goals, goalsState, goalAi, judged, faces, principles, insights, ideas, onChanged, onAsk }: WayData & {
+export function WayPage({ pw, code, todayIso, terrain, goals, goalsState, goalAi, judged, faces, principles, insights, ideas, onChanged, onRequestUnlock, onAsk }: WayData & {
   pw: string; code: string | null; todayIso: string; terrain: Terrain; onAsk: (prompt: string) => void
 }) {
   const goal = code ? goals.find((g) => g.code === code) ?? null : goals.find((g) => g.status === 'active') ?? null
@@ -183,12 +185,14 @@ export function WayPage({ pw, code, todayIso, terrain, goals, goalsState, goalAi
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [done, setDone] = useState<ReadonlySet<string>>(() => new Set())
+  /** 剛說「不對」的出處：重抓後別處都不再用，這一頁留著讓人看到已記下 */
+  const [wrong, setWrong] = useState<ReadonlyMap<string, GoalEvidence>>(() => new Map())
   useEffect(() => { setEditing(false); setErr(null) }, [goal?.code])
 
-  const run = async (what: string, job: () => Promise<unknown>, reload = true): Promise<boolean> => {
+  const run = async (what: string, job: () => Promise<unknown>): Promise<boolean> => {
     if (busy) return false
     setBusy(true); setErr(null)
-    try { await job(); if (reload) onChanged(); return true }
+    try { await job(); onChanged(); return true }
     catch (ex) { setErr(ex instanceof GoalApiError ? ex.message : `${what}失敗`); return false }
     finally { setBusy(false) }
   }
@@ -203,7 +207,7 @@ export function WayPage({ pw, code, todayIso, terrain, goals, goalsState, goalAi
 
   const others = goals.filter((g) => g.code !== goal?.code && g.status === 'active')
   const manage = (
-    <details className="hsk-fold" data-testid="way-manage" open={goals.length === 0 || undefined}><summary>所有目標：新增、暫停、放下</summary><div className="hsk-embed"><GoalsPanel pw={pw} onRequestUnlock={() => {}} onChanged={onChanged} /></div></details>
+    <details className="hsk-fold" data-testid="way-manage" open={goals.length === 0 || undefined}><summary>所有目標：新增、暫停、放下</summary><div className="hsk-embed"><GoalsPanel pw={pw} onRequestUnlock={onRequestUnlock} onChanged={onChanged} /></div></details>
   )
   const beliefs = (
     <section data-testid="way-beliefs">
@@ -226,7 +230,8 @@ export function WayPage({ pw, code, todayIso, terrain, goals, goalsState, goalAi
 
   const tel = compassTelemetry(goal.alignment), days = activeDaysSince(goal.createdAt, todayIso)
   const entry = goalAi?.goals.find((g) => g.code === goal.code) ?? null
-  const evidence = evidenceForGoal(goal.code, goalAi)
+  const live = evidenceForGoal(goal.code, goalAi), liveIds = new Set(live.map((e) => evidenceId(goal.code, e)))
+  const evidence = [...live, ...[...wrong].filter(([id, e]) => !liveIds.has(id) && evidenceId(goal.code, e) === id).map(([, e]) => e)].sort((a, b) => b.date.localeCompare(a.date))
   const proposals = pendingProposalsForGoal(goal.code, goalAi, new Set([...judged, ...done]))
   const silent = goal.dims.filter((d) => !evidence.some((e) => e.dim === d))
   const roots = goal.links.filter((l) => l.kind !== 'idea'), pushing = goal.links.filter((l) => l.kind === 'idea')
@@ -237,7 +242,7 @@ export function WayPage({ pw, code, todayIso, terrain, goals, goalsState, goalAi
     if (kind === 'insight') { const x = insights.find((v) => v.id === ref); return { title: x?.text ?? ref, sub: x ? `${say(x.date)}・心得` : LINK_KIND_LABEL.insight, href: thingHash('insight', ref) } }
     const x = ideas.find((v) => v.id === ref); return { title: x?.title ?? ref, sub: x ? `想法，${STATUS_LABEL[x.status]}` : LINK_KIND_LABEL.idea, href: thingHash('idea', ref) }
   }
-  const judge = (id: string, verdict: 'yes' | 'no', reload = true) => run('送出', async () => { await apiPostGoalVerdict(pw, { proposalId: id, goalCode: goal.code, verdict }); setDone((s) => new Set(s).add(id)) }, reload)
+  const judge = (id: string, verdict: 'yes' | 'no') => run('送出', async () => { await apiPostGoalVerdict(pw, { proposalId: id, goalCode: goal.code, verdict }); setDone((s) => new Set(s).add(id)) })
   const addLink = async (kind: GoalLinkKind, ref: string) => {
     if (!isValidLinkRef(kind, ref.trim())) { setErr(`編號格式不符（${LINK_KIND_LABEL[kind]}）`); return false }
     return run('新增關聯', () => apiAddGoalLink(pw, goal.code, { kind, ref: ref.trim() }))
@@ -277,7 +282,7 @@ export function WayPage({ pw, code, todayIso, terrain, goals, goalsState, goalAi
                     <p>{e.stance === 'aligned' ? '往這個方向' : '往別的方向拉'}{e.dim ? `，${dimensionOf(e.dim)?.label ?? ''}` : ''}</p>
                     <div>
                       <button type="button" className="hsk-link" onClick={() => goto(sourceHref(e))}>{say(e.date)}的{EV_SOURCE_LABEL[e.source]}</button>
-                      <button type="button" className="hsk-no" data-testid="evidence-wrong" disabled={busy || said} aria-label={`「${e.text}」不對，請知識庫重看`} onClick={() => void judge(id, 'no', false)}>{said ? '記下了，下次重看' : '不對'}</button>
+                      <button type="button" className="hsk-no" data-testid="evidence-wrong" disabled={busy || said} aria-label={`「${e.text}」不對，請知識庫重看`} onClick={() => void judge(id, 'no').then((ok) => { if (ok) setWrong((m) => new Map(m).set(id, e)) })}>{said ? '記下了，下次重看' : '不對'}</button>
                     </div>
                   </article>
                 )
@@ -297,14 +302,14 @@ export function WayPage({ pw, code, todayIso, terrain, goals, goalsState, goalAi
                     <div><button type="button" className="hsk-link" disabled={busy} onClick={() => void judge(x.id, 'yes')}>收下</button><button type="button" className="hsk-no" disabled={busy} onClick={() => void judge(x.id, 'no')}>略過</button></div>
                   </article>] : []))}
                 <details className="hsk-fold"><summary data-testid="past-link-open">加一個根據</summary>
-                  <div className="hsk-embed"><GoalLinkPicker kinds={['view', 'principle', 'insight']} selectedKind={linkKind} onKindChange={setLinkKind} candidates={candidates} loading={false} busy={busy} tone="violet" placeholder={`搜尋${LINK_KIND_LABEL[linkKind]}名稱或內容…`} submitLabel="加入根據" testIdPrefix="past-link" onAdd={addLink} /></div>
+                  <div className="hsk-embed"><GoalLinkPicker key={goal.code} kinds={['view', 'principle', 'insight']} selectedKind={linkKind} onKindChange={setLinkKind} candidates={candidates} loading={false} busy={busy} tone="violet" placeholder={`搜尋${LINK_KIND_LABEL[linkKind]}名稱或內容…`} submitLabel="加入根據" testIdPrefix="past-link" onAdd={addLink} /></div>
                 </details>
               </section>
               <section className="hsk-sec" data-testid="goal-col-future">
                 <h2>推著它走的想法</h2>
                 {pushing.length === 0 ? <p className="hsk-src">還沒有掛上想法。</p> : <ul className="hsk-do hsk-own">{pushing.map(linkRow)}</ul>}
                 <details className="hsk-fold"><summary data-testid="idea-link-open">掛上一個想法</summary>
-                  <div className="hsk-embed"><GoalLinkPicker kinds={['idea']} selectedKind="idea" candidates={ideaCandidates} loading={false} busy={busy} tone="gold" placeholder="搜尋想法名稱或分類…" submitLabel="掛上想法" testIdPrefix="idea-link" onAdd={addLink} /></div>
+                  <div className="hsk-embed"><GoalLinkPicker key={goal.code} kinds={['idea']} selectedKind="idea" candidates={ideaCandidates} loading={false} busy={busy} tone="gold" placeholder="搜尋想法名稱或分類…" submitLabel="掛上想法" testIdPrefix="idea-link" onAdd={addLink} /></div>
                 </details>
               </section>
             </div>
@@ -319,7 +324,7 @@ export function WayPage({ pw, code, todayIso, terrain, goals, goalsState, goalAi
                   <div><button type="button" className="hsk-link" disabled={busy} onClick={() => void judge(x.id, 'yes')}>收下改字</button><button type="button" className="hsk-no" disabled={busy} onClick={() => void judge(x.id, 'no')}>維持原句</button></div>
                 </article>] : []))}
               {editing ? (
-                <form className="hsk-form" onSubmit={(e) => {
+                <form className="hsk-form" onKeyDown={(e) => { if (e.key === 'Escape' && !e.nativeEvent.isComposing) { e.preventDefault(); setEditing(false) } }} onSubmit={(e) => {
                   e.preventDefault()
                   if (!draft.title.trim()) { setErr('方向句不能空白'); return }
                   void run('儲存', () => apiUpdateGoal(pw, goal.code, { title: draft.title.trim(), detail: draft.detail.trim(), dims: draft.dims })).then((ok) => { if (ok) setEditing(false) })

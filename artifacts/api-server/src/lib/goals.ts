@@ -212,7 +212,7 @@ const fnv = (s: string, seed: number): string => {
 };
 /** 目標代號＋日期＋內容 → 固定的 id（前端 goalsModel.ts 有同一份，兩邊的測試用同一組答案釘住） */
 export function evidenceId(goalCode: string, e: { date: string; text: string }): string {
-  const s = `${goalCode}|${e.date}|${e.text}`;
+  const s = `${goalCode}|${e.date.trim()}|${e.text.trim()}`;
   return `ev${fnv(s, 0x811c9dc5)}${fnv(s, 0x9e3779b9).slice(0, 6)}`;
 }
 /** goal-ai feed 裡某目標底下有沒有這則出處 */

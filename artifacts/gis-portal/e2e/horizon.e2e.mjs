@@ -100,6 +100,7 @@ async function open(viewport, { init, over = {}, media, on = browser, hash = '' 
     const json = (b, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(b) })
     seen.push(p + u.search)
     if (route.request().method() === 'POST') { posts.push({ p, body: route.request().postDataJSON() }); if (p === '/api/goals/verdicts') return json({ ok: true }, 201) }
+    if (p === '/api/goals/verdicts' && posts.length) return json({ verdicts: posts.filter((x) => x.p === p).map((x, i) => ({ id: i + 1, createdAt: TODAY, ...x.body })) })
     if (p in over) return over[p] === null ? json({ error: 'boom' }, 500) : json(over[p])
     if (p === '/api/search') {
       const q = u.searchParams.get('q')
@@ -292,9 +293,20 @@ await part('way', async () => {
   await T('evidence-wrong').first().click(); await page.waitForTimeout(300)
   const v = posts.find((x) => x.p === '/api/goals/verdicts')?.body
   check('「不對」送出 ev 編號與 no，並說記下了', /^ev[0-9a-f]{14}$/.test(v?.proposalId ?? '') && v.verdict === 'no' && v.goalCode === 'G-01' && /記下了/.test((await T('evidence-wrong').first().textContent()) ?? ''), JSON.stringify(v))
+  // 記下後別處都不再用；這一頁留著，離開再回來就不見
+  await page.waitForTimeout(500)
+  check('說不對之後，這一頁還看得到那則', (await T('goal-evidence').count()) === 3 && await T('evidence-wrong').first().isDisabled())
+  // 按 Esc 不會跳離目標頁
+  await T('goal-edit-btn').click(); await page.locator('.hsk-form button').first().focus(); await page.keyboard.press('Escape'); await page.waitForTimeout(200)
+  check('改寫時按 Esc 只收起改寫', (await page.locator('.hsk-form').count()) === 0 && (await page.evaluate(() => location.hash)) === '#future')
+  await page.locator('[data-testid="idea-link-picker"]').evaluate((el) => { const d = el.closest('details'); if (d) d.open = true })
+  await page.locator('[data-testid="idea-link-picker"] input[type="search"]').focus(); await page.keyboard.press('Escape'); await page.waitForTimeout(200)
+  check('搜尋框按 Esc 不離開目標頁', (await page.evaluate(() => location.hash)) === '#future')
   await mark(page)
   await page.locator('.hsk-see .hsk-link').first().click(); await page.waitForSelector(AT('thing'))
   check('出處連到那一天', (await page.evaluate(() => location.hash)) === '#thing/diary/2026-12-20' && await same(page))
+  await go(page, '#future'); await page.waitForSelector(AT('way')); await page.waitForTimeout(300)
+  check('離開再回來，那則不再出現', (await T('goal-evidence').count()) === 2)
   await go(page, '#goal/G-99'); await page.waitForTimeout(1200)
   check('找不到的目標照實說', /找不到目標 G-99/.test((await T('goal-title').textContent()) ?? ''))
   await go(page, '#thing/case/' + encodeURIComponent('沒有這件')); await page.waitForTimeout(800)
@@ -327,6 +339,28 @@ await part('routes', async () => {
   await go(bad.page, ''); await ready(bad.page)
   check('回到今天照常', true)
   await bad.ctx.close()
+  // 山海頁自己壞掉：顯示說明，換地方就恢復
+  const ai = responses['/api/feed/goal-ai'].payload
+  const sea = await open({ width: 1440, height: 900 }, {
+    hash: '#future',
+    over: { '/api/feed/goal-ai': { available: true, payload: { ...ai, goals: [{ ...ai.goals[0], proposals: [{ id: 'boom0001', type: 'retitle', text: '改字', why: '' }] }] } } },
+    // 只有目標頁會對提案做 flatMap：讓那一頁在繪製時拋錯
+    init: () => { const f = Array.prototype.flatMap; Array.prototype.flatMap = function (...a) { if (this[0]?.id === 'boom0001') throw new Error('boom'); return f.apply(this, a) } },
+  })
+  await sea.page.waitForSelector('[data-testid="page-broken"]', { timeout: 20000 })
+  check('目標頁壞掉時有說明，不是空白', true)
+  await go(sea.page, '#past'); await sea.page.waitForSelector(AT('find'), { timeout: 20000 })
+  await go(sea.page, ''); await ready(sea.page)
+  check('換到別的地方就恢復，首頁照常', (await sea.page.locator('[data-testid="page-broken"]').count()) === 0)
+  await sea.ctx.close()
+  // 讀過一次之後斷線，打錯代號不會一直「正在找」
+  const over = {}
+  const cut = await open({ width: 1440, height: 900 }, { hash: '#future', over })
+  await cut.page.waitForSelector(AT('way'), { timeout: 20000 })
+  over['/api/goals'] = null
+  await go(cut.page, '#goal/G-99'); await cut.page.waitForTimeout(1200)
+  check('重抓失敗時說讀不到、可再試', /暫時讀不到/.test((await cut.page.locator('[data-testid="goal-title"]').textContent()) ?? ''))
+  await cut.ctx.close()
 })
 
 await part('mobile', async () => {

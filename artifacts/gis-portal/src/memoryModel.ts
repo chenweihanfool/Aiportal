@@ -76,8 +76,8 @@ export function buildMemory(s: MemSources): MemItem[] {
   }
   for (const x of s.insights) add('insight', x.id, x.text, okDate(x.date), x.thread ? `心得，${x.thread}` : '心得', { href: thingHash('insight', x.id) })
   for (const t of s.topics) if (t.revision > 0) add('topic', t.id, t.name, okDate(t.updated ?? t.lastSeen), `知識，出自 ${t.docs} 份紀錄`, { href: thingHash('topic', t.id) })
-  for (const t of s.trips) if (t.status !== 'planned') add('place', t.id, t.name, okDate(t.start), `遊記${t.area ? `，${t.area}` : ''}`, { href: thingHash('trip', t.id) })
-  for (const p of s.places) if (p.status === 'visited' || p.status === 'favorite') add('place', p.id, p.name, okDate(p.visitedAt ?? p.addedAt), `去過${p.area ? `，${p.area}` : ''}`, { href: thingHash('place', p.id) })
+  for (const t of s.trips) if (t.status !== 'planned') add('place', `trip:${t.id}`, t.name, okDate(t.start), `遊記${t.area ? `，${t.area}` : ''}`, { href: thingHash('trip', t.id) })
+  for (const p of s.places) if (p.status === 'visited' || p.status === 'favorite') add('place', `food:${p.id}`, p.name, okDate(p.visitedAt ?? p.addedAt), `去過${p.area ? `，${p.area}` : ''}`, { href: thingHash('place', p.id) })
   for (const r of s.reports) add('report', r.path, r.title, okDate(r.date), `報告${r.project ? `，${r.project}` : ''}`, { file: r.path })
   // 日記：同一天的事併成一則
   const days = new Map<string, string[]>()
