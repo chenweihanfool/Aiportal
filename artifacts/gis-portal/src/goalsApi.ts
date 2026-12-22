@@ -102,10 +102,18 @@ export async function apiPostGoalVerdict(
 
 /** GET /api/goals/verdicts → 已判過的提案清單（404 視為空） */
 export async function apiFetchGoalVerdicts(pw: string, signal?: AbortSignal): Promise<GoalVerdict[]> {
-  const r = await fetch(`${API_BASE}api/goals/verdicts`, { headers: { 'x-admin-password': pw }, signal })
-  if (r.status === 404) return []
-  const j = await jsonOrThrow(r, '無法載入提案判決紀錄')
-  return parseGoalVerdicts(j)
+  // 後端由舊到新、一次最多 500 筆：接著往後拿，不然最新的「不對」會漏掉
+  const all: GoalVerdict[] = []
+  for (let page = 0, after = 0; page < 40; page++) {
+    const r = await fetch(`${API_BASE}api/goals/verdicts${after ? `?after=${after}` : ''}`, { headers: { 'x-admin-password': pw }, signal })
+    if (r.status === 404) return all
+    const got = parseGoalVerdicts(await jsonOrThrow(r, '無法載入提案判決紀錄'))
+    const last = got.reduce((m, v) => Math.max(m, v.id), after)
+    all.push(...got)
+    if (got.length < 500 || last === after) break
+    after = last
+  }
+  return all
 }
 
 /** GET /api/feed/goal-ai → 404／available:false／格式壞掉都回 null */

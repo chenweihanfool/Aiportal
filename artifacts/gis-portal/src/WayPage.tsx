@@ -207,7 +207,7 @@ export function WayPage({ pw, code, todayIso, terrain, goals, goalsState, goalAi
 
   const others = goals.filter((g) => g.code !== goal?.code && g.status === 'active')
   const manage = (
-    <details className="hsk-fold" data-testid="way-manage" open={goals.length === 0 || undefined}><summary>所有目標：新增、暫停、放下</summary><div className="hsk-embed"><GoalsPanel pw={pw} onRequestUnlock={onRequestUnlock} onChanged={onChanged} /></div></details>
+    <details className="hsk-fold" data-testid="way-manage" open={!goal || undefined}><summary>所有目標：新增、暫停、放下</summary><div className="hsk-embed"><GoalsPanel pw={pw} onRequestUnlock={onRequestUnlock} onChanged={onChanged} /></div></details>
   )
   const beliefs = (
     <section data-testid="way-beliefs">
@@ -217,11 +217,11 @@ export function WayPage({ pw, code, todayIso, terrain, goals, goalsState, goalAi
     </section>
   )
   if (!goal) {
-    const head = waiting ? '正在找…' : goalsState.error ? '目標暫時讀不到' : code ? `找不到目標 ${code}` : '還沒有方向'
+    const head = waiting ? '正在找…' : goalsState.error ? '目標暫時讀不到' : code ? `找不到目標 ${code}` : goals.length > 0 ? '現在沒有進行中的方向' : '還沒有方向'
     return (
       <>
         <section className="hsk-hero hsk-in" aria-label="往哪裡走"><div><BackToOrigin className="hsk-back" /><h1 data-testid="goal-title">{head}</h1>
-          {!waiting && <p className="hsk-lead">{goalsState.error ? <button type="button" className="hsk-link" onClick={onChanged}>再試一次</button> : code ? <button type="button" className="hsk-link" onClick={() => goto('#future')}>看其他目標</button> : '寫一句想往哪裡走，之後走得怎樣由知識庫回答。'}</p>}
+          {!waiting && <p className="hsk-lead">{goalsState.error ? <button type="button" className="hsk-link" onClick={onChanged}>再試一次</button> : code ? <button type="button" className="hsk-link" onClick={() => goto('#future')}>看其他目標</button> : goals.length > 0 ? '暫停或放下的都收在下面，要接著走就把它改回進行中。' : '寫一句想往哪裡走，之後走得怎樣由知識庫回答。'}</p>}
         </div></section>
         <div className="hsk-body"><div className="hsk-in">{!waiting && manage}{beliefs}</div></div>
       </>

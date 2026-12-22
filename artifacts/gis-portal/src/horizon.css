@@ -108,7 +108,8 @@
 .hsk .hsk-chips button { min-height: 44px; padding: 0 15px; border-radius: 22px; border: 1px solid #ffffff1f; background: #050c11c8; color: #b9c7ca; font-size: 15px; }
 .hsk .hsk-chips button:hover { color: #fff; border-color: #ffd2a066; }
 .hsk .hsk-chips [aria-pressed="true"] { background: var(--hsk-now); color: #1a0f06; font-weight: 700; border-color: var(--hsk-now); }
-@media (min-width: 1000px) { .hsk-ask { max-width: 47vw; } }
+@media (min-width: 761px) { .hsk-ask { max-width: 47vw; } }
+.hsk h1, .hsk .hsk-lead, .hsk-do b, .hsk-do span, .hsk-see b, .hsk-tl { overflow-wrap: anywhere; }
 .hsk-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
 .hsk-scrub output .hsk-link { margin-left: 14px; padding: 2px 0; }
 .hsk .hsk-back { color: var(--hsk-now); min-height: 44px; border: 0; background: none; padding: 0; font: inherit; }
@@ -199,5 +200,8 @@
   .hsk .hsk-chips button { flex: none; }
   .hsk-thing .hsk-hero { height: auto; min-height: 72dvh; }
   .hsk-way h1, .hsk-thing h1 { max-width: none; }
+  /* 別壓到日蝕：另外的方向放到海面上 */
+  .hsk-way .hsk-hero { position: relative; }
+  .hsk-way .hsk-hero .hsk-chips { position: absolute; left: 0; right: 0; bottom: calc(88px + env(safe-area-inset-bottom, 0px)); margin-top: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .hsk-tags, .hsk-say { transition: none; } }

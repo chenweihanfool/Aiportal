@@ -53,6 +53,8 @@ export interface MemSources {
   notes: readonly Note[]
 }
 
+/** 上游少給一段時當作沒有，不讓整頁打不開 */
+const list = <T>(a: readonly T[] | null | undefined): readonly T[] => (Array.isArray(a) ? a : [])
 const later = (a: string | null, b: string | null): number => (b ?? '').localeCompare(a ?? '')
 const okDate = (d: string | null | undefined): string | null => (d && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : null)
 
@@ -64,11 +66,11 @@ export function buildMemory(s: MemSources): MemItem[] {
   }
   const g = s.graph?.graph
   if (g) {
-    const dateOf = new Map(g.events.map((e) => [e.id, okDate(e.date)]))
+    const dateOf = new Map(list(g.events).map((e) => [e.id, okDate(e.date)]))
     const last = new Map<string, string>()
     const touch = (key: string, id: string) => { const d = dateOf.get(id); if (d && d > (last.get(key) ?? '')) last.set(key, d) }
-    g.caseEdges.forEach((e) => touch(`c:${e.case}`, e.eventId))
-    g.edges.forEach((e) => touch(`p:${e.person}`, e.eventId))
+    list(g.caseEdges).forEach((e) => touch(`c:${e.case}`, e.eventId))
+    list(g.edges).forEach((e) => touch(`p:${e.person}`, e.eventId))
     // 系統類案件不是使用者手上的事
     const system = new Set(g.cases.map((c) => c.name).filter((n) => { const ds = g.events.filter((e) => e.case === n); return ds.length > 0 && ds.every((e) => e.domain === 'system') }))
     for (const c of g.cases) if (!system.has(c.name)) add('case', c.name, c.name, last.get(`c:${c.name}`) ?? null, c.taskState === '已結案' ? '已結案' : `案件，${c.eventCount} 件事`, { href: thingHash('case', c.name) })
