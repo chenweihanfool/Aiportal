@@ -47,13 +47,13 @@ export function pickTodaySignals(input: PickTodaySignalsInput): TodaySignal[] {
         id: `drift:${g.code}`,
         kind: 'drift',
         kicker: '航向偏離',
-        tag: tel.signStr,
+        tag: tel.label,
         tagClass: tel.tagClass,
         title: `${g.code} ${g.title}`,
-        body: g.alignment.note || `目前處於「${tel.label}」（${tel.signStr}），點進去看是哪些事帶偏的。`,
+        body: g.alignment.note || `${g.alignment.band === 'off' ? '最近離得有點遠' : '最近偏了一點'}，點進去看是哪些事。`,
         href: goalHash(g.code),
         ctaLabel: '打開目標校準 →',
-        hermesPrompt: `請幫我複盤目標 ${g.code}（${g.title}），目前偏航 ${tel.signStr}`,
+        hermesPrompt: `請幫我複盤目標 ${g.code}（${g.title}），為什麼偏了`,
       }
     })
 

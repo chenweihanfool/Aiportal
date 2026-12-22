@@ -106,12 +106,16 @@ export interface GoalEvidence {
   dim: GoalDimKey | null
   text: string
   source: GoalEvidenceSource
+  /** 出處本身的 id（想法、遊記、心得）；日記用日期就找得到 */
+  ref: string | null
 }
 
 export interface GoalAiEntry {
   code: string
   proposals: GoalProposal[]
   evidence: GoalEvidence[]
+  /** 知識庫寫的結論；管線還沒送＝null */
+  conclusion: { text: string; date: string } | null
 }
 
 export interface GoalAiFeed {
@@ -163,19 +167,19 @@ export interface CompassTelemetry {
 /** 對準度 → 羅盤顯示資訊（指針角度、字樣、色碼、標籤 class） */
 export function compassTelemetry(alignment: GoalAlignment | null | undefined): CompassTelemetry {
   if (!alignment || alignment.band === 'unknown') {
-    return { angle: 0, needleDeg: 0, band: 'unknown', label: '待累積資料', color: '#83949c', tagClass: '', signStr: '—' }
+    return { angle: 0, needleDeg: 0, band: 'unknown', label: '還看不出來', color: '#83949c', tagClass: '', signStr: '—' }
   }
   const clamped = clamp(Math.round(alignment.angle), -45, 45)
   const band = BAND_SET.has(alignment.band) ? alignment.band : bandFromAngle(clamped, true)
-  const absStr = String(Math.abs(clamped)).padStart(2, '0')
-  const signStr = clamped === 0 ? '00°' : `${clamped > 0 ? '+' : '-'}${absStr}°`
+  // 6.0.0 起對準度不分左右：0＝正對，越大越偏
+  const signStr = `${String(Math.abs(clamped)).padStart(2, '0')}°`
   if (band === 'aligned') {
-    return { angle: clamped, needleDeg: clamped, band, label: '對準航道', color: '#4fd18b', tagClass: 'tag-ok', signStr }
+    return { angle: clamped, needleDeg: clamped, band, label: '往這裡走', color: '#4fd18b', tagClass: 'tag-ok', signStr }
   }
   if (band === 'drift') {
-    return { angle: clamped, needleDeg: clamped, band, label: '輕微偏航', color: '#f5b84d', tagClass: 'tag-warn', signStr }
+    return { angle: clamped, needleDeg: clamped, band, label: '偏了一點', color: '#f5b84d', tagClass: 'tag-warn', signStr }
   }
-  return { angle: clamped, needleDeg: clamped, band: 'off', label: '明顯偏離', color: '#ff776b', tagClass: 'tag-crit', signStr }
+  return { angle: clamped, needleDeg: clamped, band: 'off', label: '離得有點遠', color: '#ff776b', tagClass: 'tag-crit', signStr }
 }
 
 const DEFAULT_ALIGNMENT: GoalAlignment = {
@@ -335,10 +339,11 @@ export function parseGoalAiFeed(raw: unknown): GoalAiFeed | null {
         const dim: GoalDimKey | null = DIM_SET.has(dimRaw) ? (dimRaw as GoalDimKey) : null
         const srcRaw = str(ev.source)
         const source: GoalEvidenceSource = EV_SOURCE_SET.has(srcRaw) ? (srcRaw as GoalEvidenceSource) : 'diary'
-        evidence.push({ date, stance, dim, text, source })
+        evidence.push({ date, stance, dim, text, source, ref: optStr(ev.ref) })
       }
     }
-    goals.push({ code, proposals, evidence })
+    const c = isObj(item.conclusion) ? { text: str(item.conclusion.text).trim(), date: str(item.conclusion.date).trim() } : null
+    goals.push({ code, proposals, evidence, conclusion: c && c.text ? c : null })
   }
   return { generatedAt: str(raw.generatedAt), goals }
 }
@@ -395,11 +400,20 @@ export function isValidLinkRef(kind: GoalLinkKind, ref: string): boolean {
   }
 }
 
-/** 檢查點完成統計 */
-export function checkpointStats(cps: readonly GoalCheckpoint[]): { done: number; total: number } {
-  let done = 0
-  for (const c of cps) if (c.doneAt) done++
-  return { done, total: cps.length }
+// ── 出處的「不對」：goal-ai 的依據沒有 id，用內容算（跟後端 lib/goals.ts 同一份，兩邊測試用同一組答案釘住） ──
+const fnv = (t: string, seed: number): string => {
+  let h = seed >>> 0
+  for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 0x01000193) >>> 0
+  return h.toString(16).padStart(8, '0')
+}
+export function evidenceId(goalCode: string, e: Pick<GoalEvidence, 'date' | 'text'>): string {
+  const t = `${goalCode}|${e.date.trim()}|${e.text.trim()}`
+  return `ev${fnv(t, 0x811c9dc5)}${fnv(t, 0x9e3779b9).slice(0, 6)}`
+}
+/** 拿掉使用者說「不對」的出處 */
+export function withoutWrong(feed: GoalAiFeed | null, wrong: ReadonlySet<string>): GoalAiFeed | null {
+  if (!feed || wrong.size === 0) return feed
+  return { ...feed, goals: feed.goals.map((g) => ({ ...g, evidence: g.evidence.filter((e) => !wrong.has(evidenceId(g.code, e))) })) }
 }
 
 /** 目標排序：進行中優先，同狀態依 code 升冪 */

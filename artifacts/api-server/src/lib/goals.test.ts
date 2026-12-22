@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  dimScoresOfHistoryRow, findProposal, nextGoalCode, parseCreateCheckpointBody, parseCreateGoalBody, parseGoalVerdictBody, parseLinkBody,
+  dimScoresOfHistoryRow, evidenceId, findProposal, hasEvidence, nextGoalCode, parseCreateCheckpointBody, parseCreateGoalBody, parseGoalVerdictBody, parseLinkBody,
   parsePatchCheckpointBody, parsePatchGoalBody, planProposalApply, wouldExceedActiveLimit,
 } from "./goals";
 
@@ -128,5 +128,28 @@ describe("goal-ai feed schema", () => {
     expect(bad({ ...ok, goals: [{ ...ok.goals[0], proposals: [{ id: "a1b2c3d4", type: "root", kind: "view", ref: "P1", why: "" }] }] })).toBe(false);
     expect(bad({ ...ok, goals: [{ ...ok.goals[0], proposals: [{ id: "a1b2c3d4", type: "retitle", text: "x", why: "", extra: 1 }] }] })).toBe(false);
     expect(bad({ ...ok, goals: [{ ...ok.goals[0], evidence: [{ date: "2026-12-10", stance: "maybe", dim: null, text: "x", source: "diary" }] }] })).toBe(false);
+    // 6.0.0 選填欄位：知識庫的一句結論、出處的 id
+    const more = (o: object, e: object = {}) => bad({ ...ok, goals: [{ ...ok.goals[0], evidence: [{ ...ok.goals[0]!.evidence[0], ...e }], ...o }] });
+    expect(more({ conclusion: { text: "有在走", date: "2026-12-14" } }, { ref: "INS-2026-12-10-a1b2c3d4" })).toBe(true);
+    expect(more({ conclusion: { text: "" , date: "2026-12-14" } })).toBe(false);
+    expect(more({ conclusion: { text: "x" } })).toBe(false);
+    expect(more({}, { ref: "" })).toBe(false);
+  });
+});
+
+describe("evidence ids (使用者說「不對」的出處)", () => {
+  const e = { date: "2026-12-20", text: "週末把報告做完" };
+  it("matches the frontend copy and the verdict id format", () => {
+    expect(evidenceId("G-01", e)).toBe("evce8c32226c40b9");
+    expect(evidenceId("G-02", e)).toBe("evaf3fa5154ad7e8");
+    // 前端讀 feed 時會去頭尾空白，編號不能因此不同
+    expect(evidenceId("G-01", { date: e.date, text: ` ${e.text}\n` })).toBe("evce8c32226c40b9");
+    expect(typeof parseGoalVerdictBody({ proposalId: evidenceId("G-01", e), goalCode: "G-01", verdict: "no" })).toBe("object");
+  });
+  it("hasEvidence only finds evidence of that goal and tolerates bad payloads", () => {
+    const p = { goals: [null, { code: "G-01", evidence: [null, { ...e, stance: "aligned" }] }, { code: "G-02", evidence: "x" }] };
+    expect(hasEvidence(p, "G-01", evidenceId("G-01", e))).toBe(true);
+    expect(hasEvidence(p, "G-02", evidenceId("G-02", e))).toBe(false);
+    for (const bad of [null, [], {}, { goals: 1 }]) expect(hasEvidence(bad, "G-01", evidenceId("G-01", e))).toBe(false);
   });
 });

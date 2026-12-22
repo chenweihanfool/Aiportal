@@ -4,10 +4,10 @@
 // 驗證項目（對應 spec C9）：
 //   1. 桌機 1440 首頁三欄（過去人生觀＋判準／此刻幸福指數＋六面向／未來目標＋小羅盤）與「今天該看的」≤ 3 則
 //   2. 跨時態光束：點「⟡ 檢視跨時態關聯」出現 SVG path；再按一次解除
-//   3. 鍵盤 `[` / `]` 沿時間刻度尺切換時態（全景 → 此刻 → 未來 → 此刻 → 全景 → 過去）
-//   4. 目標新增 → 進入目標聚焦室 → 新增並勾選檢查點 → 重新抓取 GET /api/goals 後偏角與指針角度變化
-//   5. 回程（<BackToOrigin>）：從首頁進目標聚焦室，點「‹ 回到 首頁」回到首頁
-//   6. 手機 390：底部四鍵時態列可見、無橫向溢出、主控台無 pageerror；桌機 1440 與手機 390 截圖
+//   3. 鍵盤 `[` / `]` 依序切換四個地方（今天 → 過得怎樣 → 記得什麼 → 往哪裡走）
+//   4. 目標新增 → 進入目標頁 → 選根據；畫面上沒有檢查點
+//   5. 回程（<BackToOrigin>）：從首頁進目標頁，點「‹ 回到 今天」回到首頁
+//   6. 手機 390：底部四個地方可見、無橫向溢出、主控台無 pageerror；桌機 1440 與手機 390 截圖
 //
 // 執行：
 //   BASE_PATH=/ PORT=5174 pnpm --filter @workspace/gis-portal run build
@@ -114,19 +114,6 @@ const PRINCIPLES = {
     },
   ],
   changed: [], pending: [], dormant: [], lastRun: null,
-}
-
-function recomputeAlignment(goal) {
-  const total = goal.checkpoints.length
-  const done = goal.checkpoints.filter((c) => !!c.doneAt).length
-  if (total === 0) {
-    goal.alignment = { angle: -18, band: 'drift', parts: { dims: -0.2, ideas: null, checkpoints: 0, evidence: -0.1 }, note: '尚未勾選檢查點' }
-    return
-  }
-  const ratio = done / total
-  const angle = Math.round((1 - ratio) * -22 + ratio * 6)
-  const band = Math.abs(angle) <= 10 ? 'aligned' : Math.abs(angle) <= 25 ? 'drift' : 'off'
-  goal.alignment = { angle, band, parts: { dims: 0.2, ideas: null, checkpoints: ratio * 2 - 1, evidence: 0.1 }, note: `已完成 ${done}/${total} 檢查點` }
 }
 
 // 戰情室四格（5.1.0）用的假圖譜：E3、E4 沒人物也沒案件＝待認領；進行中案件「冷案」最後事件 2026-10-01
@@ -336,26 +323,6 @@ async function openApp(viewport, goalsState) {
       g.links.push(lnk)
       return json(lnk, 201)
     }
-    const cpAdd = /^\/api\/goals\/([^/]+)\/checkpoints$/.exec(p)
-    if (cpAdd && method === 'POST') {
-      const g = goalsState.find((x) => x.code === decodeURIComponent(cpAdd[1]))
-      if (!g) return json({ error: 'not found' }, 404)
-      const b = JSON.parse(route.request().postData() || '{}')
-      const cp = { id: ++nextId, goalId: g.id, text: b.text, due: b.due || null, doneAt: null, sort: g.checkpoints.length, createdAt: `${TODAY}T00:00:00Z` }
-      g.checkpoints.push(cp)
-      recomputeAlignment(g)
-      return json(cp, 201)
-    }
-    const cpPatch = /^\/api\/goals\/([^/]+)\/checkpoints\/(\d+)$/.exec(p)
-    if (cpPatch && method === 'PATCH') {
-      const g = goalsState.find((x) => x.code === decodeURIComponent(cpPatch[1]))
-      const cp = g?.checkpoints.find((c) => c.id === Number(cpPatch[2]))
-      if (!g || !cp) return json({ error: 'not found' }, 404)
-      const b = JSON.parse(route.request().postData() || '{}')
-      if (typeof b.done === 'boolean') cp.doneAt = b.done ? `${TODAY}T10:00:00Z` : null
-      recomputeAlignment(g)
-      return json(cp)
-    }
     return json({}, 404)
   })
 
@@ -408,65 +375,58 @@ try {
   const beamsOff = await page.locator('[data-testid="cross-beam-path"]').count()
   check('再按一次解除光束', beamsOff === 0, `paths=${beamsOff}`)
 
-  // `[` / `]` 鍵盤切時態
+  // `[` / `]` 鍵盤切四個地方
   await page.keyboard.press(']')
-  await page.waitForSelector('[data-testid="tense-page-present"]', { timeout: 5000 })
-  check('按 ] 從全景切到此刻 (#present)', true)
+  await page.waitForSelector('[data-testid="horizon-life"]', { timeout: 5000 })
+  check('按 ] 從今天切到過得怎樣 (#present)', true)
   await page.waitForSelector('[data-testid="st-fun-eat"]', { timeout: 5000 })
   await page.waitForSelector('[data-testid="quiet-people"]', { timeout: 5000 })
   const presentFunOk = (await page.locator('[data-testid="st-fun-eat"]').isVisible()) &&
     (await page.locator('[data-testid="st-fun-go"]').isVisible()) &&
     (await page.locator('[data-testid="quiet-people"]').isVisible())
-  check('此刻頁含想吃／想去小盒與陪伴人物行動', presentFunOk)
+  check('過得怎樣含想吃／想去小盒與陪伴人物行動', presentFunOk)
   await page.keyboard.press(']')
-  await page.waitForSelector('[data-testid="tense-page-future"]', { timeout: 5000 })
-  check('按 ] 從此刻切到未來 (#future)', true)
-  await page.keyboard.press('[')
-  await page.waitForSelector('[data-testid="tense-page-present"]', { timeout: 5000 })
-  await page.keyboard.press('[')
-  await page.waitForSelector('[data-testid="meridian-home"]', { timeout: 5000 })
-  await page.keyboard.press('[')
-  await page.waitForSelector('[data-testid="tense-page-past"]', { timeout: 5000 })
-  check('按 [ 切回過去 (#past)', true)
+  await page.waitForSelector('[data-testid="horizon-find"]', { timeout: 5000 })
+  await page.keyboard.press(']')
+  await page.waitForSelector('[data-testid="horizon-way"]', { timeout: 5000 })
+  check('按 ] 依序到記得什麼、往哪裡走', true)
+  for (const id of ['horizon-find', 'horizon-life', 'meridian-home']) {
+    await page.keyboard.press('[')
+    await page.waitForSelector(`[data-testid="${id}"]`, { timeout: 5000 })
+  }
+  check('按 [ 一路回到今天', true)
 
-  // 回首頁 → 進未來新增目標 → 新增並勾檢查點 → 角度變
-  await page.locator('[data-testid="time-ruler"] [data-zone="future"]').click()
-  await page.waitForSelector('[data-testid="goals-panel"]', { timeout: 5000 })
+  // 往哪裡走 → 新增目標 → 直接到那個目標
+  await page.locator('[data-testid="m-places"] [data-zone="future"]').click()
+  await page.locator('[data-testid="way-manage"] > summary').click()
   await page.locator('[data-testid="goal-new-toggle"]').click()
   await page.locator('[data-testid="goal-title-input"]').fill('每週穩定完成三次重訓與散步')
   await page.locator('[data-testid="goal-create-submit"]').click()
   await page.waitForSelector('[data-testid="goal-page"][data-goal="G-02"]', { timeout: 5000 })
-  check('新增目標並自動進入 #goal/G-02 聚焦室', true)
-
-  const angleBefore = await page.locator('[data-testid="goal-needle"]').getAttribute('data-angle')
-  await page.locator('[data-testid="new-cp-input"]').fill('完成本週三次訓練')
-  await page.locator('[data-testid="add-cp-submit"]').click()
-  await page.waitForSelector('[data-testid^="cp-toggle-"]', { timeout: 5000 })
-  await page.locator('[data-testid^="cp-toggle-"]').first().click()
-  await page.waitForTimeout(300)
-  const angleAfter = await page.locator('[data-testid="goal-needle"]').getAttribute('data-angle')
-  check('勾選檢查點後重抓並改變指針角度', angleBefore !== angleAfter, `${angleBefore}° -> ${angleAfter}°`)
+  check('新增目標並自動進入 #goal/G-02', true)
+  check('目標頁沒有檢查點', !/檢查點/.test(await page.locator('[data-testid="horizon-way"]').innerText()))
 
   // 根據挑選器：搜尋並選取人生觀 V2（身體觀）後送出 {kind, ref}
+  await page.locator('[data-testid="past-link-open"]').click()
   await page.locator('[data-testid="past-link-search"]').fill('身體')
   await page.locator('[data-testid="link-option-view-V2"]').click()
   await page.locator('[data-testid="past-link-submit"]').click()
   await page.waitForTimeout(250)
   const pickedSent = linkPosts.some((x) => x.kind === 'view' && x.ref === 'V2')
   const linkVisible = await page.locator('[data-testid="goal-col-past"]').innerText()
-  check('根據挑選器能選到一筆並送出 {kind, ref}', pickedSent && linkVisible.includes('身體觀'), JSON.stringify(linkPosts))
+  check('根據挑選器能選到一筆並送出 {kind, ref}', pickedSent && linkVisible.includes('穩定訓練比偶爾衝刺'), JSON.stringify(linkPosts))
   await page.screenshot({ path: path.join(SHOTS, 'desktop-1440-goal.png') })
 
   // 回程：<BackToOrigin>
-  await page.locator('[data-testid="time-ruler"] [data-zone="home"]').click()
+  await page.locator('[data-testid="m-places"] [data-zone="home"]').click()
   await page.waitForSelector('[data-testid="meridian-home"]', { timeout: 5000 })
   await page.locator('[data-testid="home-goal-G-01"] button', { hasText: '鎖定目標導航' }).click()
   await page.waitForSelector('[data-testid="goal-page"][data-goal="G-01"]', { timeout: 5000 })
   const backLabel = await page.locator('[data-testid="back-origin"]').innerText()
-  check('目標頁左上角顯示 ‹ 回到 首頁', backLabel.includes('首頁'), backLabel)
+  check('目標頁左上角顯示 ‹ 回到 今天', backLabel.includes('今天'), backLabel)
   await page.locator('[data-testid="back-origin"]').click()
   await page.waitForSelector('[data-testid="meridian-home"]', { timeout: 5000 })
-  check('點 ‹ 回到 首頁 成功返回首頁', true)
+  check('點 ‹ 回到 今天 成功返回首頁', true)
   // 5.0.1：版本歷程對話框不可被頂欄（backdrop-filter → fixed 的包含區塊）困住、切掉上緣
   await page.locator('.tb-ver').first().click()
   const vh = await page.locator('.vh-dialog').boundingBox()
@@ -499,12 +459,11 @@ try {
   await page.locator('[data-testid="cell-stale-case"]').click()
   await page.waitForFunction(() => location.hash === '#dossier/case/' + encodeURIComponent('冷案'), null, { timeout: 5000 })
   check('點最冷案件跳到該案件卷宗', true)
-  // 5.2.0：報告庫回到看得見的地方——過去 → 報告、刻度尺副標、Ctrl+K「報告」捷徑
+  // 5.2.0：報告庫回到看得見的地方——記得什麼 → 報告、Ctrl+K「報告」捷徑
   await page.evaluate(() => { location.hash = '#past' })
-  await page.waitForSelector('[data-testid="tense-tab-reports"]', { timeout: 5000 })
-  const hint = await page.locator('.axis-hint').first().innerText()
-  check('刻度尺過去副標含「報告」', hint.includes('報告'), hint)
-  await page.locator('[data-testid="tense-tab-reports"]').click()
+  await page.waitForSelector('[data-testid="mem-report"]', { timeout: 5000 })
+  await page.locator('[data-testid="mem-report"]').click()
+  await page.locator('.hsk-doors button', { hasText: '全部報告' }).click()
   await page.waitForSelector('[data-testid="past-report-item"]', { timeout: 5000 })
   const rep = await page.evaluate(() => ({
     hash: location.hash,
@@ -552,18 +511,18 @@ try {
   const mob = await openApp({ width: 390, height: 844 }, makeInitialGoals())
   const railVisible = await mob.page.locator('[data-testid="mobile-rail"]').isVisible()
   const overflowX = await mob.page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
-  check('手機 390 顯示底部四鍵時態列', railVisible)
+  check('手機 390 顯示底部四個地方', railVisible)
   check('手機 390 首頁無橫向溢出', !overflowX)
   await mob.page.screenshot({ path: path.join(SHOTS, 'mobile-390-home.png') })
 
   // 手機 390 目標頁：捲到底部後，最底按鈕不被手機底欄遮擋
   await mob.page.locator('[data-testid="home-goal-G-01"] button', { hasText: '鎖定目標導航' }).click()
-  await mob.page.waitForSelector('[data-testid="idea-link-submit"]', { timeout: 5000 })
+  await mob.page.waitForSelector('[data-testid="way-manage"]', { timeout: 5000 })
   const goalBottomClear = await mob.page.evaluate(() => {
     const sc = document.getElementById('meridian-scroll')
     if (sc) sc.scrollTop = sc.scrollHeight
     const rail = document.querySelector('[data-testid="mobile-rail"]')
-    const btn = document.querySelector('[data-testid="idea-link-submit"]')
+    const btn = document.querySelector('[data-testid="way-manage"] > summary')
     if (!rail || !btn) return false
     return btn.getBoundingClientRect().bottom <= rail.getBoundingClientRect().top + 1
   })

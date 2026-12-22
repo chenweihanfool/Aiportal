@@ -7,7 +7,7 @@ import { prefillHermesChat } from './chatView'
 import { DIMENSIONS } from './dimensions'
 import { apiCreateGoal, apiFetchGoals, apiUpdateGoal, GoalApiError } from './goalsApi'
 import {
-  activeDaysSince, checkpointStats, compassTelemetry, GOAL_STATUS_LABEL, goalHash, MAX_ACTIVE_GOALS, sortGoals,
+  activeDaysSince, compassTelemetry, GOAL_STATUS_LABEL, goalHash, MAX_ACTIVE_GOALS, sortGoals,
   type Goal, type GoalDimKey, type GoalStatus,
 } from './goalsModel'
 import { useAsync, useNow } from './homeHooks'
@@ -19,15 +19,19 @@ type FilterKind = 'active' | 'all' | 'other'
 export function GoalsPanel({
   pw,
   onRequestUnlock,
+  onChanged,
 }: {
   pw: string | null
   onRequestUnlock: () => void
+  /** 新增或改狀態之後 */
+  onChanged?: () => void
 }) {
   const now = useNow()
   const nowMs = now.getTime()
   const todayIso = taipeiDate(now)
 
   const goalsRes = useAsync(pw, apiFetchGoals)
+  const refresh = () => { goalsRes.reload(); onChanged?.() }
   const [filter, setFilter] = useState<FilterKind>('active')
   const [creating, setCreating] = useState(false)
   const [title, setTitle] = useState('')
@@ -70,7 +74,7 @@ export function GoalsPanel({
       setDetail('')
       setDims([])
       setCreating(false)
-      goalsRes.reload()
+      refresh()
       goto(goalHash(created.code))
     } catch (ex) {
       setErr(ex instanceof GoalApiError ? ex.message : '建立目標失敗')
@@ -85,7 +89,7 @@ export function GoalsPanel({
     setErr(null)
     try {
       await apiUpdateGoal(pw, g.code, { status: next })
-      goalsRes.reload()
+      refresh()
     } catch (ex) {
       setErr(ex instanceof GoalApiError ? ex.message : '更新狀態失敗')
     } finally {
@@ -98,7 +102,7 @@ export function GoalsPanel({
       <div className="context-bar" style={{ borderTop: 'none' }}>
         <div className="context-bar-left">
           <span className="m-kicker m-kicker-future">
-            GOALS // 總體方向（進行中 {activeCount}/{MAX_ACTIVE_GOALS}）
+            目標（進行中 {activeCount}/{MAX_ACTIVE_GOALS}）
           </span>
           <div style={{ display: 'flex', gap: 6 }}>
             {([
@@ -138,7 +142,7 @@ export function GoalsPanel({
 
       {creating && pw && (
         <form className="goal-create-form" onSubmit={handleCreate} data-testid="goal-create-form">
-          <div className="m-kicker m-kicker-future">NEW GOAL // 設定新方向（同時進行中上限 {MAX_ACTIVE_GOALS} 個）</div>
+          <div className="m-kicker m-kicker-future">新方向（同時進行中上限 {MAX_ACTIVE_GOALS} 個）</div>
           <input
             type="text"
             className="line-input"
@@ -159,7 +163,7 @@ export function GoalsPanel({
             placeholder="補充說明（選填，0～300 字）"
           />
           <div>
-            <div className="m-kicker" style={{ marginBottom: 6 }}>相關生活面向（用來對準此刻遙測）</div>
+            <div className="m-kicker" style={{ marginBottom: 6 }}>相關的生活面向</div>
             <div className="goal-dim-picks">
               {DIMENSIONS.map((d) => {
                 const k = d.key as GoalDimKey
@@ -180,7 +184,7 @@ export function GoalsPanel({
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="submit" className="hair-btn gold" data-testid="goal-create-submit" disabled={busy}>
-              {busy ? '建立中…' : '建立目標並進入聚焦室 ▸'}
+              {busy ? '建立中…' : '建立'}
             </button>
             <button type="button" className="hair-btn" onClick={() => setCreating(false)}>取消</button>
           </div>
@@ -191,14 +195,13 @@ export function GoalsPanel({
         {visibleGoals.length === 0 ? (
           <div style={{ padding: '28px 0' }}>
             <p className="m-muted" style={{ margin: '0 0 12px', fontSize: '0.86rem' }}>
-              {filter === 'active' ? '目前沒有進行中的目標。點右上角「＋ 新增目標」開始設定你的總體方向。' : '這個分類下沒有目標。'}
+              {filter === 'active' ? '目前沒有進行中的目標。按「＋ 新增目標」寫一句想往哪裡走。' : '這個分類下沒有目標。'}
             </p>
           </div>
         ) : (
           <section className="future-vectors" aria-label="目標清單">
             {visibleGoals.map((g) => {
               const tel = compassTelemetry(g.alignment)
-              const cps = checkpointStats(g.checkpoints)
               const linkedIdeas = g.links.filter((l) => l.kind === 'idea').length
               const days = activeDaysSince(g.createdAt, todayIso)
               return (
@@ -207,8 +210,7 @@ export function GoalsPanel({
                     <div style={{ minWidth: 0 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                         <span className="m-kicker m-kicker-future">{g.code}</span>
-                        <span className="vector-deg" style={{ color: tel.color }}>{tel.signStr}</span>
-                        <span className={`tag-line ${tel.tagClass}`}>{tel.label}</span>
+                                                <span className={`tag-line ${tel.tagClass}`}>{tel.label}</span>
                         <span className="tag-line">{GOAL_STATUS_LABEL[g.status]}</span>
                       </div>
                       <h3 style={{ margin: '10px 0 6px', fontSize: '1.08rem', lineHeight: 1.42 }}>{g.title}</h3>
@@ -219,7 +221,7 @@ export function GoalsPanel({
 
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', paddingTop: 10, borderTop: '1px dashed var(--hair)' }}>
                     <span className="m-mono m-dim" style={{ fontSize: '0.72rem' }}>
-                      檢查點 {cps.done}/{cps.total} ・ 掛載想法 {linkedIdeas} 則{days !== null ? ` ・ D+${days}` : ''}
+                      推著它走的想法 {linkedIdeas} 則{days !== null ? ` ・ D+${days}` : ''}
                     </span>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                       <select
@@ -234,12 +236,12 @@ export function GoalsPanel({
                         ))}
                       </select>
                       <button type="button" className="hair-btn sm gold" onClick={() => goto(goalHash(g.code))}>
-                        進入聚焦室 ▸
+                        打開
                       </button>
                       <button
                         type="button"
                         className="hair-btn sm ghost"
-                        onClick={() => prefillHermesChat(`請幫我檢視目標 ${g.code}（${g.title}）最近的對準與偏航證據`)}
+                        onClick={() => prefillHermesChat(`請幫我檢視目標 ${g.code}（${g.title}）最近走得怎樣`)}
                       >
                         ◈ 問 HERMES
                       </button>

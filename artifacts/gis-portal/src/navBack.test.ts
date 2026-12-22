@@ -18,12 +18,15 @@ function fakeEnv(startHash = '') {
 
 describe('routeLabel', () => {
   it('各路由的名稱', () => {
-    expect(routeLabel('')).toBe('首頁')
-    expect(routeLabel('#')).toBe('首頁')
-    expect(routeLabel('#past')).toBe('過去')
-    expect(routeLabel('#past/islands')).toBe('過去')
-    expect(routeLabel('#present')).toBe('此刻')
-    expect(routeLabel('#future')).toBe('未來')
+    expect(routeLabel('')).toBe('今天')
+    expect(routeLabel('#')).toBe('今天')
+    expect(routeLabel('#past')).toBe('記得什麼')
+    expect(routeLabel('#past/islands')).toBe('心得')
+    expect(routeLabel('#past/views')).toBe('人生觀')
+    expect(routeLabel('#present')).toBe('過得怎樣')
+    expect(routeLabel('#present/trips')).toBe('遊記')
+    expect(routeLabel('#future')).toBe('往哪裡走')
+    expect(routeLabel('#thing/case/a')).toBe('剛才那件事')
     expect(routeLabel('#goal/G-01')).toBe('目標：G-01')
     expect(routeLabel('#goal/G-01', { goal: (c) => (c === 'G-01' ? '時間自主' : undefined) })).toBe('目標：時間自主')
     expect(routeLabel('#dossier')).toBe('卷宗索引')

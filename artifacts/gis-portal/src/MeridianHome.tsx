@@ -8,7 +8,13 @@ import { Drawer } from './DesktopBoard'
 import { DimensionGauge, MindIndexCard, SUMMARY_BODIES, SocialIndexCard } from './DimensionCards'
 import { GoalCompassMini } from './GoalCompass'
 import { HhiDrawer } from './HhiDrawer'
-import { HorizonHome } from './HorizonHome'
+import { HorizonStage } from './HorizonStage'
+import { DimensionDetail, DimensionPanel, dimensionLinks } from './DimensionDetail'
+import { DimensionPage } from './DimensionPage'
+import { PresentExtras } from './PresentExtras'
+import { buildMemory, buildThing } from './memoryModel'
+import { apiFetchTopicsData, fetchReportCatalog } from './statsApi'
+import type { Stage } from './timeRulerModel'
 import { buildNotes, buildTerrain, eclipseOf, readHomeStyle, saveHomeStyle, sayDate, type HomeStyle } from './horizonModel'
 import { BriefSection, YearHeat } from './HomeSections'
 import { DayPanel, MonthDigestPanel, type DigestSources } from './MemoryPanels'
@@ -24,7 +30,7 @@ import { dimHash } from './dimensionPageModel'
 import { apiFetchFood } from './foodApi'
 import { hhiTone } from './format'
 import { apiFetchGoalAi, apiFetchGoals, apiFetchGoalVerdicts } from './goalsApi'
-import { activeDaysSince, checkpointStats, compassTelemetry, goalHash, sortGoals } from './goalsModel'
+import { activeDaysSince, compassTelemetry, goalHash, sortGoals, withoutWrong } from './goalsModel'
 import { apiFetchHermesGraph } from './hermesGraphApi'
 import { boostCard } from './hhiBoost'
 import { fetchHhiHistoryStrict } from './homeApi'
@@ -43,7 +49,7 @@ import {
 } from './meridianHomeModel'
 import { apiFetchDailyLife } from './milestones'
 import { buildDigest, digestCard } from './monthlyDigest'
-import { goto, useRestorable, useScrollRestore } from './navBack'
+import { goto, setNavNames, useRestorable } from './navBack'
 import { buildCards, sortCards, type NowCard } from './nowCards'
 import { circleChangeNowCard, ideaAgeCard, travelFreshCard } from './nowPushesC'
 import type { DashboardSummary, SiteData } from './portalApi'
@@ -99,11 +105,16 @@ function Sparkline30({ values }: { values: readonly number[] }) {
 }
 
 /** 立體首頁丟例外就換回原本的首頁，不讓整頁空白 */
-class HorizonBoundary extends Component<{ onFail: () => void; children: ReactNode }, { broken: boolean }> {
-  state = { broken: false }
-  static getDerivedStateFromError() { return { broken: true } }
+/** 首頁出錯＝換回原本的首頁；其他山海頁沒有舊版可換，錯誤往外丟給 PageBoundary 顯示 */
+class HorizonBoundary extends Component<{ home: boolean; onFail: () => void; children: ReactNode }, { failed: { error: unknown } | null }> {
+  state: { failed: { error: unknown } | null } = { failed: null }
+  static getDerivedStateFromError(error: unknown) { return { failed: { error } } }
   componentDidCatch() { this.props.onFail() }
-  render() { return this.state.broken ? null : this.props.children }
+  render() {
+    if (!this.state.failed) return this.props.children
+    if (!this.props.home) throw this.state.failed.error
+    return null
+  }
 }
 
 function nowCardToPushSummary(c: NowCard): NowPushSummary {
@@ -119,6 +130,7 @@ function nowCardToPushSummary(c: NowCard): NowPushSummary {
 }
 
 export function MeridianHome({
+  stage,
   unlocked,
   unlockedPassword,
   sites,
@@ -126,6 +138,7 @@ export function MeridianHome({
   onSiteSelect,
   onRequestUnlock,
 }: {
+  stage: Stage
   unlocked: boolean
   unlockedPassword: string | null
   sites: SiteData[]
@@ -141,7 +154,6 @@ export function MeridianHome({
   const stageRef = useRef<HTMLDivElement>(null)
 
   // 捲動位置與抽屜狀態還原（3.27.0 慣例）
-  useScrollRestore('meridian-home', () => document.getElementById('meridian-scroll'))
   const [drawer, setDrawer] = useRestorable<HomeDrawer | null>('meridian.home.drawer', null)
   const [memArg, setMemArg] = useRestorable<MemoryArg>('meridian.home.memArg', {})
   const closeDrawer = useCallback(() => setDrawer(null), [setDrawer])
@@ -171,8 +183,10 @@ export function MeridianHome({
   const history = useAsync(pw, fetchHistory365)
   const history30 = useAsync(pw, fetchHistory30)
   const goalsRes = useAsync(pw, apiFetchGoals)
-  const goalAiRes = useAsync(pw, apiFetchGoalAi)
+  const goalAiRaw = useAsync(pw, apiFetchGoalAi)
   const verdictsRes = useAsync(pw, apiFetchGoalVerdicts)
+  // 使用者說「不對」的出處整站都不再用
+  const goalAi = useMemo(() => withoutWrong(goalAiRaw.data, new Set((verdictsRes.data ?? []).filter((v) => v.verdict === 'no').map((v) => v.proposalId))), [goalAiRaw.data, verdictsRes.data])
   const ideasRes = useAsync(pw, apiFetchIdeas)
   const graphRes = useAsync(pw, apiFetchHermesGraph)
 
@@ -190,11 +204,21 @@ export function MeridianHome({
   const [horizonBroken, setHorizonBroken] = useState(false)
   const pickStyle = useCallback((v: HomeStyle) => { saveHomeStyle(v); setStyle(v); setHorizonBroken(false); document.getElementById('meridian-scroll')?.scrollTo({ top: 0 }) }, [])
   const failHorizon = useCallback(() => setHorizonBroken(true), [])
-  const wantHorizon = on && style === 'horizon' && !horizonBroken
+  const isHome = stage.page === 'home'
+  const wantScene = on && style === 'horizon' && !horizonBroken
+  // 除了選用原本首頁的「今天」，各頁都在舞台上（場景起不來就用文字版面）
+  const onStage = on && (wantScene || !isHome)
+  const [deep, setDeep] = useState(!isHome)
+  useEffect(() => { if (!isHome) setDeep(true) }, [isHome])
+  // 換頁就收起抽屜
+  const pageKey = JSON.stringify(stage), firstPage = useRef(pageKey)
+  useEffect(() => { if (firstPage.current !== pageKey) { firstPage.current = pageKey; setDrawer(null) } }, [pageKey, setDrawer])
 
-  // 原本的首頁：展開抽屜才抓；立體首頁要拿來放山上的光點
-  const dailyLife = useAsync(wantHorizon || drawer === 'hhi' ? pw : null, apiFetchDailyLife)
-  const trips = useAsync(wantHorizon || drawer === 'hhi' ? pw : null, apiFetchTrips)
+  // 原本的首頁：展開抽屜才抓；舞台要拿來放山上的光點
+  const dailyLife = useAsync(onStage || drawer === 'hhi' ? pw : null, apiFetchDailyLife)
+  const trips = useAsync(onStage || drawer === 'hhi' ? pw : null, apiFetchTrips)
+  const topicsRes = useAsync(deep ? pw : null, apiFetchTopicsData)
+  const catalogRes = useAsync(deep ? pw : null, fetchReportCatalog)
   const gantt = useAsync(drawer === 'brief' ? pw : null, apiFetchGantt)
 
   const hhiSummary = useMemo(() => dashboard.find((d) => d.subsystemId === 'hhi'), [dashboard])
@@ -313,12 +337,12 @@ export function MeridianHome({
 
   const todaySignals = useMemo(() => pickTodaySignals({
     goals: activeGoals,
-    goalAi: goalAiRes.data,
+    goalAi: goalAi,
     judgedGoalProposals,
     lifeViews: lifeViews.data,
     judgedViewProposals,
     nowPushes,
-  }), [activeGoals, goalAiRes.data, judgedGoalProposals, lifeViews.data, judgedViewProposals, nowPushes])
+  }), [activeGoals, goalAi, judgedGoalProposals, lifeViews.data, judgedViewProposals, nowPushes])
 
   const relationNames = useMemo(() => {
     const r = parseRelation(dashboard.find((s) => s.subsystemId === 'social-index')?.data ?? null)
@@ -386,10 +410,11 @@ export function MeridianHome({
   const terrain = useMemo(() => buildTerrain(histData, todayIso, breakdown ? {
     displayed: breakdown.displayed, dims: Object.fromEntries(breakdown.rows.map((r) => [r.key, r.value])),
   } : null), [histData, todayIso, breakdown])
-  const notes = useMemo(() => (wantHorizon ? buildNotes({
-    todayIso, goalAi: goalAiRes.data, insights: insightsRes.data?.insights ?? [], trips: trips.data && !trips.data.sample ? trips.data.trips : [], life: dailyLife.data, graph: graphRes.data,
-  }) : []), [wantHorizon, todayIso, goalAiRes.data, insightsRes.data, trips.data, dailyLife.data, graphRes.data])
-  const eclipse = useMemo(() => eclipseOf(allGoals, goalAiRes.data, todayIso), [allGoals, goalAiRes.data, todayIso])
+  const notes = useMemo(() => (onStage ? buildNotes({
+    todayIso, goalAi: goalAi, insights: insightsRes.data?.insights ?? [], trips: trips.data && !trips.data.sample ? trips.data.trips : [], life: dailyLife.data, graph: graphRes.data,
+  }) : []), [onStage, todayIso, goalAi, insightsRes.data, trips.data, dailyLife.data, graphRes.data])
+  const wayCode = stage.page === 'way' ? stage.code : null
+  const eclipse = useMemo(() => eclipseOf(allGoals, goalAi, todayIso, wayCode), [allGoals, goalAi, todayIso, wayCode])
   const face = visibleFaces[0]
   const faceDate = face ? [...face.rounds].reverse().find((r) => r.text)?.date ?? face.rounds[face.rounds.length - 1]?.date : undefined
   const creed = useMemo(() => (face && faceDate ? { claim: face.claim, name: face.name, date: sayDate(faceDate, todayIso), href: viewHash(face.id) } : null), [face, faceDate, todayIso])
@@ -397,11 +422,26 @@ export function MeridianHome({
   const [waited, setWaited] = useState(false)
   useEffect(() => { const id = setTimeout(() => setWaited(true), 6000); return () => clearTimeout(id) }, [])
   // 用 loadedAt 判斷有沒有回來過：有的來源「還沒有資料」就是回 null，loading 會一直是 true
-  const settled = waited || (!!hhiSummary && [history, goalsRes, goalAiRes, insightsRes, trips, dailyLife, graphRes].every((r) => r.loadedAt !== null || r.error))
+  const settled = waited || (!!hhiSummary && [history, goalsRes, goalAiRaw, verdictsRes, insightsRes, trips, dailyLife, graphRes].every((r) => r.loadedAt !== null || r.error))
   // 歷史讀不到、或一天紀錄都沒有：沒有山可畫，用原本的首頁
   // （讀不到時今天的即時分數仍有一天，不能只看天數，否則會把「讀不到」說成「沒有紀錄」）
   const noTerrain = !history.loading && (history.data === null || terrain.recorded === 0)
-  const horizon = wantHorizon && !noTerrain
+  const scenic = wantScene && !noTerrain
+  const memory = useMemo(() => (deep ? buildMemory({
+    todayIso, graph: graphRes.data, insights: insightsRes.data?.insights ?? [], topics: topicsRes.data?.value?.topics ?? [],
+    trips: trips.data && !trips.data.sample ? trips.data.trips : [], places: food.data && !food.data.sample ? food.data.places : [],
+    reports: catalogRes.data?.value?.available ? catalogRes.data.value.latest : [], notes,
+  }) : []), [deep, todayIso, graphRes.data, insightsRes.data, topicsRes.data, trips.data, food.data, catalogRes.data, notes])
+  const faces = useMemo(() => lifeViews.data?.faces ?? [], [lifeViews.data])
+  const rules = useMemo(() => principles.data?.items ?? [], [principles.data])
+  const insights = useMemo(() => insightsRes.data?.insights ?? [], [insightsRes.data])
+  const ideas = useMemo(() => ideasRes.data?.ideas ?? [], [ideasRes.data])
+  const thingOf = useCallback((kind: string, id: string) => buildThing(kind, id, { todayIso, graph: graphRes.data, insights, ideas, notes, goals: allGoals, faces, principles: rules }),
+    [todayIso, graphRes.data, insights, ideas, notes, allGoals, faces, rules])
+  const { reload: reloadGoals } = goalsRes, { reload: reloadVerdicts } = verdictsRes
+  const goalsChanged = useCallback(() => { reloadGoals(); reloadVerdicts() }, [reloadGoals, reloadVerdicts])
+  // 登記名稱給「‹ 回到 目標：<標題>」
+  useEffect(() => { setNavNames(() => ({ goal: (c) => allGoals.find((g) => g.code === c)?.title })); return () => setNavNames(() => ({})) }, [allGoals])
   const briefLine = brief
     ? `${brief.label}${briefParsed?.tip ? `，${briefParsed.tip}` : briefParsed && briefParsed.tasks.length > 0 ? `，${briefParsed.tasks.length} 件要注意的事` : ''}`
     : reports.loading ? '載入中…' : '每晚 21:00 整理'
@@ -488,7 +528,7 @@ export function MeridianHome({
                 />
               </div>
                   <button type="button" className="hair-btn sm accent" style={{ marginTop: 12 }} onClick={() => { closeDrawer(); goto('#present') }}>
-                    進入此刻分頁（六面向／想吃想玩／陪伴）→
+                    看過得怎樣 →
                   </button>
                 </>
               )}
@@ -543,13 +583,18 @@ export function MeridianHome({
     </>
   )
 
-  if (horizon) {
+  if (!on && !isHome) {
+    return <div className="hsk-oops" data-testid="stage-locked"><h1>登入後才看得到</h1><p>這裡都是你自己的紀錄。</p><button type="button" className="hair-btn" onClick={onRequestUnlock}>登入</button></div>
+  }
+  if (onStage && (scenic || !isHome)) {
+    const waiting = !settled || history.loading
     return (
-      <HorizonBoundary onFail={failHorizon}>
-        {!settled || history.loading ? (
+      <HorizonBoundary home={isHome} onFail={failHorizon}>
+        {waiting && (isHome || stage.page === 'life') ? (
           <div className="hsk" data-testid="horizon-loading"><p className="hsk-in hsk-src" style={{ paddingTop: '30vh' }}>正在把山搬過來…</p></div>
         ) : (
-          <HorizonHome
+          <HorizonStage
+            stage={stage}
             pw={pw!}
             todayIso={todayIso}
             terrain={terrain}
@@ -559,8 +604,32 @@ export function MeridianHome({
             sentence={sentence}
             creed={creed}
             brief={briefLine}
+            memory={memory}
+            way={{
+              goals: allGoals, goalsState: { loading: goalsRes.loading, error: goalsRes.error, loadedAt: goalsRes.loadedAt }, goalAi, judged: judgedGoalProposals,
+              faces, principles: rules, insights, ideas, onChanged: goalsChanged, onRequestUnlock,
+            }}
+            thingOf={thingOf}
+            scenic={scenic}
+            settled={!waiting}
             covered={drawer !== null}
             quickLog={<QuickLog pw={pw} names={relationNames.core} others={relationNames.others} onLocked={onRequestUnlock} />}
+            dimBody={(key) => (
+              <DimensionPage
+                dimKey={key}
+                hhiData={hhiSummary?.data ?? undefined}
+                hhiFetchedAt={hhiSummary?.fetchedAt ?? null}
+                hhiError={hhiSummary?.status === 'error'}
+                unlocked={unlocked}
+                unlockedPassword={unlockedPassword}
+                toneOf={hhiTone}
+                onRequestUnlock={onRequestUnlock}
+                panel={<DimensionPanel dimKey={key} dashboard={dashboard} pw={pw} />}
+                detail={<DimensionDetail dimKey={key} dashboard={dashboard} pw={pw} />}
+                links={dimensionLinks(key, sites, onSiteSelect)}
+              />
+            )}
+            extras={(key) => (key === null || key === 'travel' || key === 'social' ? <PresentExtras pw={pw!} show={key === null ? 'all' : key === 'travel' ? 'fun' : 'people'} onRequestUnlock={onRequestUnlock} /> : null)}
             onOpenHhi={openHhi}
             onOpenBrief={openBrief}
             onOpenDay={openDay}
@@ -583,8 +652,8 @@ export function MeridianHome({
         {/* ── 左：過去（人生觀＋判準） ── */}
         <div className="zone-past" data-testid="zone-past">
           <div className="zone-head">
-            <span className="m-kicker m-kicker-past">01 // PAST · 我怎麼走過來的</span>
-            <button type="button" className="zone-enter" onClick={() => goto('#past')}>進入過去 ◂</button>
+            <span className="m-kicker m-kicker-past">我怎麼走過來的</span>
+            <button type="button" className="zone-enter" onClick={() => goto('#past')}>記得什麼 ▸</button>
           </div>
 
           <StateFrame
@@ -724,8 +793,8 @@ export function MeridianHome({
         {/* ── 右：未來向量（目標＋偏航羅盤＋聚焦想法） ── */}
         <div className="zone-future" data-testid="zone-future">
           <div className="zone-head">
-            <span className="m-kicker m-kicker-future">02 // FUTURE VECTOR · 我要去哪</span>
-            <button type="button" className="zone-enter" onClick={() => goto('#future')}>目標與想法 ▸</button>
+            <span className="m-kicker m-kicker-future">我要去哪</span>
+            <button type="button" className="zone-enter" onClick={() => goto('#future')}>往哪裡走 ▸</button>
           </div>
 
           <StateFrame
@@ -743,7 +812,6 @@ export function MeridianHome({
             <div className="vector-list">
               {activeGoals.map((g) => {
                 const tel = compassTelemetry(g.alignment)
-                const cps = checkpointStats(g.checkpoints)
                 const days = activeDaysSince(g.createdAt, todayIso)
                 const isLocked = beamFocus.locked === g.code
                 const lit = hasBeam && activeGoal?.code === g.code
@@ -772,14 +840,6 @@ export function MeridianHome({
                         </div>
                         <h3 className="vector-title">{g.title}</h3>
                         <div className="vector-sub-bar">
-                          <span>檢查點 {cps.done}/{cps.total}</span>
-                          {g.checkpoints.length > 0 && (
-                            <span className="cp-ticks" aria-hidden="true">
-                              {g.checkpoints.slice(0, 6).map((c) => (
-                                <span key={c.id} className={`cp-tick${c.doneAt ? ' done' : ''}`} />
-                              ))}
-                            </span>
-                          )}
                           {days !== null && <span>D+{days}</span>}
                         </div>
                       </div>

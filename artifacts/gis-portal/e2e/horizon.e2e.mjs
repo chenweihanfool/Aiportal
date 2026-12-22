@@ -1,7 +1,7 @@
-// 立體首頁「山海日蝕」（5.6.0）真實瀏覽器驗證（手動執行，不在 CI）。假 API、全虛構資料。
+// 山海舞台（5.6.0 首頁；6.0.0 起四個地方＋事情頁）真實瀏覽器驗證（手動執行，不在 CI）。假 API、全虛構資料。
 //   BASE_PATH=/ pnpm --filter @workspace/gis-portal run build
 //   PLAYWRIGHT_MODULE_DIR=… CHROMIUM_PATH=… node artifacts/gis-portal/e2e/horizon.e2e.mjs
-// 要有顯示卡加速（預設參數走 EGL）；純軟體繪圖時首頁本來就會退回原本的樣子，只剩 E2E_ONLY=software 那組能跑。
+// 要有顯示卡加速（預設參數走 EGL）；純軟體繪圖時本來就會退回文字版面，只剩 E2E_ONLY=software 那組能跑。
 import http from 'node:http'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -60,7 +60,7 @@ const responses = {
   '/api/feed/hermes-reports': { available: true, payload: { reports: [{ key: 'tomorrow', title: '明日報告', date: '2026-12-23', bodyMd: '📋 優先任務\n1. 整理欄位對照｜入口網｜到期 12/23', createdAt: `${TODAY}T00:30:00Z` }] } },
   '/api/hermes-trips': { available: true, receivedAt: null, trips: [] },
   '/api/hermes-ideas': { available: true, ideas: [], top: [] },
-  '/api/hermes-graph': { available: true, computedAt: `${TODAY}T00:00:00Z`, graph: { people: [], events: [{ id: 'E1', date: '2026-11-11', title: '跟阿明走山', status: null, tags: [], case: null }], cases: [], objects: [], edges: [], caseEdges: [], objectEdges: [], personRelations: [], hubNarratives: [], hubAssessments: [] } },
+  '/api/hermes-graph': { available: true, computedAt: `${TODAY}T00:00:00Z`, graph: { people: [{ name: '阿明', eventCount: 2 }], events: [['E1', '2026-11-11', '跟阿明走山', null], ['E2', '2026-12-16', '定版會議', '圖資系統更新'], ['E3', '2026-12-02', '收到第二版', '圖資系統更新'], ['E4', '2026-10-18', '啟動', '圖資系統更新']].map(([id, date, title, c]) => ({ id, date, title, status: null, tags: [], case: c, domain: 'life' })), cases: [{ name: '圖資系統更新', eventCount: 3, status: null, taskState: '進行中' }], objects: [], edges: [{ person: '阿明', eventId: 'E1', role: '同行' }, { person: '阿明', eventId: 'E2', role: '主持' }], caseEdges: ['E2', 'E3', 'E4'].map((eventId) => ({ eventId, case: '圖資系統更新' })), objectEdges: [], personRelations: [], hubNarratives: [], hubAssessments: [] } },
   '/api/board/pipeline': { stages: [] }, '/api/board/status': { pushers: [] }, '/api/hermes-usage': { models: [], balance: null },
   '/api/search/preview': { kind: 'insight', id: 'x', title: '先保住早上，再談效率', one: '早上沒被切開，一整天都不一樣。', points: ['效率是後面的事'], related: [{ kind: 'topic', id: 'focus', title: '專注' }], source: '日記', bodyMd: null },
 }
@@ -79,12 +79,17 @@ async function looksAlive(page) {
     return { ok: r.white < 0.12 && r.blackSky < 0.5, ...r }
   }, b64)
 }
-const HOME = '[data-testid="horizon-home"][data-ready="true"]'
-async function open(viewport, { init, over = {}, media, on = browser } = {}) {
+const AT = (n) => `[data-testid="horizon-${n}"][data-ready="true"]`
+const HOME = AT('home')
+const go = (page, hash) => page.evaluate((h) => { location.hash = h }, hash)
+/** 換頁不重建場景：在畫布上留記號 */
+const mark = (page) => page.evaluate(() => { document.querySelector('.hsk-gl').dataset.mark = '1' })
+const same = (page) => page.evaluate(() => document.querySelectorAll('.hsk-gl').length === 1 && document.querySelector('.hsk-gl').dataset.mark === '1')
+async function open(viewport, { init, over = {}, media, on = browser, hash = '' } = {}) {
   const ctx = await on.newContext({ viewport, ...(media ?? {}), hasTouch: viewport.width < 700 })
   await ctx.addInitScript(() => localStorage.setItem('portal_unlocked', 'tok-test'))
   if (init) await ctx.addInitScript(init)
-  const page = await ctx.newPage(), errors = [], seen = []
+  const page = await ctx.newPage(), errors = [], seen = [], posts = []
   live = page
   page.on('pageerror', (e) => errors.push(e.message))
   await page.clock.setFixedTime(new Date(`${TODAY}T01:00:00Z`))
@@ -92,8 +97,10 @@ async function open(viewport, { init, over = {}, media, on = browser } = {}) {
     const u = new URL(route.request().url()), p = u.pathname
     if (u.origin !== BASE) return process.env.E2E_FONTS ? route.continue() : route.abort()
     if (!p.startsWith('/api/')) return route.continue()
-    seen.push(p + u.search)
     const json = (b, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(b) })
+    seen.push(p + u.search)
+    if (route.request().method() === 'POST') { posts.push({ p, body: route.request().postDataJSON() }); if (p === '/api/goals/verdicts') return json({ ok: true }, 201) }
+    if (p === '/api/goals/verdicts' && posts.length) return json({ verdicts: posts.filter((x) => x.p === p).map((x, i) => ({ id: i + 1, createdAt: TODAY, ...x.body })) })
     if (p in over) return over[p] === null ? json({ error: 'boom' }, 500) : json(over[p])
     if (p === '/api/search') {
       const q = u.searchParams.get('q')
@@ -103,8 +110,8 @@ async function open(viewport, { init, over = {}, media, on = browser } = {}) {
     }
     return p in responses ? json(responses[p]) : json({}, 404)
   })
-  await page.goto(BASE + '/')
-  return { ctx, page, errors, seen }
+  await page.goto(BASE + '/' + hash)
+  return { ctx, page, errors, seen, posts }
 }
 const ready = (page) => page.waitForSelector(HOME, { timeout: 30000 })
 const setDay = (page, v) => page.locator('[data-testid="hsk-day"]').evaluate((el, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, String(v)); el.dispatchEvent(new Event('input', { bubbles: true })) }, v)
@@ -142,34 +149,43 @@ await part('home', async () => {
   await page.waitForTimeout(1200)
   await page.screenshot({ path: path.join(SHOTS, 'past-1440.png') })
   check('拖到過去浮出那幾天的事', (await page.locator('.hsk-word').count()) === 2)
+  await mark(page)
   await page.locator('.hsk-word', { hasText: '<img' }).click()
-  check('卡片把資料當純文字（不執行標籤）', (await T('hsk-card').locator('img').count()) === 0 && ((await T('hsk-card').textContent()) ?? '').includes('<img'))
-  await page.keyboard.press('Escape')
+  await page.waitForSelector(AT('thing'))
+  check('點海面的事進事情頁，資料當純文字（不執行標籤）', (await T('horizon-thing').locator('img').count()) === 0 && ((await T('thing-title').textContent()) ?? '').includes('<img'))
+  await page.goBack(); await page.waitForSelector(HOME)
+  check('回來還停在那一天、場景沒重建', (await T('hsk-day').inputValue()) === '47' && await same(page))
   await page.locator('.hsk-link', { hasText: '翻開' }).click()
   await page.waitForSelector('.bd-drawer', { timeout: 5000 })
   check('翻開那一天', ((await page.locator('.bd-drawer-title').textContent()) ?? '').includes('2026-11-10'))
   await page.keyboard.press('Escape')
   await setDay(page, 89)
 
-  // 爬山
+  // 走山
+  await mark(page)
   await page.locator('.hsk-dim', { hasText: '從容' }).click()
-  await page.waitForTimeout(2500)
+  await page.waitForSelector(AT('life')); await page.waitForTimeout(2500)
   await page.screenshot({ path: path.join(SHOTS, 'climb-1440.png') })
-  const climb = (await T('hsk-card').textContent()) ?? ''
-  check('爬山卡：最高最低、有紀錄天數、光點', /從容/.test(climb) && /最高在/.test(climb) && /86 天/.test(climb) && /例會改成隔週一次/.test(climb), climb.slice(0, 90))
-  await T('hsk-card').locator('button', { hasText: '例會改成隔週一次' }).click()
-  check('走到那一天', /12 月 20 日/.test((await T('hsk-out').textContent()) ?? ''), await T('hsk-out').textContent())
-  await page.keyboard.press('Escape')
-  check('Esc 下山', (await page.locator('.hsk-climbing').count()) === 0)
+  const life = (await T('horizon-life').textContent()) ?? ''
+  check('點山的標籤走上那條稜線：分數、最高最低、發生的事、相關方向', (await page.evaluate(() => location.hash)) === '#dim/calm' && (await T('life-score').textContent()) === '68' && /最高在/.test(life) && life.includes('例會改成隔週一次') && life.includes('把時間自主權'), life.slice(0, 90))
+  check('場景沒重建', await same(page))
+  await T('life-dim-mind').click(); await page.waitForTimeout(300)
+  check('膠囊換面向', (await T('life-title').textContent()) === '心智' && (await T('life-score').textContent()) === '84')
+  await setDay(page, 69); await page.waitForTimeout(200)
+  check('沒有紀錄的日子照實說', (await T('life-score').textContent()) === '—' && /沒有紀錄/.test((await T('horizon-life').textContent()) ?? ''))
+  await T('hsk-today').click()
+  check('回到今天', (await T('hsk-day').inputValue()) === '89')
+  await page.keyboard.press('Escape'); await page.waitForSelector(HOME)
+  check('Esc 回到今天那頁（換面向不多一步）', true)
   // 直接點山（畫面左側的稜線）
-  await setDay(page, 89); await page.waitForTimeout(2500)
+  await page.waitForTimeout(2500)
   let hitRidge = false
   for (const [x, y] of [[620, 470], [560, 480], [700, 440], [640, 520], [500, 500], [760, 420], [820, 400]]) {
-    await page.mouse.move(x, y); await page.waitForTimeout(200); await page.mouse.click(x, y)
-    if (await page.locator('.hsk-climbing').count()) { hitRidge = true; break }
+    await page.mouse.move(x, y); await page.waitForTimeout(200); await page.mouse.click(x, y); await page.waitForTimeout(150)
+    if (/^#dim\//.test(await page.evaluate(() => location.hash))) { hitRidge = true; break }
   }
-  check('直接點山脊也能爬', hitRidge)
-  await page.keyboard.press('Escape')
+  check('直接點山脊也能走上去', hitRidge)
+  await page.goBack(); await page.waitForSelector(HOME)
 
   // 抽屜與下方
   await T('home-hhi-open').click()
@@ -177,9 +193,8 @@ await part('home', async () => {
   check('點數字開幸福指數明細，標籤層收起', await page.evaluate(() => getComputedStyle(document.querySelector('.hsk-tags')).display === 'none'))
   await page.keyboard.press('Control+k')
   await page.waitForTimeout(600)
-  check('抽屜開著按 Ctrl+K：開疊在上面的完整搜尋，海不在後面偷開', (await page.locator('.hsk-at-sea').count()) === 0 && await page.evaluate(() => [...document.querySelectorAll('input[placeholder^="找人"]')].some((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === e })))
-  await page.keyboard.press('Escape'); await page.waitForTimeout(300)
-  if (await page.locator('.bd-drawer').count()) await page.keyboard.press('Escape')
+  check('抽屜開著按 Ctrl+K：收起抽屜、到「記得什麼」並聚焦', (await page.locator('.bd-drawer').count()) === 0 && await T('hsk-find').evaluate((e) => e === document.activeElement))
+  await page.keyboard.press('Escape'); await page.waitForSelector(HOME)
   await page.evaluate(() => { const s = document.getElementById('meridian-scroll'); s.scrollTop = s.scrollHeight })
   await page.waitForTimeout(1200)
   await page.screenshot({ path: path.join(SHOTS, 'body-1440.png') })
@@ -202,8 +217,8 @@ await part('home', async () => {
   const now = await T('hsk-disc').boundingBox()
   await page.mouse.click(now.x + now.width / 2, now.y + now.height / 2)
   await page.waitForFunction(() => location.hash === '#goal/G-01', null, { timeout: 5000 })
-  await page.waitForTimeout(500)
-  check('日蝕進目標頁，畫布跟著離開', (await page.locator('.hsk-gl').count()) === 0)
+  await page.waitForSelector(AT('way')); await page.waitForTimeout(500)
+  check('日蝕進目標頁，同一個場景', (await page.locator('.hsk-gl').count()) === 1)
   await page.goBack(); await ready(page)
   check('上一頁回到立體首頁', true)
   check('無 JS 錯誤', errors.length === 0, errors.join(' | '))
@@ -214,44 +229,138 @@ await part('search', async () => {
   const { ctx, page, errors, seen } = await open({ width: 1440, height: 900 })
   await ready(page)
   const T = (id) => page.locator(`[data-testid="${id}"]`)
+  await mark(page)
   await page.keyboard.press('Control+k')
-  await T('hsk-find').waitFor({ timeout: 5000 })
-  check('Ctrl+K 打開知識海，不開浮層', (await page.locator('[data-testid="m-omni-modal"]').count()) === 0 && await T('hsk-find').evaluate((e) => e === document.activeElement))
+  await T('hsk-find').waitFor({ timeout: 5000 }); await page.waitForTimeout(200)
+  check('Ctrl+K 到「記得什麼」並聚焦，不開浮層、場景沒重建', (await page.evaluate(() => location.hash)) === '#past' && (await page.locator('[data-testid="m-omni-modal"]').count()) === 0 && await T('hsk-find').evaluate((e) => e === document.activeElement) && await same(page))
+  const list = () => T('mem-list').textContent()
+  check('沒打字就列出各類', /圖資系統更新/.test(await list()) && /阿明/.test(await list()) && /先保住早上/.test(await list()))
+  await T('mem-case').click(); await page.waitForTimeout(200)
+  check('分類只留那一類', /圖資系統更新/.test(await list()) && !/先保住早上/.test(await list()))
+  await setDay(page, 60); await page.waitForTimeout(200)
+  check('時間軸拖到那件事以前就不列', !/圖資系統更新/.test(await list()))
+  await setDay(page, 89)
   await T('hsk-find').fill('早上')
   await page.waitForFunction(() => document.querySelectorAll('.hsk-word').length === 4 && [...document.querySelectorAll('.hsk-word')].every((e) => e.style.visibility !== 'hidden'), null, { timeout: 20000 })
   await page.waitForTimeout(2500)
   await page.screenshot({ path: path.join(SHOTS, 'sea-1440.png') })
-  check('結果浮上來 4 則、有說明', /找到 4 則/.test((await T('hsk-find-status').textContent()) ?? ''))
+  check('打字回到全部、浮上來 4 則、有說明', (await T('mem-all').getAttribute('aria-pressed')) === 'true' && /找到 4 則/.test((await T('hsk-find-status').textContent()) ?? ''))
+  await T('mem-person').click(); await page.waitForTimeout(200)
+  check('搜尋中換分類沒有符合的，說得出為什麼', /不在這個分類/.test((await T('hsk-find-status').textContent()) ?? ''))
+  await T('mem-all').click()
   await page.locator('.hsk-word', { hasText: '先保住早上' }).click()
-  await page.waitForFunction(() => document.querySelector('[data-testid="hsk-card"]')?.textContent.includes('一整天都不一樣'), null, { timeout: 5000 })
-  check('點結果開預覽、有關聯、記了搜尋', ((await T('hsk-card').textContent()) ?? '').includes('知識：專注') && seen.some((x) => x.startsWith('/api/search/log')))
-  await page.screenshot({ path: path.join(SHOTS, 'sea-card-1440.png') })
-  await page.keyboard.press('Escape')
+  await page.waitForSelector(AT('thing'))
+  await page.waitForFunction(() => document.querySelector('[data-testid="thing-kin"]')?.textContent.includes('專注'), null, { timeout: 5000 })
+  check('點結果到事情頁、有連到的、記了搜尋', /^#thing\/insight\//.test(await page.evaluate(() => location.hash)) && ((await T('horizon-thing').textContent()) ?? '').includes('早晨保留時段') && seen.some((x) => x.startsWith('/api/search/log')))
+  await page.waitForTimeout(2500)
+  await page.screenshot({ path: path.join(SHOTS, 'thing-1440.png') })
+  await page.keyboard.press('Escape'); await page.waitForSelector(AT('find'))
+  check('Esc 回到剛才的搜尋，詞還在', (await T('hsk-find').inputValue()) === '早上')
+  await page.waitForFunction(() => document.querySelectorAll('.hsk-word').length === 4, null, { timeout: 8000 })
   await T('hsk-find').focus(); await page.keyboard.press('Enter')
-  await T('hsk-card').waitFor({ timeout: 5000 })
-  await page.keyboard.press('Escape'); await page.waitForTimeout(200)
-  check('Enter 看完結果按 Esc，焦點回到搜尋框', await T('hsk-find').evaluate((e) => e === document.activeElement))
+  await page.waitForSelector(AT('thing')); check('Enter 打開最相關的一則', true)
+  await page.goBack(); await page.waitForSelector(AT('find'))
   await T('hsk-find').fill('沒有這個')
   await page.waitForFunction(() => document.querySelector('[data-testid="hsk-find-status"]')?.textContent.includes('海裡沒有'), null, { timeout: 5000 })
   check('查無結果有說明', true)
   await T('hsk-find').fill('壞掉')
   await page.waitForFunction(() => document.querySelector('[data-testid="hsk-find-status"]')?.textContent.includes('沒有回應'), null, { timeout: 5000 })
   check('搜尋失敗有說明', true)
-  await page.keyboard.press('Escape')
-  await page.waitForTimeout(200)
-  check('Esc 回首頁', (await T('hsk-find').count()) === 0 && (await T('hsk-day').count()) === 1)
-  await T('m-btn-omni').click()
   await T('hsk-find').fill('早上')
-  await page.locator('button', { hasText: '用清單看全部' }).click()
+  await T('hsk-omni').click()
   await page.waitForSelector('[data-testid="m-omni-modal"]', { timeout: 5000 })
   check('轉到完整搜尋並帶著詞', (await page.locator('[data-testid="m-omni-modal"] input').first().inputValue()) === '早上')
   await page.keyboard.press('Escape'); await page.waitForTimeout(200)
-  await page.keyboard.press('Control+k')
+  if (await page.locator('[data-testid="m-omni-modal"]').count()) { await page.keyboard.press('Escape'); await page.waitForTimeout(200) }
   await T('hsk-find').fill('>')
   await page.waitForSelector('[data-testid="m-omni-modal"]', { timeout: 5000 })
   check('打 > 轉到指令', true)
   check('無 JS 錯誤', errors.length === 0, errors.join(' | '))
   await ctx.close()
+})
+
+// 目標頁：由知識庫判斷，不用打勾
+await part('way', async () => {
+  const { ctx, page, errors, posts } = await open({ width: 1440, height: 900 }, { hash: '#future' })
+  await page.waitForSelector(AT('way'), { timeout: 30000 }); await page.waitForTimeout(2500)
+  const T = (id) => page.locator(`[data-testid="${id}"]`)
+  await page.screenshot({ path: path.join(SHOTS, 'way-1440.png') })
+  const txt = (await T('horizon-way').textContent()) ?? ''
+  check('有出處、沒有檢查點與度數', (await T('goal-evidence').count()) === 3 && !/檢查點|°|期限/.test(txt))
+  check('光束標籤看得到', (await page.locator('.hsk-ev').evaluateAll((a) => a.filter((e) => e.style.visibility !== 'hidden').length)) >= 1)
+  const gap = await page.evaluate(() => { const t = document.querySelector('[data-testid="goal-title"]'), r = document.createRange(); r.selectNodeContents(t); const d = document.querySelector('.hsk-disc').getBoundingClientRect(); return [...r.getClientRects()].every((b) => b.right < d.left || b.top > d.bottom) })
+  check('標題沒壓到日蝕', gap)
+  await T('evidence-wrong').first().click(); await page.waitForTimeout(300)
+  const v = posts.find((x) => x.p === '/api/goals/verdicts')?.body
+  check('「不對」送出 ev 編號與 no，並說記下了', /^ev[0-9a-f]{14}$/.test(v?.proposalId ?? '') && v.verdict === 'no' && v.goalCode === 'G-01' && /記下了/.test((await T('evidence-wrong').first().textContent()) ?? ''), JSON.stringify(v))
+  // 記下後別處都不再用；這一頁留著，離開再回來就不見
+  await page.waitForTimeout(500)
+  check('說不對之後，這一頁還看得到那則', (await T('goal-evidence').count()) === 3 && await T('evidence-wrong').first().isDisabled())
+  // 按 Esc 不會跳離目標頁
+  await T('goal-edit-btn').click(); await page.locator('.hsk-form button').first().focus(); await page.keyboard.press('Escape'); await page.waitForTimeout(200)
+  check('改寫時按 Esc 只收起改寫', (await page.locator('.hsk-form').count()) === 0 && (await page.evaluate(() => location.hash)) === '#future')
+  await page.locator('[data-testid="idea-link-picker"]').evaluate((el) => { const d = el.closest('details'); if (d) d.open = true })
+  await page.locator('[data-testid="idea-link-picker"] input[type="search"]').focus(); await page.keyboard.press('Escape'); await page.waitForTimeout(200)
+  check('搜尋框按 Esc 不離開目標頁', (await page.evaluate(() => location.hash)) === '#future')
+  await mark(page)
+  await page.locator('.hsk-see .hsk-link').first().click(); await page.waitForSelector(AT('thing'))
+  check('出處連到那一天', (await page.evaluate(() => location.hash)) === '#thing/diary/2026-12-20' && await same(page))
+  await go(page, '#future'); await page.waitForSelector(AT('way')); await page.waitForTimeout(300)
+  check('離開再回來，那則不再出現', (await T('goal-evidence').count()) === 2)
+  await go(page, '#goal/G-99'); await page.waitForTimeout(1200)
+  check('找不到的目標照實說', /找不到目標 G-99/.test((await T('goal-title').textContent()) ?? ''))
+  await go(page, '#thing/case/' + encodeURIComponent('沒有這件')); await page.waitForTimeout(800)
+  check('事情頁不崩', errors.length === 0)
+  check('無 JS 錯誤', errors.length === 0, errors.join(' | '))
+  await ctx.close()
+})
+
+// 舊網址都還通；一頁壞掉不拖垮整站
+await part('routes', async () => {
+  const { ctx, page, errors } = await open({ width: 1440, height: 900 }, { media: { reducedMotion: 'reduce' } })
+  await ready(page); await mark(page)
+  for (const [h, id] of [['#present', 'life'], ['#past', 'find'], ['#future', 'way'], ['#thing/case/' + encodeURIComponent('圖資系統更新'), 'thing'], ['#present/dims', 'life'], ['#future/goals', 'way'], ['#home', 'home']]) {
+    await go(page, h); await page.waitForSelector(AT(id), { timeout: 5000 })
+  }
+  check('四個地方與事情頁來回，場景都是同一個', await same(page))
+  for (const h of ['#past/islands', '#past/timeline', '#past/dossier', '#past/reports', '#past/views', '#past/principles', '#past/thought', '#present/trips', '#present/food', '#future/ideas', '#future/maybe', '#view/V1', '#insight/INS-2026-12-18-a1b2c3d4', '#dossier', '#knowledge', '#graph/timeline', '#year', '#trips', '#food', '#ideas', '#thought', '#repos', '#architecture']) {
+    await go(page, h); await page.waitForTimeout(350)
+    const st = await page.evaluate(() => ({ broken: !!document.querySelector('[data-testid="page-broken"]'), stage: !!document.querySelector('.hsk'), len: (document.getElementById('meridian-scroll') ?? document.body).innerText.trim().length, body: document.body.innerText.length }))
+    if (st.broken || st.stage || st.body < 40) check(`舊網址 ${h}`, false, JSON.stringify(st))
+  }
+  check('23 個完整頁都打得開', true)
+  await go(page, '#past'); await page.waitForSelector(AT('find'), { timeout: 20000 })
+  check('從完整頁回來，場景重新起來', (await page.locator('.hsk-gl').count()) === 1)
+  check('無 JS 錯誤', errors.length === 0, errors.join(' | '))
+  await ctx.close()
+  const bad = await open({ width: 1440, height: 900 }, { hash: '#ideas', over: { '/api/hermes-ideas': { available: true, ideas: [{ id: 'IDEA-0001', title: '缺欄位' }], top: [] } } })
+  await bad.page.waitForTimeout(2500)
+  check('想法庫資料缺欄位：不會整站空白', (await bad.page.locator('.m-topbar').count()) === 1 && (await bad.page.locator('body').innerText()).length > 60)
+  await go(bad.page, ''); await ready(bad.page)
+  check('回到今天照常', true)
+  await bad.ctx.close()
+  // 山海頁自己壞掉：顯示說明，換地方就恢復
+  const ai = responses['/api/feed/goal-ai'].payload
+  const sea = await open({ width: 1440, height: 900 }, {
+    hash: '#future',
+    over: { '/api/feed/goal-ai': { available: true, payload: { ...ai, goals: [{ ...ai.goals[0], proposals: [{ id: 'boom0001', type: 'retitle', text: '改字', why: '' }] }] } } },
+    // 只有目標頁會對提案做 flatMap：讓那一頁在繪製時拋錯
+    init: () => { const f = Array.prototype.flatMap; Array.prototype.flatMap = function (...a) { if (this[0]?.id === 'boom0001') throw new Error('boom'); return f.apply(this, a) } },
+  })
+  await sea.page.waitForSelector('[data-testid="page-broken"]', { timeout: 20000 })
+  check('目標頁壞掉時有說明，不是空白', true)
+  await go(sea.page, '#past'); await sea.page.waitForSelector(AT('find'), { timeout: 20000 })
+  await go(sea.page, ''); await ready(sea.page)
+  check('換到別的地方就恢復，首頁照常', (await sea.page.locator('[data-testid="page-broken"]').count()) === 0)
+  await sea.ctx.close()
+  // 讀過一次之後斷線，打錯代號不會一直「正在找」
+  const over = {}
+  const cut = await open({ width: 1440, height: 900 }, { hash: '#future', over })
+  await cut.page.waitForSelector(AT('way'), { timeout: 20000 })
+  over['/api/goals'] = null
+  await go(cut.page, '#goal/G-99'); await cut.page.waitForTimeout(1200)
+  check('重抓失敗時說讀不到、可再試', /暫時讀不到/.test((await cut.page.locator('[data-testid="goal-title"]').textContent()) ?? ''))
+  await cut.ctx.close()
 })
 
 await part('mobile', async () => {
@@ -265,12 +374,13 @@ await part('mobile', async () => {
   await page.screenshot({ path: path.join(SHOTS, 'body-390.png') })
   await page.locator('.hsk-dims button', { hasText: '從容' }).click(); await page.waitForTimeout(3000)
   await page.screenshot({ path: path.join(SHOTS, 'climb-390.png') })
-  const over = await page.evaluate(() => { const a = document.querySelector('.hsk-card').getBoundingClientRect(), b = document.querySelector('.hsk-scrub').getBoundingClientRect(); return a.bottom <= b.top + 1 })
-  check('390 爬山卡沒蓋住時間軸', over)
+  check('390 稜線頁無橫向溢出', !(await wide(page)) && (await page.locator('[data-testid="life-title"]').textContent()) === '從容')
   await page.locator('[data-testid="m-btn-omni"]').click()
   await page.locator('[data-testid="hsk-find"]').fill('早上'); await page.waitForTimeout(5000)
   await page.screenshot({ path: path.join(SHOTS, 'sea-390.png') })
-  check('390 搜尋浮出結果', (await page.locator('.hsk-word').count()) === 4)
+  check('390 海面最多 3 則，其餘在清單', (await page.locator('.hsk-word').count()) === 3 && (await page.locator('[data-testid="mem-list"] li').count()) === 4)
+  for (const [z, id] of [['future', 'way'], ['present', 'life'], ['home', 'home']]) { await page.locator(`.mobile-rail [data-zone="${z}"]`).click(); await page.waitForSelector(AT(id)); await page.waitForTimeout(1500); if (await wide(page)) check(`390 ${id} 橫向溢出`, false) }
+  check('390 底欄四個地方都到得了', true)
   check('390 無 JS 錯誤', errors.length === 0, errors.join(' | '))
   await ctx.close()
 })
@@ -279,6 +389,12 @@ await part('fallback', async () => {
   const noGl = await open({ width: 1440, height: 900 }, { init: () => { const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...a) { return k === 'webgl2' ? null : g.call(this, k, ...a) } } })
   await noGl.page.waitForSelector('[data-testid="meridian-home"]', { timeout: 20000 })
   check('沒有 WebGL2：退回原本的首頁並說明', await noGl.page.locator('[data-testid="horizon-broken"]').isVisible() && (await noGl.page.evaluate(() => localStorage.getItem('home-style'))) === null && noGl.errors.length === 0)
+  await go(noGl.page, '#dim/calm'); await noGl.page.waitForSelector('[data-testid="horizon-life"]', { timeout: 5000 }); await noGl.page.waitForTimeout(500)
+  await noGl.page.screenshot({ path: path.join(SHOTS, 'flat-1440.png') })
+  const flat = await noGl.page.locator('[data-testid="life-score"]').boundingBox()
+  check('沒有 WebGL2：其他頁用文字版面，分數看得到', (await noGl.page.locator('.hsk-gl').count()) === 0 && !!flat && flat.height > 60)
+  for (const [h, id] of [['#past', 'find'], ['#future', 'way'], ['#thing/case/' + encodeURIComponent('圖資系統更新'), 'thing']]) { await go(noGl.page, h); await noGl.page.waitForSelector(`[data-testid="horizon-${id}"]`, { timeout: 5000 }) }
+  check('文字版面四頁都能用', noGl.errors.length === 0, noGl.errors.join(' | '))
   await noGl.ctx.close()
   const lost = await open({ width: 1440, height: 900 })
   await ready(lost.page)
@@ -318,7 +434,7 @@ await part('fallback', async () => {
 })
 
 await part('labels', async () => {
-  for (const [w, h] of [[1280, 720], [1440, 900], [1920, 1080]]) {
+  for (const [w, h] of (process.env.E2E_SIZES ? JSON.parse(process.env.E2E_SIZES) : [[1280, 720], [1440, 900], [1920, 1080], [1280, 600]])) {
     const { page, ctx } = await open({ width: w, height: h })
     await ready(page); await page.waitForTimeout(2500)
     const bad = []; let shown = 0, none = 0

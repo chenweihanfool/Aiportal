@@ -68,40 +68,6 @@ export async function apiUpdateGoal(
   return g
 }
 
-/** POST /api/goals/:code/checkpoints */
-export async function apiAddCheckpoint(pw: string, code: string, body: { text: string; due?: string | null }): Promise<void> {
-  const r = await fetch(`${API_BASE}api/goals/${encodeURIComponent(code)}/checkpoints`, {
-    method: 'POST',
-    headers: { 'x-admin-password': pw, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  await jsonOrThrow(r, '新增檢查點失敗')
-}
-
-/** PATCH /api/goals/:code/checkpoints/:id */
-export async function apiUpdateCheckpoint(
-  pw: string,
-  code: string,
-  id: number,
-  body: { text?: string; due?: string | null; done?: boolean },
-): Promise<void> {
-  const r = await fetch(`${API_BASE}api/goals/${encodeURIComponent(code)}/checkpoints/${id}`, {
-    method: 'PATCH',
-    headers: { 'x-admin-password': pw, 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  await jsonOrThrow(r, '更新檢查點失敗')
-}
-
-/** DELETE /api/goals/:code/checkpoints/:id */
-export async function apiDeleteCheckpoint(pw: string, code: string, id: number): Promise<void> {
-  const r = await fetch(`${API_BASE}api/goals/${encodeURIComponent(code)}/checkpoints/${id}`, {
-    method: 'DELETE',
-    headers: { 'x-admin-password': pw },
-  })
-  await jsonOrThrow(r, '刪除檢查點失敗')
-}
-
 /** POST /api/goals/:code/links */
 export async function apiAddGoalLink(pw: string, code: string, body: { kind: GoalLinkKind; ref: string }): Promise<void> {
   const r = await fetch(`${API_BASE}api/goals/${encodeURIComponent(code)}/links`, {
@@ -136,10 +102,18 @@ export async function apiPostGoalVerdict(
 
 /** GET /api/goals/verdicts → 已判過的提案清單（404 視為空） */
 export async function apiFetchGoalVerdicts(pw: string, signal?: AbortSignal): Promise<GoalVerdict[]> {
-  const r = await fetch(`${API_BASE}api/goals/verdicts`, { headers: { 'x-admin-password': pw }, signal })
-  if (r.status === 404) return []
-  const j = await jsonOrThrow(r, '無法載入提案判決紀錄')
-  return parseGoalVerdicts(j)
+  // 後端由舊到新、一次最多 500 筆：接著往後拿，不然最新的「不對」會漏掉
+  const all: GoalVerdict[] = []
+  for (let page = 0, after = 0; page < 40; page++) {
+    const r = await fetch(`${API_BASE}api/goals/verdicts${after ? `?after=${after}` : ''}`, { headers: { 'x-admin-password': pw }, signal })
+    if (r.status === 404) return all
+    const got = parseGoalVerdicts(await jsonOrThrow(r, '無法載入提案判決紀錄'))
+    const last = got.reduce((m, v) => Math.max(m, v.id), after)
+    all.push(...got)
+    if (got.length < 500 || last === after) break
+    after = last
+  }
+  return all
 }
 
 /** GET /api/feed/goal-ai → 404／available:false／格式壞掉都回 null */

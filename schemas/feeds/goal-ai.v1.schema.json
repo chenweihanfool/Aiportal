@@ -214,7 +214,30 @@
                     "trip",
                     "insight"
                   ]
+                },
+                "ref": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
                 }
+              }
+            }
+          },
+          "conclusion": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "text",
+              "date"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "date": {
+                "$ref": "#/definitions/date"
               }
             }
           }

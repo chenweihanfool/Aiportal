@@ -1,7 +1,6 @@
-// 翰翰儀表板入口（5.0.0 MERIDIAN）：解鎖狀態、全站 MERIDIAN 外殼、三時態路由（#past／#present／#future／#goal/<code>）與所有既有深連結。
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+// 翰翰儀表板入口：解鎖狀態、全站外殼、路由。6.0.0 起四個地方與事情頁走 parseStage（MeridianHome 的山海舞台），完整內容頁與舊深連結照舊。
+import { Component, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { HhiChangedContext } from './HhiChanged'
-import { DimensionPage } from './DimensionPage'
 import { FoodMapView } from './FoodMapView'
 import { ArchitectureView } from './ArchitectureView'
 import { parseKnowledgeHash } from './knowledgeRoute'
@@ -11,7 +10,6 @@ import { parseTimelineHash } from './timelineLink'
 import { TripsView } from './TripsView'
 import { DossierView } from './DossierView'
 import { dossierFromHash } from './dossier'
-import { dimKeyFromHash } from './dimensionPageModel'
 import { IdeasPage } from './IdeasPage'
 import { ThoughtPage } from './ThoughtPage'
 import { RepoTreePage } from './RepoTreePage'
@@ -20,15 +18,13 @@ import { YearReview } from './YearReview'
 import { yearFromHash } from './yearReviewModel'
 import { AdminPanel } from './Dialogs'
 import { loginHref } from './authView'
-import { DimensionDetail, DimensionPanel, dimensionLinks } from './DimensionDetail'
 import { hhiTone } from './format'
 import { apiFetchDashboard, apiFetchSites, clearUnlock, readUnlock, type DashboardSummary, type SiteData } from './portalApi'
-import { goBack, installLinkInterceptor, restoreWindowScroll, useWindowScrollRegistration } from './navBack'
+import { goBack, goto, installLinkInterceptor, restoreWindowScroll, useWindowScrollRegistration } from './navBack'
 import { MeridianShell } from './MeridianShell'
 import { MeridianHome } from './MeridianHome'
 import { TensePage } from './TensePage'
-import { GoalPage } from './GoalPage'
-import { parseGoalCode, parseTenseRoute } from './timeRulerModel'
+import { parseStage, parseTenseRoute } from './timeRulerModel'
 import './portal.css'
 import './meridian.css'
 
@@ -49,6 +45,30 @@ const readHash = () => {
     return '#dossier'
   }
   return h
+}
+
+/** 一頁的資料壞掉只影響那一頁，不讓整站空白 */
+class PageBoundary extends Component<{ at: string; children: ReactNode }, { broken: boolean }> {
+  state = { broken: false }
+  // 山海頁共用同一個 key（換頁不重建場景），所以換了地方要自己清掉錯誤，不然四個地方會一起卡住
+  componentDidUpdate(prev: { at: string }) { if (this.state.broken && prev.at !== this.props.at) this.setState({ broken: false }) }
+  static getDerivedStateFromError() { return { broken: true } }
+  componentDidCatch(e: unknown) { console.error('這一頁顯示失敗', e) }
+  render() {
+    if (!this.state.broken) return this.props.children
+    return (
+      <div className="hsk-oops" role="alert" data-testid="page-broken">
+        <h1>這一頁暫時打不開</h1>
+        <p>有一筆資料的格式不對，其他頁不受影響。</p>
+        <button type="button" className="hair-btn" onClick={() => this.setState({ broken: false })}>再試一次</button>{' '}
+        <button type="button" className="hair-btn" onClick={() => { if (!goto('')) window.location.reload() }}>回到今天</button>
+      </div>
+    )
+  }
+}
+
+function LostPage({ hash }: { hash: string }) {
+  return <div className="hsk-oops"><h1>沒有這一頁</h1><p>{hash}</p><button type="button" className="hair-btn" onClick={() => goto('')}>回到今天</button></div>
 }
 
 export default function App() {
@@ -115,33 +135,16 @@ export default function App() {
     else handleRequestUnlock()
   }, [unlockedPassword, handleRequestUnlock])
 
-  // ── 依路由決定主畫面（全部包在 MeridianShell 內，維持頂欄、刻度尺與工具層一致） ──
+  // ── 依路由決定主畫面（全部包在 MeridianShell 內，維持頂欄與工具層一致） ──
+  const stage = parseStage(hashRoute)
   const { content, embed } = ((): { content: ReactNode; embed: boolean } => {
-    // 目標聚焦室：#goal/<code>
-    const goalCode = parseGoalCode(hashRoute)
-    if (goalCode !== null) {
+    // 山海頁：今天、過得怎樣、記得什麼、往哪裡走、事情頁，共用同一個元件與場景
+    if (stage !== null) {
       return {
         embed: false,
         content: (
-          <GoalPage
-            code={goalCode}
-            unlocked={unlocked}
-            unlockedPassword={unlockedPassword}
-            dashboard={dashboard}
-            onRequestUnlock={handleRequestUnlock}
-          />
-        ),
-      }
-    }
-
-    // 三時態分頁：#past[/tab]、#present[/tab]、#future[/tab]、#view/…、#insight/…
-    const tenseRoute = parseTenseRoute(hashRoute)
-    if (tenseRoute !== null) {
-      return {
-        embed: false,
-        content: (
-          <TensePage
-            route={tenseRoute}
+          <MeridianHome
+            stage={stage}
             unlocked={unlocked}
             unlockedPassword={unlockedPassword}
             sites={sites}
@@ -153,7 +156,23 @@ export default function App() {
       }
     }
 
-    // 既有深連結全部保留可用，並在頂欄時間刻度尺亮對應時態
+    // 完整內容分頁：#past/<tab>、#present/<tab>、#future/<tab>、#view/…、#insight/…
+    const tenseRoute = parseTenseRoute(hashRoute)
+    if (tenseRoute !== null) {
+      return {
+        embed: false,
+        content: (
+          <TensePage
+            route={tenseRoute}
+            unlocked={unlocked}
+            unlockedPassword={unlockedPassword}
+            onRequestUnlock={handleRequestUnlock}
+          />
+        ),
+      }
+    }
+
+    // 既有深連結全部保留可用，並在頂欄亮所屬的地方
     const reviewYear = yearFromHash(
       hashRoute,
       Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei', year: 'numeric' }).format(new Date())),
@@ -238,43 +257,7 @@ export default function App() {
       }
     }
 
-    const dimKey = dimKeyFromHash(hashRoute)
-    if (dimKey) {
-      const hhi = dashboard.find((d) => d.subsystemId === 'hhi')
-      return {
-        embed: true,
-        content: (
-          <DimensionPage
-            dimKey={dimKey}
-            hhiData={hhi?.data ?? undefined}
-            hhiFetchedAt={hhi?.fetchedAt ?? null}
-            hhiError={hhi?.status === 'error'}
-            unlocked={unlocked}
-            unlockedPassword={unlockedPassword}
-            toneOf={hhiTone}
-            onRequestUnlock={handleRequestUnlock}
-            panel={<DimensionPanel dimKey={dimKey} dashboard={dashboard} pw={unlockedPassword} />}
-            detail={<DimensionDetail dimKey={dimKey} dashboard={dashboard} pw={unlockedPassword} />}
-            links={dimensionLinks(dimKey, sites, handleSiteClick)}
-          />
-        ),
-      }
-    }
-
-    // 預設首頁（# / ''）：MERIDIAN 三欄連續時間視界
-    return {
-      embed: false,
-      content: (
-        <MeridianHome
-          unlocked={unlocked}
-          unlockedPassword={unlockedPassword}
-          sites={sites}
-          dashboard={dashboard}
-          onSiteSelect={handleSiteClick}
-          onRequestUnlock={handleRequestUnlock}
-        />
-      ),
-    }
+    return { embed: false, content: <LostPage hash={hashRoute} /> }
   })()
 
   return (
@@ -289,8 +272,9 @@ export default function App() {
         onRequestUnlock={handleRequestUnlock}
         onOpenAdmin={handleOpenAdmin}
         embed={embed}
+        stage={stage !== null}
       >
-        {content}
+        <PageBoundary key={stage ? 'stage' : hashRoute} at={hashRoute}>{content}</PageBoundary>
       </MeridianShell>
       {adminOpen && unlockedPassword && (
         <AdminPanel adminPassword={unlockedPassword} onClose={() => setAdminOpen(false)} />

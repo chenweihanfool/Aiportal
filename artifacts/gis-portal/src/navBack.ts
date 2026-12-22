@@ -3,10 +3,13 @@
 // 純邏輯（routeLabel、makeNav）可在沒有 DOM 的環境測；React／DOM 包裝在下半部。
 import { useEffect, useRef, useState } from 'react'
 import { dimensionOf } from './dimensions'
+import { TAB_LIST } from './timeRulerModel'
 
 export interface AiFrom { hash: string; label: string }
 export interface AiNavState { scroll?: Record<string, number>; restore?: Record<string, unknown> }
 export interface NavNames { topic?: (id: string) => string | undefined; insight?: (id: string) => string | undefined; idea?: (id: string) => string | undefined; goal?: (code: string) => string | undefined }
+
+const TAB_LABEL: Record<string, string> = Object.fromEntries(Object.values(TAB_LIST).flat().map((t) => [t.hash, t.label]))
 
 const dec = (s: string): string => { try { return decodeURIComponent(s) } catch { return s } }
 
@@ -15,10 +18,13 @@ export function routeLabel(hash: string, names: NavNames = {}): string {
   let h = hash.startsWith('#') ? hash : '#' + hash
   const qi = h.indexOf('?')
   if (qi >= 0) h = h.slice(0, qi)
-  if (h === '#' || h === '') return '首頁'
-  if (h === '#past' || h.startsWith('#past/')) return '過去'
-  if (h === '#present' || h.startsWith('#present/')) return '此刻'
-  if (h === '#future' || h.startsWith('#future/')) return '未來'
+  if (h === '#' || h === '') return '今天'
+  const tab = TAB_LABEL[h.split('/').slice(0, 2).join('/')]
+  if (tab) return tab
+  if (h === '#past' || h.startsWith('#past/')) return '記得什麼'
+  if (h === '#present' || h.startsWith('#present/')) return '過得怎樣'
+  if (h === '#future' || h.startsWith('#future/')) return '往哪裡走'
+  if (h.startsWith('#thing/')) return '剛才那件事'
   if (h.startsWith('#goal/')) {
     const code = dec(h.slice('#goal/'.length).split('/')[0] ?? '')
     return `目標：${names.goal?.(code) ?? code}`
