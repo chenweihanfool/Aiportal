@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { DimStage } from './DimStage'
-import { FindPage, HomePage, LifeList, ThingPage, tagOf, titleOf } from './HorizonPages'
+import { FindPage, HomePage, LifeList, tagOf, titleOf } from './HorizonPages'
+import { RIVER_STEP, RIVER_TAP, ThingPage, type RiverItem } from './ThingPage'
 import { WayPage } from './WayPage'
 import type { DimLink } from './DimensionPage'
 import type { DashboardSummary } from './portalApi'
@@ -85,7 +86,7 @@ export function HorizonStage(p: HorizonStageProps) {
   const setRaw = useCallback((v: string) => { kept.raw = v; setRawRaw(v); if (v.trim()) setKind('all') }, [setKind])
   const [find, setFind] = useState<Find>({ state: 'idle' })
   const [recent, setRecent] = useState<string[]>(() => loadRecent())
-  const [thing, setThing] = useState<{ key: string; kin: Thing['kin'] } | null>(null)
+  const [thing, setThing] = useState<{ key: string; kin: Thing['kin']; river: RiverItem[] } | null>(null)
   const [power, setPower] = useState<Power>(() => readPower())
   // 場景本身就是狀態：地形重建會換一個新的，下面幾個 effect 才會把畫面狀態重新交給它
   const [scene, setScene] = useState<HorizonScene | null>(null)
@@ -119,7 +120,8 @@ export function HorizonStage(p: HorizonStageProps) {
       if (raw.trim()) return []
       return memo.slice(0, max).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '')).map((x) => ({ id: `m:${x.id}`, title: shortTitle(x.title, 14), meta: x.meta.split('，')[0]!, depth: depthOf(x.date, todayIso) }))
     }
-    if (page === 'thing') return thing?.key === pageKey ? thing.kin.slice(0, narrow ? 3 : 5).map((x, i) => ({ id: `k:${x.href}`, title: shortTitle(x.label, 14), meta: x.sub ? shortTitle(x.sub, 16) : '連到的', depth: 0.05 + i * 0.05 })) : []
+    // 有來龍去脈的事，海面留給時間之河；沒有經過的才浮連到的事
+    if (page === 'thing') return thing?.key === pageKey && thing.river.length === 0 ? thing.kin.slice(0, narrow ? 3 : 5).map((x, i) => ({ id: `k:${x.href}`, title: shortTitle(x.label, 14), meta: x.sub ? shortTitle(x.sub, 16) : '連到的', depth: 0.05 + i * 0.05 })) : []
     // 窄螢幕的海面留給大標題，今天的事在下面
     if (page !== 'home' || narrow) return []
     if (day === TODAY) return signals.slice(0, 3).map((s) => ({ id: `s:${s.id}`, title: shortTitle(titleOf(s)), meta: tagOf(s), depth: 0.05 }))
@@ -143,6 +145,7 @@ export function HorizonStage(p: HorizonStageProps) {
       if (id.startsWith('s:')) setPicked(signals.find((x) => x.id === rest) ?? null)
       if (id.startsWith('n:')) { const n = notes.find((x) => x.id === rest); if (n) goto(noteHref(n)) }
       if (id.startsWith('k:')) goto(rest)
+      if (id.startsWith('r:')) document.dispatchEvent(new CustomEvent(RIVER_TAP, { detail: Number(rest) }))
       if (id.startsWith('m:')) { const x = p.memory.find((v) => v.id === rest); if (x) openMemory(x) }
       if (id.startsWith('h:') && find.state === 'ok') { const h = find.hits.find((x) => `${x.kind}:${x.id}` === rest); if (h) openHit(h) }
     },
@@ -187,12 +190,13 @@ export function HorizonStage(p: HorizonStageProps) {
     scene?.set({
       page: page === 'find' ? 'sea' : page === 'thing' ? 'thing' : page === 'way' ? 'goal' : 'home',
       day, climb: climb === null ? null : { k: climb, i: day }, score: page !== 'home' || shown === null ? '' : String(Math.round(shown)), sea: words,
+      river: page === 'thing' && thing?.key === pageKey && thing.river.length > 0 ? { step: RIVER_STEP, items: thing.river } : null,
       evidence: eclipse.evidence.map((e) => ({ id: e.id, i: e.i, k: e.k, title: shortTitle(e.text, 14), meta: sayDate(e.date, todayIso) })),
       sel: picked ? `s:${picked.id}` : null, near: eclipse.near, rough: waveOf(calm),
       // 對準度只有今天的值：看過去的日子就不寫遠近。目標頁的標題已經寫了目標，圓面上只寫遠近
       disc: page === 'way' ? { title: eclipse.word, word: eclipse.evidence.length > 0 ? '看是哪些事' : '最近沒寫到' } : { title: shortTitle(eclipse.title, 14), word: day === TODAY ? eclipse.word : '只有今天量得到遠近' },
     })
-  }, [scene, page, day, climb, shown, words, picked, eclipse, calm, todayIso])
+  }, [scene, page, day, climb, shown, words, thing, pageKey, picked, eclipse, calm, todayIso])
   useEffect(() => { scene?.setSave(power === 'save') }, [power, scene])
   useEffect(() => { scene?.setPaused(p.covered || page === 'life') }, [p.covered, page, scene])
 
@@ -261,7 +265,7 @@ export function HorizonStage(p: HorizonStageProps) {
         <FindPage time={time} inputRef={findRef} raw={raw} setRaw={setRaw} kind={kind} setKind={setKind} find={find} q={parsed.q} hitOk={hitOk} memory={memo} recent={recent} openHit={openHit} />
       )}
       {stage.page === 'thing' && (
-        <ThingPage key={pageKey} pw={pw} kind={stage.kind} id={stage.id} todayIso={todayIso} terrain={terrain} local={p.thingOf(stage.kind, stage.id)} settled={p.settled} onKin={(kin) => setThing({ key: pageKey, kin })} />
+        <ThingPage key={pageKey} pw={pw} kind={stage.kind} id={stage.id} todayIso={todayIso} terrain={terrain} local={p.thingOf(stage.kind, stage.id)} settled={p.settled} scenic={p.scenic} onSea={(kin, river) => setThing({ key: pageKey, kin, river })} />
       )}
       {stage.page === 'way' && <WayPage {...p.way} pw={pw} code={stage.code} todayIso={todayIso} terrain={terrain} onAsk={p.onAsk} />}
     </div>

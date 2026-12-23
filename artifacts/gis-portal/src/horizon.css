@@ -26,6 +26,7 @@
 .hsk-disc span { color: var(--hsk-now); font-size: 14px; text-wrap: balance; }
 .hsk-tags .hsk-turn { left: max(20px, calc((100% - 1320px) / 2)); top: 72px; width: 112px; min-height: 40px; border-radius: 20px; background: #060d12d9; border: 1px solid #ffffff3d; color: #fff; font-size: 15px; }
 .hsk-tags .hsk-turn:hover { border-color: var(--hsk-now); color: var(--hsk-now); }
+.hsk-tags .hsk-word[data-at] { pointer-events: none; }
 .hsk-tags .hsk-word { color: transparent; font-size: 12px; overflow: hidden; border-radius: 10px; padding: 0; }
 .hsk-tags :focus-visible, .hsk :focus-visible, .hsk-card :focus-visible { outline: 2px solid var(--hsk-now); outline-offset: 2px; }
 
@@ -198,3 +199,38 @@
   .hsk-way .hsk-hero .hsk-chips { position: absolute; left: 0; right: 0; bottom: calc(88px + env(safe-area-inset-bottom, 0px)); margin-top: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .hsk-tags, .hsk-say { transition: none; } }
+
+/* 事情頁的時間之河（6.4.0）：左岸寫這件事，海面走時間 */
+.hsk-river { position: relative; }
+.hsk-bank { position: sticky; top: 0; height: calc(100dvh - 56px); min-height: 420px; display: flex; flex-direction: column; justify-content: space-between; gap: 14px; padding-block: 4vh 30px; box-sizing: border-box; pointer-events: none; }
+.hsk-bank button, .hsk-bank a { pointer-events: auto; }
+.hsk-bank-in { max-width: min(430px, 34vw); min-height: 0; overflow: hidden auto; scrollbar-width: none; }
+.hsk .hsk-bank h1 { font-size: clamp(28px, 3.5vw, 52px); max-width: none; }
+.hsk .hsk-bank h1.hsk-long { font-size: clamp(22px, 2.3vw, 34px); line-height: 1.3; }
+.hsk-bank .hsk-lead { font-size: 17px; line-height: 1.7; }
+.hsk-bank .hsk-lead.is-short { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.hsk-folk { display: flex; flex-wrap: wrap; gap: 2px 20px; margin-top: 14px; }
+.hsk .hsk-folk button { min-height: 40px; font-size: 16px; color: #9fb0b5; transition: color 0.5s, text-shadow 0.5s; }
+.hsk .hsk-folk button.is-lit { color: #ffd9a8; text-shadow: 0 0 14px #ff9d4ccc, 0 0 3px #ffb870; }
+.hsk .hsk-folk button:hover, .hsk .hsk-moves button:hover { color: var(--hsk-now); }
+.hsk-moves { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; margin: 10px 0 0; color: #b9c7ca; font-size: 15px; }
+.hsk .hsk-moves button { min-height: 40px; font-size: 16px; text-align: left; }
+.hsk-moves i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; }
+.hsk-moves button span { color: #b9c7ca; font-size: 14px; margin-left: 8px; }
+.hsk-oar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; font-size: 16px; }
+.hsk .hsk-oar button { min-height: 44px; color: var(--hsk-now); }
+.hsk .hsk-oar button:disabled { color: #ffffff52; cursor: default; }
+.hsk-oar i { font-style: normal; }
+.hsk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 899px) {
+  .hsk-bank { padding-block: 10px calc(84px + env(safe-area-inset-bottom, 0px)); }
+  .hsk-bank-in { max-width: none; max-height: 46dvh; }
+  .hsk .hsk-bank h1, .hsk .hsk-bank h1.hsk-long { font-size: clamp(21px, 6.4vw, 32px); }
+  .hsk-bank .hsk-lead.is-short { -webkit-line-clamp: 2; }
+  .hsk-oar { flex-wrap: nowrap; gap: 4px 18px; white-space: nowrap; }
+  .hsk-oar i { display: none; }
+  .hsk-folk { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-top: 4px; }
+  .hsk .hsk-folk button { flex: none; min-height: 44px; }
+  .hsk-moves { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-top: 0; white-space: nowrap; }
+  .hsk-moves button span { display: none; }
+}

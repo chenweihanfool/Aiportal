@@ -102,8 +102,10 @@ const HIT_KIND: Partial<Record<SearchKind, MemKind>> = { case: 'case', event: 'c
 export const memKindOf = (k: SearchKind): MemKind | null => HIT_KIND[k] ?? null
 
 // ── 事情頁 ──
+/** 知識庫的 [[2026-11-23_標題]] 換成看得懂的字 */
+export const plain = (s: string): string => s.replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, (_, __, x: string) => `「${x.replace(/^\d{4}-(\d{2})-(\d{2})_/, (_m, a: string, b: string) => `${Number(a)}/${Number(b)} `)}」`)
 export interface Link { label: string; sub?: string; href: string }
-export interface Step { date: string | null; title: string; sub: string; href: string | null; here: boolean }
+export interface Step { date: string | null; title: string; sub: string; href: string | null; here: boolean; /** 知識庫裡跟這件事連著的人與案件 */ who?: string[] }
 export interface Thing {
   title: string
   /** 哪裡來的（標題上面那行） */
@@ -158,7 +160,7 @@ function dimsAcross(ids: readonly string[], s: ThingSources): Link[] {
 export function buildThing(kind: string, id: string, s: ThingSources): Thing | null {
   const g = s.graph?.graph
   const day = (d: string | null) => (d ? sayDate(d, s.todayIso) : '日期不明')
-  const eventStep = (e: { id: string; date: string; title: string }, here = false): Step => ({ date: okDate(e.date), title: e.title, sub: day(okDate(e.date)), href: here ? null : thingHash('event', e.id), here })
+  const eventStep = (e: { id: string; date: string; title: string }, here = false): Step => ({ date: okDate(e.date), title: e.title, sub: day(okDate(e.date)), href: here ? null : thingHash('event', e.id), here, who: [...(g?.edges ?? []).filter((x) => x.eventId === e.id).map((x) => x.person), ...(g?.caseEdges ?? []).filter((x) => x.eventId === e.id).map((x) => x.case)] })
   const eventsOf = (ids: Iterable<string>) => { const want = new Set(ids); return (g?.events ?? []).filter((e) => want.has(e.id)).sort((a, b) => later(okDate(a.date), okDate(b.date))) }
   const tell = (k: 'person' | 'case' | 'object') =>
     g?.hubAssessments.find((h) => h.kind === k && h.hub === id)?.text ?? [...(g?.hubNarratives ?? [])].filter((h) => h.kind === k && h.hub === id && h.type === 'weave').sort((a, b) => later(a.date, b.date))[0]?.text ?? ''

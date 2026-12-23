@@ -11,6 +11,8 @@ const kindLabel = (k: WorkKind | undefined): string => WORK_KINDS.find((x) => x.
 type Kind = 'trip' | 'food' | 'work' | 'want'
 interface Isle { kind: Kind; name: string; ix: number | null; /** 起點分數與半衰期：餘味 */ points: number; half: number; cells: Cell[]; card: (at: number, day: number) => { state: string; now: string; nowSub?: string; rows: CardRow[]; link?: { label: string; hash: string } }; future: boolean; ang: number }
 const CHIPS: ReadonlyArray<{ key: Kind; label: string; icon: IconKey }> = [{ key: 'trip', label: '旅行', icon: 'hill' }, { key: 'food', label: '吃的', icon: 'meal' }, { key: 'work', label: '作品', icon: 'pad' }, { key: 'want', label: '還沒玩到', icon: 'star' }]
+/** 旅行＝山、吃的＝有港口燈火的矮島、作品＝一面平崖 */
+const LAND = { trip: 'peaks', food: 'harbour', work: 'mesa' } as const
 const pts = (n: number) => String(Math.round(n * 10) / 10)
 
 export function playStory(today: string, play: PlayData | null, trips: readonly Trip[], places: readonly FoodPlace[], wishes: readonly Wish[]): Story {
@@ -52,7 +54,7 @@ export function playStory(today: string, play: PlayData | null, trips: readonly 
   isles.splice(22)
   const past = isles.filter((x) => !x.future), wants = isles.filter((x) => x.future)
   past.forEach((x, i) => { x.ang = spread(i, past.length) }); wants.forEach((x, i) => { x.ang = spread(i, wants.length) })
-  const things: Thing[] = isles.map((x) => ({ id: `${x.kind}:${x.name}`, name: x.name, shape: 'isle', cells: x.cells }))
+  const things: Thing[] = isles.map((x) => ({ id: `${x.kind}:${x.name}`, name: x.name, shape: 'isle', cells: x.cells, land: LAND[x.kind === 'want' ? x.cells[0]?.icon && ['pad', 'film', 'tv', 'book', 'show'].includes(x.cells[0].icon) ? 'work' : x.points <= 1 ? 'food' : 'trip' : x.kind] }))
   const on = (x: Isle, day: number) => x.future || (x.ix !== null && x.ix <= day)
   const remain = (x: Isle, day: number) => (x.future || x.ix === null ? 0 : x.points * 0.5 ** ((day - x.ix) / x.half))
   const say = (c: Ctx): Say => {
@@ -74,7 +76,7 @@ export function playStory(today: string, play: PlayData | null, trips: readonly 
     put: (i, c) => {
       const x = isles[i]!
       if (!on(x, c.day)) return null
-      const pulled = c.pull === i, base = { y: 1.36, first: 0, n: x.cells.length, s: 0.74, top: 1.25, zoom: 5.2 }
+      const pulled = c.pull === i, base = { y: 0.9, first: 0, n: x.cells.length, s: 0.86, top: 1.0, zoom: 5.6 }
       if (x.future) {
         const wait = x.ix === null ? null : x.ix - c.day, D = wait === null ? 24 : 15 + 12 * clamp(wait / 60, 0, 1), z = 3 - D - (i % 3) * 1.6
         return { ...base, x: seaX(x.ang, D, c.narrow), z, lit: pulled ? 1 : 0.6, fog: pulled ? 0 : wait !== null && wait <= 0 ? 0.55 : 0.85, sub: wait === null ? '還沒去' : wait > 0 ? `還有 ${wait} 天` : '可以玩了' }

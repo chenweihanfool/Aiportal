@@ -1,9 +1,10 @@
 // 面向場景的引擎（6.3.0，原生 WebGL2，沒有函式庫）：只管畫、鏡頭、手勢與標籤，不抓資料、不寫說明文字。
 // 由 DimStage.tsx 懶載入；有哪些東西、在哪裡由各面向的 Story 決定（stories/）。
 import { FULL_VS, LINE_FS, MAX_RIPPLES, MAX_THINGS, STAR_FS, STAR_VS, fragment } from './glsl'
-import { crestAt, dayX, RIDGES, RIDGE_SPAN, RIDGE_X } from './ridge'
+import { landMap, LAND_N } from './land'
+import { crestAt, dayX, ridgeBase, RIDGES, RIDGE_SPAN, RIDGE_X, SLOTS } from './ridge'
 import { drawIcon } from './icons'
-import { clamp, mix, type Cell, type Put, type SceneKind, type SkyNote, type Star, type Shape, type Thing } from './types'
+import { clamp, mix, type Cell, type Story, type Put, type SceneKind, type SkyNote, type Star, type Shape, type Thing } from './types'
 
 type V3 = [number, number, number]
 export interface SceneState {
@@ -31,9 +32,9 @@ export interface SceneHooks {
   onFail: (why: 'gl' | 'slow' | 'lost') => void
 }
 export interface DimScene { set: (s: SceneState) => void; setPaused: (on: boolean) => void; focus: (i: number) => void; destroy: () => void; /** 測試用：東西在畫面上的位置 */ at: (i: number) => [number, number] | null }
-export interface SceneSetup { kind: SceneKind; things: readonly Thing[]; ridges?: ReadonlyArray<{ height: readonly number[]; ember: readonly number[] }>; still: boolean; save: boolean }
+export interface SceneSetup { kind: SceneKind; things: readonly Thing[]; ridges?: NonNullable<Story['ridges']>; still: boolean; save: boolean }
 
-const SHAPE: Record<Shape, number> = { lantern: 0, boat: 1, isle: 2, stone: 3, tower: 4, star: 5 }
+const SHAPE: Record<Shape, number> = { lantern: 0, boat: 1, isle: 2, stone: 3, tower: 4, star: 5, carve: 6 }
 const CELL_W = 256, CELL_H = 400
 /** 最多幾格；超過 160 格就用小一點的格子，貼圖邊長不超過 4096 */
 export const MAX_CELLS = 360
@@ -120,18 +121,35 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   }
   // ── 山稜資料 ──
   if (kind === 'ridge') {
-    const N = 768, a = new Float32Array(N * RIDGES * 2)
+    const N = 1536, a = new Float32Array(N * RIDGES * 2)
     for (let i = 0; i < RIDGES; i++) {
       const r = setup.ridges?.[i]
       for (let k = 0; k < N; k++) {
         const x = ((k + 0.5) / N - 0.5) * RIDGE_SPAN, day = ((x + RIDGE_X) / (RIDGE_X * 2)) * 89, near = Math.round(day)
-        a[(i * N + k) * 2] = crestAt(r?.height ?? [], i, x)
+        a[(i * N + k) * 2] = crestAt(r?.height ?? [], i, x) - ridgeBase(i)
         a[(i * N + k) * 2 + 1] = (r?.ember[near] ?? 0) * Math.exp(-(((day - near) / 0.3) ** 2))
       }
     }
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, N, RIDGES, 0, gl.RG, gl.FLOAT, a)
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]] as const) gl.texParameteri(gl.TEXTURE_2D, k, v)
+  }
+  // ── 山壁上的刻痕：每道山、每三天一格，放圖集的第幾格與第幾天；島的地形：每座島一塊高度圖 ──
+  const table = (unit: number, w: number, h: number, inner: number, fmt: number, data: Float32Array, filter: number) => {
+    gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D, 0, inner, w, h, 0, fmt, gl.FLOAT, data)
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]] as const) gl.texParameteri(gl.TEXTURE_2D, k, v)
+  }
+  if (kind === 'ridge') {
+    const a = new Float32Array(SLOTS * RIDGES * 2)
+    setup.ridges?.slice(0, RIDGES).forEach((r, i) => [...(r.marks ?? [])].sort((x, y) => x.day - y.day).forEach((m) => {
+      const cell = (offs[m.thing] ?? MAX_CELLS) + m.cell
+      if (m.day >= 0 && m.day <= 89 && cell < MAX_CELLS) a.set([cell + 1, dayX(m.day)], (i * SLOTS + Math.min(SLOTS - 1, Math.floor(m.day / 90 * SLOTS))) * 2)
+    }))
+    table(2, SLOTS, RIDGES, gl.RG16F, gl.RG, a, gl.NEAREST)
+  }
+  if (kind === 'sea' && things.some((x) => x.shape === 'isle')) {
+    const list = Array.from({ length: MAX_THINGS }, (_, i) => ({ kind: things[i]?.land ?? 'peaks' as const, id: things[i]?.id ?? '' }))
+    table(1, LAND_N * MAX_THINGS, LAND_N, gl.R16F, gl.RED, landMap(list), gl.LINEAR)
   }
   const vao = gl.createVertexArray(), starVao = gl.createVertexArray(), starBuf = gl.createBuffer(), idxBuf = gl.createBuffer()
   gl.bindVertexArray(starVao); gl.bindBuffer(gl.ARRAY_BUFFER, starBuf)
@@ -170,7 +188,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
 
   // ── 手勢：東西＝拖它，空白＝轉視角，點海＝水波 ──
   /** 石柱與燈塔很高、大半在水下：看的是頂端刻字的地方 */
-  const aimOf = (i: number): V3 => { const it = items[i]!, k = things[i]!.shape; return k === 'stone' || k === 'tower' ? [it.w[0], it.w[1] + it.tall - it.s * 0.8, it.w[2]] : it.w }
+  const aimOf = (i: number): V3 => { const it = items[i]!, k = things[i]!.shape; return k === 'stone' || k === 'tower' ? [it.w[0], it.w[1] + it.tall - it.s * 0.8, it.w[2]] : k === 'carve' ? [it.w[0], it.w[1] - it.s * 0.75, it.w[2]] : it.w }
   const project = (p: V3): [number, number, number] | null => { const v = sub(p, cam), z = -dot(v, ax.Z); return z < 0.3 ? null : [W / 2 + dot(v, ax.X) / z / fov * H / 2, H / 2 - dot(v, ax.Y) / z / fov * H / 2, z] }
   const ray = (x: number, y: number): V3 => { const u = (x * 2 - W) / H * fov, v = (H - y * 2) / H * fov; return unit([0, 1, 2].map((k) => ax.X[k]! * u + ax.Y[k]! * v - ax.Z[k]!) as V3) }
   const sea = (x: number, y: number): [number, number] | null => { const d = ray(x, y); if (d[1] > -0.012) return null; const t = -cam[1] / d[1]; return [cam[0] + d[0] * t, cam[2] + d[2] * t] }
@@ -217,7 +235,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       if (kind === 'ridge') {
         const d = ray(e.clientX, e.clientY), z = it.w[2], t = (z - cam[2]) / d[2]
         const x = clamp(cam[0] + d[0] * t, -RIDGE_X, RIDGE_X)
-        pull.w = [x, crestAt(setup.ridges?.[pull.i]?.height ?? [], pull.i, x) + it.s * 1.5, z]; near = x > RIDGE_X - 1.6
+        pull.w = [x, crestAt(setup.ridges?.[pull.i]?.height ?? [], pull.i, x) - 0.1, z]; near = x > RIDGE_X - 1.6
       } else {
         const g = sea(e.clientX, e.clientY + size)
         if (!g) return
@@ -298,7 +316,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       if (i === st.sel) g = st.turn === 'cells' ? st.at : 0
       else if (mate) g = mate[1]
       else if (st.chipAt) g = Math.max(0, st.chipAt[i]!)
-      else if (!still && !st.playing && st.sel === null && st.pulled === null) g = Math.floor(t / 5 + i * 0.37) % Math.max(1, Math.min(3, p.n))
+      else if (!still && !st.playing && st.sel === null && st.pulled === null && things[i]!.shape !== 'carve') g = Math.floor(t / 5 + i * 0.37) % Math.max(1, Math.min(3, p.n))
       if (!(drag && i === st.sel && drag.far >= 7)) it.spin = mix(it.spin, p.first + Math.min(g, Math.max(0, p.n - 1)), ease(3.5))
       const w = targetOf(i, p, t), k = ease(pull?.i === i ? 14 : 3.2)
       it.w = [mix(it.w[0], w[0], k), mix(it.w[1], w[1], k), mix(it.w[2], w[2], k)]
@@ -312,6 +330,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       K.set([1, mix(0.56, 0.24, it.ember), mix(0.25, 0.11, it.ember), (it.lit + Math.exp(-(t - it.hot) * 1.6) * 0.5) * flick * weak * (1 - it.fog * 0.75)], i * 4)
       J.set([it.off + p.first, Math.min(p.n, MAX_CELLS - it.off - p.first), it.spin - p.first, SHAPE[shape]], i * 4)
       HH.set([it.tilt + (shape === 'boat' && !still ? Math.sin(t * 0.9 + i * 2.1) * (0.03 + rough * 0.13) : 0), it.tall, it.fog, shape === 'boat' ? -it.s * 0.7 : shape === 'stone' ? it.tall * 0.6 : shape === 'tower' ? it.tall : 0], i * 4)
+      if (shape === 'isle') HH[i * 4] = things[i]!.land === 'mesa' ? 0.25 : 1
     })
 
     // ── 鏡頭 ──
@@ -332,7 +351,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     } else if (kind === 'ridge') {
       // 站在那一天旁邊看：拖時間就是沿著山走
       const at = dx - (nw ? 1.7 : 4.3)
-      cp = [at + Math.sin(yaw) * 13, 5.6 + tilt * 0.4, nw ? 13.5 : 8.6]; ct = [at + (nw ? 0 : 0.3), nw ? 4.1 : 4.3 - 1.1 * clamp((780 - H) / 180, 0, 1), -8]
+      cp = [at + Math.sin(yaw) * 13, 6.8 + tilt * 0.4, nw ? 13.5 : 12.2]; ct = [at + (nw ? 0 : 0.3), nw ? 4.7 : 3.75 - 0.9 * clamp((780 - H) / 180, 0, 1), -8]
     } else {
       const R = nw ? 16.5 : 13
       cp = [Math.sin(yaw) * R, (nw ? 6.1 : 3.6) + tilt * 0.5, -4 + Math.cos(yaw) * R]; ct = [0, nw ? 0 : 0.72, -5]
@@ -351,7 +370,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     gl.uniform3fv(U('SD'), unit(kind === 'ridge' ? [0.62, 0.2, -1] : kind === 'sky' ? [0.66, 0.115, -1] : [0.5, 0.135, -1]))
     gl.uniform1f(U('W'), mix(2, 0.5, clamp(rough, 0, 1))); gl.uniform1f(U('SH'), kind === 'sky' ? 99 : 2.15); gl.uniform1f(U('DX'), dx)
     gl.uniform1i(U('M'), M); gl.uniform4fv(U('L'), L); gl.uniform4fv(U('K'), K); gl.uniform4fv(U('J'), J); gl.uniform4fv(U('H'), HH); gl.uniform4fv(U('G'), G)
-    gl.uniform1i(U('Q'), 0); gl.uniform1i(U('D'), 1)
+    gl.uniform1i(U('Q'), 0); gl.uniform1i(U('D'), 1); gl.uniform1i(U('E'), 2)
     const tw = st.beam === null ? -1 : things.findIndex((x) => x.shape === 'tower'), tower = tw >= 0 && st.puts[tw] ? items[tw]! : null
     if (tower) {
       beamA += dt * (0.1 + (st.beam ?? 0) * 0.32) * (still ? 0 : 1)
@@ -386,9 +405,11 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   function labels(nw: boolean) {
     type B = [number, number, number, number]
     const used: B[] = [], hits = (a: B, b: B) => a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1]
-    let names = nw && things[0]?.shape !== 'lantern' ? 9 : 99
+    let names = nw && things[0]?.shape !== 'carve' ? 9 : 99
     const text: B[] = avoid.map((r) => [r.left - 6, r.top - 4, r.width + 12, r.height + 8])
     const order = items.map((it, i) => ({ it, i })).sort((a, b) => (names < 99 ? b.it.lit - a.it.lit : b.it.w[2] - a.it.w[2]))
+    // 山壁上的刻痕：名字寫在它右邊的岩面（右邊是還沒到的日子，不會壓到舊刻痕），放不下才換左邊或上面
+    const carved: Array<{ i: number; b: B }> = !['carve', 'isle'].includes(things[0]?.shape ?? '') ? [] : items.flatMap((it, i) => { const isle = things[i]!.shape === 'isle', c = st.puts[i] && project([it.w[0], it.w[1] - it.s * (isle ? 0.13 : 0.75), it.w[2]]); if (!c) return []; const r = (it.s / c[2] / fov) * H / 2 * (isle ? 0.42 : 1); return [{ i, b: [c[0] - r * 0.72, c[1] - r * 0.72, r * 1.44, r * 1.44] as B }] })
     for (const { it, i } of order) {
       const p = st.puts[i], e = it.el
       it.scr = p ? project(aimOf(i)) : null
@@ -402,6 +423,22 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       const w = e.offsetWidth || 60, h = e.offsetHeight || 44, x = clamp(top[0] - w / 2, 4, W - w - 4)
       let y = top[1] - h
       if (!shown || names <= 0) { none(); continue }
+      const mine = carved.find((c) => c.i === i)?.b
+      if (mine && st.sel === null) {
+        const mid = mine[1] + mine[3] / 2 - h / 2
+        const cx = mine[0] + mine[2] / 2 - w / 2, foot = project([it.w[0], 0, it.w[2] + it.s * 1.1])
+        // 腳下被前面的島擋住時，寫在那裡會像是前面那座的名字
+        const behind = foot && items.some((o, j) => { if (j === i || !st.puts[j] || o.w[2] <= it.w[2]) return false; const f = project([o.w[0], 0, o.w[2] + o.s]), c = project([o.w[0], o.s * 1.2, o.w[2]]), hw = f ? (o.s * 1.5 / f[2] / fov) * H / 2 : 0; return !!f && !!c && Math.abs(f[0] - foot[0]) < hw + w / 2 && foot[1] + h > c[1] && foot[1] < f[1] + 4 })
+        // 島：名字在山頂上方，壓到後面的島就改寫在腳下的水面
+        const spots: Array<readonly [number, number]> = things[i]!.shape === 'isle' ? [[cx, top[1] - h], ...(foot && !behind ? [[cx, foot[1] + 2] as const] : []), [cx, top[1] - h - 26]] : [[mine[0] + mine[2] + 6, mid], [mine[0] - w - 6, mid], [cx, mine[1] - h - 2], [cx, mine[1] - h - 20], [cx, mine[1] - h - 38]]
+        const at = spots.map(([a, b]): B => [a, b, w, h])
+          .find((b) => b[0] > 4 && b[0] + w < W - 4 && b[1] > 56 && b[1] + h < H - 6 && ![...text, ...used, ...carved.filter((c) => c.i !== i).map((c) => c.b)].some((o) => hits(b, o)))
+        if (!at) { none(); continue }
+        used.push(at); names--
+        e.style.transform = `translate(${at[0].toFixed(1)}px,${at[1].toFixed(1)}px)`
+        e.style.opacity = st.chipAt && st.chipAt[i]! < 0 ? '0.4' : '1'; e.style.pointerEvents = ''; e.tabIndex = 0
+        continue
+      }
       // 疊到字就往上讓；讓太多就先收起名字（清單與鍵盤照樣找得到）
       let lift = 0
       for (let g = 0; g < 7; g++) { const o = used.find((b) => hits([x, y, w, h], b)); if (!o) break; lift += y - (o[1] - h); y = o[1] - h }

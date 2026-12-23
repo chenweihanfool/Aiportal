@@ -60,7 +60,7 @@ export function Rows({ items, empty }: { items: ReadonlyArray<{ key: string; tit
   if (items.length === 0) return <p className="hsk-src">{empty}</p>
   return <ul className="hsk-do">{items.map((x) => <li key={x.key}><button type="button" onClick={x.go}><b>{x.title}</b>{x.sub && <span>{x.sub}</span>}</button></li>)}</ul>
 }
-const linkRows = (ls: readonly Link[]) => ls.map((l) => ({ key: l.href, title: l.label, sub: l.sub, go: () => goto(l.href) }))
+export const linkRows = (ls: readonly Link[]) => ls.map((l) => ({ key: l.href, title: l.label, sub: l.sub, go: () => goto(l.href) }))
 
 function Scrub({ time, out, tail }: { time: Time; out: string; tail?: ReactNode }) {
   return (
@@ -226,77 +226,6 @@ export function FindPage({ time, inputRef, raw, setRaw, kind, setKind, find, q, 
             <button type="button" className="hsk-link" onClick={() => goto('#repos')}>倉庫樹</button>
             <button type="button" className="hsk-link" data-testid="hsk-omni" onClick={() => openOmni(raw)}>範本、工具與指令</button>
           </nav>
-        </div>
-      </div>
-    </>
-  )
-}
-
-// ── 事情頁 ──
-export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, onKin }: { pw: string; kind: string; id: string; todayIso: string; terrain: Terrain; local: Thing | null; settled: boolean; onKin: (kin: Thing['kin']) => void }) {
-  const known = isSearchKind(kind)
-  const [pre, setPre] = useState<{ state: 'loading' | 'done' | 'error'; data: SearchPreview | null }>({ state: known ? 'loading' : 'done', data: null })
-  useEffect(() => {
-    if (!isSearchKind(kind)) return
-    const ctl = new AbortController()
-    apiSearchPreview(pw, kind, id, ctl.signal)
-      .then((data) => { if (!ctl.signal.aborted) setPre({ state: 'done', data }) })
-      .catch(() => { if (!ctl.signal.aborted) setPre({ state: 'error', data: null }) })
-    return () => ctl.abort()
-  }, [pw, kind, id])
-  const t = useMemo(() => mergeThing(local, pre.data, known ? kindLabel(kind) : ''), [local, pre.data, known, kind])
-  const kinKey = JSON.stringify(t?.kin ?? [])
-  // 連到的事同時浮在海面上
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { onKin(JSON.parse(kinKey) as Thing['kin']) }, [kinKey])
-  const back = <BackToOrigin className="hsk-back" fallback={<button type="button" className="nav-back hsk-back" data-testid="back-origin" onClick={() => goto('#past')}>‹ 回到 記得什麼</button>} />
-  if (!t) {
-    const wait = pre.state === 'loading' || !settled
-    const full = known ? fullOf(kind, id) : null
-    return (
-      <section className="hsk-hero hsk-in" aria-label="一件事">
-        <div>{back}<h1 data-testid="thing-title">{wait ? '打開中…' : pre.state === 'error' ? '這件事暫時讀不到' : '找不到這件事'}</h1>
-          {!wait && <p className="hsk-lead">{pre.state === 'error' ? '知識庫沒有回應，等一下再試。' : '它可能改了名字，或還沒被整理進知識庫。'}{full && <button type="button" className="hsk-link" onClick={() => goto(full.hash)}>{full.label}</button>}</p>}
-        </div>
-      </section>
-    )
-  }
-  const mood = thatDay(t.date, terrain, todayIso), i = dayIndex(t.date, todayIso)
-  return (
-    <>
-      <section className="hsk-hero hsk-in" aria-label="一件事">
-        <div>
-          {back}
-          <p className="hsk-src" data-testid="thing-from">{t.from}</p>
-          <h1 data-testid="thing-title" className={t.title.length > 26 ? 'hsk-long' : ''}>{t.title}</h1>
-          {t.say && <p className="hsk-lead">{t.say}</p>}
-        </div>
-      </section>
-      <div className="hsk-body">
-        <div className="hsk-in hsk-grid">
-          <section>
-            <h2>來龍去脈</h2>
-            {t.steps.length === 0 ? <p className="hsk-src">知識庫還沒有寫到它的經過。</p> : (
-              <ol className="hsk-tl" data-testid="thing-steps">
-                {t.steps.map((s, n) => (
-                  <li key={n} className={s.here ? 'is-here' : ''} aria-current={s.here ? 'true' : undefined}>
-                    {s.sub && <span>{s.sub}</span>}
-                    {s.href ? <button type="button" onClick={() => goto(s.href!)}>{s.title}</button> : <b>{s.title}</b>}
-                  </li>
-                ))}
-              </ol>
-            )}
-            {t.full && <button type="button" className="hsk-link" data-testid="thing-full" onClick={() => goto(t.full!.hash)}>{t.full.label}</button>}
-            {pre.data?.url && /^https:\/\//.test(pre.data.url) && <a className="hsk-link" href={pre.data.url} target="_blank" rel="noopener noreferrer">在 GitHub 打開</a>}
-          </section>
-          <div>
-            <section data-testid="thing-kin"><h2>連到的</h2><Rows items={linkRows(t.kin)} empty={pre.state === 'loading' ? '找找看…' : '還沒有連到別的事。'} /></section>
-            <section className="hsk-sec" data-testid="thing-moves">
-              <h2>影響到</h2>
-              <Rows items={linkRows(t.moves)} empty="知識庫還沒寫明它影響了哪個面向或方向。" />
-              {mood && <p className="hsk-src">{mood}{i !== null && i < TODAY && `（${sayDate(t.date!, todayIso)}）`}</p>}
-            </section>
-          </div>
         </div>
       </div>
     </>

@@ -1,15 +1,16 @@
 // 面向場景（6.3.0）的共同型別。每個面向是一個 Story：有哪些東西、那一天各自在哪、點了要說什麼；引擎（scene.ts）只管畫與手勢。
 import type { IconKey } from './icons'
+import type { Land } from './land'
 
 /** 場景的時間軸跟首頁同一條：0＝89 天前、89＝今天 */
 export const LAST = 89
 export type SceneKind = 'sea' | 'ridge' | 'sky'
-/** 燈籠、船、島、石柱、燈塔；star＝只有標籤，星點另外畫 */
-export type Shape = 'lantern' | 'boat' | 'isle' | 'stone' | 'tower' | 'star'
+/** 燈籠、船、島、石柱、燈塔；star＝只有標籤，星點另外畫；carve＝刻在山壁上的光 */
+export type Shape = 'lantern' | 'boat' | 'isle' | 'stone' | 'tower' | 'star' | 'carve'
 
 /** 燈紙、船帆、島上或石柱上的一格畫面：一件真的發生過的事 */
 export interface Cell { icon: IconKey | null; text: string; foot?: string; strong: boolean }
-export interface Thing { id: string; name: string; shape: Shape; cells: readonly Cell[] }
+export interface Thing { id: string; name: string; shape: Shape; cells: readonly Cell[]; /** 島的地形 */ land?: Land }
 
 /** 某一天某個東西的樣子 */
 export interface Put {
@@ -52,7 +53,7 @@ export interface Story {
   /** 燈塔的光轉多快 0～1；沒有＝沒有光束 */
   beam?: (day: number) => number
   /** ridge：每道山稜的高度與那天有沒有練（90 天） */
-  ridges?: ReadonlyArray<{ height: readonly number[]; ember: readonly number[] }>
+  ridges?: ReadonlyArray<{ height: readonly number[]; ember: readonly number[]; /** 刻在山壁上的每一次：第幾天、哪個東西的第幾格 */ marks?: ReadonlyArray<{ day: number; thing: number; cell: number }> }>
   /** sky：星點、連線、浮在星旁的字 */
   sky?: (c: Ctx) => { stars: readonly Star[]; lines: ReadonlyArray<[number, number]>; notes: readonly SkyNote[] }
   /** 沒有東西可畫時說的話 */

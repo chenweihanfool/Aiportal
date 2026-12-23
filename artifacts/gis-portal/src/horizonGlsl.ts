@@ -37,7 +37,7 @@ float fz=0.;for(int k=0;k<6;k++){float d=(w.z-(float(k)-2.5)*1.3)/.62;fz=max(fz,
 float sd=abs(w.x-scan);col+=vec3(1.,.80,.55)*(exp(-sd*sd*1500.)*5.+exp(-sd*sd*14.)*.07)*al;
 float fog=1.-exp(-D*D*.0011);o=vec4(mix(col,haze(-e),fog),0.);}`],
 num:[lib+`uniform vec3 at,ex,ey;out vec2 u;void main(){vec2 k=vec2(gl_VertexID&1,gl_VertexID>>1);u=k;vec3 w=at+ex*(k.x-.5)+ey*k.y;if(mir>.5)w.y=-w.y;gl_Position=VP*vec4(w,1.);}`,lib+`uniform sampler2D a;uniform float k;in vec2 u;out vec4 o;void main(){float m=texture(a,vec2(u.x,1.-u.y)).r;vec3 c=mix(vec3(.75,.62,.52),vec3(1.05,1.,.94),smoothstep(0.,.7,u.y));o=vec4(c*.95,m*k*smoothstep(-.02,.28,u.y));}`],
-sea:[lib+`in vec4 p;out vec3 w;out float h;void main(){w=vec3(p.x,0.,p.y);h=p.w+p.z*grow;gl_Position=VP*vec4(w,1.);}`,lib+`uniform sampler2D a,rip,txt;uniform vec4 ic[6],ia[6],rc;uniform float rough;in vec3 w;in float h;out vec4 o;
+sea:[lib+`in vec4 p;out vec3 w;out float h;void main(){w=vec3(p.x,0.,p.y);h=p.w+p.z*grow;gl_Position=VP*vec4(w,1.);}`,lib+`uniform sampler2D a,rip,txt;uniform vec4 ic[6],ia[6],rc,rv[8];uniform float rough;in vec3 w;in float h;out vec4 o;
 vec2 gr(vec2 p){float e=.18,c=ns(p);return vec2(ns(p+vec2(e,0.))-c,ns(p+vec2(0.,e))-c)/e;}
 void main(){float D=length(cam-w);vec3 e=(cam-w)/D;vec2 p=w.xz;float nr=exp(-D*.03);vec2 g=gr(p*1.1+vec2(t*.22,t*.1))*.045+gr(p*3.1-vec2(t*.3,-t*.21))*.04+gr(p*8.3+vec2(t*.5,t*.33))*.035*nr+gr(p*21.+t*.7)*.03*nr;
 g*=rough;vec2 px=dFdx(p),py=dFdy(p);float calm=0.;for(int i=0;i<6;i++){if(ia[i].w<.004)continue;vec2 q=p-ic[i].xy,R=ia[i].xy;vec2 k=abs(vec2(dot(q,R)/ic[i].z,dot(q,vec2(R.y,-R.x))/ic[i].w));calm=max(calm,ia[i].w*smoothstep(1.25,.5,k.x)*smoothstep(1.7,.45,k.y)*(1.-ia[i].z*.35));}
@@ -52,6 +52,9 @@ col=mix(col,vec3(.0035,.0085,.0115)+min(rf,vec3(.5))*.05,calm*.86);
 vec3 tc=vec3(0.);for(int i=0;i<6;i++){float A=ia[i].w;if(A<.004)continue;float d=ia[i].z;vec2 R=ia[i].xy,Fw=vec2(R.y,-R.x),q=p+g*(.10+d*.75)-ic[i].xy;vec2 k=vec2(dot(q,R)/ic[i].z,dot(q,Fw)/ic[i].w);if(abs(k.x)>.99||abs(k.y)>.97)continue;
 vec2 uv=vec2(k.x*.5+.5,(float(i)+.5-k.y*.5)/6.);float b=.75+d*2.4;vec2 gx=vec2(dot(px,R)/ic[i].z*.5,-dot(px,Fw)/ic[i].w/12.)*b,gy=vec2(dot(py,R)/ic[i].z*.5,-dot(py,Fw)/ic[i].w/12.)*b;float m=textureGrad(txt,uv,gx,gy).r;
 tc+=mix(vec3(1.05,.99,.90),vec3(.30,.62,.68),smoothstep(0.,.75,d))*m*A*mix(1.15,.42,d)*(1.+dot(g,vec2(1.6)));}
+// 時間之河：光點串成一條路，碎在波紋上
+vec2 wq=p+g*.9;float way=0.,core=0.;for(int i=0;i<7;i++){float A=min(rv[i].z,rv[i+1].z);if(A<.01)continue;vec2 v=rv[i+1].xy-rv[i].xy,u=wq-rv[i].xy;float k=clamp(dot(u,v)/max(dot(v,v),1e-5),0.,1.),dd=length(u-v*k),wd=.05+D*.006;way=max(way,A*exp(-dd*dd/(wd*wd*14.)));core=max(core,A*exp(-dd*dd/(wd*wd)));}
+float gl2=.35+1.3*pow(ns(p*vec2(9.,9.)+vec2(0.,t*.9)),2.);tc+=vec3(1.,.58,.26)*(way*.055+core*.34*gl2)*(1.-calm*.75);
 o=vec4(mix(col,haze(-e),1.-exp(-D*D*.00042))+tc,0.);}`],
 rip:['#version 300 es\nout vec2 u;'+tri.replace('mir>9.?0.:1.','0.'),`#version 300 es
 precision highp float;uniform sampler2D a;uniform vec2 px;uniform vec4 dr[8];in vec2 u;out vec4 o;void main(){vec2 c=texture(a,u).rg;vec2 x=vec2(px.x,0.),y=vec2(0.,px.y);float s=(texture(a,u+x).r+texture(a,u-x).r+texture(a,u+y).r+texture(a,u-y).r)*.5-c.g;s=mix(s,c.r,.02)*.986;for(int i=0;i<8;i++){vec2 d=(u-dr[i].xy)/dr[i].w;s-=dr[i].z*exp(-dot(d,d));}vec2 b=min(u,1.-u);o=vec4(s*smoothstep(0.,.06,min(b.x,b.y)),c.r,0.,1.);}`],
