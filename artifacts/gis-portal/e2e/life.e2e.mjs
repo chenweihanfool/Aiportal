@@ -14,7 +14,7 @@ let chromium
 try { ({ chromium } = req('playwright')) } catch { ({ chromium } = req('playwright-core')) }
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist/public')
 const SHOTS = process.env.E2E_SHOTS_DIR || path.join(os.tmpdir(), 'life-e2e-shots')
-/** E2E_ONLY=look,haul,head,rest 只跑其中幾段（可分開並行）；不給就全跑 */
+/** E2E_ONLY=look,haul,head,taps,rest 只跑其中幾段（可分開並行）；不給就全跑 */
 const part = (n) => !process.env.E2E_ONLY || process.env.E2E_ONLY.split(',').includes(n)
 const SHOTS_ONLY = !!process.env.E2E_SHOTS_ONLY
 fs.mkdirSync(SHOTS, { recursive: true })
@@ -252,6 +252,24 @@ async function fingers() {
     check('手機：手指壓在星旁的字上直滑，會捲頁', await top() > 60, String(await top()))
   })
 }
+/** 每個名字都真的點一次（手指、滑鼠），卡片要開對、而且留著 */
+async function taps(k, mouse) {
+  await one(`輕點名字 ${k}`, PHONE, `#dim/${k}`, {}, async (page) => {
+    await page.waitForSelector(READY, { timeout: 30000 }); await page.waitForTimeout(1200)
+    const names = (await seen(page)).map((x) => x.i), bad = []; let n = 0
+    for (const i of names) {
+      const t = (await seen(page)).find((x) => x.i === i)
+      if (!t) continue
+      n++; const x = t.x + t.w / 2, y = t.y + t.h / 2
+      if (mouse) await page.mouse.click(x, y); else await page.touchscreen.tap(x, y)
+      await page.waitForTimeout(450)
+      const got = (await T(page, 'ds-card').locator('h2').allInnerTexts())[0] ?? '沒有卡片', on = await page.locator('.ds-tag').nth(i).getAttribute('aria-pressed')
+      if (on !== 'true' || (await page.evaluate(() => location.hash)) !== `#dim/${k}`) bad.push(`${t.name}→${got}`)
+      await page.keyboard.press('Escape'); await page.waitForTimeout(700)
+    }
+    check(`${k}：${mouse ? '觸控裝置接滑鼠點' : '手指輕點'}每個名字，卡片都打開並留著`, n >= 2 && bad.length === 0, `${n} 個；${bad.join('、')}`)
+  })
+}
 async function haul(k, want, no) {
   await one(`拉過來 ${k}`, WIDE, `#dim/${k}`, {}, async (page) => {
     await page.waitForSelector(READY, { timeout: 30000 }); await page.waitForTimeout(2500)
@@ -320,6 +338,7 @@ try {
   if (part('look')) for (const [name, vp] of [['pc', WIDE], ['phone', PHONE]]) await Promise.all([KEYS.slice(0, 3), KEYS.slice(3)].map(async (ks) => { for (const k of ks) await look(name, vp, k) }))
   if (!SHOTS_ONLY && part('haul')) await Promise.all([haul('social', /見一面/, ['老婆', '女兒']), haul('calm', /逾期 \d+ 件變 \d+ 件|三天內要交的 \d+ 件變 \d+ 件/, []), haul('fitness', /^今天再?練/, [])])
   if (!SHOTS_ONLY && part('head')) { await fingers(); for (const l of [false, true]) await Promise.all([KEYS.slice(0, 3), KEYS.slice(3)].map(async (ks) => { for (const k of ks) await head(k, l) })) }
+  if (!SHOTS_ONLY && part('taps')) await Promise.all([KEYS.slice(0, 3), KEYS.slice(3)].map(async (ks) => { for (const k of ks) await taps(k, false); await taps(ks[1], true) }))
   if (!SHOTS_ONLY && part('rest')) await Promise.all([
     one('換面向', WIDE, '#dim/social', {}, async (page) => {
       await page.waitForSelector(READY, { timeout: 30000 })

@@ -185,7 +185,11 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   }
   /** 觸控時字不收指標（才滑得動），輕點落在哪個字上由這裡認 */
   const wordAt = (x: number, y: number): HTMLElement | null => ([...tags.children] as HTMLElement[]).find((e) => { if (e.style.pointerEvents === 'none' || e.style.opacity === '0') return false; const r = e.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom }) ?? null
+  /** 這一下擋掉了捲頁（onTouch）：瀏覽器就不會再送 click */
+  let held = false
+  let tap: { x: number; y: number; i: number | null } | null = null
   const onDown = (e: PointerEvent) => {
+    tap = null; held = false
     if (e.button !== 0 || (e.target as HTMLElement).closest('button,a,input,summary,[data-ds-text]')) return
     const i = hit(e.clientX, e.clientY)
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw, tilt, far: 0, i, spin: st.sel === null ? 0 : items[st.sel]!.spin, step: 0 }
@@ -228,16 +232,23 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   }
   const onUp = (e: PointerEvent) => {
     if (!drag || e.pointerId !== drag.id) return
-    if (e.type === 'pointerup' && drag.far < 7) {
-      const word = e.pointerType === 'mouse' ? null : wordAt(e.clientX, e.clientY)
-      if (word) { drag = null; pull = null; word.click(); wake(); return }
-      if (drag.i !== null) hooks.onPick(st.sel === drag.i ? null : drag.i)
-      else { const g = kind === 'ridge' ? null : sea(e.clientX, e.clientY); if (g) ripple(g[0], g[1], 0.7); if (st.pulled !== null) hooks.onPull(null) }
-    }
+    if (e.type === 'pointerup' && drag.far < 7) tap = { x: e.clientX, y: e.clientY, i: drag.i }
     drag = null; pull = null; wake()
+    if (held) onClick()
+  }
+  // 等瀏覽器真的送出 click 才開卡：放開手指就開的話，隨後補送的 click 會落在剛出現的卡片按鈕上，馬上又關掉
+  const onClick = () => {
+    const c = tap
+    tap = null
+    if (!c) return
+    const word = wordAt(c.x, c.y)
+    if (word) word.click()
+    else if (c.i !== null) hooks.onPick(st.sel === c.i ? null : c.i)
+    else { const g = kind === 'ridge' ? null : sea(c.x, c.y); if (g) ripple(g[0], g[1], 0.7); if (st.pulled !== null) hooks.onPull(null) }
+    wake()
   }
   // 手指壓在東西上＝要拖它，不讓頁面跟著捲；壓在空白處照樣上下捲頁
-  const onTouch = (e: TouchEvent) => { const t = e.touches[0]; if (e.touches.length === 1 && t && !(e.target as HTMLElement).closest('button,a,input,summary,[data-ds-text]')) { const i = st.sel === null ? hit(t.clientX, t.clientY) : null; if (i !== null && st.pullable[i]) e.preventDefault() } }
+  const onTouch = (e: TouchEvent) => { const t = e.touches[0]; if (e.touches.length === 1 && t && !(e.target as HTMLElement).closest('button,a,input,summary,[data-ds-text]')) { const i = st.sel === null ? hit(t.clientX, t.clientY) : null; if (i !== null && st.pullable[i]) { held = true; e.preventDefault() } } }
   const onLost = (e: Event) => { e.preventDefault(); fail('lost') }
 
   function targetOf(i: number, p: Put, t: number): V3 {
@@ -433,10 +444,10 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   function destroy() {
     if (dead) return
     dead = true; cancelAnimationFrame(raf); clearInterval(timer)
-    removeEventListener('resize', size); stage.removeEventListener('pointerdown', onDown); stage.removeEventListener('pointermove', onMove); stage.removeEventListener('pointerup', onUp); stage.removeEventListener('pointercancel', onUp); stage.removeEventListener('touchstart', onTouch); cv.removeEventListener('webglcontextlost', onLost)
+    removeEventListener('resize', size); stage.removeEventListener('pointerdown', onDown); stage.removeEventListener('pointermove', onMove); stage.removeEventListener('pointerup', onUp); stage.removeEventListener('pointercancel', onUp); stage.removeEventListener('click', onClick); stage.removeEventListener('touchstart', onTouch); cv.removeEventListener('webglcontextlost', onLost)
     stage.style.cursor = ''; cv.remove(); tags.remove(); drop()
   }
-  addEventListener('resize', size); stage.addEventListener('pointerdown', onDown); stage.addEventListener('pointermove', onMove); stage.addEventListener('pointerup', onUp); stage.addEventListener('pointercancel', onUp); stage.addEventListener('touchstart', onTouch, { passive: false }); cv.addEventListener('webglcontextlost', onLost)
+  addEventListener('resize', size); stage.addEventListener('pointerdown', onDown); stage.addEventListener('pointermove', onMove); stage.addEventListener('pointerup', onUp); stage.addEventListener('pointercancel', onUp); stage.addEventListener('click', onClick); stage.addEventListener('touchstart', onTouch, { passive: false }); cv.addEventListener('webglcontextlost', onLost)
   paint(); size(); measure()
   document.fonts?.ready.then(() => { if (!dead) paint() }).catch(() => {})
   return { set, destroy, focus: (i) => items[i]?.el.focus({ preventScroll: true }), at: (i) => { const s = items[i]?.scr; return s ? [s[0], s[1]] : null }, setPaused: (on) => { if (paused === on) return; paused = on; last = 0; tags.style.visibility = on ? 'hidden' : ''; if (on) { cancelAnimationFrame(raf); raf = 0 } else wake() } }
