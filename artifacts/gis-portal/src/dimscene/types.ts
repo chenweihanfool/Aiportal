@@ -27,7 +27,7 @@ export interface Put {
 export interface Ctx { day: number; narrow: boolean; chip: string | null; sel: number | null; at: number; pull: number | null }
 export interface Say { h: string; p: string }
 export interface CardRow { text: string; foot?: string; dim?: boolean; /** 第幾天（0～89）。整排都有的時候畫成時間軸上的光點，不列清單 */ ix?: number }
-export interface CardView { title: string; state: string; now?: string; nowSub?: string; /** 這一件的一句話與細節 */ say?: string; facts?: readonly CardRow[]; /** 那個地方的相片 */ photo?: string; rows: readonly CardRow[]; /** 往前、往後翻的按鈕字 */ turn?: readonly [string, string]; link?: CardLink; /** 其他去處 */ links?: readonly CardLink[] }
+export interface CardView { title: string; state: string; now?: string; nowSub?: string; /** 這一件的一句話與細節 */ say?: string; facts?: readonly CardRow[]; /** 那個地方的相片 */ photo?: string; rows: readonly CardRow[]; /** 往前、往後翻的按鈕字 */ turn?: readonly [string, string] | false; link?: CardLink; /** 其他去處 */ links?: readonly CardLink[] }
 /** ask＝打開跟 HERMES 的對話，這句先寫好 */
 export interface CardLink { label: string; hash?: string; href?: string; ask?: string; /** 場景自己的動作：重新定位 */ act?: 'locate' }
 export interface Star { x: number; y: number; z: number; size: number; lit: number; cool: number }

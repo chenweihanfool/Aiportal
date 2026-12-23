@@ -13,9 +13,10 @@ export const readPeriod = (pw: string, id: string): Promise<TimelineDetail> => {
 /** 清單 → 一條河；want＝從哪一期開始看（那一期沒有紀錄，就從它之前最近的一期開始） */
 export function daysThing(level: TimelineLevel, items: readonly TimelineItem[], want: string | null): Thing | null {
   if (items.length === 0) return null
-  const at = want === null ? -1 : items.findIndex((it) => it.periodKey <= want)
+  // 比最早的紀錄還早：停在最早的那一期
+  const near = want === null ? -1 : items.findIndex((it) => it.periodKey <= want), at = want !== null && near < 0 ? items.length - 1 : near
   return {
-    title: `${NAME[level]}往回走`, from: '時間軸', say: '', date: null, kin: [], moves: [], full: null,
+    title: `${NAME[level]}往回走`, from: '時間軸', say: at >= 0 && items[at]!.periodKey !== want ? `${want} 沒有紀錄，先停在最近的一${level === 'day' ? '天' : '期'}。` : '', date: null, kin: [], moves: [], full: null,
     steps: items.map((it, n) => ({
       date: it.startDate, title: (it.title && it.title !== it.periodKey ? it.title : oneLine(it)) || rowDateLabel(it), href: null, here: n === at,
       sub: [rowDateLabel(it), it.reportScore ? `那天 ${Math.round(it.reportScore.total * 5)} 分` : '', it.eventCount > 0 ? `${it.eventCount} 件事` : ''].filter(Boolean).join('・'),

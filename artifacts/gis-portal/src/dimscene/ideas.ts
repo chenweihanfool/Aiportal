@@ -143,7 +143,7 @@ export function ideasStory(today: string, raw: readonly IdeaItem[], map: IdeaMap
       const state = `${near(x, day) ? '正在做。' : ''}${sayMd(isoAt(x.born, today))}冒出來，${d < 1 ? '今天又提到' : `${d} 天沒再提`}${n > 1 ? `，前後提過 ${Math.max(n, day === LAST ? x.it.mentions || 0 : 0)} 次` : ''}。`
       if (k && other) return { title: x.it.title, state, now: `${k.word}「${other.title}」`, ...(k.text ? { nowSub: k.text } : {}), rows: [], turn: ['下一面', '上一面'], link: { label: '去看那一個', hash: ideaHash(other.id) } }
       const facts: CardRow[] = [...(x.it.category ? [{ text: '類別', foot: x.it.category }] : []), ...(x.it.value ? [{ text: '價值', foot: `${x.it.value} / 5` }] : []), ...(x.it.effort ? [{ text: '要花的力氣', foot: `${x.it.effort} / 5` }] : []), ...(x.kin.length > 0 ? [{ text: '牽著', foot: `${x.kin.length} 個想法` }] : [])]
-      return { title: x.it.title, state, ...(x.it.why ? { now: x.it.why } : {}), facts, rows: [], ...(x.kin.length > 0 ? { turn: ['下一面', '上一面'] as [string, string] } : {}), link: { label: '看它的來龍去脈', hash: thingHash('idea', x.it.id) } }
+      return { title: x.it.title, state, ...(x.it.why ? { now: x.it.why } : {}), facts, rows: [], turn: x.kin.length > 0 && ['下一面', '上一面'], link: { label: '看它的來龍去脈', hash: thingHash('idea', x.it.id) } }
     },
     note: (day) => {
       const up = ideas.filter((x) => born(x) === day), done = ideas.filter((x) => x.status === 'done' && turned(x, ['done']) === day)

@@ -132,12 +132,12 @@
 .hsk .hsk-link { min-height: 44px; display: inline-flex; align-items: center; }
 .hsk-scrub output .hsk-link, .hsk-say .hsk-link { min-height: 0; }
 .hsk .hsk-tl { list-style: none; margin: 8px 0 12px; padding: 0 0 0 22px; border-left: 1px solid #ffd2a055; }
-.hsk-tl li { position: relative; padding-bottom: 22px; }
-.hsk-tl li::before { content: ""; position: absolute; left: -27px; top: 9px; width: 9px; height: 9px; border-radius: 50%; background: #8a6d55; }
-.hsk-tl li.is-here::before { background: var(--hsk-now); box-shadow: 0 0 10px var(--hsk-now); }
-.hsk-tl span { display: block; color: #b9c7ca; font-size: 15px; }
-.hsk-tl b, .hsk .hsk-tl li > button { display: block; width: 100%; font-weight: 700; font-size: 18px; line-height: 1.45; padding: 4px 0; }
-.hsk .hsk-tl li > button:hover { color: var(--hsk-now); }
+.hsk-tl > li { position: relative; padding-bottom: 22px; }
+.hsk-tl > li::before { content: ""; position: absolute; left: -27px; top: 9px; width: 9px; height: 9px; border-radius: 50%; background: #8a6d55; }
+.hsk-tl > li.is-here::before { background: var(--hsk-now); box-shadow: 0 0 10px var(--hsk-now); }
+.hsk-tl > li > span { display: block; color: #b9c7ca; font-size: 15px; }
+.hsk-tl > li > b, .hsk .hsk-tl > li > button { display: block; width: 100%; font-weight: 700; font-size: 18px; line-height: 1.45; padding: 4px 0; }
+.hsk .hsk-tl > li > button:hover { color: var(--hsk-now); }
 .hsk-see { padding: 18px 0; border-top: 1px solid #ffffff1f; }
 .hsk-see b { display: block; font-size: 20px; line-height: 1.45; }
 .hsk-see p { color: #b9c7ca; font-size: 15px; }
@@ -244,6 +244,9 @@
 .hsk-bank::after { content: ""; position: absolute; z-index: -1; right: -8vw; bottom: 0; width: min(900px, 74vw); height: 92%; background: radial-gradient(closest-side, #03070bf2, #03070bd9 55%, #03070b00); opacity: 0; transition: opacity 0.7s; pointer-events: none; }
 .hsk-bank.is-reading::after { opacity: 1; }
 .hsk-rise-text p { margin: 0 0 12px; }
+.hsk .hsk-rise.is-flat { position: static; width: auto; max-width: 44em; max-height: none; overflow: visible; mask-image: none; padding: 8px 0 14px; animation: none; }
+.hsk .hsk-tl .hsk-rise.is-flat > :is(h2, .hsk-src) { display: none; }
+.hsk .hsk-rise:focus-visible { outline: none; }
 @keyframes hsk-rise { from { opacity: 0; transform: translateY(70px); filter: blur(7px); } to { opacity: 1; transform: none; filter: none; } }
 @media (prefers-reduced-motion: reduce) { .hsk-rise { animation: none; } }
 @media (max-width: 899px) {

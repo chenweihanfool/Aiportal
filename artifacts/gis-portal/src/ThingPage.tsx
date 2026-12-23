@@ -23,7 +23,7 @@ export const RIVER_STEP = 260
 export const RIVER_TAP = 'hsk-river-tap'
 
 /** 從水面升起來的原文：沒有框，海還在後面 */
-function Rise({ pw, title, sub, read, body, date, onClose }: { pw: string; title: string; sub: string; read: { kind: SearchKind | 'period'; id: string } | null; body: string | null; date: string | null; onClose: () => void }) {
+function Rise({ pw, title, sub, read, body, date, flat = false, onClose }: { /** 文字版：排在那一件底下，不浮在海上 */ flat?: boolean; pw: string; title: string; sub: string; read: { kind: SearchKind | 'period'; id: string } | null; body: string | null; date: string | null; onClose: () => void }) {
   const [src, setSrc] = useState(read), [got, setGot] = useState<{ state: 'loading' | 'ok' | 'none' | 'error'; text: string }>({ state: body ? 'ok' : 'loading', text: body ?? '' })
   /** 那一期的報告：除了文字，還能換成數字和圖 */
   const [period, setPeriod] = useState<TimelineDetail | null>(null), [charts, setCharts] = useState(false)
@@ -47,7 +47,7 @@ function Rise({ pw, title, sub, read, body, date, onClose }: { pw: string; title
     return () => ctl.abort()
   }, [pw, src, title])
   return (
-    <div className="hsk-rise" ref={box} tabIndex={-1} role="region" aria-label={title} data-testid="river-text">
+    <div className={`hsk-rise${flat ? ' is-flat' : ''}`} ref={box} tabIndex={-1} role="region" aria-label={title} data-testid="river-text">
       <p className="hsk-src">{sub}</p>
       <h2>{title}</h2>
       {charts && period ? <div data-testid="river-charts"><ReportBody level={period.level} startDate={period.startDate} endDate={period.endDate} bodyMd={period.bodyMd} reportScore={period.reportScore} password={pw} onOpenDay={(d) => goto(`#graph/timeline/day/${d}`)} md={(text, size) => <MarkdownView text={text} fontSize={size ?? '1.05rem'} />} /></div> : <div className="hsk-rise-text">
@@ -97,9 +97,18 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
     read(); el.addEventListener('scroll', read, { passive: true })
     return () => el.removeEventListener('scroll', read)
   }, [river, last])
+  /** 文字版正在讀第幾件 */
+  const [open, setOpen] = useState<number | null>(null)
   const { rest, more } = days
   useEffect(() => { if (level && rest && now >= last - 8) more() }, [level, rest, more, now, last])
   // 打開的這件排在中間時，直接從它開始
+  useEffect(() => {
+    if (scenic || !steps[here]?.here) return
+    setOpen(here)
+    const id = setTimeout(() => document.querySelector('.hsk-tl .is-here')?.scrollIntoView({ block: 'start' }), 60)
+    return () => clearTimeout(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scenic, here, steps.length > 0])
   useEffect(() => {
     if (!river || here === 0) return
     const id = setTimeout(() => { if ((document.getElementById('meridian-scroll')?.scrollTop ?? 1) === 0) flowTo(here, true) }, 60)
@@ -133,6 +142,7 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
     )
   }
   const say = plain(t.say)
+  const levels = level && <p className="hsk-moves" role="group" aria-label="一次走多遠" data-testid="river-levels">{LEVELS.map((x) => <button key={x.level} type="button" aria-pressed={x.level === level} onClick={() => gotoLateral(`#past/timeline/${x.level}`)}>一{x.label}</button>)}</p>
   if (river) {
     const cur = steps[Math.min(now, last)]!, text = pre.data?.bodyMd ?? null
     return (
@@ -146,7 +156,7 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
               {say && <p ref={sayEl} className={`hsk-lead${whole ? '' : ' is-short'}`} data-testid="thing-say">{say}</p>}
               {(cutOff || whole) && <button type="button" className="hsk-link" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? '收起來' : '看完整段'}</button>}
               {cur.photos && cur.photos.length > 0 && <div className="hsk-pics" data-testid="river-photos"><MediaAuthContext.Provider value={pw}><PhotoGallery photos={cur.photos} label={cur.sub || plain(t.title)} resetKey={String(now)} /></MediaAuthContext.Provider></div>}
-              {level && <p className="hsk-moves" role="group" aria-label="一次走多遠" data-testid="river-levels">{LEVELS.map((x) => <button key={x.level} type="button" aria-pressed={x.level === level} onClick={() => gotoLateral(`#past/timeline/${x.level}`)}>一{x.label}</button>)}</p>}
+              {levels}
               {!whole && !level && (
                 <p className="hsk-moves" data-testid="thing-moves">
                   {t.moves.length === 0 ? '還沒寫明影響到哪個面向。' : <>影響到{t.moves.map((m) => <button key={m.href} type="button" title={m.sub} onClick={() => goto(m.href)}><i style={{ background: DIMENSIONS.find((d) => d.label === m.label)?.color }} />{m.label}{m.sub && <span>{m.sub}</span>}</button>)}</>}
@@ -176,7 +186,7 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
       </>
     )
   }
-  const mood = thatDay(t.date, terrain, todayIso), i = dayIndex(t.date, todayIso)
+  const text = pre.data?.bodyMd ?? null, mood = thatDay(t.date, terrain, todayIso), i = dayIndex(t.date, todayIso)
   return (
     <>
       <section className="hsk-hero hsk-in" aria-label="一件事">
@@ -185,6 +195,9 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
           <p className="hsk-src" data-testid="thing-from">{t.from}</p>
           <h1 data-testid="thing-title" className={t.title.length > 26 ? 'hsk-long' : ''}>{t.title}</h1>
           {say && <p className="hsk-lead">{say}</p>}
+          {levels}
+          {text && known && kind !== 'event' && kind !== 'diary' && <button type="button" className="hsk-link" data-testid="river-all" aria-expanded={reading === 'all'} onClick={() => setReading(reading === 'all' ? null : 'all')}>{reading === 'all' ? '放回水裡' : '讀全文'}</button>}
+          {reading === 'all' && <Rise flat pw={pw} title={plain(t.title)} sub={t.from} read={null} body={text} date={null} onClose={() => setReading(null)} />}
         </div>
       </section>
       <div className="hsk-body">
@@ -196,12 +209,15 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
                 {steps.map((s, n) => (
                   <li key={n} className={s.here ? 'is-here' : ''} aria-current={s.here ? 'true' : undefined}>
                     {s.sub && <span>{s.sub}</span>}
-                    {s.href ? <button type="button" onClick={() => goto(s.href!)}>{s.title}</button> : <b>{s.title}</b>}
+                    {s.read ? <button type="button" aria-expanded={open === n} onClick={() => setOpen(open === n ? null : n)}>{s.title}</button> : s.href ? <button type="button" onClick={() => goto(s.href!)}>{s.title}</button> : <b>{s.title}</b>}
+                    {s.read && open === n && <Rise flat pw={pw} title={s.title} sub={s.sub} read={s.read} body={null} date={s.date} onClose={() => setOpen(null)} />}
+                    {s.read && s.href && open === n && <button type="button" onClick={() => goto(s.href!)}>走進這件</button>}
                     {s.photos && s.photos.length > 0 && <MediaAuthContext.Provider value={pw}><PhotoGallery photos={s.photos} label={s.sub || t.title} resetKey={String(n)} /></MediaAuthContext.Provider>}
                   </li>
                 ))}
               </ol>
             )}
+            {level && rest && <p><button type="button" className="hsk-link" data-testid="river-more" onClick={more}>再往前拿更早的</button></p>}
             {t.full && <button type="button" className="hsk-link" data-testid="thing-full" onClick={() => goto(t.full!.hash)}>{t.full.label}</button>}
             {pre.data?.url && /^https:\/\//.test(pre.data.url) && <a className="hsk-link" href={pre.data.url} target="_blank" rel="noopener noreferrer">在 GitHub 打開</a>}
           </section>

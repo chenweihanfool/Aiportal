@@ -139,6 +139,6 @@
 .ds-photo[data-media-state="failed"] { display: none; }
 @media (max-height: 680px) and (min-aspect-ratio: 4/5) { .ds-photo { display: none; } .ds-card { top: 3vh; max-height: calc(100% - 3vh - 168px); } 
   /* 還是放不下就整張卡自己捲，底下的時間軸照樣按得到 */
-  .ds-card { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #ffd2a055 transparent; right: -8px; padding: 0 8px; background: radial-gradient(closest-side, #04080cd0, #04080cb0 70%, #04080c00); } .ds-card::before { content: none; }
+  .ds-now { flex: none; max-height: none; } .ds-card { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #ffd2a055 transparent; right: -8px; padding: 0 8px; background: radial-gradient(closest-side, #04080cd0, #04080cb0 70%, #04080c00); } .ds-card::before { content: none; }
   .ds-card ol { min-height: 40px; } .hsk .ds-hero .hsk-n { font-size: clamp(56px, 14vh, 92px); } }
 .ds-now { white-space: pre-line; }
