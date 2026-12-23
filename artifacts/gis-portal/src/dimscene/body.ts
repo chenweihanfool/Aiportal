@@ -1,6 +1,6 @@
-// 身體：夜裡的山。九層山稜是九個肌群（從腿往上到有氧），練得多就高、久沒練就塌下去；每次訓練在稜線上留下火光，做了什麼就刻在那天的山壁上；最近一次最大最亮，越久越像被風磨掉。
+// 身體：一個站在海裡的石像。哪塊肌肉最近練過，那塊石頭就燒得亮；放著不練就慢慢冷成暗紅，再久就只剩石頭。有氧是腳邊推出去的水光。
 import type { DailyLife } from '../milestones'
-import { crestAt, dayX, RIDGE_X, ridgeZ } from './ridge'
+import { SPOTS } from './giant'
 import type { IconKey } from './icons'
 import { ago, clamp, cut, dayIx, isoAt, LAST, md, sayMd, type Ctx, type Say, type Story, type Thing } from './types'
 
@@ -31,7 +31,6 @@ const GROUPS: ReadonlyArray<{ key: string; label: string; icon: IconKey; has: re
   { key: 'leg', label: '腿臀核心', icon: 'squat', has: ['腿', '臀', '核心'] }, { key: 'cardio', label: '有氧', icon: 'run', has: ['有氧'] },
 ]
 interface Ses { ix: number; names: string[] }
-const HALF = 12
 
 export function bodyStory(today: string, life: DailyLife | null, axes: ReadonlyArray<{ label: string; value: number | null }>): Story {
   const names = [...MUSCLES, '其他'] as const
@@ -44,12 +43,8 @@ export function bodyStory(today: string, life: DailyLife | null, axes: ReadonlyA
     for (const [k, l] of by) ses[k]!.push({ ix, names: l })
   }
   for (const s of ses) s.sort((a, b) => b.ix - a.ix)
-  const use = names.map((_, i) => i).filter((i) => i < 9 || ses[i]!.length > 0)
-  const load = (k: number, day: number) => ses[k]!.reduce((s, x) => (x.ix > day ? s : s + Math.min(2.2, 0.9 + x.names.length * 0.35) * 0.5 ** ((day - x.ix) / HALF)), 0)
-  // 前後幾天抹平，山才像山；高度仍是那陣子練了多少
-  const soft = (k: number, d: number) => { let s = 0, w = 0; for (let j = -6; j <= 6; j++) { const g = Math.exp(-j * j / 14), e = clamp(d + j, 0, LAST); s += g * load(k, e); w += g } return s / w }
-  const ridges = MUSCLES.map((_, k) => ({ height: Array.from({ length: LAST + 1 }, (_, d) => 0.05 + 1.8 * (1 - Math.exp(-soft(k, d) / 2.8))), ember: Array.from({ length: LAST + 1 }, (_, d) => (ses[k]!.some((x) => x.ix === d) ? 1 : 0)), marks: ses[k]!.slice(0, 34).map((x, cell) => ({ day: x.ix, thing: use.indexOf(k), cell })) }))
-  const things: Thing[] = use.map((k) => ({ id: names[k]!, name: names[k]!, shape: 'carve', cells: ses[k]!.slice(0, 34).map((x) => ({ icon: moveIcon(x.names[0]!), text: moveIcon(x.names[0]!) ? cut(x.names[0]!, 6) : cut(x.names[0]!, 12), foot: md(isoAt(x.ix, today)), strong: true })) }))
+  const use = MUSCLES.map((_, i) => i)
+  const things: Thing[] = use.map((k) => ({ id: names[k]!, name: names[k]!, shape: 'part', cells: ses[k]!.slice(0, 34).map((x) => ({ icon: moveIcon(x.names[0]!), text: moveIcon(x.names[0]!) ? cut(x.names[0]!, 6) : cut(x.names[0]!, 12), foot: md(isoAt(x.ix, today)), strong: true })) }))
   const seen = (i: number, day: number) => ses[use[i]!]!.filter((x) => x.ix <= day)
   const first = (i: number, day: number) => { const l = ses[use[i]!]!, k = l.findIndex((x) => x.ix <= day); return k < 0 ? l.length : k }
   const since = (i: number, day: number) => { const x = seen(i, day)[0]; return x ? day - x.ix : null }
@@ -67,26 +62,25 @@ export function bodyStory(today: string, life: DailyLife | null, axes: ReadonlyA
       return { h: `${g.label}，四週練了 ${l.reduce((s, x) => s + x.c, 0)} 次`, p: `${l.map((x) => `${x.n} ${x.c} 次`).join('、')}。` }
     }
     const week = new Set(use.flatMap((_, i) => seen(i, c.day).filter((x) => x.ix > c.day - 7).map((x) => x.ix))).size, first0 = old[0]
-    if (!use.some((_, i) => seen(i, c.day).length > 0)) return { h: '山裡還沒有火光', p: '這段時間沒有訓練紀錄。' }
-    return miss.length === 0 ? { h: '九座山都有火光', p: `這七天動了 ${week} 天，每個部位都練到了。` } : { h: `${things[first0!.i]!.name}最久沒練`, p: `${first0!.d === null ? '這段時間都沒有練過' : `上次是 ${Math.round(first0!.d)} 天前`}。這七天動了 ${week} 天，還有 ${miss.length} 個部位沒練到。` }
+    if (!use.some((_, i) => seen(i, c.day).length > 0)) return { h: '石頭還是冷的', p: '這段時間沒有訓練紀錄。' }
+    return miss.length === 0 ? { h: '全身都是熱的', p: `這七天動了 ${week} 天，每個部位都練到了。` } : { h: `${things[first0!.i]!.name}最久沒練`, p: `${first0!.d === null ? '這段時間都沒有練過' : `上次是 ${Math.round(first0!.d)} 天前`}。這七天動了 ${week} 天，還有 ${miss.length} 個部位沒練到。` }
   }
   return {
-    scene: 'ridge', things, ridges, turn: 'cells', say,
+    scene: 'body', things, turn: 'cells', say,
     put: (i, c) => {
-      const k = use[i]!, f = first(i, c.day), l = seen(i, c.day), d = since(i, c.day), r = Math.min(8, k === 9 ? 0 : k), at = c.sel === i ? c.at : 0
-      // 刻在稜線底下，整個圖都要落在岩石裡
-      const s = 0.42 + r * 0.035, x = clamp(dayX(l[at]?.ix ?? 0) - (k === 9 ? s * 1.7 : 0), -RIDGE_X + s, RIDGE_X - s * 0.6), h = crestAt(ridges[r]!.height, r, x), y = Math.min(...[-0.6, -0.3, 0, 0.3, 0.6].map((e) => crestAt(ridges[r]!.height, r, x + e * s))) - 0.05
-      return { x, y, z: ridgeZ(r), s, tall: c.sel === i ? 1 : 0, lit: d === null ? 0.16 : clamp(1.05 - d / 26, 0.22, 1), ember: d === null ? 1 : clamp((d - 7) / 14, 0, 1), first: f, n: Math.min(things[i]!.cells.length - f, l.length), sub: d === null ? '沒練過' : ago(d), late: (d ?? 99) >= 14, top: h - y + 0.12, zoom: 2.6 }
+      const f = first(i, c.day), l = seen(i, c.day), d = since(i, c.day), p = SPOTS[i]!.at
+      return { x: p[0], y: p[1], z: p[2], s: 0.3, lit: d === null ? 0 : d <= 7 ? 1.05 - d * 0.05 : 0.7 * Math.exp(-(d - 7) / 9), ember: d === null ? 1 : clamp((d - 4) / 9, 0, 1), first: f, n: Math.max(0, Math.min(things[i]!.cells.length - f, l.length)), sub: d === null ? '沒練過' : ago(d), late: (d ?? 99) >= 14 }
     },
+    face: (c) => { const i = c.sel ?? c.pull; return i === null ? -0.42 : SPOTS[i]!.back ? Math.PI - 0.35 : -0.25 },
     chips: GROUPS.filter((g) => use.some((k) => g.has.includes(names[k]!) && ses[k]!.length > 0)).map(({ key, label, icon }) => ({ key, label, icon })),
     inChip: (i, chip, day) => (GROUPS.find((g) => g.key === chip)?.has.includes(things[i]!.name) && seen(i, day).length > 0 ? 0 : -1),
     canPull: (i, day) => use[i]! < 9 && (since(i, day) ?? 99) >= 1,
     card: (i, at, day) => {
       const l = seen(i, day), x = l[at], d = since(i, day), v = now(i)
-      return { title: things[i]!.name, state: `${d === null ? '這段時間沒有練過。' : `${ago(d)}練的，四週內 ${l.filter((y) => y.ix > day - 28).length} 次。`}${day === LAST && v !== null ? `本週訓練量是維持量的 ${Math.round(v)}%。` : ''}`, ...(x ? { now: x.names.join('、'), nowSub: sayMd(isoAt(x.ix, today)) } : {}), rows: l.slice(0, 34).map((y) => ({ text: cut(y.names.join('、'), 24), foot: md(isoAt(y.ix, today)) })) }
+      return { title: things[i]!.name, state: `${d === null ? '這段時間沒有練過。' : `${ago(d)}練的，四週內 ${l.filter((y) => y.ix > day - 28).length} 次。`}${day === LAST && v !== null ? `本週訓練量是維持量的 ${Math.round(v)}%。` : ''}`, ...(x ? { now: x.names.join('、'), nowSub: sayMd(isoAt(x.ix, today)) } : {}), rows: l.slice(0, 34).map((y) => ({ text: cut(y.names.join('、'), 24), foot: md(isoAt(y.ix, today)), ix: y.ix })) }
     },
     note: (day) => { const l = ses.flatMap((s) => s.filter((x) => x.ix === day).flatMap((x) => x.names)); return l.length > 0 ? `這天練了${cut(l.join('、'), 34)}` : '' },
-    hint: '把暗掉的刻痕拉到右邊的今天試試', turnHint: '左右拖動，沿著稜線往回走',
-    empty: '還沒有訓練紀錄。在運動 APP 記一次，山就會長高。',
+    hint: '左右拖動，把石像轉過去看背面', turnHint: '左右拖動，轉個角度看',
+    empty: '還沒有訓練紀錄。在運動 APP 記一次，那塊肌肉就會亮起來。',
   }
 }

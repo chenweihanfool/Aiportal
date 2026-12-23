@@ -86,7 +86,7 @@ export function HorizonStage(p: HorizonStageProps) {
   const setRaw = useCallback((v: string) => { kept.raw = v; setRawRaw(v); if (v.trim()) setKind('all') }, [setKind])
   const [find, setFind] = useState<Find>({ state: 'idle' })
   const [recent, setRecent] = useState<string[]>(() => loadRecent())
-  const [thing, setThing] = useState<{ key: string; kin: Thing['kin']; river: RiverItem[] } | null>(null)
+  const [thing, setThing] = useState<{ key: string; kin: Thing['kin']; river: RiverItem[]; reading: boolean } | null>(null)
   const [power, setPower] = useState<Power>(() => readPower())
   // 場景本身就是狀態：地形重建會換一個新的，下面幾個 effect 才會把畫面狀態重新交給它
   const [scene, setScene] = useState<HorizonScene | null>(null)
@@ -190,7 +190,7 @@ export function HorizonStage(p: HorizonStageProps) {
     scene?.set({
       page: page === 'find' ? 'sea' : page === 'thing' ? 'thing' : page === 'way' ? 'goal' : 'home',
       day, climb: climb === null ? null : { k: climb, i: day }, score: page !== 'home' || shown === null ? '' : String(Math.round(shown)), sea: words,
-      river: page === 'thing' && thing?.key === pageKey && thing.river.length > 0 ? { step: RIVER_STEP, items: thing.river } : null,
+      river: page === 'thing' && thing?.key === pageKey && thing.river.length > 0 ? { step: RIVER_STEP, items: thing.river, read: thing.reading } : null,
       evidence: eclipse.evidence.map((e) => ({ id: e.id, i: e.i, k: e.k, title: shortTitle(e.text, 14), meta: sayDate(e.date, todayIso) })),
       sel: picked ? `s:${picked.id}` : null, near: eclipse.near, rough: waveOf(calm),
       // 對準度只有今天的值：看過去的日子就不寫遠近。目標頁的標題已經寫了目標，圓面上只寫遠近
@@ -265,7 +265,7 @@ export function HorizonStage(p: HorizonStageProps) {
         <FindPage time={time} inputRef={findRef} raw={raw} setRaw={setRaw} kind={kind} setKind={setKind} find={find} q={parsed.q} hitOk={hitOk} memory={memo} recent={recent} openHit={openHit} />
       )}
       {stage.page === 'thing' && (
-        <ThingPage key={pageKey} pw={pw} kind={stage.kind} id={stage.id} todayIso={todayIso} terrain={terrain} local={p.thingOf(stage.kind, stage.id)} settled={p.settled} scenic={p.scenic} onSea={(kin, river) => setThing({ key: pageKey, kin, river })} />
+        <ThingPage key={pageKey} pw={pw} kind={stage.kind} id={stage.id} todayIso={todayIso} terrain={terrain} local={p.thingOf(stage.kind, stage.id)} settled={p.settled} scenic={p.scenic} onSea={(kin, river, reading) => setThing({ key: pageKey, kin, river, reading })} />
       )}
       {stage.page === 'way' && <WayPage {...p.way} pw={pw} code={stage.code} todayIso={todayIso} terrain={terrain} onAsk={p.onAsk} />}
     </div>

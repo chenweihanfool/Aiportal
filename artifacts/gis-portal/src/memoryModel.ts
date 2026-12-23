@@ -26,7 +26,7 @@ export const MEM_KINDS: ReadonlyArray<{ id: MemKind; label: string; more?: { lab
   { id: 'insight', label: '心得', more: { label: '打開心得島', hash: '#past/islands' } },
   { id: 'topic', label: '知識', more: { label: '打開知識手冊', hash: '#knowledge' } },
   { id: 'diary', label: '日記', more: { label: '打開時間軸', hash: '#past/timeline' } },
-  { id: 'place', label: '去過的地方', more: { label: '打開美食地圖', hash: '#present/food' } },
+  { id: 'place', label: '去過的地方', more: { label: '在海上的地圖看', hash: '#dim/travel?map=' } },
   { id: 'report', label: '報告', more: { label: '打開全部報告', hash: '#past/reports' } },
 ]
 
@@ -105,7 +105,7 @@ export const memKindOf = (k: SearchKind): MemKind | null => HIT_KIND[k] ?? null
 /** 知識庫的 [[2026-11-23_標題]] 換成看得懂的字 */
 export const plain = (s: string): string => s.replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, (_, __, x: string) => `「${x.replace(/^\d{4}-(\d{2})-(\d{2})_/, (_m, a: string, b: string) => `${Number(a)}/${Number(b)} `)}」`)
 export interface Link { label: string; sub?: string; href: string }
-export interface Step { date: string | null; title: string; sub: string; href: string | null; here: boolean; /** 知識庫裡跟這件事連著的人與案件 */ who?: string[] }
+export interface Step { date: string | null; title: string; sub: string; href: string | null; here: boolean; /** 知識庫裡跟這件事連著的人、案件、物件 */ folk?: Link[]; /** 影響到哪個面向 */ dim?: number | null; /** 原文在哪，可以就地讀 */ read?: { kind: SearchKind; id: string } }
 export interface Thing {
   title: string
   /** 哪裡來的（標題上面那行） */
@@ -128,9 +128,15 @@ export interface ThingSources {
   faces: readonly LifeFace[]
   principles: readonly Principle[]
   things?: ThingDims
+  trips?: readonly Trip[]
+  places?: readonly FoodPlace[]
 }
 
-const STEPS = 12
+/** 玩樂頁的海上地圖，直接點亮某個地方 */
+export const mapHash = (name = ''): string => `#dim/travel?map=${encodeURIComponent(name)}`
+
+/** 一條時間之河最多放幾件；放得下就全部，不再叫人去別頁看剩下的 */
+const STEPS = 400
 const uniq = (ls: Link[]): Link[] => ls.filter((l, i) => ls.findIndex((x) => x.href === l.href) === i)
 const lifeOf = (k: number, why: string): Link => ({ label: DIMENSIONS[k].label, sub: why, href: dimHref(DIMENSIONS[k].key) })
 const dimAt = (name: string | null): number => (name ? DIMENSIONS.findIndex((d) => d.key === name || d.label === name) : -1)
@@ -160,7 +166,12 @@ function dimsAcross(ids: readonly string[], s: ThingSources): Link[] {
 export function buildThing(kind: string, id: string, s: ThingSources): Thing | null {
   const g = s.graph?.graph
   const day = (d: string | null) => (d ? sayDate(d, s.todayIso) : '日期不明')
-  const eventStep = (e: { id: string; date: string; title: string }, here = false): Step => ({ date: okDate(e.date), title: e.title, sub: day(okDate(e.date)), href: here ? null : thingHash('event', e.id), here, who: [...(g?.edges ?? []).filter((x) => x.eventId === e.id).map((x) => x.person), ...(g?.caseEdges ?? []).filter((x) => x.eventId === e.id).map((x) => x.case)] })
+  const eventStep = (e: { id: string; date: string; title: string }, here = false): Step => ({ date: okDate(e.date), title: e.title, sub: day(okDate(e.date)), href: here ? null : thingHash('event', e.id), here, dim: s.things?.get(`event:${e.id}`)?.dims[0] ?? null, read: { kind: 'event', id: e.id },
+    folk: uniq([
+      ...(g?.edges ?? []).filter((x) => x.eventId === e.id).map((x) => ({ label: x.person, sub: x.role || '在場', href: thingHash('person', x.person) })),
+      ...(g?.caseEdges ?? []).filter((x) => x.eventId === e.id).map((x) => ({ label: x.case, sub: '案件', href: thingHash('case', x.case) })),
+      ...(g?.objectEdges ?? []).filter((x) => x.eventId === e.id).map((x) => ({ label: x.object, sub: '物件', href: thingHash('object', x.object) })),
+    ]).filter((x) => x.label !== id) })
   const eventsOf = (ids: Iterable<string>) => { const want = new Set(ids); return (g?.events ?? []).filter((e) => want.has(e.id)).sort((a, b) => later(okDate(a.date), okDate(b.date))) }
   const tell = (k: 'person' | 'case' | 'object') =>
     g?.hubAssessments.find((h) => h.kind === k && h.hub === id)?.text ?? [...(g?.hubNarratives ?? [])].filter((h) => h.kind === k && h.hub === id && h.type === 'weave').sort((a, b) => later(a.date, b.date))[0]?.text ?? ''
@@ -176,11 +187,13 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
     const folk = kind === 'person' ? [] : count(g.edges.filter((e) => set.has(e.eventId)).map((e) => e.person)).slice(0, 5).map(([n, c]) => ({ label: n, sub: `一起做過 ${c} 件事`, href: thingHash('person', n) }))
     const state = kind === 'case' ? g.cases.find((c) => c.name === id)?.taskState : null
     const last = own[0] ? okDate(own[0].date) : null
+    // 從他身上學到的心得，照日期跟事情排在同一條河裡
+    const learned: Step[] = kind === 'person' ? s.insights.filter((i) => i.links.people.some((p) => p.dossier === id)).map((i) => ({ date: okDate(i.date), title: i.text, sub: `${day(okDate(i.date))}・從這個人身上想到的`, href: thingHash('insight', i.id), here: false, dim: s.things?.get(`insight:${i.id}`)?.dims[0] ?? null })) : []
     return {
       title: id, from: `${kind === 'person' ? '人' : kind === 'case' ? '案件' : '物件'}${state ? `・${state}` : ''}・${own.length} 件事`, date: null,
       say: tell(kind) || (own[0] ? `最近一次：${day(last)}，${own[0].title}` : '還沒有連到任何事。'),
-      steps: own.slice(0, STEPS).map((e) => eventStep(e)), kin: uniq([...rel, ...cases, ...folk]), moves: dimsAcross(own.map((e) => e.id), s),
-      full: { label: own.length > STEPS ? `看全部 ${own.length} 件事` : '打開完整卷宗', hash: `#dossier/${kind}/${encodeURIComponent(id)}` },
+      steps: [...own.map((e) => eventStep(e)), ...learned].sort((a, b) => later(a.date, b.date)).slice(0, STEPS), kin: uniq([...rel, ...cases, ...folk]), moves: dimsAcross(own.map((e) => e.id), s),
+      full: null,
     }
   }
   if (g && kind === 'event') {
@@ -189,7 +202,7 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
     const cases = [...new Set([...(e.case ? [e.case] : []), ...g.caseEdges.filter((x) => x.eventId === id).map((x) => x.case)])]
     const all = cases[0] ? eventsOf(g.caseEdges.filter((x) => x.case === cases[0]).map((x) => x.eventId)) : []
     const at = all.findIndex((x) => x.id === id)
-    const near = at < 0 ? [e] : all.slice(Math.max(0, at - 3), at + 6)
+    const near = at < 0 ? [e] : all.slice(0, STEPS)
     return {
       title: e.title, from: `${day(okDate(e.date))}・事件`, date: okDate(e.date), say: cases[0] ? `「${cases[0]}」裡的一件事。` : '',
       steps: near.map((x) => eventStep(x, x.id === id)),
@@ -197,7 +210,7 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
         ...cases.map((c) => ({ label: c, sub: '案件', href: thingHash('case', c) })),
         ...g.edges.filter((x) => x.eventId === id).map((x) => ({ label: x.person, sub: x.role || '在場', href: thingHash('person', x.person) })),
         ...g.objectEdges.filter((x) => x.eventId === id).map((x) => ({ label: x.object, sub: '物件', href: thingHash('object', x.object) })),
-      ]), moves: dimsOf('event', id, s), full: { label: '打開這件事的紀錄', hash: `#dossier/event/${encodeURIComponent(id)}` },
+      ]), moves: dimsOf('event', id, s), full: null,
     }
   }
   if (kind === 'insight') {
@@ -231,7 +244,7 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
     const dims = [...new Set(own.flatMap((n) => (n.dim === null ? [] : [n.dim])))]
     return {
       title: day(id), from: '日記', date: id, say: own.length > 0 ? `那天記下了 ${own.length} 件事。` : '那天沒有整理出來的事。',
-      steps: own.slice(0, STEPS).map((n) => ({ date: id, title: n.title, sub: n.meta.split('・')[1] ?? '', href: noteHref(n), here: false })),
+      steps: own.slice(0, STEPS).map((n) => ({ date: id, title: n.title, sub: n.meta.split('・')[1] ?? '', href: noteHref(n), here: false, dim: n.dim, read: { kind: 'diary' as const, id }, folk: n.kin.map((x) => ({ label: x.label, href: x.href })) })),
       kin: uniq(own.flatMap((n) => n.kin.map((x) => ({ label: x.label, href: x.href })))).slice(0, 8), moves: dims.map((k) => lifeOf(k, '那天有屬於這個面向的事')),
       full: { label: '翻開那一天的時間軸', hash: `#graph/timeline/day/${id}` },
     }
@@ -244,10 +257,28 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
     const near = s.notes.filter((x) => Math.abs(x.i - n.i) <= 3).sort((a, b) => b.i - a.i).slice(0, STEPS)
     return {
       title: n.title, from: n.meta, date: n.date, say: n.body === n.title ? '' : n.body,
-      steps: (near.includes(n) ? near : [n, ...near]).map((x) => ({ date: x.date, title: x.title, sub: x.meta, href: x === n ? null : noteHref(x), here: x === n })),
+      steps: (near.includes(n) ? near : [n, ...near]).map((x) => ({ date: x.date, title: x.title, sub: x.meta, href: x === n ? null : noteHref(x), here: x === n, dim: x.dim, read: { kind: 'diary' as const, id: x.date }, folk: x.kin.map((l) => ({ label: l.label, href: l.href })) })),
       kin: n.kin.map((x) => ({ label: x.label, href: x.href })),
       moves: [...(goal ? [{ label: goal.title, sub: '這個方向的依據', href: `#goal/${goal.code}` }] : []), ...(n.dim === null ? [] : [lifeOf(n.dim, '屬於這個面向')])],
       full: { label: '翻開那一天的時間軸', hash: `#graph/timeline/day/${n.date}` },
+    }
+  }
+  if (kind === 'trip') {
+    const t = s.trips?.find((x) => x.id === id)
+    if (!t) return null
+    const at = (ids: readonly string[]): Link[] => ids.flatMap((p) => { const x = s.places?.find((y) => y.id === p); return x ? [{ label: x.name, sub: x.area ?? '地點', href: thingHash('place', x.id) }] : [] })
+    const steps = t.days.flatMap((d) => (d.entries.length > 0 ? d.entries.map((e) => ({ title: e.text, sub: [day(okDate(d.date)), e.time, d.title].filter(Boolean).join('・') })) : d.title ? [{ title: d.title, sub: day(okDate(d.date)) }] : []).map((x) => ({ ...x, date: okDate(d.date), href: null, here: false, folk: at(d.placeIds), read: { kind: 'diary' as const, id: d.date } })))
+    return { title: t.name, from: `${day(okDate(t.start))}・遊記${t.area ? `・${t.area}` : ''}`, date: okDate(t.start), say: t.summary ?? '', steps: steps.slice(0, STEPS), kin: at(t.placeIds), moves: [], full: { label: '看它在哪裡', hash: mapHash(t.name) } }
+  }
+  if (kind === 'place') {
+    const p = s.places?.find((x) => x.id === id)
+    if (!p) return null
+    const went = p.status !== 'want', days = [...new Set([...p.days.map((d) => okDate(typeof d === 'string' ? d : null)), went ? okDate(p.visitedAt ?? p.addedAt) : null])].filter((d): d is string => d !== null).sort().reverse()
+    const trips = (s.trips ?? []).filter((t) => t.placeIds.includes(id)).map((t) => ({ label: t.name, sub: '遊記', href: thingHash('trip', t.id) }))
+    return {
+      title: p.name, from: [p.area, p.cuisine, went ? '去過' : '還沒去'].filter(Boolean).join('・'), date: days[0] ?? null, say: [p.why, p.mustTry.length > 0 ? `必點：${p.mustTry.join('、')}。` : ''].filter(Boolean).join(' '),
+      steps: [...days.map((d) => ({ date: d, title: went ? `去了${p.name}` : `寫到${p.name}`, sub: day(d), href: null, here: false, read: { kind: 'diary' as const, id: d } })), ...(p.addedAt && !days.includes(okDate(p.addedAt) ?? '') ? [{ date: okDate(p.addedAt), title: '第一次記下它', sub: day(okDate(p.addedAt)), href: null, here: false }] : [])],
+      kin: trips, moves: [], full: { label: '看它在哪裡', hash: mapHash(p.name) },
     }
   }
   return null
@@ -264,10 +295,7 @@ export function fullOf(kind: SearchKind, id: string): Thing['full'] {
   const e = encodeURIComponent(id)
   switch (kind) {
     case 'topic': return { label: '打開這頁知識', hash: `#knowledge/${e}` }
-    case 'trip': return { label: '打開遊記', hash: `#trips/${e}` }
-    case 'place': return { label: '在美食地圖打開', hash: '#food' }
-    case 'person': case 'case': case 'object': return { label: '打開完整卷宗', hash: `#dossier/${kind}/${e}` }
-    case 'event': return { label: '打開這件事的紀錄', hash: `#dossier/event/${e}` }
+    case 'trip': case 'place': return { label: '看海上的地圖', hash: mapHash() }
     case 'insight': return { label: '在心得島上看', hash: `#insight/${e}` }
     case 'idea': return { label: '在想法庫打開', hash: `#ideas/${e}` }
     default: return null

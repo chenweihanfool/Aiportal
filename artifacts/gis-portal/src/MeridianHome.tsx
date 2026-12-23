@@ -430,8 +430,8 @@ export function MeridianHome({
   const rules = useMemo(() => principles.data?.items ?? [], [principles.data])
   const insights = useMemo(() => insightsRes.data?.insights ?? [], [insightsRes.data])
   const ideas = useMemo(() => ideasRes.data?.ideas ?? [], [ideasRes.data])
-  const thingOf = useCallback((kind: string, id: string) => buildThing(kind, id, { todayIso, graph: graphRes.data, insights, ideas, notes, goals: allGoals, faces, principles: rules, things: thingDims }),
-    [todayIso, graphRes.data, insights, ideas, notes, allGoals, faces, rules, thingDims])
+  const thingOf = useCallback((kind: string, id: string) => buildThing(kind, id, { todayIso, graph: graphRes.data, insights, ideas, notes, goals: allGoals, faces, principles: rules, things: thingDims, trips: trips.data && !trips.data.sample ? trips.data.trips : [], places: food.data && !food.data.sample ? food.data.places : [] }),
+    [todayIso, graphRes.data, insights, ideas, notes, allGoals, faces, rules, thingDims, trips.data, food.data])
   const { reload: reloadGoals } = goalsRes, { reload: reloadVerdicts } = verdictsRes
   const goalsChanged = useCallback(() => { reloadGoals(); reloadVerdicts() }, [reloadGoals, reloadVerdicts])
   // 登記名稱給「‹ 回到 目標：<標題>」

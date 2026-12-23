@@ -11,7 +11,9 @@ import { calmStory } from './calm'
 import { financeStory } from './finance'
 import { iconFor } from './icons'
 import { mindStory } from './mind'
+import { mapStory } from './atlasmap'
 import { playStory } from './play'
+import { inTaiwan, toScene, twAt } from './taiwan'
 import { careOf, meetOf, parseRelationDays, relationStory } from './relation'
 import { dayIx, isoAt, LAST, type Ctx, type Story } from './types'
 
@@ -90,16 +92,17 @@ describe('身體', () => {
     for (const [n, m] of [['槓鈴臥推', '胸'], ['窄握臥推', '三頭肌'], ['臀推', '臀'], ['保加利亞分腿蹲', '腿'], ['腿彎舉', '腿'], ['啞鈴彎舉', '二頭肌'], ['引體向上', '背'], ['划船機', '有氧'], ['俯身划船', '背'], ['側平舉', '肩'], ['平板支撐', '核心'], ['伏地挺身', '胸'], ['冥想', null]] as const) expect([n, muscleOf(n)]).toEqual([n, m])
     expect(moveIcon('冥想')).toBeNull()
   })
-  it('練得多山就高；對不到肌群的放「其他」；拉到今天會少一個沒練到的', () => {
+  it('剛練過的亮、久沒練的冷；對不到肌群的不畫、那天仍寫得出來；拉到今天會少一個沒練到的', () => {
     const s = bodyStory(T, life([[0, ['深蹲']], [3, ['深蹲', '腿推']], [30, ['槓鈴臥推']], [2, ['冥想']]]), [{ label: '腿', value: 60 }])
-    expect(s.ridges![0]!.height[LAST]!).toBeGreaterThan(s.ridges![3]!.height[LAST]!)
-    expect(s.things.at(-1)!.name).toBe('其他')
+    expect(s.put(0, C())!.lit).toBeGreaterThan(s.put(3, C())!.lit); expect(s.put(3, C())!.late).toBe(true)
+    expect(s.things).toHaveLength(9); expect(s.note(LAST - 2)).toContain('冥想')
+    expect(s.card(0, 0, LAST).rows.map((r) => r.ix)).toEqual([LAST, LAST - 3])
     expect(s.say(C({ pull: 3 })).h).toBe('今天練胸，七天沒練到的從 8 個變 7 個')
     expect(s.card(0, 1, LAST)).toMatchObject({ now: '深蹲、腿推', title: '腿' })
     expect(s.note(LAST - 3)).toContain('深蹲')
     sound(s)
   })
-  it('沒有紀錄不編造', () => { const s = bodyStory(T, null, []); expect(s.things).toHaveLength(9); expect(s.say(C()).h).toBe('山裡還沒有火光'); sound(s) })
+  it('沒有紀錄不編造', () => { const s = bodyStory(T, null, []); expect(s.things).toHaveLength(9); expect(s.say(C()).h).toBe('石頭還是冷的'); sound(s) })
 })
 
 describe('從容', () => {
@@ -164,3 +167,19 @@ describe('財務自由', () => {
   it('缺的數字不畫、不補', () => { const s = financeStory(T, undefined, V); expect(s.things.map((x) => x.id)).toEqual(['hi', 'lo', 'weeks']); expect(s.beam).toBeUndefined(); expect(financeStory(T, undefined, V.map(() => null)).things).toEqual([]) })
 })
 it('日期換算', () => { expect(dayIx(T, T)).toBe(LAST); expect(dayIx(at(-3), T)).toBe(LAST + 3) })
+
+describe('海上的台灣', () => {
+  const food = (id: string, name: string, area: string | null, ll: [number, number] | null, status: string, o = {}) => ({ id, name, area, lng: ll?.[0] ?? null, lat: ll?.[1] ?? null, status, kind: 'food', why: null, mustTry: [], rating: null, source: null, addedAt: at(20), visitedAt: status === 'want' ? null : at(5), mapUrl: null, photos: [], days: [], ...o }) as never
+  it('陸地在海面上、海在海面下、山比平地高', () => {
+    expect(twAt(120.68, 24.16)).toBeGreaterThan(0); expect(twAt(119.6, 24.6)).toBeLessThan(0); expect(twAt(121.3, 24.2)).toBeGreaterThan(twAt(120.4, 23.6) + 0.2)
+    expect(toScene(121.5, 25)[1]).toBeLessThan(toScene(121.5, 22)[1]); expect(inTaiwan(139.7, 35.6)).toBe(false)
+  })
+  it('地點歸到縣市；沒有坐標、在國外、不去的都不出錯', () => {
+    const s = mapStory(T, [food('1', '甲店', '臺北 大安', [121.54, 25.03], 'visited'), food('2', '乙店', null, [120.2, 22.99], 'want'), food('3', '丙店', '東京', [139.7, 35.6], 'favorite'), food('4', '丁店', null, null, 'visited'), food('5', '不去', '台北', null, 'skip')], [])
+    expect(s.things.map((t) => t.name).sort()).toEqual(['台北', '台南', '島外'].sort()); expect(s.things.flatMap((t) => t.cells.map((c) => c.text))).not.toContain('不去')
+    const i = s.things.findIndex((t) => t.name === '台北')
+    expect(s.find!('甲店')).toEqual([i, 0]); expect(s.card(i, 0, LAST).link!.href).toContain('25.03,121.54'); expect(s.put(i, C({ day: 10 }))).toBeNull()
+    sound(s)
+  })
+  it('外部連結只收 https', () => { const s = mapStory(T, [food('1', '甲店', '台北', null, 'visited', { mapUrl: 'javascript:alert(1)' })], []); expect(s.card(0, 0, LAST).link).toBeUndefined() })
+})

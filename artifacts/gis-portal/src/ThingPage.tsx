@@ -3,19 +3,56 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BackToOrigin } from './BackToOrigin'
 import { DIMENSIONS } from './dimensions'
 import { linkRows, Rows } from './HorizonPages'
-import { dayIndex, sayDate, TODAY, type Terrain } from './horizonModel'
+import { dayIndex, sayDate, shortTitle, TODAY, type Terrain } from './horizonModel'
 import { fullOf, mergeThing, plain, thatDay, type Thing } from './memoryModel'
 import { prefersReducedMotion } from './homeHooks'
 import { goto } from './navBack'
+import { MarkdownView } from './MarkdownView'
 import { apiSearchPreview } from './omniSearchApi'
-import { isSearchKind, kindLabel, type SearchPreview } from './omniSearchModel'
+import { isSearchKind, kindLabel, type SearchKind, type SearchPreview } from './omniSearchModel'
 
-export interface RiverItem { id: string; title: string; meta: string }
+export interface RiverItem { id: string; title: string; meta: string; tint?: string | null; folk?: Array<{ id: string; title: string; meta: string }> }
 /** 捲多少像素走過一件事 */
 export const RIVER_STEP = 260
 export const RIVER_TAP = 'hsk-river-tap'
 
-export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, scenic, onSea }: { pw: string; kind: string; id: string; todayIso: string; terrain: Terrain; local: Thing | null; settled: boolean; scenic: boolean; onSea: (kin: Thing['kin'], river: RiverItem[]) => void }) {
+/** 從水面升起來的原文：沒有框，海還在後面 */
+function Rise({ pw, title, sub, read, body, date, onClose }: { pw: string; title: string; sub: string; read: { kind: SearchKind; id: string } | null; body: string | null; date: string | null; onClose: () => void }) {
+  const [src, setSrc] = useState(read), [got, setGot] = useState<{ state: 'loading' | 'ok' | 'none' | 'error'; text: string }>({ state: body ? 'ok' : 'loading', text: body ?? '' })
+  const box = useRef<HTMLDivElement>(null)
+  const close = useRef(onClose); close.current = onClose
+  useEffect(() => {
+    box.current?.focus({ preventScroll: true })
+    // 先攔下 Esc：焦點不在這塊字上時，也是放回水裡，不是離開這頁
+    const f = (e: KeyboardEvent) => { if (e.key !== 'Escape' || e.isComposing || document.querySelector('.m-overlay-mask,.m-drawer-mask,.bd-drawer-backdrop')) return; e.preventDefault(); e.stopPropagation(); close.current() }
+    window.addEventListener('keydown', f, true)
+    return () => window.removeEventListener('keydown', f, true)
+  }, [])
+  useEffect(() => {
+    if (!src) return
+    const ctl = new AbortController()
+    setGot({ state: 'loading', text: '' })
+    apiSearchPreview(pw, src.kind, src.id, ctl.signal)
+      .then((d) => { if (!ctl.signal.aborted) { const x = d?.bodyMd || (d && d.one !== title ? d.one : ''); setGot({ state: x ? 'ok' : 'none', text: x || '' }) } })
+      .catch(() => { if (!ctl.signal.aborted) setGot({ state: 'error', text: '' }) })
+    return () => ctl.abort()
+  }, [pw, src, title])
+  return (
+    <div className="hsk-rise" ref={box} tabIndex={-1} role="region" aria-label={title} data-testid="river-text">
+      <p className="hsk-src">{sub}</p>
+      <h2>{title}</h2>
+      <div className="hsk-rise-text">
+        {got.state === 'loading' ? <p>正在浮上來…</p> : got.state === 'error' ? <p>原文暫時讀不到，等一下再試。</p> : got.state === 'none' ? <p>{src?.kind === 'diary' ? '那天沒有日記。' : '這件事只記了標題，沒有更多內容。'}</p> : <MarkdownView text={plain(got.text)} />}
+      </div>
+      <p className="hsk-doors">
+        {src && src.kind !== 'diary' && date && <button type="button" className="hsk-link" data-testid="river-diary" onClick={() => setSrc({ kind: 'diary', id: date })}>看當天日記</button>}
+        <button type="button" className="hsk-link" onClick={onClose}>放回水裡</button>
+      </p>
+    </div>
+  )
+}
+
+export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, scenic, onSea }: { pw: string; kind: string; id: string; todayIso: string; terrain: Terrain; local: Thing | null; settled: boolean; scenic: boolean; onSea: (kin: Thing['kin'], river: RiverItem[], reading: boolean) => void }) {
   const known = isSearchKind(kind)
   const [pre, setPre] = useState<{ state: 'loading' | 'done' | 'error'; data: SearchPreview | null }>({ state: known ? 'loading' : 'done', data: null })
   useEffect(() => {
@@ -29,9 +66,15 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
   const t = useMemo(() => mergeThing(local, pre.data, known ? kindLabel(kind) : ''), [local, pre.data, known, kind])
   const steps = useMemo(() => (t?.steps ?? []).map((s) => ({ ...s, title: plain(s.title) })), [t])
   const river = scenic && steps.length > 0
-  const seaKey = JSON.stringify([t?.kin ?? [], scenic ? steps.map((s, n) => ({ id: `r:${n}`, title: s.title, meta: s.sub || (s.date ? sayDate(s.date, todayIso) : t?.from ?? '') })) : []])
+  /** step＝讀眼前這件；all＝讀整份 */
+  const [reading, setReading] = useState<'step' | 'all' | null>(null)
+  const seaKey = JSON.stringify([t?.kin ?? [], scenic ? steps.map((s, n) => ({
+    id: `r:${n}`, title: s.title, meta: s.sub || (s.date ? sayDate(s.date, todayIso) : t?.from ?? ''), tint: s.dim === null || s.dim === undefined ? null : DIMENSIONS[s.dim]!.color,
+    // 這件事自己連著的人與案件；不到四個就用整件事連到的補上
+    folk: [...(s.folk ?? []), ...(t?.kin ?? []).filter((k) => !(s.folk ?? []).some((x) => x.href === k.href))].slice(0, 4).map((k) => ({ id: `k:${k.href}`, title: shortTitle(k.label, 12), meta: k.sub ? shortTitle(k.sub, 14) : '連到的' })),
+  })) : []])
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { const [kin, items] = JSON.parse(seaKey) as [Thing['kin'], RiverItem[]]; onSea(kin, items) }, [seaKey])
+  useEffect(() => { const [kin, items] = JSON.parse(seaKey) as [Thing['kin'], RiverItem[]]; onSea(kin, items, reading !== null) }, [seaKey, reading])
 
   // ── 沿著時間走：捲多少走多少 ──
   const [now, setNow] = useState(0), last = steps.length - 1
@@ -51,10 +94,12 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
     return () => clearTimeout(id)
   }, [river, here, flowTo])
   useEffect(() => {
-    const on = (e: Event) => { const n = (e as CustomEvent<number>).detail, s = steps[n]; if (!s) return; if (n === now && s.href) goto(s.href); else flowTo(n) }
+    const on = (e: Event) => { const n = (e as CustomEvent<number>).detail, s = steps[n]; if (!s) return; if (n !== now) flowTo(n); else if (s.read) setReading('step'); else if (s.href) goto(s.href) }
     document.addEventListener(RIVER_TAP, on)
     return () => document.removeEventListener(RIVER_TAP, on)
   }, [steps, now, flowTo])
+  // 換了一件就把讀到一半的放回水裡
+  useEffect(() => { setReading((r) => (r === 'step' ? null : r)) }, [now])
   const [whole, setWhole] = useState(false), [cutOff, setCutOff] = useState(false), sayEl = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
     const el = sayEl.current
@@ -77,33 +122,30 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
   }
   const say = plain(t.say)
   if (river) {
-    const cur = steps[Math.min(now, last)]!, who = new Set(cur.who ?? [])
+    const cur = steps[Math.min(now, last)]!, text = pre.data?.bodyMd ?? null
     return (
       <>
         <div className="hsk-river" style={{ height: `calc(100dvh - 56px + ${last * RIVER_STEP}px)` }}>
-          <section className="hsk-bank hsk-in" aria-label="一件事">
+          <section className={`hsk-bank hsk-in${reading ? ' is-reading' : ''}`} aria-label="一件事">
             <div className="hsk-bank-in">
               {back}
               <p className="hsk-src" data-testid="thing-from">{t.from}</p>
               <h1 data-testid="thing-title" className={t.title.length > 16 ? 'hsk-long' : ''}>{plain(t.title)}</h1>
               {say && <p ref={sayEl} className={`hsk-lead${whole ? '' : ' is-short'}`} data-testid="thing-say">{say}</p>}
               {(cutOff || whole) && <button type="button" className="hsk-link" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? '收起來' : '看完整段'}</button>}
-              {!whole && t.kin.length > 0 && (
-                <div className="hsk-folk" data-testid="thing-kin">
-                  {t.kin.slice(0, 8).map((k) => <button key={k.href} type="button" className={who.has(k.label) ? 'is-lit' : ''} title={k.sub} onClick={() => goto(k.href)}>{k.label}</button>)}
-                </div>
-              )}
               {!whole && (
                 <p className="hsk-moves" data-testid="thing-moves">
                   {t.moves.length === 0 ? '還沒寫明影響到哪個面向。' : <>影響到{t.moves.map((m) => <button key={m.href} type="button" title={m.sub} onClick={() => goto(m.href)}><i style={{ background: DIMENSIONS.find((d) => d.label === m.label)?.color }} />{m.label}{m.sub && <span>{m.sub}</span>}</button>)}</>}
                 </p>
               )}
             </div>
+            {reading && <Rise key={reading === 'step' ? now : 'all'} pw={pw} title={reading === 'step' ? cur.title : plain(t.title)} sub={reading === 'step' ? cur.sub : t.from} read={reading === 'step' ? cur.read ?? null : null} body={reading === 'all' ? text : null} date={reading === 'step' ? cur.date : null} onClose={() => setReading(null)} />}
             <div className="hsk-oar" role="group" aria-label="沿著時間走">
               <button type="button" disabled={now === 0} data-testid="river-newer" onClick={() => flowTo(now - 1)}>更近</button>
               <button type="button" disabled={now >= last} data-testid="river-older" onClick={() => flowTo(now + 1)}>更早</button>
               <span aria-live="polite" data-testid="river-now"><b className="hsk-sr">{cur.title}，</b>{cur.sub && <i>{cur.sub}・</i>}第 {now + 1} 件，共 {steps.length} 件</span>
-              {cur.href && <button type="button" className="is-open" data-testid="river-open" onClick={() => goto(cur.href!)}>打開這件</button>}
+              {cur.read ? <button type="button" className="is-open" data-testid="river-read" aria-expanded={reading === 'step'} onClick={() => setReading(reading === 'step' ? null : 'step')}>{reading === 'step' ? '放回水裡' : '讀這件'}</button> : cur.href && <button type="button" className="is-open" data-testid="river-open" onClick={() => goto(cur.href!)}>走進這件</button>}
+              {text && known && kind !== 'event' && kind !== 'diary' && <button type="button" data-testid="river-all" aria-expanded={reading === 'all'} onClick={() => setReading(reading === 'all' ? null : 'all')}>{reading === 'all' ? '放回水裡' : '讀全文'}</button>}
             </div>
           </section>
         </div>

@@ -3,6 +3,7 @@ import type { FoodPlace } from '../foodMap'
 import type { Wish } from '../hhiV4Api'
 import { groupEvents, starsText, WORK_KINDS, type PlayData, type WorkKind } from '../playView'
 import type { Trip } from '../tripsApi'
+import { mapStory } from './atlasmap'
 import { iconFor, type IconKey } from './icons'
 import { ago, clamp, cut, dayIx, isoAt, LAST, md, sayMd, seaX, spread, type CardRow, type Cell, type Ctx, type Say, type Story, type Thing } from './types'
 
@@ -26,7 +27,7 @@ export function playStory(today: string, play: PlayData | null, trips: readonly 
     const span = `${sayMd(t.start)}${t.end === t.start ? '' : `到 ${sayMd(t.end)}`}`
     isles.push({
       kind: future ? 'want' : 'trip', name: t.name, ix: future ? from : Math.min(to, LAST), points: 4 * Math.max(1, to - from + 1), half: 10, cells, future, ang: 0,
-      card: (at) => ({ state: `${span}${t.area ? `，${t.area}` : ''}`, now: days.length > 0 ? cut(said[at] ?? said[0]!, 60) : t.summary ? cut(t.summary, 60) : future ? '已經排好，等著出發' : t.name, ...(days[at] ? { nowSub: sayMd(days[at]!.date) } : {}), rows: days.length > 0 ? days.map((d, i) => ({ text: cut(said[i]!, 24), foot: md(d.date) })) : [], link: { label: '打開遊記', hash: '#present/trips' } }),
+      card: (at) => ({ state: `${span}${t.area ? `，${t.area}` : ''}`, now: days.length > 0 ? cut(said[at] ?? said[0]!, 60) : t.summary ? cut(t.summary, 60) : future ? '已經排好，等著出發' : t.name, ...(days[at] ? { nowSub: sayMd(days[at]!.date), facts: days[at]!.entries.filter((e) => e.text !== said[at]).map((e) => ({ text: cut(e.text, 80), foot: e.time })) } : {}), rows: days.length > 0 ? days.map((d, i) => ({ text: cut(said[i]!, 24), foot: md(d.date) })) : [], link: { label: '看它在哪裡', hash: 'map' } }),
     })
   }
   const events = groupEvents(play?.events ?? []).filter((e) => e.kind !== 'trip' || !tripName.has(e.title))
@@ -37,7 +38,7 @@ export function playStory(today: string, play: PlayData | null, trips: readonly 
     isles.push({
       kind: e.kind, name: cut(e.title, 12), ix, points: e.points, half, future: false, ang: 0,
       cells: [{ icon, text: cut(e.title, 10), foot: e.kind === 'work' && e.stars ? '★'.repeat(Math.round(e.stars)) : md(e.date), strong: true }],
-      card: () => ({ state: `${sayMd(e.date)}，${e.kind === 'work' ? kindLabel(e.workKind) : e.kind === 'food' ? p?.area ?? '新店' : '旅行'}`, now: e.kind === 'work' && e.stars ? starsText(e.stars) : e.kind === 'food' ? (p?.status === 'favorite' ? '已經是愛店' : '去過了') : e.title, rows, ...(e.kind === 'food' ? { link: { label: '打開美食地圖', hash: '#present/food' } } : e.kind === 'trip' ? { link: { label: '打開遊記', hash: '#present/trips' } } : {}) }),
+      card: () => ({ state: `${sayMd(e.date)}，${e.kind === 'work' ? kindLabel(e.workKind) : e.kind === 'food' ? p?.area ?? '新店' : '旅行'}`, now: e.kind === 'work' && e.stars ? starsText(e.stars) : e.kind === 'food' ? (p?.status === 'favorite' ? '已經是愛店' : '去過了') : e.title, rows, ...(e.kind === 'food' ? { link: { label: '看它在哪裡', hash: 'map' } } : e.kind === 'trip' ? { link: { label: '看它在哪裡', hash: 'map' } } : {}) }),
     })
   }
   for (const w of [...wishes].sort((a, b) => (a.releaseDate ?? '9999').localeCompare(b.releaseDate ?? '9999')).slice(0, 5)) {
@@ -49,7 +50,7 @@ export function playStory(today: string, play: PlayData | null, trips: readonly 
   }
   for (const p of places.filter((x) => x.status === 'want').sort((a, b) => b.addedAt.localeCompare(a.addedAt)).slice(0, Math.max(0, Math.min(4, 21 - isles.length)))) {
     const icon = iconFor(`${p.cuisine ?? ''}${p.name}`).icon ?? (p.kind === 'food' ? 'meal' : null)
-    isles.push({ kind: 'want', name: cut(p.name, 12), ix: null, points: p.kind === 'food' ? 1 : 0, half: 5, future: true, ang: 0, cells: [{ icon, text: cut(p.name, 10), strong: true }], card: () => ({ state: `${p.kind === 'food' ? '想吃' : '想去'}${p.area ? `，${p.area}` : ''}`, now: p.why ? cut(p.why, 60) : '記下來了，還沒去', rows: p.mustTry.length > 0 ? [{ text: '必點', foot: cut(p.mustTry.join('、'), 18) }] : [], link: { label: '打開美食地圖', hash: '#present/food' } }) })
+    isles.push({ kind: 'want', name: cut(p.name, 12), ix: null, points: p.kind === 'food' ? 1 : 0, half: 5, future: true, ang: 0, cells: [{ icon, text: cut(p.name, 10), strong: true }], card: () => ({ state: `${p.kind === 'food' ? '想吃' : '想去'}${p.area ? `，${p.area}` : ''}`, now: p.why ? cut(p.why, 60) : '記下來了，還沒去', rows: p.mustTry.length > 0 ? [{ text: '必點', foot: cut(p.mustTry.join('、'), 18) }] : [], link: { label: '看它在哪裡', hash: 'map' } }) })
   }
   isles.splice(22)
   const past = isles.filter((x) => !x.future), wants = isles.filter((x) => x.future)
@@ -72,7 +73,7 @@ export function playStory(today: string, play: PlayData | null, trips: readonly 
     return lit.length === 0 ? { h: '島都暗下來了', p: `這陣子沒有留下餘味的體驗。${tail}` } : { h: `「${cut(lit[0]!.x.name, 14)}」的餘味最亮`, p: `海上還有 ${lit.length} 座島亮著。${tail}` }
   }
   return {
-    scene: 'sea', things, turn: 'cells', say,
+    scene: 'sea', things, turn: 'cells', say, map: mapStory(today, places, trips),
     put: (i, c) => {
       const x = isles[i]!
       if (!on(x, c.day)) return null

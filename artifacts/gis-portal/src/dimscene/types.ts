@@ -4,9 +4,10 @@ import type { Land } from './land'
 
 /** 場景的時間軸跟首頁同一條：0＝89 天前、89＝今天 */
 export const LAST = 89
-export type SceneKind = 'sea' | 'ridge' | 'sky'
-/** 燈籠、船、島、石柱、燈塔；star＝只有標籤，星點另外畫；carve＝刻在山壁上的光 */
-export type Shape = 'lantern' | 'boat' | 'isle' | 'stone' | 'tower' | 'star' | 'carve'
+/** body＝站在海裡的石像、map＝海上的台灣 */
+export type SceneKind = 'sea' | 'ridge' | 'sky' | 'body' | 'map'
+/** 燈籠、船、島、石柱、燈塔；star＝只有標籤，星點另外畫；carve＝刻在山壁上的光；part＝石像的一塊肌肉；spot＝島上的一盞燈 */
+export type Shape = 'lantern' | 'boat' | 'isle' | 'stone' | 'tower' | 'star' | 'carve' | 'part' | 'spot'
 
 /** 燈紙、船帆、島上或石柱上的一格畫面：一件真的發生過的事 */
 export interface Cell { icon: IconKey | null; text: string; foot?: string; strong: boolean }
@@ -25,10 +26,10 @@ export interface Put {
 }
 export interface Ctx { day: number; narrow: boolean; chip: string | null; sel: number | null; at: number; pull: number | null }
 export interface Say { h: string; p: string }
-export interface CardRow { text: string; foot?: string; dim?: boolean }
-export interface CardView { title: string; state: string; now?: string; nowSub?: string; rows: readonly CardRow[]; link?: { label: string; hash?: string; href?: string } }
+export interface CardRow { text: string; foot?: string; dim?: boolean; /** 第幾天（0～89）。整排都有的時候畫成時間軸上的光點，不列清單 */ ix?: number }
+export interface CardView { title: string; state: string; now?: string; nowSub?: string; /** 這一件的一句話與細節 */ say?: string; facts?: readonly CardRow[]; rows: readonly CardRow[]; link?: { label: string; hash?: string; href?: string } }
 export interface Star { x: number; y: number; z: number; size: number; lit: number; cool: number }
-export interface SkyNote { id: number; text: string; x: number; y: number; z: number }
+export interface SkyNote { id: number; text: string; x: number; y: number; z: number; /** 還沒去：冷光 */ cold?: boolean }
 
 export interface Story {
   scene: SceneKind
@@ -56,6 +57,11 @@ export interface Story {
   ridges?: ReadonlyArray<{ height: readonly number[]; ember: readonly number[]; /** 刻在山壁上的每一次：第幾天、哪個東西的第幾格 */ marks?: ReadonlyArray<{ day: number; thing: number; cell: number }> }>
   /** sky：星點、連線、浮在星旁的字 */
   sky?: (c: Ctx) => { stars: readonly Star[]; lines: ReadonlyArray<[number, number]>; notes: readonly SkyNote[] }
+  /** body：石像要轉到哪個角度（弧度，0＝正面） */
+  face?: (c: Ctx) => number
+  /** 同一批東西的另一種看法（玩樂：在哪裡） */
+  map?: Story
+  find?: (name: string) => [number, number] | null
   /** 沒有東西可畫時說的話 */
   empty: string
 }

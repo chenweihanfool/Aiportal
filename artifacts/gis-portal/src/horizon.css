@@ -234,3 +234,22 @@
   .hsk-moves { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-top: 0; white-space: nowrap; }
   .hsk-moves button span { display: none; }
 }
+
+/* 事情頁：原文從水面升起來（6.4.0） */
+.hsk-rise { position: absolute; right: 0; bottom: 84px; width: min(620px, 50vw); max-height: min(64vh, calc(100% - 130px)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #ffd2a055 transparent; pointer-events: auto; outline: none; animation: hsk-rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both; text-shadow: 0 0 14px #03060a, 0 0 4px #03060a; padding: 26px 18px 26px 2px; mask-image: linear-gradient(transparent, #000 26px, #000 calc(100% - 26px), transparent); }
+.hsk .hsk-rise h2 { font-size: 27px; line-height: 1.35; margin: 2px 0 12px; }
+.hsk-rise-text { font-size: 18px; line-height: 1.85; color: #f1f4f1; }
+.hsk .hsk-rise-text * { font-size: inherit !important; line-height: inherit !important; color: inherit !important; }
+.hsk .hsk-rise-text ul { list-style: disc; padding-left: 1.3em; margin: 0 0 12px; }
+.hsk-bank::after { content: ""; position: absolute; z-index: -1; right: -8vw; bottom: 0; width: min(900px, 74vw); height: 92%; background: radial-gradient(closest-side, #03070bf2, #03070bd9 55%, #03070b00); opacity: 0; transition: opacity 0.7s; pointer-events: none; }
+.hsk-bank.is-reading::after { opacity: 1; }
+.hsk-rise-text p { margin: 0 0 12px; }
+@keyframes hsk-rise { from { opacity: 0; transform: translateY(70px); filter: blur(7px); } to { opacity: 1; transform: none; filter: none; } }
+@media (prefers-reduced-motion: reduce) { .hsk-rise { animation: none; } }
+@media (max-width: 899px) {
+  .hsk-bank.is-reading .hsk-bank-in > :not(.hsk-back, h1) { display: none; }
+  .hsk-rise { left: 0; right: 0; width: auto; bottom: calc(136px + env(safe-area-inset-bottom, 0px)); max-height: calc(100% - 300px); }
+  .hsk .hsk-rise h2 { font-size: 22px; }
+  .hsk-bank::after { left: -20px; right: -20px; width: auto; height: 82%; background: linear-gradient(#03070b00, #03070bd9 22%, #03070be0); }
+  .hsk-rise-text { font-size: 17px; }
+}

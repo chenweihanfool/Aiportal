@@ -1,21 +1,27 @@
 // 面向場景的著色器：一個全螢幕片段著色器畫完天空、日蝕、海（或群山）與所有東西；燈的倒影是沿反射方向真的算出來的。
-// SCENE 0＝海、1＝群山、2＝星空下的靜海。物件：0 燈籠、1 船、2 島、3 石柱、4 燈塔、5 只有標籤、6 刻在山壁上的光。
+// SCENE 0＝海、1＝群山、2＝星空下的靜海、3＝海裡的石像、4＝海上的台灣。物件：0 燈籠、1 船、2 島、3 石柱、4 燈塔、5 只有標籤、6 刻在山壁上的光。
+import { GIANT_BOX, REGIONS } from './giant'
 import { LAND_H, LAND_R } from './land'
+import { toScene, TW_BOX } from './taiwan'
 import { RIDGES, RIDGE_SPAN, RIDGE_UP, RIDGE_X, SLOT, SLOTS } from './ridge'
 
 export const MAX_THINGS = 22
 export const MAX_RIPPLES = 6
 
+const f3 = (v: readonly number[]) => `vec3(${v.map((x) => x.toFixed(3)).join(',')})`
+const BITS = REGIONS.flatMap((l, i) => l.map((e) => ({ i, c: f3(e.slice(0, 3)), r: f3(e.slice(3)) })))
+const NW = toScene(TW_BOX.w, TW_BOX.n), SE = toScene(TW_BOX.e, TW_BOX.s)
+
 export const FULL_VS = `#version 300 es
 void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0,1);}`
 
-export const fragment = (scene: 0 | 1 | 2, cols: number, rows: number, cell: number): string => `#version 300 es
+export const fragment = (scene: 0 | 1 | 2 | 3 | 4, cols: number, rows: number, cell: number): string => `#version 300 es
 precision highp float;precision highp int;
 #define SCENE ${scene}
 #define N ${MAX_THINGS}
 out vec4 o;
 uniform vec2 R;uniform float T,F,W,SH,BP;uniform vec3 C,X,Y,Z,SD,BO,BD;uniform int M;
-uniform vec4 L[N],K[N],J[N],H[N],G[${MAX_RIPPLES}];uniform sampler2D Q,D,E;uniform float DX;
+uniform vec4 L[N],K[N],J[N],H[N],G[${MAX_RIPPLES}];uniform sampler2D Q,D,E;uniform float DX;uniform vec4 GV;uniform highp sampler3D B;uniform vec4 PL[24];uniform int PN;
 float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+1.),f.x),f.y);}
 float fb(vec2 p){return n2(p)*.5+n2(p*2.1+3.)*.25+n2(p*4.3+7.)*.13+n2(p*8.6)*.07;}
@@ -33,12 +39,33 @@ vec3 sky(vec3 d,float disc){float y=max(d.y,0.);
  if(disc>.5&&q<r)a=mix(vec3(.004,.006,.01),a,smoothstep(r-.0015,r,q));
  vec2 g=d.xy/(1.+abs(d.z))*300.;float s=h1(floor(g));a+=disc*step(.9972,s)*smoothstep(.32,.0,length(fract(g)-.5))*.75*vec3(.8,.85,1.)*(.4+.4*sin(T*1.3+s*900.))*smoothstep(.04,.3,y)*step(r*1.5,q);return a;}
 float wave(vec2 p){float t=T*.5;return fb(p*.75+vec2(t*.35,t*.5))*.62+fb(p*1.9-vec2(t*.5,-t*.3))*.24+n2(p*5.2+t)*.05;}
-vec3 glow(vec3 O,vec3 d,float sy,float w){vec3 a=vec3(0);for(int i=0;i<M;i++){if(K[i].a<.004||J[i].w>5.5)continue;vec3 q=L[i].xyz+vec3(0,H[i].w,0)-O;float t=dot(q,d);if(t<0.)continue;vec3 e=q-d*t;e.y*=sy;float s=L[i].w,k=dot(e,e)/(s*s);a+=K[i].rgb*K[i].a*(exp(-k*w)+.055/(1.+k*1.4));}return a;}
+vec3 glow(vec3 O,vec3 d,float sy,float w){vec3 a=vec3(0);for(int i=0;i<M;i++){if(K[i].a<.004||(J[i].w>5.5&&J[i].w<6.5))continue;vec3 q=L[i].xyz+vec3(0,H[i].w,0)-O;float t=dot(q,d);if(t<0.)continue;vec3 e=q-d*t;e.y*=sy;float s=L[i].w,k=dot(e,e)/(s*s);a+=K[i].rgb*K[i].a*(exp(-k*w)+.055/(1.+k*1.4));}return a;}
 float cellAt(float ce,vec2 c,float t,float wide){vec2 uv=(vec2(mod(ce,${cols}.),floor(ce/${cols}.))+clamp(c,vec2(.004,.003),vec2(.996,.997)))/vec2(${cols}.,${rows}.);
  float ld=log2(max(1.,2.*F*t/R.y*${cell}./wide));return textureLod(Q,uv,max(0.,ld-.6)).r;}
 float inkAt(int i,float u,float v,float t,float wide){float id=floor(u+.5);if(id<0.||id>=J[i].y||v<0.||v>1.)return 0.;return cellAt(J[i].x+id,vec2(fract(u+.5),v),t,wide);}
 #if SCENE==0
 float land(int i,vec2 q){vec2 v=clamp(q/${(LAND_R * 2).toFixed(2)}+.5,.012,.988);return textureLod(D,vec2((float(i)+v.x)/${MAX_THINGS}.,v.y),0.).r;}
+#endif
+#if SCENE==3
+const vec3 BC[${BITS.length}]=vec3[](${BITS.map((b) => b.c).join(',')}),BR[${BITS.length}]=vec3[](${BITS.map((b) => b.r).join(',')});const int BI[${BITS.length}]=int[](${BITS.map((b) => b.i).join(',')});
+float body(vec3 q){vec3 u=vec3(abs(q.x)/${GIANT_BOX.x},(q.y-(${GIANT_BOX.y0}))/${(GIANT_BOX.y1 - GIANT_BOX.y0).toFixed(2)},q.z/${(GIANT_BOX.z * 2).toFixed(2)}+.5);return textureLod(B,clamp(u,.01,.99),0.).r;}
+// 沿視線找石像：O、dir 是世界座標，回傳距離（沒打到＝-1）與顏色
+float giant(vec3 O,vec3 dir,float far,int steps,out vec3 col){col=vec3(0);float cy=cos(GV.w),sy=sin(GV.w),s=GV.z;vec3 q=O-vec3(GV.x,-.55*s,GV.y);q=vec3(cy*q.x-sy*q.z,q.y,sy*q.x+cy*q.z)/s;vec3 v=vec3(cy*dir.x-sy*dir.z,dir.y,sy*dir.x+cy*dir.z)/s;
+ vec3 iv=1./(abs(v)+1e-6)*sign(v+1e-9),bx=vec3(${GIANT_BOX.x},${GIANT_BOX.y1},${GIANT_BOX.z}),lo=(vec3(-bx.x,.4,-bx.z)-q)*iv,hi=(bx-q)*iv,mn=min(lo,hi),mx=max(lo,hi);float t0=max(max(mn.x,mn.y),max(mn.z,0.)),t1=min(min(mx.x,mx.y),min(mx.z,far));if(t0>=t1)return -1.;
+ float t=t0,h=1.;for(int j=0;j<steps;j++){h=body(q+v*t);if(h<.0025)break;t+=max(h,.004)*s*.92;if(t>t1)return -1.;}if(h>.03)return -1.;
+ vec3 m=q+v*t;vec2 e=vec2(.022,0);vec3 n=normalize(vec3(body(m+e.xyy)-body(m-e.xyy),body(m+e.yxy)-body(m-e.yxy),body(m+e.yyx)-body(m-e.yyx)));
+ float gr=fb(m.xy*7.+m.z*5.),fine=fb(m.xy*23.+m.z*17.),crk=abs(fb(m.xy*4.2+m.z*6.+9.)-.5);n=normalize(n+(vec3(gr,fine,gr*fine)-vec3(.5,.5,.25))*.35);
+ vec3 L0=vec3(cy*SD.x-sy*SD.z,SD.y+.15,sy*SD.x+cy*SD.z),V=-normalize(v);
+ col=vec3(.020,.024,.027)*(.35+gr*1.1)*(.45+.55*clamp(n.y*.5+.6,0.,1.)+.5*max(dot(n,V),0.));col*=mix(.55,1.,smoothstep(.0,.05,crk));
+ col+=vec3(.42,.19,.09)*pow(1.-max(dot(n,V),0.),2.6)*max(dot(n,normalize(L0))*.7+.45,0.)*(.4+gr);
+ col+=vec3(.05,.045,.045)*max(dot(n,normalize(vec3(-.5,.7,.6))),0.)*(.4+gr);
+ vec3 f=vec3(abs(m.x),m.yz);for(int k=0;k<${BITS.length};k++){int i=BI[k];if(i>=M)continue;vec3 z=(f-BC[k])/BR[k];float w=smoothstep(1.5,.75,length(z));if(w<=0.)continue;
+  float vein=smoothstep(.075,.0,crk)+.5*smoothstep(.06,.0,abs(fine-.5)),on=K[i].a;vec3 hot=K[i].rgb;
+  col+=w*hot*(on*(.34+.30*gr+.5*max(dot(n,V),0.)*.55)+vein*(.05+on*.9))*(1.-H[i].z*.6);}
+ col*=mix(.4,1.,smoothstep(.42,.75,m.y));return t;}
+#endif
+#if SCENE==4
+float tw(vec2 p){vec2 u=(p-vec2(${NW[0].toFixed(3)},${NW[1].toFixed(3)}))/vec2(${(SE[0] - NW[0]).toFixed(3)},${(SE[1] - NW[1]).toFixed(3)});if(any(lessThan(u,vec2(0)))||any(greaterThan(u,vec2(1))))return -.12;return textureLod(D,u,0.).r;}
 #endif
 #if SCENE==1
 vec2 crest(int i,float x){return textureLod(D,vec2(x/${RIDGE_SPAN}.+.5,(float(i)+.5)/${RIDGES}.),0.).rg+vec2(float(i)*${RIDGE_UP.toFixed(3)},0);}
@@ -73,11 +100,36 @@ void main(){vec2 u=(gl_FragCoord.xy*2.-R)/R.y;vec3 d=normalize(X*u.x*F+Y*u.y*F-Z
   a=vec3(.004,.011,.016)+sky(r,0.)*fr*.95*dk+glow(p,r,.34,1.6)*(.2+fr*.8);
   for(int i=0;i<M;i++){vec2 q=p.xz-L[i].xz;a+=K[i].rgb*K[i].a*.05*L[i].w/(.12+dot(q,q));}
   float cap=smoothstep(.62,.74,fb(p.xz*vec2(.5,1.3)+vec2(T*.12,T*.2)))*smoothstep(1.,.45,W)*smoothstep(40.,8.,t);a+=cap*vec3(.09,.085,.08);
+#if SCENE==3
+  {vec3 gc;float gt=giant(p,r,60.,26,gc);if(gt>0.)a=mix(a,gc*(.25+fr),.82);
+   // 有氧：一圈一圈從腳邊推出去的光
+   vec2 gq=p.xz-GV.xy;float gl=length(gq);a+=K[8].rgb*K[8].a*(.10/(.3+gl*gl*.35)+.16*pow(.5+.5*sin(gl*5.-T*1.6),6.)*exp(-gl*.42))*step(8.5,float(M));}
+#endif
+#if SCENE==4
+  {float hh=tw(p.xz);a+=vec3(.10,.13,.13)*smoothstep(-.05,0.,hh)*(.35+.65*n2(p.xz*9.+T*.4))+vec3(.0,.014,.018)*smoothstep(-.12,0.,hh);}
+#endif
   float s=smoothstep(sh-.05,sh+.35,p.z);if(s>0.){float gr=n2(p.xz*42.)*.35+n2(p.xz*9.)*.65;vec3 sand=vec3(.010,.008,.007)*(.6+gr*.8);
   for(int i=0;i<M;i++){vec2 q=p.xz-L[i].xz;sand+=vec3(.9,.7,.5)*K[i].rgb*K[i].a*.13*(.5+gr)/(.35+dot(q,q)*1.3);}
   sand=mix(sand,sand*.45+a*.55,smoothstep(sh+1.1,sh,p.z));a=mix(a,sand,s);}
   float foam=smoothstep(.17,0.,abs(p.z-sh-.05))*smoothstep(.38,.75,fb(p.xz*5.+T*.12));a+=foam*vec3(.13,.115,.1);
   a=mix(a,HAZE,fogAt(t));}
+#endif
+#if SCENE==3
+ {vec3 gc;float gt=giant(C,d,far,64,gc);if(gt>0.){a=gc;far=gt;lan=1.;}}
+#endif
+#if SCENE==4
+ {float t0=max((.92-C.y)/d.y,0.),t1=min(far,60.);if(d.y<0.&&t0<t1){float st=(t1-t0)/90.,t=t0,pt=t0,got=0.;for(int j=0;j<91;j++){vec3 m=C+d*t;if(m.y<tw(m.xz)){got=1.;break;}pt=t;t+=st;}
+  if(got>.5){for(int j=0;j<6;j++){float h=(pt+t)*.5;vec3 m=C+d*h;if(m.y<tw(m.xz))t=h;else pt=h;}
+   vec3 m=C+d*t;if(m.y>.001){vec2 e=vec2(.022,0);vec3 n=normalize(vec3(tw(m.xz-e)-tw(m.xz+e),.044,tw(m.xz-e.yx)-tw(m.xz+e.yx)));float gr=fb(m.xz*9.),hi=smoothstep(.12,.6,m.y);
+    vec3 col=mix(vec3(.022,.030,.029),vec3(.050,.050,.052),hi)*(.4+gr*1.1)*(.45+.75*max(dot(n,normalize(vec3(-.6,.75,.35))),0.));
+    col+=vec3(.30,.14,.065)*max(dot(n,normalize(vec3(SD.x*1.4,.3,SD.z))),0.)*(.3+gr);col+=vec3(.14,.14,.13)*smoothstep(.022,.0,m.y);
+    for(int i=0;i<M;i++){if(K[i].a<.01)continue;vec3 q=m-L[i].xyz;float s2=L[i].w*L[i].w,dd=dot(q,q);vec3 hue=mix(K[i].rgb,vec3(.35,.62,.85),H[i].z);
+     float nr=PN>0?.22:1.;col+=hue*K[i].a*(.10*exp(-dd/(s2*6.))+.5*nr*exp(-dd/(s2*1.6)));}
+    for(int i=0;i<PN;i++){vec3 q=m-PL[i].xyz;float w=abs(PL[i].w);col+=mix(vec3(.35,.62,.85),vec3(1.,.55,.24),step(0.,PL[i].w))*(.05+gr*.3)*w*exp(-dot(q,q)*90.);}
+    a=mix(col,HAZE,fogAt(t));far=t;lan=.7;}}}
+  // 每個縣市一盞燈，立在地面上
+  for(int i=0;i<M;i++){if(K[i].a<.01)continue;vec3 w=L[i].xyz+vec3(0,.05,0)-C;float t=dot(w,d);if(t<0.||t>far+.25)continue;vec3 q=w-d*t;float k=dot(q,q)/(L[i].w*L[i].w);a+=mix(vec3(1.,.72,.42),vec3(.42,.68,.92),H[i].z)*K[i].a*(exp(-k*70.)*1.6+exp(-k*9.)*.16)*(PN>0?.0:1.);}
+  for(int i=0;i<PN;i++){vec3 w=PL[i].xyz+vec3(0,.02,0)-C;float t=dot(w,d);if(t<0.||t>far+.12)continue;vec3 q=w-d*t;float k=dot(q,q),b=abs(PL[i].w);a+=mix(vec3(.42,.68,.92),vec3(1.,.72,.42),step(0.,PL[i].w))*b*(exp(-k*5200.)*1.8+exp(-k*420.)*.22);}}
 #endif
  vec3 lit=vec3(0);
  for(int i=0;i<M;i++){int shp=int(J[i].w+.5);if(shp>=5)continue;vec3 c=L[i].xyz;float s=L[i].w,td=length(c-C),fg=1.-exp(-max(td-14.,0.)*.03);vec2 cd=normalize((C-c).xz);vec3 rt=vec3(cd.y,0,-cd.x);vec3 fogc=mix(HAZE,vec3(.05,.06,.075),H[i].z);fg=max(fg,H[i].z*.45);
