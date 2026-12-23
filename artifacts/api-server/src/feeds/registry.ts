@@ -423,6 +423,9 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
               nature: { enum: ["social", "mixed"] },
               quality: { enum: ["deep", "together", "help", "none", "intimate"] },
               category: { enum: ["family", "colleague", "other"] },
+              // 6.3.0 選填：做了什麼、當天還有誰（關係頁燈上的剪影與短句）
+              what: { type: "string", minLength: 1, maxLength: 60 },
+              with: { type: "array", maxItems: 6, items: { type: "string", minLength: 1, maxLength: 60 } },
             },
           },
         },

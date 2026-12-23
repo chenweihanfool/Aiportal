@@ -82,7 +82,8 @@ describe("feed registry", () => {
     expect(validateFeedRequest("companion", body({ relationSince: "2026-08-15", relationDays: [r] })).ok).toBe(true);
     expect(validateFeedRequest("companion", body({ relationSince: null, relationDays: [] })).ok).toBe(true);
     expect(validateFeedRequest("companion", body({ relationDays: [{ ...r, quality: "intimate" }] })).ok).toBe(true);
-    for (const bad of [{ nature: "work" }, { date: "dddd-dd-dd" }, { quality: "x" }, { type: "x" }, { name: "" }])
+    expect(validateFeedRequest("companion", body({ relationDays: [{ ...r, what: "一起吃晚餐", with: ["乙"] }] })).ok).toBe(true);
+    for (const bad of [{ nature: "work" }, { date: "dddd-dd-dd" }, { quality: "x" }, { type: "x" }, { name: "" }, { what: "長".repeat(61) }, { with: "乙" }])
       expect(validateFeedRequest("companion", body({ relationDays: [{ ...r, ...bad }] })).ok).toBe(false);
   });
 

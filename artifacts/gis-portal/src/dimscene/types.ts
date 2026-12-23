@@ -1,0 +1,84 @@
+// 面向場景（6.3.0）的共同型別。每個面向是一個 Story：有哪些東西、那一天各自在哪、點了要說什麼；引擎（scene.ts）只管畫與手勢。
+import type { IconKey } from './icons'
+
+/** 場景的時間軸跟首頁同一條：0＝89 天前、89＝今天 */
+export const LAST = 89
+export type SceneKind = 'sea' | 'ridge' | 'sky'
+/** 燈籠、船、島、石柱、燈塔；star＝只有標籤，星點另外畫 */
+export type Shape = 'lantern' | 'boat' | 'isle' | 'stone' | 'tower' | 'star'
+
+/** 燈紙、船帆、島上或石柱上的一格畫面：一件真的發生過的事 */
+export interface Cell { icon: IconKey | null; text: string; foot?: string; strong: boolean }
+export interface Thing { id: string; name: string; shape: Shape; cells: readonly Cell[] }
+
+/** 某一天某個東西的樣子 */
+export interface Put {
+  x: number; y: number; z: number; s: number
+  /** 亮度 0～1.2；ember 0＝暖黃、1＝暗紅（太久了、過期了）；fog 0～1＝還沒發生，在霧裡 */
+  lit: number; ember?: number; fog?: number; tilt?: number; tall?: number
+  /** 從第幾格開始看得到（之前的還沒發生）與看得到幾格 */
+  first: number; n: number
+  sub: string; late?: boolean
+  /** 標籤離中心多高、靠近看時鏡頭多遠 */
+  top?: number; zoom?: number
+}
+export interface Ctx { day: number; narrow: boolean; chip: string | null; sel: number | null; at: number; pull: number | null }
+export interface Say { h: string; p: string }
+export interface CardRow { text: string; foot?: string; dim?: boolean }
+export interface CardView { title: string; state: string; now?: string; nowSub?: string; rows: readonly CardRow[]; link?: { label: string; hash?: string; href?: string } }
+export interface Star { x: number; y: number; z: number; size: number; lit: number; cool: number }
+export interface SkyNote { id: number; text: string; x: number; y: number; z: number }
+
+export interface Story {
+  scene: SceneKind
+  things: readonly Thing[]
+  chips: ReadonlyArray<{ key: string; label: string; icon: IconKey | null }>
+  put: (i: number, c: Ctx) => Put | null
+  /** 這個分類在第幾格（從看得到的第一格算起）；-1＝沒有 */
+  inChip: (i: number, chip: string, day: number) => number
+  say: (c: Ctx) => Say
+  card: (i: number, at: number, day: number) => CardView
+  /** 那天發生什麼；空字串＝沒有 */
+  note: (day: number) => string
+  hint: string
+  turnHint: string
+  /** cells＝翻同一個東西的每一格；things＝換下一個東西 */
+  turn: 'cells' | 'things'
+  /** 同一件事裡還有誰：[東西, 第幾格] */
+  mates?: (i: number, at: number, day: number) => ReadonlyArray<[number, number]>
+  canPull?: (i: number, day: number) => boolean
+  /** 海有多不平靜 0～1 */
+  rough?: (c: Ctx) => number
+  /** 燈塔的光轉多快 0～1；沒有＝沒有光束 */
+  beam?: (day: number) => number
+  /** ridge：每道山稜的高度與那天有沒有練（90 天） */
+  ridges?: ReadonlyArray<{ height: readonly number[]; ember: readonly number[] }>
+  /** sky：星點、連線、浮在星旁的字 */
+  sky?: (c: Ctx) => { stars: readonly Star[]; lines: ReadonlyArray<[number, number]>; notes: readonly SkyNote[] }
+  /** 沒有東西可畫時說的話 */
+  empty: string
+}
+
+export const clamp = (x: number, a: number, b: number): number => Math.max(a, Math.min(b, x))
+export const mix = (a: number, b: number, k: number): number => a + (b - a) * k
+/** 0～1 的固定亂數：同一個東西每次都在同一個地方 */
+export const hash = (s: string): number => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.codePointAt(0)!, 16777619); h = Math.imul(h ^ (h >>> 16), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); return ((h ^ (h >>> 16)) >>> 0) / 4294967296 }
+const DAY_MS = 86_400_000
+/** 日期 → 時間軸第幾格（89 天以前是負的、未來大於 89） */
+export const dayIx = (date: string, today: string): number => LAST - Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${date.slice(0, 10)}T00:00:00Z`)) / DAY_MS)
+export const isoAt = (ix: number, today: string): string => new Date(Date.parse(`${today}T00:00:00Z`) + (ix - LAST) * DAY_MS).toISOString().slice(0, 10)
+export const md = (iso: string): string => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
+export const sayMd = (iso: string): string => `${Number(iso.slice(5, 7))} 月 ${Number(iso.slice(8, 10))} 日`
+export const ago = (d: number): string => (d < 1 ? '今天' : `${Math.round(d)} 天前`)
+export const cut = (s: string, n: number): string => { const a = [...s.trim()]; return a.length <= n ? a.join('') : `${a.slice(0, n - 1).join('')}…` }
+/** 名字不要被斷成兩行（中間夾不可斷的零寬字元） */
+export const keep = (s: string): string => ([...s].length <= 12 ? [...s].join('\u2060') : s)
+/** 海上的左右位置：a＝-1～1。寬螢幕整體偏右，左上角留給標題 */
+export const seaX = (a: number, D: number, narrow: boolean): number => (narrow ? a * 0.185 : 0.165 + a * 0.375) * (D + 6.2)
+/** 第 j 個（共 n 個）平均攤開在 -1～1，相鄰名次不排在一起 */
+export const spread = (j: number, n: number): number => {
+  if (n <= 1) return 0
+  let step = Math.max(1, Math.round(n * 0.382)); const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a)
+  while (gcd(step, n) !== 1) step++
+  return (((j * step + (n >> 1)) % n) / (n - 1)) * 2 - 1
+}

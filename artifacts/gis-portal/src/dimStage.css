@@ -1,0 +1,94 @@
+/* 面向頁的場景（6.3.0）。疊層沿用山海舞台：畫布 0 < 內文 1 < 標籤 2 */
+.ds-layer { position: absolute; inset: 0; pointer-events: none; }
+.ds-gl { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; }
+.ds-tags { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; transition: opacity 0.25s; font-family: "Noto Sans TC", var(--sans); }
+.ds-layer.is-down .ds-tags { opacity: 0; visibility: hidden; }
+/* 場景蓋好就把山海首頁的畫布收起來 */
+.m-shell:has(.ds-layer) .hsk-layer { visibility: hidden; }
+.ds-tags > * { position: absolute; left: 0; top: 0; white-space: nowrap; font: inherit; line-height: 1.3; border: 0; background: none; color: #f4f6f3; cursor: pointer; pointer-events: auto; text-align: center; text-shadow: 0 0 10px #000, 0 0 3px #000, 0 0 2px #000; transition: opacity 0.3s; will-change: transform; }
+.ds-tag { padding: 3px 10px; min-height: 44px; }
+.ds-tag b { display: block; font-size: 16px; }
+.ds-tag span { display: block; font-size: 14px; color: #cdd6d6; }
+.ds-tag.is-late span { color: #ff9d8c; }
+.ds-tag:hover b, .ds-note:hover { color: var(--hsk-now); }
+.ds-tags .ds-tag:focus-visible { opacity: 1 !important; outline: 2px solid var(--hsk-now); outline-offset: 2px; }
+.ds-tags .ds-note { padding: 7px 8px; font-size: 15px; text-align: left; }
+
+.ds-hero { position: relative; justify-content: flex-start; gap: 0; touch-action: pan-y pinch-zoom; padding-block: 3vh 10px; cursor: grab; }
+.ds-hero:active { cursor: grabbing; }
+.ds-hero :is(.ds-say, .ds-score, .ds-words) { pointer-events: none; }
+.ds-say { max-width: min(24em, 31vw); text-shadow: 0 0 18px #03060a, 0 0 5px #03060a; }
+.ds-score { width: fit-content; display: flex; align-items: baseline; gap: 16px; }
+.hsk .ds-hero .hsk-n { font-size: clamp(84px, 11vw, 150px); line-height: 0.88; letter-spacing: -0.04em; }
+.ds-name { font-size: 18px; }
+.hsk .ds-words h1 { font-size: clamp(25px, 3vw, 42px); line-height: 1.3; margin-top: 12px; text-wrap: balance; }
+.ds-words { width: fit-content; transition: opacity 0.3s; }
+.ds-words p { margin-top: 8px; color: #dbe3e1; font-size: 17px; }
+.ds-near .ds-words { opacity: 0; visibility: hidden; }
+
+.ds-card { position: absolute; right: 0; top: 7vh; width: min(370px, 42vw); text-shadow: 0 0 14px #03060a, 0 0 4px #03060a; cursor: auto; animation: ds-in 0.45s both; }
+.ds-card::before { content: ""; position: absolute; z-index: -1; inset: -90px -140px -90px -130px; background: radial-gradient(closest-side, #04080ce0, #04080cc0 60%, #04080c00); pointer-events: none; }
+@keyframes ds-in { from { opacity: 0; transform: translateY(14px); } }
+.hsk .ds-card:focus-visible { outline: none; }
+.hsk .ds-card h2 { font-size: 32px; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
+.ds-state { margin: 6px 0 14px; color: #dbe3e1; }
+.ds-now { font-size: 23px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+.ds-sub { color: #dbe3e1; }
+.ds-turn { display: flex; flex-wrap: wrap; gap: 0 22px; }
+.ds-turn > * { color: var(--hsk-now); min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; }
+.ds-turn > :disabled { opacity: 0.4; cursor: default; }
+.ds-turn > :not(:disabled):hover { text-decoration: underline; text-underline-offset: 4px; }
+.ds-card ol { list-style: none; margin: 8px 0 6px; padding: 0; border-left: 1px solid #ffd2a066; }
+.ds-card li { padding: 0 0 9px 20px; position: relative; }
+.ds-card li::before { content: ""; position: absolute; left: -5px; top: 9px; width: 9px; height: 9px; border-radius: 50%; background: var(--hsk-now); box-shadow: 0 0 12px var(--hsk-now); }
+.ds-card li.dim::before { background: #8a6d55; box-shadow: none; }
+.ds-card li button { display: block; width: 100%; }
+.ds-card li b { font-weight: 400; }
+.ds-card li span { margin-left: 10px; color: #b9c7ca; font-size: 15px; }
+.ds-card li.at b { color: var(--hsk-now); font-weight: 700; }
+
+.ds-chips { margin-top: auto; display: flex; flex-wrap: wrap; gap: 4px 22px; width: fit-content; }
+.ds-chips button { display: flex; align-items: center; gap: 8px; min-height: 44px; border-bottom: 2px solid transparent; text-shadow: 0 0 8px #000, 0 0 3px #000; }
+.ds-chips button:hover { color: var(--hsk-now); }
+.ds-chips [aria-pressed="true"] { border-color: var(--hsk-now); color: var(--hsk-now); }
+.ds-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 18px; align-items: center; text-shadow: 0 0 8px #000; cursor: auto; }
+.ds-hero > .ds-bar { margin-top: auto; }
+.ds-hero > .ds-chips + .ds-bar { margin-top: 0; }
+.ds-bar output { grid-column: 1 / -1; font-size: 16px; min-height: 30px; }
+.ds-bar output span { color: #cdd6d6; }
+.ds-bar output .hsk-link { margin-left: 14px; padding: 4px 0; }
+.ds-bar > input:nth-child(2) { grid-column: 1 / 3; }
+.hsk .ds-play { color: var(--hsk-now); min-height: 44px; }
+.hsk .ds-six { margin: 0; }
+.hsk .ds-body { padding-block: 0 96px; background: #04080cf0; }
+.ds-body > details > summary { cursor: pointer; padding: 18px 0; font-size: 19px; font-weight: 700; list-style-position: inside; }
+.ds-body > details > summary span { margin-left: 14px; font-size: 15px; font-weight: 400; color: #b9c7ca; }
+.ds-body > details[open] > summary { margin-bottom: 26px; border-bottom: 1px solid #ffffff1f; }
+.hsk-flat .ds-hero { height: auto; min-height: 0; gap: 18px; cursor: auto; }
+
+@media (max-aspect-ratio: 4/5) {
+  .ds-hero { padding-block: 10px 84px; }
+  .hsk .ds-hero .hsk-n { font-size: 68px; }
+  .ds-say { max-width: 100%; }
+  .hsk .ds-words h1 { font-size: 25px; margin-top: 4px; }
+  .ds-words p { font-size: 16px; margin-top: 4px; }
+  .ds-near .ds-say { display: none; }
+  .ds-card { position: static; width: auto; }
+  .hsk .ds-card h2 { font-size: 27px; }
+  .ds-state { margin-bottom: 6px; }
+  .ds-now { font-size: 20px; }
+  .ds-card ol { display: none; }
+  .ds-tag { padding: 2px 5px; }
+  .ds-tag b { font-size: 15px; }
+  .hsk .ds-chips { margin-bottom: 0; }
+  .ds-chips { gap: 0; width: 100%; justify-content: space-between; }
+  .ds-chips button { gap: 5px; font-size: 15px; }
+  .ds-chips img { width: 23px; height: 23px; }
+  .ds-bar output { font-size: 15px; min-height: 26px; }
+  .hsk .ds-hero::before { content: none; }
+  .hsk .ds-six { flex-wrap: nowrap; justify-content: space-between; gap: 0; }
+  .hsk .ds-six button { white-space: nowrap; padding: 6px 8px; }
+  .ds-six button::before { display: none; }
+  .hsk .ds-six b { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .ds-card { animation: none; } .ds-tags > * { transition: none; } }

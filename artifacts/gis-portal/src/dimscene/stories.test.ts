@@ -1,0 +1,156 @@
+// 六個面向的「內容 → 場景」：每筆紀錄的內容都要看得到，算法跟後端一致，沒資料也不編造。
+import { describe, expect, it } from 'vitest'
+import { careOf as serverCare } from '../../../api-server/src/lib/relationScore'
+import type { IdeaItem } from '../boardApi'
+import type { Insight } from '../insightModel'
+import type { DailyLife } from '../milestones'
+import type { RelationData } from '../relationView'
+import type { GanttData, GanttTask } from '../taskGanttModel'
+import { bodyStory, moveIcon, muscleOf } from './body'
+import { calmStory } from './calm'
+import { financeStory } from './finance'
+import { iconFor } from './icons'
+import { mindStory } from './mind'
+import { playStory } from './play'
+import { careOf, meetOf, parseRelationDays, relationStory } from './relation'
+import { dayIx, isoAt, LAST, type Ctx, type Story } from './types'
+
+const T = '2026-12-22', at = (n: number) => isoAt(LAST - n, T)
+const C = (o: Partial<Ctx> = {}): Ctx => ({ day: LAST, narrow: false, chip: null, sel: null, at: 0, pull: null, ...o })
+const plain = (s: string) => s.replace(/\u2060/g, '')
+/** 不管拖到哪天、選哪個、哪種螢幕，位置都要是正常的數字 */
+const sound = (s: Story) => {
+  for (const day of [0, 30, 60, LAST]) for (const narrow of [false, true]) for (const sel of [null, ...s.things.map((_, i) => i)]) for (let i = 0; i < s.things.length; i++) {
+    const c = C({ day, narrow, sel }), p = s.put(i, c)
+    if (!p) continue
+    for (const v of [p.x, p.y, p.z, p.s, p.lit, p.n, p.first, p.top ?? 0, p.zoom ?? 1]) expect(Number.isFinite(v)).toBe(true)
+    expect(p.n).toBeGreaterThanOrEqual(0)
+    if (s.things[i]!.cells.length > 0) expect(p.first + p.n).toBeLessThanOrEqual(s.things[i]!.cells.length)
+    if (sel === i) { const k = s.card(i, 0, day); expect(k.title).toBeTruthy(); expect(JSON.stringify(k)).not.toMatch(/undefined|NaN|null/) }
+    expect(`${p.sub}${JSON.stringify(s.say(c))}${s.note(day)}`).not.toMatch(/undefined|NaN/)
+  }
+}
+
+describe('剪影', () => {
+  it('認得出來的畫圖，認不出來只留字、不硬套', () => {
+    expect(iconFor('一起吃熱炒聊到半夜')).toEqual({ icon: 'pot', text: '吃熱炒' })
+    expect(iconFor('陪他去醫院拿藥').icon).toBe('care')
+    expect(iconFor('騎車去北海岸').icon).toBe('ride')
+    expect(iconFor('交換了一本舊相簿')).toEqual({ icon: null, text: '交換了一本舊相簿' })
+    expect(iconFor('整理年度報告', true).icon).toBe('doc')
+    expect(iconFor('')).toEqual({ icon: null, text: '' })
+    for (const s of ['一起吃了一頓非常豐盛的跨年大餐', '看電影', '打電話給媽媽問候']) expect([...iconFor(s).text].length).toBeLessThanOrEqual(5)
+  })
+})
+
+describe('關係', () => {
+  const core = (name: string, o = {}) => ({ name, score: 5, lastDate: at(3), daysSince: 3, gapDays: 10, care: 1, state: 'ok' as const, pinned: false, daily: false, outDays: 0, ...o })
+  const R = (c: RelationData['core']): RelationData => ({ score: 70, careScore: 50, goodTimeScore: 60, breadthScore: 40, core: c, joined: [], left: [], reconnected: [], others: [], retired: false })
+  const day = (n: number, name: string, what?: string, o = {}) => ({ date: at(n), name, type: 'face_to_face' as const, quality: 'together', ...(what ? { what } : {}), ...o })
+  it('照顧率跟後端同一條公式', () => { for (const g of [7, 14, 30]) for (const d of [0, 5, 10, 21, 40, 90]) expect(careOf(d, g)).toBeCloseTo(serverCare(d, g), 9) })
+  it('做了什麼看得到；同場的人找得到；親密只寫好時光', () => {
+    const s = relationStory(T, R([core('老婆', { daily: true, state: 'daily' }), core('爸爸'), core('媽媽')]), [day(3, '爸爸', '一起吃晚餐', { with: ['媽媽'] }), day(3, '媽媽', '一起吃晚餐', { with: ['爸爸'] }), day(2, '老婆', '不該出現的字', { quality: 'intimate' })], [])
+    const dad = s.things.findIndex((x) => x.name === '爸爸'), wife = s.things.findIndex((x) => x.name === '老婆')
+    expect(s.card(dad, 0, LAST).now).toBe('一起吃晚餐')
+    expect(s.mates!(dad, 0, LAST)).toEqual([[s.things.findIndex((x) => x.name === '媽媽'), 0]])
+    expect(s.card(wife, 0, LAST).now).toBe('好時光')
+    expect(JSON.stringify(s.things) + JSON.stringify(s.card(wife, 0, LAST))).not.toContain('不該出現')
+    expect(s.canPull!(wife, LAST)).toBe(false)
+    sound(s)
+  })
+  it('拉回岸邊的試算是照顧率，圈外的人不算進去', () => {
+    const s = relationStory(T, R([core('甲'), core('乙', { gapDays: 10, lastDate: at(40), daysSince: 40 })]), [day(3, '甲', '吃飯'), day(40, '乙', '看他新家')], [{ name: '丙', lastDate: at(80), daysQuiet: 80, events: 2, lastEvent: '一起吃拉麵', usualGapDays: 20 }])
+    const i = (n: string) => s.things.findIndex((x) => x.name === n)
+    expect(plain(s.say(C({ pull: i('乙') })).h)).toBe('跟乙見一面，照顧率 50 變 100')
+    expect(plain(s.say(C({ pull: i('丙') })).h)).toBe('跟丙見一面')
+    expect(s.card(i('丙'), 0, LAST).now).toBe('一起吃拉麵')
+    expect(s.put(i('乙'), C())!.z).toBeLessThan(s.put(i('甲'), C())!.z)
+  })
+  it('舊推送端沒有「做了什麼」也能看', () => {
+    expect(meetOf(day(1, '甲'), T).cell).toMatchObject({ icon: 'meet', text: '見面' })
+    expect(meetOf(day(1, '甲', undefined, { type: 'call' }), T).cell.icon).toBe('phone')
+    expect(parseRelationDays(null)).toEqual([]); expect(parseRelationDays({ relationDays: [{ x: 1 }, day(1, '甲')] })).toHaveLength(1)
+    expect(relationStory(T, null, [], []).things).toEqual([])
+  })
+})
+
+describe('身體', () => {
+  const life = (l: Array<[number, string[]]>): DailyLife => Object.fromEntries(l.map(([n, w]) => [at(n), { date: at(n), socialPeople: 0, socialNames: [], newPlaces: [], trip: null, workouts: w, works: [], insights: [], coreNames: [], reconnected: [] }]))
+  it('動作歸到對的肌群', () => {
+    for (const [n, m] of [['槓鈴臥推', '胸'], ['窄握臥推', '三頭肌'], ['臀推', '臀'], ['保加利亞分腿蹲', '腿'], ['腿彎舉', '腿'], ['啞鈴彎舉', '二頭肌'], ['引體向上', '背'], ['划船機', '有氧'], ['俯身划船', '背'], ['側平舉', '肩'], ['平板支撐', '核心'], ['伏地挺身', '胸'], ['冥想', null]] as const) expect([n, muscleOf(n)]).toEqual([n, m])
+    expect(moveIcon('冥想')).toBeNull()
+  })
+  it('練得多山就高；對不到肌群的放「其他」；拉到今天會少一個沒練到的', () => {
+    const s = bodyStory(T, life([[0, ['深蹲']], [3, ['深蹲', '腿推']], [30, ['槓鈴臥推']], [2, ['冥想']]]), [{ label: '腿', value: 60 }])
+    expect(s.ridges![0]!.height[LAST]!).toBeGreaterThan(s.ridges![3]!.height[LAST]!)
+    expect(s.things.at(-1)!.name).toBe('其他')
+    expect(s.say(C({ pull: 3 })).h).toBe('今天練胸，七天沒練到的從 8 個變 7 個')
+    expect(s.card(0, 1, LAST)).toMatchObject({ now: '深蹲、腿推', title: '腿' })
+    expect(s.note(LAST - 3)).toContain('深蹲')
+    sound(s)
+  })
+  it('沒有紀錄不編造', () => { const s = bodyStory(T, null, []); expect(s.things).toHaveLength(9); expect(s.say(C()).h).toBe('山裡還沒有火光'); sound(s) })
+})
+
+describe('從容', () => {
+  const t = (id: number, title: string, due: number | null, o: Partial<GanttTask> = {}): GanttTask => ({ id, title, projectId: 1, start: null, end: null, due: due === null ? null : at(-due), done: false, doneAt: null, priority: 0, percentDone: 0, ...o })
+  const g = (tasks: GanttTask[]): GanttData => ({ computedAt: '', baseUrl: 'https://x.test', doneDays: 30, projects: [{ id: 1, title: '家裡', color: null }], tasks, undatedOpen: 0, truncated: 0 })
+  it('逾期的在最近、沒期限的在霧裡；做完一件就少一件，海也平一點', () => {
+    const s = calmStory(T, g([t(1, '繳牌照稅', -3), t(2, '年度報告', 20), t(3, '看牙醫', null), t(4, '寄包裹', -1)])), i = (id: string) => s.things.findIndex((x) => x.id === id)
+    expect(s.put(i('1'), C())!.z).toBeGreaterThan(s.put(i('2'), C())!.z)
+    expect(s.put(i('3'), C())!.fog).toBeGreaterThan(0)
+    expect(plain(s.say(C({ pull: i('1') })).h)).toBe('做完「繳牌照稅」，逾期 2 件變 1 件')
+    expect(s.rough!(C({ pull: i('1') }))).toBeLessThan(s.rough!(C()))
+    expect(s.card(i('1'), 0, LAST)).toMatchObject({ title: '繳牌照稅', now: '晚了 3 天', link: { href: 'https://x.test/tasks/1' } })
+    sound(s)
+  })
+  it('往回拖：那天還沒做完的還在海上，做完一週後離開', () => {
+    const s = calmStory(T, g([t(1, '交清單', -5, { done: true, doneAt: at(10) })]))
+    expect(s.put(0, C({ day: LAST - 11 }))!.sub).toBe('還有 6 天'); expect(s.put(0, C({ day: LAST - 9 }))!.sub).toBe('做完了'); expect(s.put(0, C())).toBeNull()
+    expect(calmStory(T, null).things).toEqual([])
+  })
+})
+
+describe('心智', () => {
+  const ins = (n: number, text: string, o: Partial<Insight> = {}): Insight => ({ id: `INS-${n}`, date: at(n), time: null, text, provenance: 'quote', cluster: 'c1', thread: '節奏', relation: 'new', parent: null, links: { people: [], ideas: [], topics: [] }, ...o })
+  const idea = (id: string, n: number, o: Partial<IdeaItem> = {}): IdeaItem => ({ id, title: `想法${id}`, category: null, dimension: null, source: null, why: null, value: null, effort: null, status: 'new', bornAt: at(n), lastMentioned: at(n), mentions: 1, backfill: false, days: [], history: [], score: null, scoreWhy: [], weakBoost: false, ...o })
+  it('一則心得一顆星，同脈絡連線；往回拖就少掉還沒想到的', () => {
+    const s = mindStory(T, { total: 3, thisMonth: 2, clusters: [{ id: 'c1', name: '時間', count: 3 }], insights: [ins(1, '甲'), ins(20, '乙', { relation: 'refine' }), ins(50, '丙')] }, [idea('a', 2), idea('b', 30, { status: 'done', history: [{ status: 'done', at: at(5) }] }), idea('c', 3, { backfill: true })])
+    expect(s.sky!(C()).stars).toHaveLength(5); expect(s.sky!(C()).lines).toHaveLength(2)
+    expect(s.sky!(C({ day: LAST - 25 })).stars).toHaveLength(2)
+    expect(s.card(0, 1, LAST)).toMatchObject({ now: '乙', link: { hash: '#insight/INS-20' } })
+    expect(s.inChip(0, 'refine', LAST)).toBe(1)
+    expect(s.card(1, 0, LAST).state).toBe('2 個想法，做完 1 個。')
+    sound(s)
+  })
+  it('沒有心得也沒有想法', () => { expect(mindStory(T, null, []).things).toEqual([]) })
+})
+
+describe('玩樂', () => {
+  const play = { score: 70, pool: 5, anticipation: 0, hasUpcomingTrip: false, upcomingWishes: [], events: [{ date: at(2), kind: 'work' as const, title: '星海旅人', workKind: 'game' as const, stars: 5, points: 4, halfLife: 10, remain: 3.5 }, { date: at(40), kind: 'work' as const, title: '舊電影', workKind: 'movie' as const, stars: 4, points: 2, halfLife: 5, remain: 0 }] }
+  const trip = { id: 'T', name: '南投兩日', start: at(13), end: at(12), status: 'done' as const, area: '南投', summary: null, cover: null, placeIds: [], days: [{ date: at(13), title: '清境看羊', placeIds: [], entries: [] }, { date: at(12), title: null, placeIds: [], entries: [{ time: '08:00', text: '早上去爬山', photos: [], photosPending: 0 }] }] }
+  it('餘味越多越亮；旅行每天一格；想玩的在霧裡、有倒數', () => {
+    const s = playStory(T, play, [trip], [], [{ id: null, title: '新作', kind: 'game', releaseDate: at(-14), since: null }]), i = (n: string) => s.things.findIndex((x) => x.name === n)
+    expect(s.put(i('星海旅人'), C())!.lit).toBeGreaterThan(s.put(i('舊電影'), C())!.lit)
+    expect(s.things[i('南投兩日')]!.cells.map((c) => c.icon)).toEqual([null, 'hill'])
+    expect(s.card(i('南投兩日'), 1, LAST).now).toBe('早上去爬山')
+    expect(s.put(i('新作'), C())).toMatchObject({ sub: '還有 14 天' }); expect(s.canPull!(i('新作'), LAST)).toBe(true)
+    expect(s.put(i('星海旅人'), C({ day: LAST - 5 }))).toBeNull()
+    sound(s)
+  })
+  it('全空', () => { expect(playStory(T, null, [], [], []).things).toEqual([]) })
+})
+
+describe('財務自由', () => {
+  const V = Array.from({ length: 90 }, (_, i) => (i < 5 ? null : 60 + (i % 30)))
+  it('潮水漲，石頭就沉；最高、最低各有一根水位樁', () => {
+    const s = financeStory(T, { totalAssetsTWD: 12345678, twrr: 0.18, mwrr: -0.02, pacingIndex: 0.92 }, V), i = (id: string) => s.things.findIndex((x) => x.id === id)
+    const hiDay = V.indexOf(89), loDay = V.indexOf(60)
+    expect(s.put(i('assets'), C({ day: hiDay }))!.y).toBeLessThan(s.put(i('assets'), C({ day: loDay }))!.y)
+    expect(s.say(C({ day: hiDay })).h).toBe('潮水漲到九十天最高')
+    expect(s.card(i('mwrr'), 0, LAST).now).toContain('2'); expect(s.beam!(LAST)).toBeCloseTo(0.92)
+    sound(s)
+  })
+  it('缺的數字不畫、不補', () => { const s = financeStory(T, undefined, V); expect(s.things.map((x) => x.id)).toEqual(['hi', 'lo', 'weeks']); expect(s.beam).toBeUndefined(); expect(financeStory(T, undefined, V.map(() => null)).things).toEqual([]) })
+})
+it('日期換算', () => { expect(dayIx(T, T)).toBe(LAST); expect(dayIx(at(-3), T)).toBe(LAST + 3) })

@@ -1,0 +1,62 @@
+// 面向場景要的真資料：每一面只抓自己用得到的，讀不到的來源當作沒有，場景照樣開（6.3.0）。
+import { useMemo } from 'react'
+import { apiFetchIdeas } from './boardApi'
+import { apiFetchCompanion, apiFetchPersonActions, visibleQuietPeople } from './companion'
+import { DIMENSIONS } from './dimensions'
+import { muscleAxes } from './dimFacts'
+import { bodyStory } from './dimscene/body'
+import { calmStory } from './dimscene/calm'
+import { financeStory } from './dimscene/finance'
+import { mindStory } from './dimscene/mind'
+import { playStory } from './dimscene/play'
+import { parseRelationDays, relationStory } from './dimscene/relation'
+import type { Story } from './dimscene/types'
+import { apiFetchFood } from './foodApi'
+import { apiFetchMarks, apiFetchWishes } from './hhiV4Api'
+import { useAsync } from './homeHooks'
+import type { Terrain } from './horizonModel'
+import { apiFetchInsights } from './insightApi'
+import { apiFetchDailyLife } from './milestones'
+import { parsePlay } from './playView'
+import type { DashboardSummary } from './portalApi'
+import { parseRelation } from './relationView'
+import { apiFetchGantt } from './taskGanttModel'
+import { apiFetchTrips } from './tripsApi'
+
+const soft = <T,>(p: Promise<T>): Promise<T | null> => p.catch(() => null)
+/** 每個面向要抓的東西一次抓齊，場景只蓋一次 */
+const LOAD: Record<string, (pw: string) => Promise<unknown[]>> = {
+  social: (pw) => Promise.all([soft(apiFetchCompanion(pw)), soft(apiFetchPersonActions(pw)), soft(apiFetchMarks(pw))]),
+  fitness: (pw) => Promise.all([soft(apiFetchDailyLife(pw))]),
+  calm: (pw) => Promise.all([soft(apiFetchGantt(pw))]),
+  mind: (pw) => Promise.all([soft(apiFetchInsights(pw)), soft(apiFetchIdeas(pw))]),
+  travel: (pw) => Promise.all([soft(apiFetchTrips(pw)), soft(apiFetchFood(pw)), soft(apiFetchWishes(pw))]),
+  lifeFreedom: async () => [],
+}
+type Of<F extends (...a: never[]) => Promise<unknown>> = Awaited<ReturnType<F>> | null
+
+export function useDimStory(key: string, pw: string, todayIso: string, terrain: Terrain, dashboard: readonly DashboardSummary[]): Story | null {
+  const res = useAsync(pw, LOAD[key]!), k = DIMENSIONS.findIndex((d) => d.key === key)
+  // 儀表板定時重抓會換物件：內容沒變就不重蓋場景
+  const dataKey = JSON.stringify(dashboard.find((d) => d.subsystemId === DIMENSIONS[k]?.subsystemId)?.data ?? null), rowKey = JSON.stringify(terrain.V[k] ?? [])
+  return useMemo(() => {
+    const got = res.data
+    if (!got) return null
+    const data = (JSON.parse(dataKey) as Record<string, unknown> | null) ?? undefined
+    switch (key) {
+      case 'social': {
+        const c = got[0] as Of<typeof apiFetchCompanion>, actions = got[1] as Of<typeof apiFetchPersonActions>, marks = got[2] as Of<typeof apiFetchMarks>
+        const gone = new Set((marks ?? []).filter((m) => m.removed).map((m) => m.name))
+        // 讀不到「不再提醒」的設定就不列久未聯絡的人，免得把已故或不想看到的人點出來
+        const quiet = c && actions && marks ? visibleQuietPeople(c.quietPeople, actions, todayIso).filter((q) => !gone.has(q.name)) : []
+        return relationStory(todayIso, parseRelation(data), parseRelationDays(c), quiet)
+      }
+      case 'fitness': return bodyStory(todayIso, got[0] as Of<typeof apiFetchDailyLife>, muscleAxes(data))
+      case 'calm': return calmStory(todayIso, got[0] as Of<typeof apiFetchGantt>)
+      case 'mind': return mindStory(todayIso, got[0] as Of<typeof apiFetchInsights>, (got[1] as Of<typeof apiFetchIdeas>)?.ideas ?? [])
+      case 'travel': return playStory(todayIso, parsePlay(data), (got[0] as Of<typeof apiFetchTrips>)?.trips ?? [], (got[1] as Of<typeof apiFetchFood>)?.places ?? [], (got[2] as Of<typeof apiFetchWishes>) ?? [])
+      case 'lifeFreedom': return financeStory(todayIso, data, JSON.parse(rowKey) as Array<number | null>)
+      default: return null
+    }
+  }, [res.data, key, todayIso, dataKey, rowKey])
+}

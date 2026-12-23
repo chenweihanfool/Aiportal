@@ -607,6 +607,7 @@ export function MeridianHome({
             scenic={scenic}
             settled={!waiting}
             covered={drawer !== null}
+            dashboard={dashboard}
             dimBody={(key) => <DimBody dimKey={key} dashboard={dashboard} pw={pw!} onRequestUnlock={onRequestUnlock} />}
             dimTail={(key) => <DimTail dimKey={key} dashboard={dashboard} />}
             dimLinks={(key) => dimensionLinks(key, sites, onSiteSelect)}
