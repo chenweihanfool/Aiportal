@@ -3,13 +3,8 @@
 // 子分頁直接嵌既有元件，不重寫既有內部版面，並完整保留 <BackToOrigin> 與捲動還原。
 import { useMemo, useState } from 'react'
 import { BackToOrigin } from './BackToOrigin'
-import { DimensionDetail, DimensionPanel, dimensionLinks } from './DimensionDetail'
-import { DimensionPage } from './DimensionPage'
 import { DossierView } from './DossierView'
 import { FoodMapView } from './FoodMapView'
-import { GoalsPanel } from './GoalsPanel'
-import { WishList } from './HhiV4Panels'
-import { CompanionSection } from './HomeSections'
 import { IdeasPage } from './IdeasPage'
 import { InsightIslands } from './InsightIslands'
 import { StateFrame } from './StateFrame'
@@ -17,26 +12,16 @@ import { ThoughtPage } from './ThoughtPage'
 import { TimelineView } from './TimelineView'
 import { TripsView } from './TripsView'
 import { apiFetchIdeas } from './boardApi'
-import { buildHhiBreakdown } from './boardView'
-import { activityInsight, apiFetchCompanion, apiFetchPersonActions } from './companion'
-import { DIMENSIONS, dimensionOf } from './dimensions'
-import { dimHash } from './dimensionPageModel'
-import { apiFetchFood } from './foodApi'
-import { KIND_ICON, statusLabelFor } from './foodMap'
-import { hhiTone } from './format'
 import { scoreByDate } from './hhiBorn'
 import { fetchHhiHistoryStrict } from './homeApi'
 import { ReportsShelf } from './ReportsShelf'
 import { useAsync, useNow } from './homeHooks'
-import { blockState, dimensionSeries, EXPECTED_EVERY_MIN, oldestWantPlace, taipeiDate } from './homeView'
-import { apiFetchDailyLife } from './milestones'
+import { blockState } from './homeView'
 import { goBack, goto, gotoLateral, useScrollRestore } from './navBack'
-import type { DashboardSummary, SiteData } from './portalApi'
 import { apiFetchPrinciples, apiPostPrincipleNote } from './principleApi'
 import { TAB_LIST, TENSE_META, type TenseRoute } from './timeRulerModel'
 
 const fetchHistory365 = (pw: string) => fetchHhiHistoryStrict(pw, 365)
-const fetchHistory30 = (pw: string) => fetchHhiHistoryStrict(pw, 30)
 
 /** #past/principles 專用檢視：細線列出每條判準與演變輪次，並支援「說歪了」回饋 */
 function PrinciplesLedger({ pw, onRequestUnlock }: { pw: string | null; onRequestUnlock: () => void }) {

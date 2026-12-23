@@ -1,6 +1,5 @@
 // 翰翰儀表板入口：解鎖狀態、全站外殼、路由。6.0.0 起四個地方與事情頁走 parseStage（MeridianHome 的山海舞台），完整內容頁與舊深連結照舊。
 import { Component, useCallback, useEffect, useState, type ReactNode } from 'react'
-import { HhiChangedContext } from './HhiChanged'
 import { FoodMapView } from './FoodMapView'
 import { ArchitectureView } from './ArchitectureView'
 import { parseKnowledgeHash } from './knowledgeRoute'
@@ -74,11 +73,6 @@ function LostPage({ hash }: { hash: string }) {
 export default function App() {
   const [sites, setSites] = useState<SiteData[]>([])
   const [dashboard, setDashboard] = useState<DashboardSummary[]>([])
-  const [dashTick, setDashTick] = useState(0)
-  const reloadDashboard = useCallback(() => {
-    setDashTick((t) => t + 1)
-    window.dispatchEvent(new Event('hhi-changed'))
-  }, [])
   const [unlockedPassword, setUnlockedPassword] = useState<string | null>(() => readUnlock())
   const unlocked = !!unlockedPassword
   const [adminOpen, setAdminOpen] = useState(false)
@@ -112,7 +106,7 @@ export default function App() {
         }
       })
       .catch(() => { /* keep whatever we have */ })
-  }, [unlockedPassword, dashTick])
+  }, [unlockedPassword])
 
   const openUrl = useCallback((url: string, isPrivate: boolean) => {
     if (!isPrivate || unlocked) {
@@ -261,7 +255,7 @@ export default function App() {
   })()
 
   return (
-    <HhiChangedContext.Provider value={reloadDashboard}>
+    <>
       <MeridianShell
         hashRoute={hashRoute}
         unlocked={unlocked}
@@ -279,6 +273,6 @@ export default function App() {
       {adminOpen && unlockedPassword && (
         <AdminPanel adminPassword={unlockedPassword} onClose={() => setAdminOpen(false)} />
       )}
-    </HhiChangedContext.Provider>
+    </>
   )
 }

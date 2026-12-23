@@ -20,9 +20,9 @@ function IdeaFunnel({ pw, now, color, onRequestUnlock }: { pw: string | null; no
   const st = blockState({ unlocked: !!pw, loading: res.loading, error: res.error, hasData: !!data, nowMs: now.getTime() })
   const top = Math.max(1, view?.stages[0]?.count ?? 1)
   return (
-    <section className="hm-card dp-gantt mc-card" aria-label="想法漏斗" data-testid="mc-funnel">
-      <h2 className="hm-h">想法漏斗・近 90 天</h2>
-      <StateFrame status={st} source="想法庫" onRequestUnlock={onRequestUnlock} onRetry={res.reload} skeleton={<Skeleton lines={3} />} className="mc-frame">
+    <section className="dimp-chart" aria-label="想法漏斗" data-testid="mc-funnel">
+      <h2>想法走到哪<span className="hsk-src">近 90 天</span></h2>
+      <StateFrame status={st} source="想法庫" onRequestUnlock={onRequestUnlock} onRetry={res.reload} skeleton={<Skeleton lines={3} />}>
         {view && (
           <>
             <ol className="mc-funnel">
@@ -41,7 +41,7 @@ function IdeaFunnel({ pw, now, color, onRequestUnlock }: { pw: string | null; no
                       <span>{s.label}</span><b>{s.count}</b>
                     </button>
                     {open === i && (
-                      s.ideas.length === 0 ? <p className="hm-note">這段沒有想法。</p> : (
+                      s.ideas.length === 0 ? <p className="hsk-src">這段沒有想法。</p> : (
                         <ul className="mc-list">
                           {s.ideas.slice(0, LIST_MAX).map((x) => <li key={x.id}>{x.title}</li>)}
                           {s.ideas.length > LIST_MAX && <li className="mc-more">還有 {s.ideas.length - LIST_MAX} 個</li>}
@@ -52,7 +52,7 @@ function IdeaFunnel({ pw, now, color, onRequestUnlock }: { pw: string | null; no
                 )
               })}
             </ol>
-            <p className="dp-note">封存 {view.archived}。母體：近 90 天產生、非回填、未被併入的想法；點一段看想法清單。</p>
+            <p className="hsk-src">另有 {view.archived} 個封存。點一段看是哪些想法。</p>
           </>
         )}
       </StateFrame>
@@ -93,11 +93,11 @@ function ThinkingMap({ pw, now, color, onRequestUnlock }: { pw: string | null; n
   const selItems = selRow ? (sel!.col === null ? [...selRow.items].reverse().flat() : selRow.items[sel!.col]!) : []
   const selTitle = selRow ? (sel!.col === null ? `${selRow.label}・近 ${MAP_WEEKS} 週` : `${selRow.label}・${weekRange(today, sel!.col).map(md).join('–')}`) : ''
   return (
-    <section className="hm-card dp-gantt mc-card" aria-label="思考版圖" data-testid="mc-map">
-      <h2 className="hm-h">思考版圖・近 {MAP_WEEKS} 週</h2>
-      <StateFrame status={st} source="想法庫、心得" onRequestUnlock={onRequestUnlock} onRetry={res.reload} skeleton={<Skeleton lines={5} />} className="mc-frame">
+    <section className="dimp-chart" aria-label="思考版圖" data-testid="mc-map">
+      <h2>都在想什麼<span className="hsk-src">近 {MAP_WEEKS} 週</span></h2>
+      <StateFrame status={st} source="想法庫、心得" onRequestUnlock={onRequestUnlock} onRetry={res.reload} skeleton={<Skeleton lines={5} />}>
         {view && (!view.hasAny ? (
-          <p className="hm-note">近 {MAP_WEEKS} 週還沒有想法或心得。</p>
+          <p className="hsk-src">近 {MAP_WEEKS} 週還沒有想法或心得。</p>
         ) : (
           <>
             <p className="mc-map-sum" data-testid="mc-map-sum">
@@ -142,7 +142,7 @@ function ThinkingMap({ pw, now, color, onRequestUnlock }: { pw: string | null; n
                 </ul>
               </div>
             )}
-            <p className="dp-note">每格一週（今天往回滾動 7 天），顏色越深越常想：想法被日記提起的每一天算一次，一則心得算一次。想法依類別、心得依心得群歸到領域；最後一次出現在 {MAP_COLD_WEEKS} 週以前標「冷」。點格子看那週明細，點領域名稱看整列。</p>
+            <p className="hsk-src">每格一週（今天往回滾動 7 天），越亮越常想：想法被日記提起的每一天算一次，一則心得算一次。想法依類別、心得依心得群歸到領域；最後一次出現在 {MAP_COLD_WEEKS} 週以前標「冷」。點格子看那週明細，點領域名稱看整列。</p>
           </>
         ))}
       </StateFrame>
@@ -152,10 +152,9 @@ function ThinkingMap({ pw, now, color, onRequestUnlock }: { pw: string | null; n
 
 export function MindCharts({ pw, now, color, onRequestUnlock }: { pw: string | null; now: Date; color: string; onRequestUnlock: () => void }) {
   return (
-    <>
+    <div className="hsk-grid">
       <IdeaFunnel pw={pw} now={now} color={color} onRequestUnlock={onRequestUnlock} />
       <ThinkingMap pw={pw} now={now} color={color} onRequestUnlock={onRequestUnlock} />
-      <p className="dp-note"><a className="th-entry" href="#thought" data-testid="mc-thought-link">思想脈絡 →</a>　想法從哪來、哪些會落地、怎麼思考，一頁看完</p>
-    </>
+    </div>
   )
 }

@@ -3,8 +3,11 @@
 // 場景引擎 horizonScene.ts 懶載入；起不來就叫 onFail，各頁照樣用文字版面顯示。
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { FindPage, HomePage, LifePage, ThingPage, tagOf, titleOf } from './HorizonPages'
+import { DimStage } from './DimStage'
+import { FindPage, HomePage, LifeList, ThingPage, tagOf, titleOf } from './HorizonPages'
 import { WayPage } from './WayPage'
+import type { DimLink } from './DimensionPage'
+import type { DashboardSummary } from './portalApi'
 import { DIMENSIONS } from './dimensions'
 import { dimHash } from './dimensionPageModel'
 import { prefersReducedMotion } from './homeHooks'
@@ -44,10 +47,11 @@ export interface HorizonStageProps {
   settled: boolean
   /** 抽屜開著：場景停住 */
   covered: boolean
-  quickLog: ReactNode
+  dashboard: readonly DashboardSummary[]
+  /** 面向頁頁底的清單：這一面現在怎樣、分數怎麼來、接著看 */
   dimBody: (key: string) => ReactNode
-  /** 某條稜線底下另外要放的（想吃想玩、陪伴）；null＝網址沒指定面向 */
-  extras: (key: string | null) => ReactNode
+  dimTail: (key: string) => ReactNode
+  dimLinks: (key: string) => readonly DimLink[]
   onOpenHhi: () => void
   onOpenBrief: () => void
   onOpenDay: (date: string) => void
@@ -151,7 +155,11 @@ export function HorizonStage(p: HorizonStageProps) {
   }
 
   // ── 場景：地形資料變了才重建 ──
-  const ready = p.scenic && p.settled
+  // 面向頁有自己的場景；直接打開面向頁時先不蓋山，離開才蓋，蓋過就留著
+  const wantsHills = useRef(false)
+  if (page !== 'life') wantsHills.current = true
+  const ready = p.scenic && p.settled && wantsHills.current
+  const [dimReady, setDimReady] = useState(false)
   const shapeKey = useMemo(() => JSON.stringify([V.map((a) => a.map((v) => (v === null ? null : Math.round(v)))), camps.map((c) => c.id), todayIso]), [V, camps, todayIso])
   const powerRef = useRef(power); powerRef.current = power
   useEffect(() => {
@@ -186,7 +194,7 @@ export function HorizonStage(p: HorizonStageProps) {
     })
   }, [scene, page, day, climb, shown, words, picked, eclipse, calm, todayIso])
   useEffect(() => { scene?.setSave(power === 'save') }, [power, scene])
-  useEffect(() => { scene?.setPaused(p.covered) }, [p.covered, scene])
+  useEffect(() => { scene?.setPaused(p.covered || page === 'life') }, [p.covered, page, scene])
 
   // ── 搜尋 ──
   useEffect(() => {
@@ -229,7 +237,7 @@ export function HorizonStage(p: HorizonStageProps) {
 
   const time = { day, setDay, todayIso, terrain }
   return (
-    <div className={`hsk hsk-${page}${climb !== null ? ' hsk-climbing' : ''}${p.scenic ? '' : ' hsk-flat'}`} data-testid={`horizon-${page}`} data-ready={scene !== null}>
+    <div className={`hsk hsk-${page}${climb !== null ? ' hsk-climbing' : ''}${p.scenic ? '' : ' hsk-flat'}`} data-testid={`horizon-${page}`} data-ready={page === 'life' ? dimReady : scene !== null}>
       {host && p.scenic && createPortal(<div className="hsk-layer" ref={layerRef} />, host, 'hsk-layer')}
       {host && picked && page === 'home' && !p.covered && createPortal(
         <CardBox onClose={() => setPicked(null)} showing={picked.id} label="關掉">
@@ -245,7 +253,9 @@ export function HorizonStage(p: HorizonStageProps) {
         <HomePage {...p} time={time} power={power} onPower={(v) => { setPower(v); savePower(v) }} />
       )}
       {page === 'life' && climb !== null && (
-        <LifePage key={climb} k={climb} time={time} notes={notes} goals={p.way.goals} body={p.dimBody(DIMENSIONS[climb]!.key)} extras={p.extras(stage.page === 'life' ? stage.dim : null)} onOpenHhi={p.onOpenHhi} />
+        <DimStage key={climb} k={climb} time={time} pw={pw} dashboard={p.dashboard} host={host} scenic={p.scenic} covered={p.covered} save={power === 'save'} onReady={setDimReady}>
+          <LifeList k={climb} time={time} notes={notes} goals={p.way.goals} body={p.dimBody(DIMENSIONS[climb]!.key)} tail={p.dimTail(DIMENSIONS[climb]!.key)} links={p.dimLinks(DIMENSIONS[climb]!.key)} onOpenHhi={p.onOpenHhi} />
+        </DimStage>
       )}
       {page === 'find' && (
         <FindPage time={time} inputRef={findRef} raw={raw} setRaw={setRaw} kind={kind} setKind={setKind} find={find} q={parsed.q} hitOk={hitOk} memory={memo} recent={recent} openHit={openHit} />

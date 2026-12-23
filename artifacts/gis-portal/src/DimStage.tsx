@@ -1,0 +1,211 @@
+// 面向頁（#dim/<key>，6.3.0）：整頁就是場景。每筆紀錄的內容都是場景裡看得到、能動手玩的東西；字只講重點，完整的數字與清單收在頁底「用清單看」。
+// 場景引擎 dimscene/scene.ts 懶載入；起不來或畫不動就直接打開清單，內容不會少。
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { DIMENSIONS } from './dimensions'
+import { dimHash } from './dimensionPageModel'
+import { ICON_KEYS, drawIcon, type IconKey } from './dimscene/icons'
+import type { DimScene } from './dimscene/scene'
+import type { Ctx } from './dimscene/types'
+import { prefersReducedMotion } from './homeHooks'
+import { DAYS, sayDay, TODAY } from './horizonModel'
+import type { Time } from './HorizonPages'
+import { goto, gotoLateral } from './navBack'
+import type { DashboardSummary } from './portalApi'
+import { useDimStory } from './useDimStory'
+import './dimStage.css'
+
+/** 這台裝置跑不動過一次，這次開著的期間就不再試 */
+let broken = false
+const pics = new Map<IconKey, string>()
+const pic = (k: IconKey): string => { if (!pics.has(k) && ICON_KEYS.includes(k)) pics.set(k, drawIcon(k, 64, '#ffd2a0').toDataURL()); return pics.get(k) ?? '' }
+
+function useNarrow(): boolean {
+  const q = () => window.innerWidth / window.innerHeight < 0.8
+  const [n, setN] = useState(q)
+  useEffect(() => { const on = () => setN(q()); window.addEventListener('resize', on); return () => window.removeEventListener('resize', on) }, [])
+  return n
+}
+
+export interface DimStageProps {
+  k: number
+  time: Time
+  pw: string
+  dashboard: readonly DashboardSummary[]
+  host: HTMLElement | null
+  scenic: boolean
+  covered: boolean
+  save: boolean
+  onReady: (on: boolean) => void
+  children: ReactNode
+}
+
+export function DimStage({ k, time, pw, dashboard, host, scenic, covered, save, onReady, children }: DimStageProps) {
+  const { day, setDay, todayIso, terrain } = time
+  const d = DIMENSIONS[k]!, still = useMemo(prefersReducedMotion, []), narrow = useNarrow()
+  const story = useDimStory(d.key, pw, todayIso, terrain, dashboard)
+  const [scene, setScene] = useState<DimScene | null>(null)
+  const [flat, setFlat] = useState(!scenic || broken)
+  const [sel, setSel] = useState<number | null>(null)
+  const [at, setAt] = useState(0)
+  const [chip, setChip] = useState<string | null>(null)
+  const [pull, setPull] = useState<number | null>(null)
+  const [play, setPlay] = useState(false)
+  const [open, setOpen] = useState(flat)
+  const layer = useRef<HTMLDivElement>(null), hero = useRef<HTMLElement>(null)
+  const empty = story !== null && story.things.length === 0
+  const ctx: Ctx = useMemo(() => ({ day, narrow, chip, sel, at, pull }), [day, narrow, chip, sel, at, pull])
+  const puts = useMemo(() => story?.things.map((_, i) => story.put(i, ctx)) ?? [], [story, ctx])
+  const label = sayDay(day, todayIso), v = terrain.V[k]![day]!
+
+  // 時間拖到它還沒出現的日子，就從它旁邊退開
+  const count = sel === null ? 0 : puts[sel]?.n ?? 0
+  useEffect(() => { if (sel !== null && !puts[sel]) setSel(null); else if (sel !== null && at > Math.max(0, count - 1)) setAt(Math.max(0, count - 1)) }, [sel, puts, at, count])
+
+  const pick = useCallback((i: number | null) => {
+    setSel((was) => { if (i === null && was !== null) setTimeout(() => scene?.focus(was), 0); return i })
+    setAt(i !== null && chip && story ? Math.max(0, story.inChip(i, chip, day)) : 0); setPull(null); setPlay(false)
+  }, [chip, story, day, scene])
+  /** 上一個、下一個看得到的東西 */
+  const step = useCallback((dir: 1 | -1) => {
+    if (!story) return
+    const ok = puts.flatMap((p, i) => (p && (!chip || story.inChip(i, chip, day) >= 0) ? [i] : []))
+    if (sel === null || ok.length === 0) return
+    pick(ok[(ok.indexOf(sel) + dir + ok.length) % ok.length]!)
+  }, [story, puts, chip, day, sel, pick])
+  const turn = useCallback((n: number) => setAt((was) => { const to = Math.max(0, Math.min(n, count - 1)); return to === was ? was : to }), [count])
+
+  // ── 場景 ──
+  const act = useRef({ pick, step, turn, pull: setPull })
+  act.current = { pick, step, turn, pull: setPull }
+  const saveRef = useRef(save); saveRef.current = save
+  const on = !flat && story !== null && !empty && host !== null
+  useEffect(() => {
+    if (!on || !layer.current || !hero.current) return
+    let dead = false, made: DimScene | null = null
+    const box = layer.current, stage = hero.current
+    const fail = (e: unknown) => { if (dead) return; console.warn('面向場景起不來', e); broken = true; setFlat(true); setOpen(true) }
+    import('./dimscene/scene').then((m) => {
+      if (dead) return
+      made = m.createDimScene(box, stage, { kind: story.scene, things: story.things, ...(story.ridges ? { ridges: story.ridges } : {}), still, save: saveRef.current }, {
+        onPick: (i) => act.current.pick(i), onTurn: (n) => act.current.turn(n), onStep: (x) => act.current.step(x), onPull: (i) => act.current.pull(i), onNote: (n) => act.current.turn(n), onFail: fail,
+      })
+      setScene(made)
+    }).catch(fail)
+    return () => { dead = true; made?.destroy(); setScene(null) }
+  }, [on, story, still])
+  const ready = scene !== null || flat || empty
+  useEffect(() => { onReady(ready); return () => onReady(false) }, [ready, onReady])
+  useEffect(() => {
+    if (!scene || !story) return
+    scene.set({
+      puts, sel, at, turn: story.turn, mates: sel !== null && story.mates ? story.mates(sel, at, day) : [], chipAt: chip ? story.things.map((_, i) => (puts[i] ? story.inChip(i, chip, day) : -1)) : null,
+      pullable: story.things.map((_, i) => puts[i] !== null && story.canPull?.(i, day) === true), pulled: pull, rough: story.rough?.(ctx) ?? 0.4, beam: story.beam?.(day) ?? null, day, playing: play, sky: story.sky?.(ctx) ?? null,
+    })
+  }, [scene, story, puts, ctx, sel, at, chip, pull, day, play])
+
+  // 往下捲到清單：標籤先收起來，場景看不到就停
+  const [down, setDown] = useState<0 | 1 | 2>(0)
+  useEffect(() => {
+    const el = document.getElementById('meridian-scroll')
+    if (!el) return
+    const f = () => setDown(el.scrollTop > el.clientHeight * 0.85 ? 2 : el.scrollTop > 30 ? 1 : 0)
+    f(); el.addEventListener('scroll', f, { passive: true })
+    return () => el.removeEventListener('scroll', f)
+  }, [])
+  useEffect(() => { scene?.setPaused(covered || down === 2) }, [scene, covered, down])
+
+  // ── 重播 ──
+  const dayRef = useRef(day); dayRef.current = day
+  useEffect(() => {
+    if (!play) return
+    const t = window.setInterval(() => { const n = dayRef.current + 1; if (n >= TODAY) { setDay(TODAY); setPlay(false) } else setDay(n) }, 120)
+    return () => clearInterval(t)
+  }, [play, setDay])
+  const replay = () => { if (play) { setPlay(false); return } setSel(null); setPull(null); if (day >= TODAY - 1) setDay(0); setPlay(true) }
+
+  useEffect(() => {
+    if (covered) return
+    const f = (e: KeyboardEvent) => {
+      if (e.isComposing || document.querySelector('.m-overlay-mask,.m-drawer-mask,.bd-drawer-backdrop')) return
+      const box = (e.target as HTMLElement | null)?.closest?.('input,textarea,select')
+      if (e.key === 'Escape' && (sel !== null || chip || pull !== null)) { e.preventDefault(); if (sel !== null) pick(null); else if (pull !== null) setPull(null); else setChip(null) }
+      else if (sel !== null && !box && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); const dir = e.key === 'ArrowLeft' ? 1 : -1; if (story?.turn === 'things') step(dir as 1 | -1); else turn(at + dir) }
+    }
+    window.addEventListener('keydown', f, true)
+    return () => window.removeEventListener('keydown', f, true)
+  }, [covered, sel, chip, pull, pick, step, turn, at, story])
+
+  const card = story && sel !== null && puts[sel] ? story.card(sel, at, day) : null
+  const say = story && !empty ? story.say(ctx) : null
+  const note = story && !empty ? story.note(day) : ''
+  const things = story?.turn === 'things'
+  const cardRef = useRef<HTMLElement>(null)
+  useEffect(() => { if (sel !== null) cardRef.current?.focus({ preventScroll: true }) }, [sel])
+  const from = Math.max(0, Math.min(at - 2, (card?.rows.length ?? 0) - 6)), canStep = !!card && (things || card.rows.length > 1) && count + (things ? 2 : 0) > 1
+  return (
+    <>
+      {host && !flat && createPortal(<div className={`ds-layer${down ? ' is-down' : ''}`} ref={layer} data-testid="ds-layer" />, host, 'ds-layer')}
+      <section ref={hero} className={`hsk-hero ds-hero hsk-in${card ? ' ds-near' : ''}${flat ? ' ds-flat' : ''}`} aria-label={d.label}>
+        <div className="ds-say">
+          <div data-ds-text={card && narrow ? undefined : ''} className="ds-score">
+            <p className="hsk-n" data-testid="life-score">{v === null ? '—' : Math.round(v)}</p>
+            <p className="ds-name">{d.label}{day === TODAY ? '' : `，${label}`}</p>
+          </div>
+          <div className="ds-words" {...(card ? {} : { 'data-ds-text': '' })} aria-live={play ? 'off' : 'polite'}>
+            <h1 data-testid="life-title">{say?.h ?? (story === null ? '正在點燈…' : empty ? '這裡還是空的' : d.label)}</h1>
+            <p data-testid="ds-more">{say?.p ?? (empty ? story.empty : '')}</p>
+          </div>
+        </div>
+        {card && story && (
+          <aside className="ds-card" ref={cardRef} tabIndex={-1} data-testid="ds-card" data-ds-text="" aria-live="polite">
+            <h2>{card.title}</h2>
+            <p className="ds-state">{card.state}</p>
+            {card.now && <p className="ds-now" data-testid="ds-now">{card.now}</p>}
+            {card.nowSub && <p className="ds-sub">{card.nowSub}</p>}
+            {canStep && (
+              <div className="ds-turn">
+                <button type="button" data-testid="ds-older" disabled={!things && at >= count - 1} onClick={() => (things ? step(1) : turn(at + 1))}>{things ? '下一艘' : story.scene === 'sea' && d.key === 'travel' ? '下一格' : '更早'}</button>
+                <button type="button" data-testid="ds-newer" disabled={!things && at <= 0} onClick={() => (things ? step(-1) : turn(at - 1))}>{things ? '上一艘' : d.key === 'travel' ? '上一格' : '更近'}</button>
+              </div>
+            )}
+            {card.rows.length > 0 && (
+              <ol>{card.rows.slice(from, from + 6).map((r, i) => {
+                const n = from + i, body = <><b>{r.text}</b>{r.foot && <span>{r.foot}</span>}</>
+                return <li key={n} className={`${r.dim ? 'dim' : ''}${canStep && !things && n === at ? ' at' : ''}`}>{canStep && !things && n < count ? <button type="button" aria-current={n === at ? 'true' : undefined} onClick={() => turn(n)}>{body}</button> : body}</li>
+              })}</ol>
+            )}
+            <div className="ds-turn">
+              {card.link && (card.link.href ? <a href={card.link.href} target="_blank" rel="noopener noreferrer">{card.link.label}</a> : <button type="button" onClick={() => goto(card.link!.hash!)}>{card.link.label}</button>)}
+              <button type="button" data-testid="ds-back" onClick={() => pick(null)}>看整片{story.scene === 'sea' ? '海' : story.scene === 'ridge' ? '山' : '天空'}</button>
+            </div>
+          </aside>
+        )}
+        {story && !flat && story.chips.length > 1 && !card && (
+          <div className="ds-chips" role="group" aria-label="只點亮一類" data-ds-text="">
+            {story.chips.map((c) => <button key={c.key} type="button" data-testid={`ds-chip-${c.key}`} aria-pressed={chip === c.key} onClick={() => { setChip(chip === c.key ? null : c.key); setPull(null) }}>{c.icon && <img src={pic(c.icon)} alt="" width="28" height="28" />}{c.label}</button>)}
+          </div>
+        )}
+        <div className="ds-bar" data-ds-text="">
+          <output htmlFor="hsk-day" data-testid="hsk-out">{label}{note ? `　${note}` : ''}{!flat && !empty && !note && (sel !== null || day === TODAY) && <span>　{sel !== null ? story?.turnHint : story?.hint}</span>}{day !== TODAY && !play && <button type="button" className="hsk-link" data-testid="hsk-today" onClick={() => setDay(TODAY)}>回到今天</button>}</output>
+          {!flat && !still && !empty && <button type="button" className="ds-play" data-testid="ds-play" onClick={replay}>{play ? '停' : '重播九十天'}</button>}
+          <input id="hsk-day" data-testid="hsk-day" type="range" min={0} max={DAYS - 1} value={day} aria-label="拖動時間，看那一天" aria-valuetext={`${label}${note ? `，${note}` : ''}`} onChange={(e) => { setPlay(false); setPull(null); setDay(Number(e.target.value)) }} />
+          <span>今天</span>
+        </div>
+        <div className="hsk-six ds-six" role="group" aria-label="六個面向" data-ds-text="">
+          {DIMENSIONS.map((x, i) => (
+            <button key={x.key} type="button" data-testid={`life-dim-${x.key}`} aria-pressed={i === k} style={{ ['--c' as string]: x.color }} onClick={() => gotoLateral(dimHash(x.key))}>
+              {x.label}<b>{terrain.V[i]![day] === null ? '—' : Math.round(terrain.V[i]![day]!)}</b>
+            </button>
+          ))}
+        </div>
+      </section>
+      <div className="hsk-body ds-body">
+        <details className="hsk-in" open={open} onToggle={(e) => setOpen(e.currentTarget.open)} data-testid="ds-list">
+          <summary data-testid="ds-list-toggle">用清單看<span>走勢、所有數字、分數怎麼來</span></summary>
+          {open && children}
+        </details>
+      </div>
+    </>
+  )
+}

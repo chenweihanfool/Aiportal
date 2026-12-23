@@ -2,8 +2,8 @@
 // 舊旅遊欄位（距上次旅行、180 天行程天數…）照舊附上給前端卡片，travelScore 換成玩樂分。
 import { db, feedSnapshotTable, hermesPlacesSnapshotTable, hermesTripsSnapshotTable, playWishesTable, playWorksTable } from "@workspace/db";
 import type { HermesPlace, HermesTrip } from "@workspace/db";
-import { eq, isNull } from "drizzle-orm";
-import { computePlay, mergeWorks, worksOfFeed, type PlayPlace, type PlayResult, type PlaySources, type PlayTrip, type PlayWork, type WorkKind } from "./playScore";
+import { desc, eq, isNull } from "drizzle-orm";
+import { computePlay, mergeWishes, mergeWorks, wishesOfFeed, worksOfFeed, type WishItem, type PlayPlace, type PlayResult, type PlaySources, type PlayTrip, type PlayWork, type WorkKind } from "./playScore";
 import { computeTripsTravelIndex, type TripsTravelData } from "./travelTrips";
 import { taipeiToday } from "./hermesTrips";
 
@@ -27,6 +27,22 @@ export async function loadManualWorks(): Promise<PlayWork[]> {
   return rows.map((r) => ({ id: r.id, date: r.date, title: r.title, kind: r.kind as WorkKind, stars: r.stars, source: "manual" as const }));
 }
 
+/** 還沒玩的想玩清單（舊清單＋日記萃取） */
+export async function loadWishes(): Promise<Array<WishItem & { id?: number }>> {
+  const [rows, manual, feed] = await Promise.all([
+    db.select().from(playWishesTable).where(isNull(playWishesTable.doneWorkId)).orderBy(desc(playWishesTable.id)).limit(200),
+    loadManualWorks(),
+    loadWorksFeed(),
+  ]);
+  return mergeWishes(rows.map((r) => ({ id: r.id, title: r.title, kind: r.kind as WorkKind, releaseDate: r.releaseDate, since: taipeiToday(r.createdAt) })), wishesOfFeed(feed), mergeWorks(manual, worksOfFeed(feed) ?? []));
+}
+
+/** feed 還沒推過＝null */
+async function loadWorksFeed(): Promise<unknown> {
+  const rows = await db.select({ payload: feedSnapshotTable.payload }).from(feedSnapshotTable).where(eq(feedSnapshotTable.name, "works")).limit(1);
+  return rows[0]?.payload ?? null;
+}
+
 export interface PlayData {
   trips: HermesTrip[] | null;
   places: HermesPlace[] | null;
@@ -35,17 +51,17 @@ export interface PlayData {
 
 /** 任何一個查詢失敗就整個丟出去（面向當缺資料、權重重新分配），不拿殘缺的資料算出偏低的分數 */
 export async function loadPlayData(): Promise<PlayData> {
-  const [tripsRows, placesRows, manual, feedRows, wishes] = await Promise.all([
+  const [tripsRows, placesRows, manual, feed, wishes] = await Promise.all([
     db.select().from(hermesTripsSnapshotTable).where(eq(hermesTripsSnapshotTable.id, "latest")).limit(1),
     db.select().from(hermesPlacesSnapshotTable).where(eq(hermesPlacesSnapshotTable.id, "latest")).limit(1),
     loadManualWorks(),
-    db.select({ payload: feedSnapshotTable.payload }).from(feedSnapshotTable).where(eq(feedSnapshotTable.name, "works")).limit(1),
-    db.select().from(playWishesTable).where(isNull(playWishesTable.doneWorkId)),
+    loadWorksFeed(),
+    loadWishes(),
   ]);
   const trips = tripsRows[0]?.trips ?? null;
   const places = placesRows[0]?.places ?? null;
   // feed 還沒推過或格式不對＝沒有日記作品，只用手動登記的
-  const diary = feedRows[0] ? worksOfFeed(feedRows[0].payload) ?? [] : [];
+  const diary = worksOfFeed(feed) ?? [];
   return {
     trips,
     places,

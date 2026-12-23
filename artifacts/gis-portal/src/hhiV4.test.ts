@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { nameChoices, nextMark, relationFormulaText, retiredLogLine, upcomingWishDays, validateContact, validateWishForm } from './hhiV4Api'
+import { relationFormulaText, upcomingWishDays } from './hhiV4Api'
 import { circleChangeCard, daysAgoText, outWarning, parseRelation } from './relationView'
 import { circleChangeNowCard } from './nowPushesC'
 import { splitByFormula } from './panelUi'
@@ -16,27 +16,13 @@ describe('想玩清單', () => {
     expect(upcomingWishDays({ releaseDate: '2026-11-01' }, '2026-11-29')).toBeNull()
     expect(upcomingWishDays({ releaseDate: null }, '2026-11-29')).toBeNull()
   })
-  it('表單檢查', () => {
-    expect(validateWishForm({ title: ' ', kind: 'game', releaseDate: '' })).toBe('請填名稱')
-    expect(validateWishForm({ title: 'a', kind: 'x', releaseDate: '' })).toBe('請選類型')
-    expect(validateWishForm({ title: 'a', kind: 'game', releaseDate: '12/1' })).toBe('上市日格式不對')
-    expect(validateWishForm({ title: 'a', kind: 'game', releaseDate: '' })).toBeNull()
-  })
   it('parsePlay 帶出 upcomingWishes，舊後端沒有＝空', () => {
     expect(parsePlay({ play: { score: 1, events: [], upcomingWishes: ['甲', 3] } })!.upcomingWishes).toEqual(['甲'])
     expect(parsePlay({ play: { score: 1, events: [] } })!.upcomingWishes).toEqual([])
   })
 })
 
-describe('核心圈動作', () => {
-  const cur = { pinned: false, daily: false, removed: false }
-  it('釘選與移出互斥；日常可並存；一律送滿三個布林', () => {
-    expect(nextMark(cur, 'pin')).toEqual({ pinned: true, daily: false, removed: false })
-    expect(nextMark({ pinned: true, daily: true, removed: false }, 'remove')).toEqual({ pinned: false, daily: false, removed: true })
-    expect(nextMark({ pinned: false, daily: false, removed: true }, 'pin')).toEqual({ pinned: true, daily: false, removed: false })
-    expect(nextMark({ pinned: true, daily: false, removed: false }, 'daily')).toEqual({ pinned: true, daily: true, removed: false })
-    expect(nextMark({ pinned: false, daily: false, removed: true }, 'restore')).toEqual(cur)
-  })
+describe('核心圈', () => {
   it('掉出天數 >0 顯示 n 天後可能離開（60−outDays）；釘選或 0 不顯示', () => {
     expect(outWarning({ outDays: 20, pinned: false })).toBe('40 天後可能離開')
     expect(outWarning({ outDays: 0, pinned: false })).toBeNull()
@@ -52,14 +38,6 @@ describe('核心圈動作', () => {
     expect(r.retired).toBe(true)
     expect(r.others).toEqual(['丁'])
     expect(r.reconnected).toEqual(['丙'])
-  })
-  it('人名候選去重、核心圈在前', () => {
-    expect(nameChoices(['甲', '乙'], ['乙', ' 丙 ', ''])).toEqual(['甲', '乙', '丙'])
-  })
-  it('登記表單檢查', () => {
-    expect(validateContact({ date: '2026-11-29', name: '', type: 'call', quality: 'none' }, '2026-11-29')).toBe('請選或打人名')
-    expect(validateContact({ date: '2026-11-30', name: 'a', type: 'call', quality: 'none' }, '2026-11-29')).toBe('日期不能選未來')
-    expect(validateContact({ date: '2026-11-29', name: 'a', type: 'call', quality: 'deep' }, '2026-11-29')).toBeNull()
   })
 })
 
@@ -78,10 +56,7 @@ describe('進出圈推播', () => {
 })
 
 describe('退休模式與說明', () => {
-  it('紀錄列、公式說明依 retired 變', () => {
-    expect(retiredLogLine({ date: '2026-11-29', on: true })).toBe('2026-11-29 開啟')
-    expect(retiredLogLine({ date: '2026-12-01', on: false })).toBe('2026-12-01 關閉')
-    expect(retiredLogLine({})).toBe('')
+  it('公式說明依 retired 變', () => {
     expect(relationFormulaText(true)).toContain('0.45')
     expect(relationFormulaText(false)).toContain('0.6')
     expect(relationFormulaText(false)).toContain('公事')

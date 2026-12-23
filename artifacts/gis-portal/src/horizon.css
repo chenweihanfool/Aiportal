@@ -154,21 +154,9 @@
 .hsk select { font: inherit; color: #fff; background: #0a141a; border: 1px solid #ffffff2e; border-radius: 8px; min-height: 40px; padding: 0 10px; margin-left: 8px; }
 .hsk .hsk-fold .hsk-embed, .hsk-embed { margin-top: 44px; }
 .hsk .hsk-fold .hsk-embed { margin: 0 0 18px; }
-.hsk .hsk-embed .dp-body { overflow: visible; padding: 0; height: auto; }
-.hsk .hsk-embed .dp-wrap { max-width: none; padding: 0; }
 /* 舊的明細放進山海頁：拿掉卡片框，跟其他段落同一種標題與分隔線 */
 .hsk .hsk-embed .hm-card { background: none; border: 0; border-top: 1px solid #ffffff1f; border-radius: 0; box-shadow: none; padding: 20px 0 28px; }
-.hsk .hsk-embed .hm-h, .hsk .hsk-embed .dp-detail-t { font-size: 20px; font-weight: 900; }
-.hsk .hsk-embed .m-present-panel { background: none; border: 0; box-shadow: none; padding: 0; }
-.hsk .hsk-embed .dp-kv, .hsk .hsk-embed .dp-stats { gap: 14px 24px; }
-.hsk .hsk-embed .dp-kv > div, .hsk .hsk-embed .dp-stats > div { background: none; border: 0; padding: 0; }
-.hsk .hsk-embed :is(.dp-kv, .dp-stats) dt { font-size: 14px; color: #b9c7ca; }
-.hsk .hsk-embed :is(.dp-kv, .dp-stats) dd { font-family: var(--hsk-num); font-size: 21px; }
-.hsk .hsk-embed :is(.dp-kv, .dp-stats) dd small { font-family: var(--sans); font-size: 14px; color: #b9c7ca; }
-.hsk .hsk-embed .dp-note { font-size: 14px; color: #b9c7ca; }
-@media (min-width: 960px) { .hsk .hsk-embed .dp-layout { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 0 64px; } .hsk .hsk-embed .dp-aside { display: block; } .hsk .hsk-embed .dp-main { grid-column: 1; grid-row: 1; order: 0; } .hsk .hsk-embed .dp-aside { grid-column: 2; grid-row: 1; order: 1; } }
-.hsk .dp-intro { padding: 4px 2px 16px; color: #d7e0df; }
-.hsk .dp-intro summary { cursor: pointer; color: #b9c7ca; font-size: 15px; padding: 10px 0; }
+.hsk .hsk-embed .hm-h { font-size: 20px; font-weight: 900; }
 .hsk-tags .hsk-ev { font-size: 14px; line-height: 1.35; padding: 8px 13px; border-radius: 9px; background: #07121ae0; border: 1px solid #ffb27a66; text-align: left; color: #f4f6f3; }
 .hsk-tags .hsk-ev:hover, .hsk-tags .hsk-ev:focus-visible { background: #2c1d18; }
 .hsk-ev span { display: block; color: #ffb27a; font-size: 13px; }

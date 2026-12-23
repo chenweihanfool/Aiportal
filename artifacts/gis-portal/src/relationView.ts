@@ -24,7 +24,7 @@ export interface RelationData {
   core: CorePerson[]
   joined: string[]
   left: string[]
-  /** 久違重聯的人、核心圈之外有互動的人（快速登記可選）、是否退休模式 */
+  /** 久違重聯的人、核心圈之外有互動的人、是否退休模式 */
   reconnected: string[]
   others: string[]
   retired: boolean
@@ -63,11 +63,10 @@ export function parseRelation(data: Record<string, unknown> | null | undefined):
   }
 }
 
-const STATE_ICON: Record<CoreState, string> = { ok: '✅', due: '🟡', overdue: '🔴', daily: '🏠' }
-const STATE_LABEL: Record<CoreState, string> = { ok: '正常', due: '快到了', overdue: '拖太久', daily: '日常' }
-
-export const coreStateIcon = (s: CoreState): string => STATE_ICON[s]
-export const coreStateLabel = (s: CoreState): string => STATE_LABEL[s]
+/** 離「拖太久」還有多遠，0–100：到平常間隔的兩倍就走到底（跟後端照顧率 0.5 同一條線） */
+export function careTrack(p: Pick<CorePerson, 'daysSince' | 'gapDays'>): number {
+  return p.daysSince === null ? 100 : Math.round(Math.min(1, Math.max(0, p.daysSince) / Math.max(1, p.gapDays * 2)) * 100)
+}
 
 /** 上次聯絡：0 天前＝今天，否則「n 天前」 */
 export function daysAgoText(days: number | null): string {

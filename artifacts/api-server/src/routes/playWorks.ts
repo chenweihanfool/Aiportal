@@ -3,6 +3,7 @@ import { db, playWishesTable, playWorksTable } from "@workspace/db";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { isAuthorized } from "../lib/adminSession";
 import { parseWishBody, parseWorkBody, workKey } from "../lib/playScore";
+import { loadWishes } from "../lib/playSource";
 import { taipeiToday } from "../lib/companionActions";
 import { isRowId } from "../lib/inputGuards";
 import { afterUserChange } from "../lib/dashboardSummary";
@@ -38,13 +39,12 @@ router.delete("/play/works/:id", async (req: Request, res: Response) => {
   return res.status(204).end();
 });
 
-// 想玩／想看清單：30 天內上市給期待加分；玩過後按「玩過了」轉成作品登記。
+// 想玩／想看清單：30 天內上市給期待加分。6.3.0 起由日記萃取（feed works 的 wishes），GET 回舊清單＋日記的合併；寫入 API 只留給 HERMES 更正舊資料。
 const wishOf = (r: typeof playWishesTable.$inferSelect) => ({ id: r.id, title: r.title, kind: r.kind, releaseDate: r.releaseDate, createdAt: r.createdAt.toISOString() });
 
 router.get("/play/wishes", async (req: Request, res: Response) => {
   if (!isAuthorized(req.headers["x-admin-password"])) return res.status(401).json({ message: "需要解鎖私領域才能查看" });
-  const rows = await db.select().from(playWishesTable).where(isNull(playWishesTable.doneWorkId)).orderBy(desc(playWishesTable.id)).limit(200);
-  return res.json({ wishes: rows.map(wishOf) });
+  return res.json({ wishes: (await loadWishes()).map((w) => ({ id: w.id ?? null, title: w.title, kind: w.kind, releaseDate: w.releaseDate, since: w.since })) });
 });
 
 router.post("/play/wishes", async (req: Request, res: Response) => {

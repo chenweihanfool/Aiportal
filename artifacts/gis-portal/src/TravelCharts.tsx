@@ -55,12 +55,12 @@ export function TravelCharts({ pw, now, color, onRequestUnlock }: {
   const dimStyle = { ['--dim' as string]: color } as CSSProperties
 
   return (
-    <>
-      <section className="hm-card dp-gantt tc-card" aria-label="今年的旅行日" data-testid="tc-cal" style={dimStyle}>
-        <h2 className="hm-h">今年的旅行日
-          {cal && <span className="hm-h-right tc-sum" data-testid="tc-cal-sum">今年 {cal.daysThisYear} 天旅行（去年同期 {cal.daysLastYear} 天）</span>}
+    <div className="hsk-grid">
+      <section className="dimp-chart" aria-label="今年的旅行日" data-testid="tc-cal" style={dimStyle}>
+        <h2>今年的旅行日
+          {cal && <span className="hsk-src" data-testid="tc-cal-sum">今年 {cal.daysThisYear} 天旅行（去年同期 {cal.daysLastYear} 天）</span>}
         </h2>
-        <StateFrame {...frameProps} className="tc-frame">
+        <StateFrame {...frameProps}>
           {cal && (
             <>
               <div className="tc-scroll" ref={scrollRef}>
@@ -91,15 +91,15 @@ export function TravelCharts({ pw, now, color, onRequestUnlock }: {
                 {since === null ? <span>還沒有旅行紀錄</span> : <span>{since === 0 ? '今天正在旅行' : <>距上次旅行 <b>{since}</b> 天</>}</span>}
                 {next && <span>下一趟倒數 <b>{next.inDays}</b> 天：{next.trip.name}（{mdLabel(next.trip.start)}）</span>}
               </p>
-              <p className="dp-note">實心＝旅行日、虛框＝計畫中的趟次、格內小點＝吃過美食、外框＝今天。點旅行日打開那一趟。</p>
+              <p className="hsk-src">實心＝旅行日、虛框＝計畫中的趟次、格內小點＝吃過美食、外框＝今天。點旅行日打開那一趟。</p>
             </>
           )}
         </StateFrame>
       </section>
 
-      <section className="hm-card dp-gantt tc-card" aria-label="足跡" data-testid="tc-foot" style={dimStyle}>
-        <h2 className="hm-h">足跡</h2>
-        <StateFrame {...frameProps} className="tc-frame">
+      <section className="dimp-chart" aria-label="足跡" data-testid="tc-foot" style={dimStyle}>
+        <h2>足跡</h2>
+        <StateFrame {...frameProps}>
           {foot && (
             <>
               <div className="tc-map" style={{ ['--cols' as string]: COUNTY_GRID.cols, ['--rows' as string]: COUNTY_GRID.rows } as CSSProperties} role="group" aria-label="台灣各縣市去過的地點數">
@@ -117,11 +117,11 @@ export function TravelCharts({ pw, now, color, onRequestUnlock }: {
                 <span>去過 <b>{foot.visitedCounties}</b>／{COUNTIES.length} 個縣市</span>
                 {foot.unknown > 0 && <span>另有 {foot.unknown} 個地點認不出縣市</span>}
               </p>
-              <p className="dp-note">次數＝去過的地點數（遊記裡的地點加上標成去過的地點，同一地點只算一次）；顏色越深越多。</p>
+              <p className="hsk-src">次數＝去過的地點數（遊記裡的地點加上標成去過的地點，同一地點只算一次）；越亮越多。</p>
             </>
           )}
         </StateFrame>
       </section>
-    </>
+    </div>
   )
 }

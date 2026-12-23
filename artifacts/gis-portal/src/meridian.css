@@ -743,7 +743,7 @@
   background: linear-gradient(90deg, rgba(245, 184, 77, 0.085), transparent 85%) !important;
 }
 
-/* 首頁下層：明日報告入口條 ＋ 今天該看的（最多 3 則）與折疊快速登記 */
+/* 首頁下層：明日報告入口條 ＋ 今天該看的（最多 3 則）與折疊的知識庫統計 */
 .signals-band { padding: 22px 0 0; }
 .brief-entry-bar {
   display: flex;
@@ -1140,32 +1140,6 @@
 .m-present-panel {
   padding-top: 18px;
   border-top: 1px solid var(--hair);
-}
-.present-want-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 10px;
-  margin-bottom: 10px;
-}
-.present-want-card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 14px;
-  border: 1px solid var(--hair-mid);
-  background: var(--plane);
-  color: var(--ink-0);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.16s ease, background 0.16s ease;
-}
-.present-want-card:hover {
-  border-color: var(--now-line);
-  background: var(--tint-hover);
-}
-.present-want-card strong {
-  font-size: 0.92rem;
-  font-weight: 600;
 }
 
 /* ─── 5. 工具層（⌘K OmniSearch 浮層、單燈系統抽屜） ─── */

@@ -310,7 +310,7 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
       },
     },
   },
-  // 🎮 玩樂面向的作品（幸福指數 v4，2026-11-29）：HERMES 從日記萃取玩過／看過的作品與評價換算的星數（推送端 kb-pipeline，待做）。
+  // 🎮 玩樂面向的作品（幸福指數 v4，2026-11-29）：HERMES 從日記萃取玩過／看過的作品與評價換算的星數（推送端 kb-pipeline）。
   // 入口網另有自存的 play_works（使用者手動登記），兩者在 lib/playSource.ts 合併，同日同名以手動為準。
   works: {
     version: 1,
@@ -337,6 +337,23 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
               kind: { enum: ["game", "movie", "series", "book", "show", "other"] },
               stars: { type: "integer", minimum: 1, maximum: 5 },
               quote: { type: "string", maxLength: 120 },
+            },
+          },
+        },
+        // 想玩想看（還沒玩）；date＝日記提到的那天。選填，2026-12-23 起
+        wishes: {
+          type: "array",
+          maxItems: 200,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["date", "title", "kind"],
+            properties: {
+              date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+              title: { type: "string", minLength: 1, maxLength: 80 },
+              kind: { enum: ["game", "movie", "series", "book", "show", "other"] },
+              releaseDate: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+              closed: { type: "boolean" },
             },
           },
         },
@@ -404,8 +421,11 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
               name: { type: "string", minLength: 1, maxLength: 60 },
               type: { enum: ["face_to_face", "call", "text"] },
               nature: { enum: ["social", "mixed"] },
-              quality: { enum: ["deep", "together", "help", "none"] },
+              quality: { enum: ["deep", "together", "help", "none", "intimate"] },
               category: { enum: ["family", "colleague", "other"] },
+              // 6.3.0 選填：做了什麼、當天還有誰（關係頁燈上的剪影與短句）
+              what: { type: "string", minLength: 1, maxLength: 60 },
+              with: { type: "array", maxItems: 6, items: { type: "string", minLength: 1, maxLength: 60 } },
             },
           },
         },

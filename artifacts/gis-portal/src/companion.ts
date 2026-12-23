@@ -114,19 +114,6 @@ export async function apiFetchPersonActions(pw: string): Promise<PersonAction[]>
   return Array.isArray(j.actions) ? j.actions : []
 }
 
-export async function apiPutPersonAction(pw: string, name: string, body: PersonActionBody): Promise<void> {
-  const r = await fetch(`${API_BASE}api/companion/person-actions/${encodeURIComponent(name)}`, {
-    method: 'PUT', headers: { 'x-admin-password': pw, 'content-type': 'application/json' }, body: JSON.stringify(body),
-  })
-  if (!r.ok) throw new Error('Failed to save person action')
-}
-
-export async function apiDeletePersonAction(pw: string, name: string): Promise<void> {
-  const r = await fetch(`${API_BASE}api/companion/person-actions/${encodeURIComponent(name)}`, { method: 'DELETE', headers: { 'x-admin-password': pw } })
-  if (!r.ok && r.status !== 204) throw new Error('Failed to delete person action')
-}
-
-// ── 什麼事讓你變好 ──
 export const MIN_INSIGHT_DAYS = 5
 
 export interface ActivityInsight { ready: boolean; lines: string[]; pending: string }

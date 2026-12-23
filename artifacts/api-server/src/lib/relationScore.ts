@@ -8,9 +8,10 @@
 //   釘選＝一定在圈內；移出／不再提醒＝不進圈；日常（同住）＝在圈內但不算照顧率，好時光只算有品質的互動（使用者 2026-11-29「照建議改」：不然天天見面會讓好時光固定滿分）。
 //   照顧率：每人自己的節奏 g＝互動間隔中位數（至少 7 天；只有一次＝30 天）；≤1.5g 滿分，線性降到 3.5g 歸零。
 //   好時光：核心圈互動權重（久違重聯另加 2），半衰期 7 天，100×(1−0.5^(池÷6))。
-//   親近登記：每筆 9 點直接加進好時光的池（不跟同日的互動取最大），同樣半衰期 7 天；不影響核心圈與照顧率。
+//   親密：每天 9 點直接加進好時光的池（不跟同日的互動取最大），同樣半衰期 7 天；不影響核心圈與照顧率。
+//   來源是日記萃取的 relationDays（quality=intimate，2026-12-23 起）與舊的 relation_near 表，同一天只算一次。
 //   關係分＝0.6×照顧率＋0.4×好時光；退休模式 0.45＋0.25＋0.3×廣度。圈內全是日常時，照顧率不計、權重歸其他項。
-// 已知限制：只看得到日記寫到、陪伴卡按「已聯絡」與快速登記的互動。
+// 已知限制：只看得到日記寫到的互動（加上 6.2 以前在頁面登記過的舊資料）。
 import { clamp, roundHalfUp } from "./happinessIndex";
 import { hasControlChar } from "./inputGuards";
 
@@ -25,7 +26,7 @@ export const GOOD_TIME_HALF_LIFE = 7;
 export const GOOD_TIME_HALF_POOL = 6;
 export const RECONNECT_MIN_DAYS = 30;
 export const RECONNECT_POINTS = 2;
-/** 親近登記一筆的點數（使用者 2026-12-23 選 9；吃飯出遊是 6） */
+/** 親密一天的點數（使用者 2026-12-23 選 9；吃飯出遊是 6） */
 export const NEAR_POINTS = 9;
 export const TENURE_MAX = 1;
 export const WORK_WEIGHTS = { care: 0.6, good: 0.4, breadth: 0 } as const;
@@ -38,6 +39,8 @@ export const CONTACT_TYPES = ["face_to_face", "call", "text"] as const;
 export type ContactType = (typeof CONTACT_TYPES)[number];
 export const QUALITIES = ["deep", "together", "help", "none"] as const;
 export type Quality = (typeof QUALITIES)[number];
+/** relationDays 專用：親密不當一般互動，只加好時光（見 nearDaysOf） */
+export const INTIMATE = "intimate";
 const TYPE_POINTS: Record<ContactType, number> = { face_to_face: 3, call: 2, text: 1 };
 const NATURE_FACTOR: Record<string, number> = { social: 1, mixed: 0.5, work: 0 };
 const QUALITY_FACTOR = 2;
@@ -60,7 +63,7 @@ export interface RelationSources {
   manual?: readonly ManualContact[];
   /** 陪伴卡「已聯絡」 */
   contacted?: ReadonlyArray<{ name: string; date: string }>;
-  /** 親近登記的日期 */
+  /** 舊的親近登記日期（relation_near 表） */
   near?: readonly string[];
   marks?: ReadonlyMap<string, Mark>;
   /** 陪伴卡「不再提醒」 */
@@ -127,6 +130,7 @@ export function contactsOf(src: Pick<RelationSources, "companion" | "manual" | "
   if (Array.isArray(c?.relationDays)) {
     for (const r of c.relationDays as Array<Record<string, unknown>>) {
       if (typeof r?.["name"] !== "string" || typeof r["date"] !== "string" || !has(CONTACT_TYPES, r["type"])) continue;
+      if (r["quality"] === INTIMATE) continue; // 另由 nearDaysOf 計入
       const quality = has(QUALITIES, r["quality"]) ? r["quality"] : "none";
       add(r["name"], r["date"], TYPE_POINTS[r["type"]] * (NATURE_FACTOR[String(r["nature"])] ?? 0) * (quality === "none" ? 1 : QUALITY_FACTOR), quality);
     }
@@ -141,6 +145,14 @@ export function contactsOf(src: Pick<RelationSources, "companion" | "manual" | "
   for (const m of src.manual ?? []) add(m.name, m.date, TYPE_POINTS[m.type] * (m.quality === "none" ? 1 : QUALITY_FACTOR), m.quality);
   for (const a of src.contacted ?? []) add(a.name, a.date, TYPE_POINTS.call, "none");
   return [...map.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.name < b.name ? -1 : 1));
+}
+
+/** 親密的日子：日記萃取與舊登記聯集，一天一次 */
+export function nearDaysOf(src: Pick<RelationSources, "companion" | "near">): Set<string> {
+  const days = new Set((src.near ?? []).filter((d) => DATE.test(d)));
+  const rows = (src.companion as { relationDays?: unknown } | null)?.relationDays;
+  if (Array.isArray(rows)) for (const r of rows as Array<Record<string, unknown>>) if (r?.["quality"] === INTIMATE && typeof r["date"] === "string" && DATE.test(r["date"])) days.add(r["date"]);
+  return days;
 }
 
 function gapOf(days: readonly number[]): number {
@@ -225,7 +237,7 @@ export function computeRelation(src: RelationSources, today: string): RelationRe
       if (d === today) reconnected.push(p.name);
     }
   }
-  for (const d of new Set(src.near ?? [])) {
+  for (const d of nearDaysOf(src)) {
     const ago = t - dayNo(d);
     if (ago >= 0 && ago <= WINDOW_DAYS && d !== src.excludeDate) pool += NEAR_POINTS * 0.5 ** (ago / GOOD_TIME_HALF_LIFE);
   }

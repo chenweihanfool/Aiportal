@@ -50,7 +50,7 @@ export function TaskGantt({ pw, now, color, onRequestUnlock }: {
     ro.observe(el)
     return () => ro.disconnect()
   }, [hasRows])
-  const labelW = boxW > 560 ? 184 : 120   // 與 portal.css 的 .gt-grid --lw（11.5rem／7.5rem）一致
+  const labelW = window.innerWidth > 600 ? 240 : 136   // 與 dimPage.css 的 .gt-grid --lw（15rem／8.5rem）一致
   const dayW = view && boxW > 0 ? Math.max(span.dayW, Math.floor(((boxW - labelW - 2) / view.days) * 10) / 10) : span.dayW
   useEffect(() => {
     const el = scrollRef.current
@@ -59,16 +59,17 @@ export function TaskGantt({ pw, now, color, onRequestUnlock }: {
   const toggle = (id: number) => setCollapsed((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
 
   return (
-    <section className="hm-card dp-gantt" aria-label="任務甘特圖" data-testid="dp-gantt">
-      <h2 className="hm-h">任務甘特圖<span className="hm-h-right">
-        {SPANS.map((s, i) => (
-          <button key={s.weeks} type="button" className={`dp-range${spanIdx === i ? ' is-on' : ''}`} aria-pressed={spanIdx === i} onClick={() => setSpanIdx(i)}>{s.label}</button>
-        ))}
-        <label className="hm-check"><input type="checkbox" checked={byDue} onChange={(e) => setByDue(e.target.checked)} data-testid="gt-bydue" />依到期日排序</label>
-        <label className="hm-check"><input type="checkbox" checked={showDone} onChange={(e) => setShowDone(e.target.checked)} data-testid="gt-done" />含近 {data?.doneDays || 30} 天完成</label>
-      </span></h2>
+    <section className="dimp-chart" aria-label="任務甘特圖" data-testid="dp-gantt">
+      <div className="dimp-head">
+        <h2>排好的事</h2>
+        <div className="hsk-chips">
+          {SPANS.map((s, i) => <button key={s.weeks} type="button" aria-pressed={spanIdx === i} onClick={() => setSpanIdx(i)}>{s.label}</button>)}
+          <button type="button" aria-pressed={byDue} onClick={() => setByDue(!byDue)} data-testid="gt-bydue">依到期日排</button>
+          <button type="button" aria-pressed={showDone} onClick={() => setShowDone(!showDone)} data-testid="gt-done">含做完的</button>
+        </div>
+      </div>
       <StateFrame status={st} source="任務追蹤（Vikunja）" onRequestUnlock={onRequestUnlock} onRetry={res.reload} skeleton={<Skeleton lines={4} />}
-        empty="還沒收到甘特圖資料（等 HERMES 的推送上線後約 10 分鐘內出現）。" className="dp-gantt-frame">
+        empty="還沒收到甘特圖資料（等 HERMES 的推送上線後約 10 分鐘內出現）。">
         {data && view && (
           <>
             <div className="gt-sum" data-testid="gt-sum">
@@ -79,7 +80,7 @@ export function TaskGantt({ pw, now, color, onRequestUnlock }: {
               {upcomingUrl(data) && <a className="gt-open" href={upcomingUrl(data)!} target="_blank" rel="noopener noreferrer" data-testid="gt-open">在 Vikunja 開啟 ↗</a>}
             </div>
             {!hasRows ? (
-              <p className="hm-note">這段期間沒有排了日期的任務。</p>
+              <p className="hsk-src">這段期間沒有排了日期的任務。</p>
             ) : (
               <div className="gt-scroll" ref={scrollRef}>
                 <div className="gt-grid" style={{ ['--dw' as string]: `${dayW}px`, ['--days' as string]: view.days, ['--dim' as string]: color } as CSSProperties}>
@@ -109,7 +110,7 @@ export function TaskGantt({ pw, now, color, onRequestUnlock }: {
                 </div>
               </div>
             )}
-            <p className="dp-note">
+            <p className="hsk-src">
               橫軸從上週到未來 {span.weeks - 1} 週；長條＝開始到結束（或到期），◆＝只有一個日期。紅＝逾期、黃＝7 天內到期、灰＝已完成。
               {view.later > 0 && ` 另有 ${view.later} 項排在更後面。`}
               {data.truncated > 0 && ` 任務太多，${data.truncated} 項沒有送上來。`}

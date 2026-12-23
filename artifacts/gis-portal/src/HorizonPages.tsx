@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState, type ReactNode, type Ref } from 'react'
 import { BackToOrigin } from './BackToOrigin'
 import { DIMENSIONS } from './dimensions'
+import type { DimLink } from './DimensionPage'
 import { dimHash } from './dimensionPageModel'
 import { openMemory, openOmni, type Find } from './horizonActions'
 import type { HorizonStageProps } from './HorizonStage'
@@ -110,7 +111,6 @@ export function HomePage(p: HorizonStageProps & { time: Time; power: Power; onPo
               <button type="button" className="hsk-link" onClick={() => goto(p.creed!.href)}>你的{p.creed.name}，{p.creed.date}定下的</button>
             </section>
           )}
-          <details className="hsk-fold" data-testid="home-quicklog-fold"><summary>快速登記：工作、玩樂、吃的、見了誰、想法</summary>{p.quickLog}</details>
           <div className="hsk-foot">
             <label><input type="checkbox" data-testid="hsk-save" checked={p.power === 'save'} onChange={(e) => p.onPower(e.target.checked ? 'save' : 'full')} />省電模式</label>
             <button type="button" className="hsk-link" data-testid="hsk-classic" onClick={p.onClassic}>換回原本的首頁</button>
@@ -122,7 +122,8 @@ export function HomePage(p: HorizonStageProps & { time: Time; power: Power; onPo
 }
 
 // ── 過得怎樣 ──
-export function LifePage({ k, time, notes, goals, body, extras, onOpenHhi }: { k: number; time: Time; notes: readonly Note[]; goals: readonly Goal[]; body: ReactNode; extras: ReactNode; onOpenHhi: () => void }) {
+/** 面向頁頁底「用清單看」的內容；第一屏的場景在 DimStage.tsx */
+export function LifeList({ k, time, notes, goals, body, tail, links, onOpenHhi }: { k: number; time: Time; notes: readonly Note[]; goals: readonly Goal[]; body: ReactNode; tail: ReactNode; links: readonly DimLink[]; onOpenHhi: () => void }) {
   const { day, todayIso, terrain: { V } } = time
   const d = DIMENSIONS[k]!, v = V[k]![day]!, label = sayDay(day, todayIso), c = change(V[k]!, day, 14)
   const have = V[k]!.flatMap((x, i) => (x === null ? [] : [{ v: Math.round(x), i }]))
@@ -132,46 +133,27 @@ export function LifePage({ k, time, notes, goals, body, extras, onOpenHhi }: { k
   const ways = goals.filter((g) => g.status === 'active' && (g.dims as readonly string[]).includes(d.key))
   return (
     <>
-      <section className="hsk-hero hsk-in" aria-label={d.label}>
-        <div>
-          <p className="hsk-n" data-testid="life-score">{v === null ? '—' : Math.round(v)}</p>
-          <h1 data-testid="life-title">{d.label}{day === TODAY ? '' : `，${label}`}</h1>
-          <p className="hsk-lead">
-            {v === null ? `${label}沒有紀錄。` : c === null ? '兩週前沒有紀錄，還比不出來。' : c === 0 ? '跟兩週前差不多。' : `比兩週前${c > 0 ? '高' : '低'} ${Math.abs(c)} 分。`}
-            {hi && lo && hi.v !== lo.v && `九十天裡最高在${gap(sayDay(hi.i, todayIso))}（${hi.v}），最低在${gap(sayDay(lo.i, todayIso))}（${lo.v}）。`}
-          </p>
-        </div>
-        <div className="hsk-six" role="group" aria-label="六個面向">
-          {DIMENSIONS.map((x, i) => (
-            <button key={x.key} type="button" data-testid={`life-dim-${x.key}`} aria-pressed={i === k} style={{ ['--c' as string]: x.color }} onClick={() => gotoLateral(dimHash(x.key))}>
-              {x.label}<b>{V[i]![day] === null ? '—' : Math.round(V[i]![day]!)}</b>
-            </button>
-          ))}
-        </div>
-        <Scrub time={time} out={`${label}：拖動就是沿著稜線走`} />
-      </section>
-      <div className="hsk-body">
-        <div className="hsk-in">
-          <div className="hsk-grid">
-            <section>
-              <h2>{day === TODAY ? '這九十天發生的事' : `${label}以前發生的事`}</h2>
-              <Rows items={own.slice(0, 8).map((n) => ({ key: n.id, title: n.title, sub: n.meta, go: () => goto(noteHref(n)) }))} empty="知識庫還沒有寫明屬於這座山的事。" />
-            </section>
-            <section>
-              <h2>跟哪個方向有關</h2>
-              <Rows items={ways.map((g) => ({ key: g.code, title: g.title, sub: '這一面的分數推著它走', go: () => goto(`#goal/${g.code}`) }))} empty="目前的目標沒有連到這一面。" />
-              <h2 className="hsk-sec">整體</h2>
-              <Rows empty="" items={[
-                { key: 'hhi', title: '幸福指數明細', sub: '六面怎麼加起來，什麼事讓你變好', go: onOpenHhi },
-                { key: 'trips', title: '遊記', go: () => goto('#present/trips') }, { key: 'food', title: '美食地圖', go: () => goto('#present/food') },
-                { key: 'year', title: '這一年', sub: '年度回顧', go: () => goto('#year') },
-              ]} />
-            </section>
-          </div>
-          <div className="hsk-embed">{body}</div>
-          {extras && <div className="hsk-embed">{extras}</div>}
-        </div>
+      <p className="hsk-lead" data-testid="life-lead">
+        {v === null ? `${label}沒有紀錄。` : c === null ? '兩週前沒有紀錄，還比不出來。' : c === 0 ? '跟兩週前差不多。' : `比兩週前${c > 0 ? '高' : '低'} ${Math.abs(c)} 分。`}
+        {hi && lo && hi.v !== lo.v && `九十天裡最高在${gap(sayDay(hi.i, todayIso))}（${hi.v}），最低在${gap(sayDay(lo.i, todayIso))}（${lo.v}）。`}
+      </p>
+      {body}
+      <div className="hsk-grid dimp-tail">
+        <section>
+          <h2>{day === TODAY ? '這九十天發生的事' : `${label}以前發生的事`}</h2>
+          <Rows items={own.slice(0, 8).map((n) => ({ key: n.id, title: n.title, sub: n.meta, go: () => goto(noteHref(n)) }))} empty="知識庫還沒有寫明屬於這座山的事。" />
+        </section>
+        <section>
+          <h2>跟哪個方向有關</h2>
+          <Rows items={ways.map((g) => ({ key: g.code, title: g.title, sub: '這一面的分數推著它走', go: () => goto(`#goal/${g.code}`) }))} empty="目前的目標沒有連到這一面。" />
+          <h2 className="hsk-sec">接著看</h2>
+          <Rows empty="" items={[
+            ...links.map((l) => ({ key: l.label, title: l.label, sub: l.sub, go: l.onClick ?? (() => goto(l.hash!)) })),
+            { key: 'hhi', title: '幸福指數明細', sub: '六面怎麼加起來', go: onOpenHhi }, { key: 'year', title: '這一年', sub: '年度回顧', go: () => goto('#year') },
+          ]} />
+        </section>
       </div>
+      {tail}
     </>
   )
 }

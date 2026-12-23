@@ -152,7 +152,8 @@
               "deep",
               "together",
               "help",
-              "none"
+              "none",
+              "intimate"
             ]
           },
           "category": {
@@ -161,6 +162,20 @@
               "colleague",
               "other"
             ]
+          },
+          "what": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "with": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            }
           }
         }
       }
