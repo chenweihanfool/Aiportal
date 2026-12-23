@@ -111,7 +111,10 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
   }, [scenic, here, steps.length > 0])
   useEffect(() => {
     if (!river || here === 0) return
-    const id = setTimeout(() => { if ((document.getElementById('meridian-scroll')?.scrollTop ?? 1) === 0) flowTo(here, true) }, 60)
+    // 機器忙的時候版面晚一點才撐開：還停在最上面就再試
+    let n = 0, id = 0
+    const go = () => { if ((document.getElementById('meridian-scroll')?.scrollTop ?? 1) !== 0) return; flowTo(here, true); if (++n < 6) id = window.setTimeout(go, 150) }
+    id = window.setTimeout(go, 60)
     return () => clearTimeout(id)
   }, [river, here, flowTo])
   useEffect(() => {

@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { DimStage } from './DimStage'
-import { RoomFlat } from './RoomFlat'
+import { RoomFlat, TravelFlat } from './RoomFlat'
 import { isRoom } from './rooms'
 import { FindPage, HomePage, LifeList, tagOf, titleOf } from './HorizonPages'
 import { RIVER_STEP, RIVER_TAP, ThingPage, type RiverItem } from './ThingPage'
@@ -271,6 +271,7 @@ export function HorizonStage(p: HorizonStageProps) {
       {page === 'life' && climb !== null && (
         <DimStage key={climb} k={climb} want={stage.page === 'life' ? stage.want ?? null : null} onAsk={p.onAsk} time={time} pw={pw} dashboard={p.dashboard} host={host} scenic={p.scenic} covered={p.covered} save={power === 'save'} onReady={setDimReady}>
           <LifeList k={climb} time={time} notes={notes} goals={p.way.goals} body={p.dimBody(DIMENSIONS[climb]!.key)} tail={p.dimTail(DIMENSIONS[climb]!.key)} links={p.dimLinks(DIMENSIONS[climb]!.key)} onOpenHhi={p.onOpenHhi} />
+          {!p.scenic && DIMENSIONS[climb]!.key === 'travel' && <TravelFlat hash={window.location.hash} pw={pw} />}
         </DimStage>
       )}
       {page === 'find' && (
