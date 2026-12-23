@@ -1,6 +1,7 @@
 // 心智：星空。一則心得一顆星，同一群連成星座；越新越亮，修正與推翻是冷光。想法是靠近海面的一群小星，做完的變暖。
 import type { IdeaItem } from '../boardApi'
 import { RELATION_LABEL, type Insight, type InsightData, type InsightRelation } from '../insightModel'
+import { thingHash } from '../timeRulerModel'
 import type { IconKey } from './icons'
 import { ago, cut, dayIx, hash, isoAt, LAST, md, sayMd, spread, type CardRow, type Ctx, type Say, type Star, type Story, type Thing } from './types'
 
@@ -10,14 +11,14 @@ interface One { ix: number; text: string; rel: InsightRelation | null; done: num
 interface Group { id: string; name: string; idea: boolean; az: number; el: number; list: One[] }
 const REL: ReadonlyArray<{ key: InsightRelation; icon: IconKey | null }> = [{ key: 'new', icon: 'star' }, { key: 'reinforce', icon: null }, { key: 'refine', icon: null }, { key: 'overturn', icon: null }]
 
-export function mindStory(today: string, data: InsightData | null, ideas: readonly IdeaItem[]): Story {
+export function mindStory(today: string, data: InsightData | null, ideas: readonly IdeaItem[], want: string | null = null): Story {
   const groups: Group[] = []
   const names = new Map((data?.clusters ?? []).map((c) => [c.id, c.name]))
   const by = new Map<string, Insight[]>()
   for (const x of data?.insights ?? []) if (dayIx(x.date, today) <= LAST) by.set(x.cluster, [...(by.get(x.cluster) ?? []), x])
   const top = [...by].sort((a, b) => b[1].length - a[1].length).slice(0, MAX_GROUPS)
   top.forEach(([id, raw], g) => {
-    const list = [...raw].sort((a, b) => b.date.localeCompare(a.date) || (b.time ?? '').localeCompare(a.time ?? '')).slice(0, MAX_STARS), threads = [...new Set(list.map((x) => x.thread))]
+    const list = [...raw].sort((a, b) => b.date.localeCompare(a.date) || (b.time ?? '').localeCompare(a.time ?? '')).filter((x, n) => n < MAX_STARS || x.id === want), threads = [...new Set(list.map((x) => x.thread))]
     // 一條脈絡一根枝：從中心往外，越新越外面
     const ones = list.map((x): One => {
       const t = threads.indexOf(x.thread), own = list.filter((y) => y.thread === x.thread), k = own.length - 1 - own.indexOf(x)
@@ -54,7 +55,9 @@ export function mindStory(today: string, data: InsightData | null, ideas: readon
     return { h: month && month.n > 0 ? `最近想得最多的是「${cut(month.g.name, 12)}」` : '這個月的天空很安靜', p: `最新一顆：${cut(last.text, 30)}${/[。！？]$/.test(last.text) ? '' : '。'}${born > 0 ? `這七天冒出 ${born} 個新想法。` : ''}` }
   }
   return {
-    scene: 'sky', things, turn: 'cells', say,
+    scene: 'sky', things, turn: 'cells', say, unit: '則心得', wide: '看整片天空',
+    count: (day) => groups.filter((g) => !g.idea).reduce((n, g) => n + seen(g, day).length, 0),
+    find: (id) => { for (const [i, g] of groups.entries()) { const k = g.list.findIndex((x) => x.ref.id === id); if (k >= 0) return [i, k] } return null },
     put: (i, c) => {
       const g = groups[i]!, f = first(g, c.day), n = g.list.length - f
       if (n === 0) return null
@@ -87,7 +90,7 @@ export function mindStory(today: string, data: InsightData | null, ideas: readon
       const thread = x && !g.idea ? (x.ref as Insight).thread : ''
       return {
         title: g.name, state: g.idea ? `${more} 個想法，做完 ${l.filter((y) => y.done !== null && y.done <= day).length} 個。` : `${more} 則心得，最近一則在 ${ago(day - (l[0]?.ix ?? day))}。`,
-        ...(x ? { now: x.text, nowSub: `${sayMd(isoAt(x.ix, today))}，${state(x, day)}${thread ? `，脈絡「${thread}」` : ''}`, link: g.idea ? { label: '打開想法庫', hash: '#future/ideas' } : { label: '打開這則心得', hash: `#insight/${encodeURIComponent((x.ref as Insight).id)}` } } : {}), rows,
+        ...(x ? { now: x.text, nowSub: `${sayMd(isoAt(x.ix, today))}，${state(x, day)}${thread ? `，脈絡「${thread}」` : ''}`, link: g.idea ? { label: '打開想法庫', hash: '#future/ideas' } : { label: '看它的來龍去脈', hash: thingHash('insight', (x.ref as Insight).id) } } : {}), rows,
       }
     },
     note: (day) => { const l = groups.flatMap((g) => g.list.filter((x) => x.ix === day).map((x) => x.text)); return l.length > 0 ? `這天亮起：${cut(l[0]!, 26)}${l.length > 1 ? `，還有 ${l.length - 1} 顆` : ''}` : '' },

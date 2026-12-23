@@ -39,7 +39,7 @@ describe('記得什麼', () => {
     expect(pickMemory(m, 'insight', TODAY - 9, T).map((x) => x.title)).toEqual(['心得3', '心得2', '心得1', '心得0'])
     expect(new Set(pickMemory(m, 'all', TODAY, T).slice(0, 4).map((x) => x.kind))).toEqual(new Set(['case', 'person', 'insight']))
   })
-  it('搜尋種類對分類', () => { expect(memKindOf('event')).toBe('case'); expect(memKindOf('idea')).toBeNull() })
+  it('搜尋種類對分類', () => { expect(memKindOf('event')).toBe('case'); expect(memKindOf('idea')).toBe('idea'); expect(memKindOf('repo')).toBeNull() })
 })
 
 describe('事情頁', () => {

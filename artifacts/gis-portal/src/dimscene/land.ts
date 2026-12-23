@@ -15,6 +15,11 @@ const crag = (x: number, y: number) => { let s = 0, a = 0.55, f = 1; for (let k 
 
 /** 一座島的高度（單位＝島的大小）；負的在水面下 */
 export function landAt(kind: Land, seed: number, x: number, z: number): number {
+  // 快到高度圖邊緣就沉進水裡，免得島被切出一道直邊
+  const rim = ss(LAND_R - 0.06, LAND_R - 0.5, Math.max(Math.abs(x), Math.abs(z)))
+  return rim * (shape(kind, seed, x, z) + 0.09) - 0.09
+}
+function shape(kind: Land, seed: number, x: number, z: number): number {
   const w = seed * 97, wob = (n2(x * 1.3 + w, z * 1.3 - w) - 0.5) * 0.6 + (n2(x * 3.7 - w, z * 3.7 + w) - 0.5) * 0.2, lean = seed > 0.5 ? 1 : -1
   const c = crag(x * 0.95 + w, z * 0.95 + w * 0.7)
   if (kind === 'peaks') {

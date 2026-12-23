@@ -17,17 +17,18 @@ import type { ReportCatalogItem } from './statusAsideModel'
 import { thingHash } from './timeRulerModel'
 import type { Trip } from './tripsApi'
 
-export type MemKind = 'all' | 'case' | 'person' | 'insight' | 'topic' | 'diary' | 'place' | 'report'
+export type MemKind = 'all' | 'case' | 'person' | 'insight' | 'topic' | 'diary' | 'place' | 'report' | 'idea'
 /** more＝這一類的完整頁 */
 export const MEM_KINDS: ReadonlyArray<{ id: MemKind; label: string; more?: { label: string; hash: string } }> = [
   { id: 'all', label: '全部' },
-  { id: 'case', label: '手上的事', more: { label: '打開案件桌', hash: '#past/dossier' } },
-  { id: 'person', label: '人', more: { label: '打開案件與人', hash: '#past/dossier' } },
-  { id: 'insight', label: '心得', more: { label: '打開心得島', hash: '#past/islands' } },
-  { id: 'topic', label: '知識', more: { label: '打開知識手冊', hash: '#knowledge' } },
-  { id: 'diary', label: '日記', more: { label: '打開時間軸', hash: '#past/timeline' } },
+  { id: 'case', label: '手上的事', more: { label: '看海上的案件', hash: '#past/dossier' } },
+  { id: 'person', label: '人', more: { label: '看海上的人', hash: '#past/dossier' } },
+  { id: 'insight', label: '心得', more: { label: '看心得的星空', hash: '#past/islands' } },
+  { id: 'topic', label: '知識', more: { label: '去知識群島', hash: '#knowledge' } },
+  { id: 'diary', label: '日記', more: { label: '沿著日子走', hash: '#past/timeline' } },
   { id: 'place', label: '去過的地方', more: { label: '在海上的地圖看', hash: '#dim/travel?map=' } },
-  { id: 'report', label: '報告', more: { label: '打開全部報告', hash: '#past/reports' } },
+  { id: 'report', label: '報告', more: { label: '看海上的瓶中信', hash: '#past/reports' } },
+  { id: 'idea', label: '想法', more: { label: '看天上的燈', hash: '#ideas' } },
 ]
 
 export interface MemItem {
@@ -50,6 +51,7 @@ export interface MemSources {
   trips: readonly Trip[]
   places: readonly FoodPlace[]
   reports: readonly ReportCatalogItem[]
+  ideas?: readonly IdeaItem[]
   notes: readonly Note[]
 }
 
@@ -81,6 +83,7 @@ export function buildMemory(s: MemSources): MemItem[] {
   for (const t of s.trips) if (t.status !== 'planned') add('place', `trip:${t.id}`, t.name, okDate(t.start), `遊記${t.area ? `，${t.area}` : ''}`, { href: thingHash('trip', t.id) })
   for (const p of s.places) if (p.status === 'visited' || p.status === 'favorite') add('place', `food:${p.id}`, p.name, okDate(p.visitedAt ?? p.addedAt), `去過${p.area ? `，${p.area}` : ''}`, { href: thingHash('place', p.id) })
   for (const r of s.reports) add('report', r.path, r.title, okDate(r.date), `報告${r.project ? `，${r.project}` : ''}`, { file: r.path })
+  for (const x of s.ideas ?? []) add('idea', x.id, x.title, okDate(x.bornAt), `想法，${STATUS_LABEL[x.status] ?? '還在想'}`, { href: thingHash('idea', x.id) })
   // 日記：同一天的事併成一則
   const days = new Map<string, string[]>()
   for (const n of s.notes) { const a = days.get(n.date) ?? []; if (!a.includes(n.title)) a.push(n.title); days.set(n.date, a) }
@@ -97,15 +100,15 @@ export function pickMemory(items: readonly MemItem[], kind: MemKind, day: number
     .sort((a, b) => a.n - b.n || later(a.x.date, b.x.date)).map((a) => a.x)
 }
 
-const HIT_KIND: Partial<Record<SearchKind, MemKind>> = { case: 'case', event: 'case', object: 'case', person: 'person', insight: 'insight', topic: 'topic', concept: 'topic', method: 'topic', source: 'topic', template: 'topic', diary: 'diary', place: 'place', trip: 'place' }
-/** 搜尋結果屬於哪一類；想法、倉庫、工具只在「全部」裡 */
+const HIT_KIND: Partial<Record<SearchKind, MemKind>> = { case: 'case', event: 'case', object: 'case', person: 'person', insight: 'insight', topic: 'topic', concept: 'topic', method: 'topic', source: 'topic', template: 'topic', diary: 'diary', place: 'place', trip: 'place', idea: 'idea' }
+/** 搜尋結果屬於哪一類；倉庫、工具只在「全部」裡 */
 export const memKindOf = (k: SearchKind): MemKind | null => HIT_KIND[k] ?? null
 
 // ── 事情頁 ──
 /** 知識庫的 [[2026-11-23_標題]] 換成看得懂的字 */
 export const plain = (s: string): string => s.replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, (_, __, x: string) => `「${x.replace(/^\d{4}-(\d{2})-(\d{2})_/, (_m, a: string, b: string) => `${Number(a)}/${Number(b)} `)}」`)
 export interface Link { label: string; sub?: string; href: string }
-export interface Step { date: string | null; title: string; sub: string; href: string | null; here: boolean; /** 知識庫裡跟這件事連著的人、案件、物件 */ folk?: Link[]; /** 影響到哪個面向 */ dim?: number | null; /** 原文在哪，可以就地讀 */ read?: { kind: SearchKind; id: string } }
+export interface Step { date: string | null; title: string; sub: string; href: string | null; here: boolean; /** 知識庫裡跟這件事連著的人、案件、物件 */ folk?: Link[]; /** 影響到哪個面向 */ dim?: number | null; /** 原文在哪，可以就地讀 */ read?: { kind: SearchKind | 'period'; id: string } }
 export interface Thing {
   title: string
   /** 哪裡來的（標題上面那行） */
@@ -146,7 +149,7 @@ function rootsOf(kind: 'insight' | 'idea', id: string, s: ThingSources): Link[] 
   return [
     ...s.goals.filter((g) => g.links.some((l) => l.kind === kind && l.ref === id)).map((g) => ({ label: g.title, sub: '這個方向的根據', href: `#goal/${g.code}` })),
     ...(kind === 'insight' ? s.faces.filter((f) => f.ev.includes(id) || f.rounds.some((r) => r.ev.includes(id))).map((f) => ({ label: `你的${f.name}`, sub: '寫進了人生觀', href: `#view/${f.id}` })) : []),
-    ...(kind === 'insight' ? s.principles.filter((p) => p.rounds.some((r) => r.ev.includes(id))).map((p) => ({ label: p.name, sub: '成了一條判準', href: '#past/principles' })) : []),
+    ...(kind === 'insight' ? s.principles.filter((p) => p.rounds.some((r) => r.ev.includes(id))).map((p) => ({ label: p.name, sub: '成了一條判準', href: `#past/principles/${encodeURIComponent(p.id)}` })) : []),
   ]
 }
 
@@ -224,7 +227,7 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
         ...x.links.ideas.map((l) => ({ label: l.title, sub: '想法', href: thingHash('idea', l.id) })),
         ...x.links.topics.map((l) => ({ label: l.name, sub: '知識', href: thingHash('topic', l.id) })),
         ...x.links.people.map((l) => ({ label: l.name, sub: '人', href: thingHash('person', l.dossier ?? l.name) })),
-      ]), moves: [...rootsOf('insight', id, s), ...dimsOf('insight', id, s)], full: { label: '在心得島上看', hash: `#insight/${encodeURIComponent(id)}` },
+      ]), moves: [...rootsOf('insight', id, s), ...dimsOf('insight', id, s)], full: { label: '看它在星空的哪裡', hash: `#insight/${encodeURIComponent(id)}` },
     }
   }
   if (kind === 'idea') {
@@ -246,7 +249,7 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
       title: day(id), from: '日記', date: id, say: own.length > 0 ? `那天記下了 ${own.length} 件事。` : '那天沒有整理出來的事。',
       steps: own.slice(0, STEPS).map((n) => ({ date: id, title: n.title, sub: n.meta.split('・')[1] ?? '', href: noteHref(n), here: false, dim: n.dim, read: { kind: 'diary' as const, id }, folk: n.kin.map((x) => ({ label: x.label, href: x.href })) })),
       kin: uniq(own.flatMap((n) => n.kin.map((x) => ({ label: x.label, href: x.href })))).slice(0, 8), moves: dims.map((k) => lifeOf(k, '那天有屬於這個面向的事')),
-      full: { label: '翻開那一天的時間軸', hash: `#graph/timeline/day/${id}` },
+      full: { label: '從這一天沿著日子走', hash: `#graph/timeline/day/${id}` },
     }
   }
   if (kind === 'note') {
@@ -260,7 +263,7 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
       steps: (near.includes(n) ? near : [n, ...near]).map((x) => ({ date: x.date, title: x.title, sub: x.meta, href: x === n ? null : noteHref(x), here: x === n, dim: x.dim, read: { kind: 'diary' as const, id: x.date }, folk: x.kin.map((l) => ({ label: l.label, href: l.href })) })),
       kin: n.kin.map((x) => ({ label: x.label, href: x.href })),
       moves: [...(goal ? [{ label: goal.title, sub: '這個方向的依據', href: `#goal/${goal.code}` }] : []), ...(n.dim === null ? [] : [lifeOf(n.dim, '屬於這個面向')])],
-      full: { label: '翻開那一天的時間軸', hash: `#graph/timeline/day/${n.date}` },
+      full: { label: '從這一天沿著日子走', hash: `#graph/timeline/day/${n.date}` },
     }
   }
   if (kind === 'trip') {
@@ -296,7 +299,7 @@ export function fullOf(kind: SearchKind, id: string): Thing['full'] {
   switch (kind) {
     case 'topic': return { label: '打開這頁知識', hash: `#knowledge/${e}` }
     case 'trip': case 'place': return { label: '看海上的地圖', hash: mapHash() }
-    case 'insight': return { label: '在心得島上看', hash: `#insight/${e}` }
+    case 'insight': return { label: '看它在星空的哪裡', hash: `#insight/${e}` }
     case 'idea': return { label: '看它在天上的樣子', hash: `#ideas/${e}` }
     default: return null
   }

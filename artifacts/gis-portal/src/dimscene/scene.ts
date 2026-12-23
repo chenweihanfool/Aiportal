@@ -38,7 +38,7 @@ export interface SceneHooks {
 export interface DimScene { set: (s: SceneState) => void; setPaused: (on: boolean) => void; focus: (i: number) => void; destroy: () => void; /** 測試用：東西在畫面上的位置 */ at: (i: number) => [number, number] | null }
 export interface SceneSetup { kind: SceneKind; things: readonly Thing[]; ridges?: NonNullable<Story['ridges']>; still: boolean; save: boolean }
 
-const SHAPE: Record<Shape, number> = { lantern: 0, boat: 1, isle: 2, stone: 3, tower: 4, star: 5, carve: 6, part: 7, spot: 8 }
+const SHAPE: Record<Shape, number> = { lantern: 0, boat: 1, isle: 2, stone: 3, tower: 4, star: 5, carve: 6, part: 7, spot: 8, bottle: 9 }
 const CELL_W = 256, CELL_H = 400
 /** 最多幾格；超過 160 格就用小一點的格子，貼圖邊長不超過 4096 */
 const Z_MAP = -4.6
@@ -107,7 +107,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   let main: WebGLProgram, stars: WebGLProgram | null = null, lines: WebGLProgram | null = null
   try {
     main = program(FULL_VS, fragment(kind === 'sea' ? 0 : kind === 'ridge' ? 1 : kind === 'body' ? 3 : kind === 'map' ? 4 : 2, cols, rows, cellW))
-    if (kind === 'sky') { stars = program(STAR_VS, STAR_FS); lines = program(STAR_VS, LINE_FS) }
+    if (kind === 'sky' || kind === 'sea') { stars = program(STAR_VS, STAR_FS); lines = program(STAR_VS, LINE_FS) }
   } catch (e) { drop(); throw e }
   const locs = new Map<string, WebGLUniformLocation | null>()
   const U = (n: string, p = main) => { const k = `${p === main ? '' : p === stars ? 's' : 'l'}${n}`; if (!locs.has(k)) locs.set(k, gl.getUniformLocation(p, n)); return locs.get(k)! }
@@ -241,7 +241,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     if (drag.far < 7) return
     wake()
     if (st.sel !== null && kind !== 'body') {
-      if (st.turn === 'things' || things[st.sel]!.shape === 'star') { const n = Math.trunc(mx / -90); if (n !== drag.step) { const dir = n > drag.step ? 1 : -1; drag.step = n; if (st.turn === 'things') hooks.onStep(dir); else hooks.onTurn(st.at + dir) } return }
+      if (st.turn === 'things' || things[st.sel]!.shape === 'star' || st.puts[st.sel]?.n === 1) { const n = Math.trunc(mx / -90); if (n !== drag.step) { const dir = n > drag.step ? 1 : -1; drag.step = n; if (st.turn === 'things') hooks.onStep(dir); else hooks.onTurn(st.at + dir) } return }
       const p = st.puts[st.sel], it = items[st.sel]!
       if (!p) return
       it.spin = clamp(drag.spin - mx / (narrow() ? 120 : 170), p.first - 0.45, p.first + p.n - 0.55)
@@ -300,7 +300,10 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     // 靠近看一個東西時，其他的都退到它後面，不擋鏡頭
     const front = things[i]!.shape !== 'isle' && st.sel !== null && i !== st.sel && kind === 'sea' && !['stone', 'tower'].includes(things[i]!.shape) && !st.mates.some(([m]) => m === i) ? st.puts[st.sel] : null
     if (front) p = { ...p, z: Math.min(p.z, front.z - 7 - (i % 4) * 2.4), x: p.x + (Math.abs(p.x - front.x) < 2.2 ? (p.x < front.x ? -2 : 2) : 0) }
-    const floats = things[i]!.shape === 'lantern' || things[i]!.shape === 'boat'
+    // 石柱與燈塔不會走開：擋在鏡頭前的先沉進水裡，退回全景再浮上來
+    const at = st.sel !== null && i !== st.sel && kind === 'sea' && ['stone', 'tower'].includes(things[i]!.shape) && !st.mates.some(([m]) => m === i) ? st.puts[st.sel] : null
+    if (at && p.z > at.z + 0.3 && Math.abs(p.x - at.x) < 2.4) p = { ...p, y: p.y - 6 }
+    const floats = ['lantern', 'boat', 'bottle'].includes(things[i]!.shape)
     let y = p.y
     if (floats && !still) {
       y += Math.sin(t * 0.8 + i * 1.7) * (0.03 + rough * 0.09)
@@ -355,7 +358,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       L.set([...it.w, it.s], i * 4)
       K.set([1, mix(0.56, 0.24, it.ember), mix(0.25, 0.11, it.ember), (it.lit + Math.exp(-(t - it.hot) * 1.6) * 0.5) * flick * weak * (1 - it.fog * 0.75)], i * 4)
       J.set([it.off + p.first, Math.min(p.n, MAX_CELLS - it.off - p.first), it.spin - p.first, SHAPE[shape]], i * 4)
-      HH.set([it.tilt + (shape === 'boat' && !still ? Math.sin(t * 0.9 + i * 2.1) * (0.03 + rough * 0.13) : 0), it.tall, it.fog, shape === 'boat' ? -it.s * 0.7 : shape === 'stone' ? it.tall * 0.6 : shape === 'tower' ? it.tall : 0], i * 4)
+      HH.set([it.tilt + ((shape === 'boat' || shape === 'bottle') && !still ? Math.sin(t * 0.9 + i * 2.1) * (0.03 + rough * 0.13) : 0), it.tall, it.fog, shape === 'boat' ? -it.s * 0.7 : shape === 'stone' ? it.tall * 0.6 : shape === 'tower' ? it.tall : 0], i * 4)
       if (shape === 'isle') HH[i * 4] = things[i]!.land === 'mesa' ? 0.25 : 1
     })
 
@@ -409,7 +412,8 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       l.forEach((n, i) => a.set([n.x, n.y, n.z, (n.id === st.at ? 1.25 : 0.55) * (n.cold ? -1 : 1)], i * 4)); gl.uniform4fv(U('PL'), a); gl.uniform1i(U('PN'), l.length)
     }
     gl.uniform4f(U('GV'), GI.x, GI.z, GI.s, -GI.r)
-    const tw = st.beam === null ? -1 : things.findIndex((x) => x.shape === 'tower'), tower = tw >= 0 && st.puts[tw] ? items[tw]! : null
+    // 光束從正在看的那座塔出來；沒有在看就從最亮的那座
+    const lamp = things.flatMap((x, i) => (x.shape === 'tower' && st.puts[i] ? [i] : [])), tw = st.beam === null || lamp.length === 0 ? -1 : st.sel !== null && lamp.includes(st.sel) ? st.sel : lamp.reduce((a, b) => (st.puts[b]!.lit > st.puts[a]!.lit ? b : a)), tower = tw >= 0 && st.puts[tw] ? items[tw]! : null
     if (tower) {
       beamA += dt * (0.1 + (st.beam ?? 0) * 0.32) * (still ? 0 : 1)
       gl.uniform3f(U('BO'), tower.w[0], tower.w[1] + tower.tall + 0.22, tower.w[2]); gl.uniform3f(U('BD'), Math.cos(beamA), -0.015, Math.sin(beamA))
@@ -459,6 +463,8 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       if (!p || !it.scr || !top || top[0] < -40 || top[0] > W + 40) { none(); continue }
       if (it.sub.textContent !== p.sub) it.sub.textContent = p.sub
       e.classList.toggle('is-late', p.late === true)
+      // 手機上島一多，名字寫在島的外側、只留一行
+      const pack = nw && things.length > 4 && things[i]!.shape === 'isle' && st.sel === null; e.classList.toggle('is-pack', pack)
       const w = e.offsetWidth || 60, h = e.offsetHeight || 44, x = clamp(top[0] - w / 2, 4, W - w - 4)
       let y = top[1] - h
       if (!shown || names <= 0) { none(); continue }
@@ -469,7 +475,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
         // 腳下被前面的島擋住時，寫在那裡會像是前面那座的名字
         const behind = foot && items.some((o, j) => { if (j === i || !st.puts[j] || o.w[2] <= it.w[2]) return false; const f = project([o.w[0], 0, o.w[2] + o.s]), c = project([o.w[0], o.s * 1.2, o.w[2]]), hw = f ? (o.s * 1.5 / f[2] / fov) * H / 2 : 0; return !!f && !!c && Math.abs(f[0] - foot[0]) < hw + w / 2 && foot[1] + h > c[1] && foot[1] < f[1] + 4 })
         // 島：名字在山頂上方，壓到後面的島就改寫在腳下的水面
-        const spots: Array<readonly [number, number]> = things[i]!.shape === 'isle' ? [[cx, top[1] - h], ...(foot && !behind ? [[cx, foot[1] + 2] as const] : []), [cx, top[1] - h - 26]] : [[mine[0] + mine[2] + 6, mid], [mine[0] - w - 6, mid], [cx, mine[1] - h - 2], [cx, mine[1] - h - 20], [cx, mine[1] - h - 38]]
+        const spots: Array<readonly [number, number]> = pack ? [14, -4, 32].map((d) => [top[0] < W / 2 ? Math.max(5, mine[0] - w - 12) : Math.min(W - w - 5, mine[0] + mine[2] + 12), mid + d] as const) : things[i]!.shape === 'isle' ? [[cx, top[1] - h], ...(foot && !behind ? [[cx, foot[1] + 2] as const] : []), [cx, top[1] - h - 26]] : [[mine[0] + mine[2] + 6, mid], [mine[0] - w - 6, mid], [cx, mine[1] - h - 2], [cx, mine[1] - h - 20], [cx, mine[1] - h - 38]]
         const at = spots.map(([a, b]): B => [a, b, w, h])
           .find((b) => b[0] > 4 && b[0] + w < W - 4 && b[1] > 56 && b[1] + h < H - 6 && ![...text, ...used, ...carved.filter((c) => c.i !== i).map((c) => c.b)].some((o) => hits(b, o)))
         if (!at) { none(); continue }

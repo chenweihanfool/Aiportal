@@ -132,7 +132,7 @@ void main(){vec2 u=(gl_FragCoord.xy*2.-R)/R.y;vec3 d=normalize(X*u.x*F+Y*u.y*F-Z
   for(int i=0;i<PN;i++){vec3 w=PL[i].xyz+vec3(0,.02,0)-C;float t=dot(w,d);if(t<0.||t>far+.12)continue;vec3 q=w-d*t;float k=dot(q,q),b=abs(PL[i].w);a+=mix(vec3(.42,.68,.92),vec3(1.,.72,.42),step(0.,PL[i].w))*b*(exp(-k*5200.)*1.8+exp(-k*420.)*.22);}}
 #endif
  vec3 lit=vec3(0);
- for(int i=0;i<M;i++){int shp=int(J[i].w+.5);if(shp>=5)continue;vec3 c=L[i].xyz;float s=L[i].w,td=length(c-C),fg=1.-exp(-max(td-14.,0.)*.03);vec2 cd=normalize((C-c).xz);vec3 rt=vec3(cd.y,0,-cd.x);vec3 fogc=mix(HAZE,vec3(.05,.06,.075),H[i].z);fg=max(fg,H[i].z*.45);
+ for(int i=0;i<M;i++){int shp=int(J[i].w+.5);if(shp>=5&&shp!=9)continue;vec3 c=L[i].xyz;float s=L[i].w,td=length(c-C),fg=1.-exp(-max(td-14.,0.)*.03);vec2 cd=normalize((C-c).xz);vec3 rt=vec3(cd.y,0,-cd.x);vec3 fogc=mix(HAZE,vec3(.05,.06,.075),H[i].z);fg=max(fg,H[i].z*.45);
   if(shp==0){vec3 S3=vec3(s,s*2.1,s),q=(C-c)/S3,v=d/S3;float hy=.56,A=dot(v,v),b=dot(q,v),Dd=b*b-A*(dot(q,q)-1.);if(Dd<=0.)continue;float t=(-b-sqrt(Dd))/A;vec3 m=q+v*t,e;
    if(abs(m.y)<hy){float f=clamp(abs(dot(normalize(m*vec3(1,.3,1)),normalize(v*vec3(1,0,1)))),0.,1.);
     float rib=smoothstep(0.,.10,abs(fract(m.y*7.+.5)-.5)),pap=.9+.1*n2(vec2(atan(m.x,m.z)*9.,m.y*30.));
@@ -155,6 +155,15 @@ void main(){vec2 u=(gl_FragCoord.xy*2.-R)/R.y;vec3 d=normalize(X*u.x*F+Y*u.y*F-Z
      e*=1.-.9*inkAt(i,J[i].z+su*.5,(1.-sv)*.5,t,s*1.6);e*=1.-.55*smoothstep(edge-.06,edge,abs(su));a=mix(e,fogc,fg*.55);far=min(far,t);lan=1.;}}
   }
 #if SCENE==0
+  else if(shp==9){float ct=cos(H[i].x),st=sin(H[i].x);vec3 up=vec3(0,ct,0)+rt*st,rx=rt*ct-vec3(0,st,0),nr=vec3(cd.x,0,cd.y);float dn=dot(d,nr);if(abs(dn)<1e-4)continue;float t=dot(c-C,nr)/dn;if(t<=0.||t>=far)continue;
+   vec3 p=C+d*t-c;float su=dot(p,rx)/s,sv=dot(p,up)/s;if(abs(su)>.8||sv>1.75||sv<-1.)continue;
+   // 瓶身＋瓶頸：平滑相接的外形，厚度照圓柱假裝出來
+   float w=sv<.55?.62:mix(.62,.19,smoothstep(.55,.98,sv));w*=smoothstep(-.96,-.80,sv)*.12+.88;float px=t*F*2./R.y/s,al=smoothstep(px,-px,abs(su)-w)*step(-.95,sv)*smoothstep(1.36+px,1.36-px,sv);
+   float cork=smoothstep(px,-px,abs(su)-.155)*step(1.30,sv)*smoothstep(1.62+px,1.62-px,sv);if(al+cork<.01)continue;
+   float r=clamp(abs(su)/w,0.,1.),rim=pow(r,5.);vec3 g=mix(a,vec3(.016,.034,.034),.42)+vec3(.20,.30,.29)*rim*.55+vec3(.9,.85,.75)*.30*smoothstep(.07,.0,abs(su/w+.68))*smoothstep(-.8,-.2,sv)*smoothstep(1.2,.4,sv);
+   vec2 pq=vec2(su/.86+.5,(.52-sv)/1.30);if(pq.x>0.&&pq.x<1.&&pq.y>0.&&pq.y<1.){float cr=.62+.38*sqrt(max(1.-pow(su/.46,2.),0.));vec3 e=K[i].rgb*(.30+.55*cr)*(.18+K[i].a)*(.9+.1*n2(vec2(su*22.,sv*30.)));e*=1.-.93*inkAt(i,floor(J[i].z+.5)+pq.x-.5,pq.y,t,s*.86);g=mix(e,g,.10+rim*.6);}
+   g=mix(g,vec3(.075,.045,.026)*(.6+.5*(1.-r))+K[i].rgb*K[i].a*.05,cork);a=mix(a,mix(g,fogc,fg*.55),max(al,cork));if(al>.5){far=t;lan=.8;}
+  }
   else if(shp==2){vec3 base=vec3(c.x,0.,c.z),q=(C-base)/s,v=d/s,iv=1./(abs(v)+1e-6)*sign(v+1e-9);
    vec3 lo=(vec3(-${LAND_R},-.03,-${LAND_R})-q)*iv,hi=(vec3(${LAND_R},${LAND_H},${LAND_R})-q)*iv,mn=min(lo,hi),mx=max(lo,hi);float t0=max(max(mn.x,mn.y),max(mn.z,0.)),t1=min(min(mx.x,mx.y),min(mx.z,far));if(t0>=t1)continue;
    float t=t0,st=(t1-t0)/42.,got=0.,pt=t0;for(int j=0;j<43;j++){vec3 m=q+v*t;if(m.y<land(i,m.xz)){got=1.;break;}pt=t;t+=st;}

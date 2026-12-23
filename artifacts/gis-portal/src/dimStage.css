@@ -124,3 +124,12 @@
 .hsk .ds-doors button::before { display: none; }
 .hsk .ds-doors [aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--hsk-now); }
 @media (max-aspect-ratio: 4/5) { .hsk .ds-doors { overflow-x: auto; justify-content: flex-start; scrollbar-width: none; } }
+/* 同一頁換一種看法；點門與看法都是字，選到的底下一條光 */
+.ds-views { display: flex; flex-wrap: wrap; gap: 0 26px; margin-top: auto; width: fit-content; }
+.ds-views button { min-height: 44px; font-size: 18px; text-shadow: 0 0 8px #000; border-bottom: 2px solid transparent; }
+.ds-views [aria-pressed="true"] { color: var(--hsk-now); border-color: var(--hsk-now); font-weight: 700; }
+.ds-chips ~ .ds-views { margin-top: 0; }
+.hsk .ds-hero > .ds-views ~ .ds-bar { margin-top: 0; }
+@media (max-aspect-ratio: 4/5) { .ds-views { gap: 0 16px; } .ds-views button { font-size: 16px; } }
+.hsk .hsk-moves [aria-pressed="true"] { color: var(--hsk-now); font-weight: 700; }
+.ds-tag.is-pack { min-height: 30px; } .ds-tag.is-pack span { display: none; }

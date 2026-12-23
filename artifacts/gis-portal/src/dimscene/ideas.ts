@@ -102,7 +102,7 @@ export function ideasStory(today: string, raw: readonly IdeaItem[], map: IdeaMap
     return { h: own.length > 0 ? `正在做的 ${own.length} 個離你最近` : `「${keep(cut(l[0]!.it.title, 10))}」離你最近`, p: `${d > 13 ? `「${cut(far.it.title, 14)}」${d} 天沒提，快飄出視線了。` : '每一盞最近都提過。'}${stars > 0 ? `做完 ${stars} 個，已經變成星星。` : ''}` }
   }
   return {
-    scene: 'sky', things, chips, turn: 'cells', put, say, mates: (i, at) => mates(i, at), count: alive, nameOf: (id) => g.byId.get(id)?.idea.title,
+    scene: 'sky', things, chips, turn: 'cells', put, say, mates: (i, at) => mates(i, at), count: alive, unit: '個想法還亮著', wide: '看整片天空', nameOf: (id) => g.byId.get(id)?.idea.title,
     inChip: (i, chip, day) => { const x = all[i]!; return x.kind === 'maybe' ? -1 : x.kind === 'lamp' ? (catOk(x.it, chip) ? 0 : -1) : seen(x, day).findIndex((q) => catOk(q.it, chip)) },
     find: (id) => { for (const [i, x] of all.entries()) { if (x.kind === 'lamp' ? x.shut === null && x.it.id === id : x.kind === 'maybe' && x.c.id === id) return [i, 0]; if (x.kind !== 'lamp' && x.kind !== 'maybe') { const k = x.list.findIndex((q) => q.it.id === id); if (k >= 0) return [i, k] } } return null },
     sky: (c) => {

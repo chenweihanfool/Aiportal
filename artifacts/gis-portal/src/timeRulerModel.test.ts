@@ -72,7 +72,7 @@ describe('parseTenseRoute 與 parseGoalCode', () => {
     for (const h of ['#present', '#present/dims']) expect(parseStage(h), h).toEqual({ page: 'life', dim: null })
     expect(parseStage('#present/play')).toEqual({ page: 'life', dim: 'travel' })
     for (const h of ['#ideas', '#future/ideas']) expect(parseStage(h), h).toEqual({ page: 'life', dim: 'ideas' })
-    expect(parseStage('#ideas/IDEA-0012')).toEqual({ page: 'life', dim: 'ideas', idea: 'IDEA-0012' })
+    expect(parseStage('#ideas/IDEA-0012')).toEqual({ page: 'life', dim: 'ideas', want: 'IDEA-0012' })
     expect(parseStage('#dim/calm')).toEqual({ page: 'life', dim: 'calm' })
     for (const h of ['#past', '#past/unknown', '#thing/', '#thing/case']) expect(parseStage(h), h).toEqual({ page: 'find' })
     for (const h of ['#future', '#future/goals']) expect(parseStage(h), h).toEqual({ page: 'way', code: null })
@@ -80,11 +80,20 @@ describe('parseTenseRoute 與 parseGoalCode', () => {
     expect(parseStage('#thing/case/' + encodeURIComponent('甲/乙 案'))).toEqual({ page: 'thing', kind: 'case', id: '甲/乙 案' })
     expect(parseStage('#thing/case/%E0%A4%A')).toEqual({ page: 'thing', kind: 'case', id: '%E0%A4%A' })
   })
-  it('每個網址不是山海頁就是完整頁，舊分頁都還在', () => {
-    for (const h of ['#past/islands', '#past/timeline', '#past/dossier', '#past/reports', '#past/views', '#past/principles', '#past/thought', '#present/trips', '#present/food', '#future/maybe', '#view/V1', '#insight/i', '#reports']) {
-      expect(parseStage(h), h).toBeNull(); expect(parseTenseRoute(h), h).not.toBeNull()
-    }
-    for (const h of ['#dossier/case/a', '#knowledge/t', '#graph/timeline', '#year', '#trips/t', '#food', '#ideas/all', '#ideas/maybe', '#ideas/w/2026-11-16', '#thought', '#repos', '#architecture']) expect(parseStage(h), h).toBeNull()
+  it('舊網址都還在：各自進到自己的場景', () => {
+    const life = (dim: string, want?: string) => ({ page: 'life', dim, ...(want ? { want } : {}) })
+    const map: Array<[string, unknown]> = [
+      ['#past/views', life('views')], ['#view/V1', life('views', 'V1')], ['#past/principles', life('rules')], ['#past/principles/P2', life('rules', 'P2')], ['#past/thought', life('thought')], ['#thought', life('thought')],
+      ['#future/maybe', life('maybe')], ['#ideas/maybe', life('maybe')], ['#ideas/maybe/X-0a1b2c3d', life('maybe', 'X-0a1b2c3d')], ['#past/islands', life('hearts')], ['#insight/i', life('hearts', 'i')],
+      ['#past/reports', life('reports')], ['#reports', life('reports')], ['#knowledge', life('handbook')], ['#knowledge/t', life('topic', 't')], ['#knowledge/t/s/how', life('topic', 't')], ['#repos', life('repos')],
+      ['#dossier', life('desk')], ['#past/dossier', life('desk')], ['#dossier/case/' + encodeURIComponent('甲/乙'), { page: 'thing', kind: 'case', id: '甲/乙' }],
+      ['#trips', life('travel')], ['#trips/t', { page: 'thing', kind: 'trip', id: 't' }], ['#food', life('travel', 'map')], ['#present/food', life('travel', 'map')],
+      ['#ideas/all', { page: 'find', kind: 'idea' }], ['#ideas/w/2026-11-16', { page: 'life', dim: 'ideas', date: '2026-11-16' }],
+      ['#graph/timeline', { page: 'thing', kind: 'days', id: 'day' }], ['#past/timeline/week', { page: 'thing', kind: 'days', id: 'week' }], ['#graph/timeline/day/2026-12-01', { page: 'thing', kind: 'days', id: 'day/2026-12-01' }],
+    ]
+    for (const [h, want] of map) expect(parseStage(h), h).toEqual(want)
+    // 還沒改成場景的
+    for (const h of ['#year', '#architecture', '#food/nearby']) expect(parseStage(h), h).toBeNull()
   })
   it('parseGoalCode', () => {
     expect(parseGoalCode('#goal/G-01')).toBe('G-01')

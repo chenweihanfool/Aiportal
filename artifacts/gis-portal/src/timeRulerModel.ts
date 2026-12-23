@@ -34,20 +34,53 @@ export function zoneOfHash(hash: string): TenseZone {
 // ── 山海頁（同一個場景，換頁不重建） ──
 export type Stage =
   | { page: 'home' }
-  /** dim='ideas' 是想法庫：同一種場景頁，idea 是要靠近看的那一個 */
-  | { page: 'life'; dim: string | null; idea?: string }
-  | { page: 'find' }
+  /** dim 也可以是 rooms.ts 的房間（想法庫、人生觀、知識…）；want 是要靠近看的那一個，date 是要停在哪一天 */
+  | { page: 'life'; dim: string | null; want?: string; date?: string }
+  | { page: 'find'; kind?: 'idea' }
   | { page: 'way'; code: string | null }
   | { page: 'thing'; kind: string; id: string }
 
 export const thingHash = (kind: string, id: string): string => `#thing/${kind}/${encodeURIComponent(id)}`
 
+const dec = (s: string): string => { try { return decodeURIComponent(s) } catch { return s } }
+/** 用場景呈現的完整內容頁（6.4.0）。舊網址全部照用 */
+function roomOf(h: string): Stage | null {
+  const life = (dim: string, want?: string): Stage => ({ page: 'life', dim, ...(want ? { want } : {}) }), rest = (root: string) => dec(h.slice(root.length + 1).split('/')[0] ?? '')
+  if (h === '#ideas' || h === '#ideas/' || h === '#future/ideas') return life('ideas')
+  if (h === '#ideas/all') return { page: 'find', kind: 'idea' }
+  if (h === '#future/maybe' || h === '#ideas/maybe') return life('maybe')
+  if (h.startsWith('#ideas/maybe/')) return life('maybe', h.slice(13))
+  const week = /^#ideas\/w\/(\d{4}-\d{2}-\d{2})$/.exec(h)
+  if (week) return { page: 'life', dim: 'ideas', date: week[1]! }
+  if (/^#ideas\/(IDEA|X)-[\w-]+$/.test(h)) return life('ideas', h.slice(7))
+  if (under(h, '#past/views') || h === '#view') return life('views')
+  if (h.startsWith('#view/')) return life('views', rest('#view'))
+  if (under(h, '#past/principles')) return life('rules', rest('#past/principles'))
+  if (under(h, '#past/thought') || h === '#thought') return life('thought')
+  if (under(h, '#past/islands') || h === '#insight') return life('hearts')
+  if (h.startsWith('#insight/')) return life('hearts', rest('#insight'))
+  if (under(h, '#past/reports') || h === '#reports') return life('reports')
+  if (h === '#knowledge' || h === '#knowledge/') return life('handbook')
+  if (h.startsWith('#knowledge/')) return life('topic', rest('#knowledge'))
+  if (h === '#repos') return life('repos')
+  if (under(h, '#dossier')) { const m = /^#dossier\/(case|person|object|event)\/(.+)$/.exec(h); return m ? { page: 'thing', kind: m[1]!, id: dec(m[2]!) } : life('desk') }
+  if (under(h, '#past/dossier')) return life('desk')
+  if (h === '#trips' || under(h, '#present/trips')) return life('travel')
+  if (h.startsWith('#trips/')) return { page: 'thing', kind: 'trip', id: rest('#trips') }
+  if (h === '#food' || under(h, '#present/food')) return life('travel', 'map')
+  // 時間軸就是一條時間之河：day、week…，後面可以接從哪一期開始
+  const day = /^#graph\/timeline\/day\/(\d{4}-\d{2}-\d{2})$/.exec(h), level = /^#past\/timeline\/(day|week|month|quarter|year)$/.exec(h)
+  if (day) return { page: 'thing', kind: 'days', id: `day/${day[1]}` }
+  if (under(h, '#graph/timeline', '#past/timeline')) return { page: 'thing', kind: 'days', id: level?.[1] ?? 'day' }
+  return null
+}
+
 /** 不是山海頁（各種完整內容頁）回 null */
 export function parseStage(hash: string): Stage | null {
   const h = stripQuery(hash)
   if (h === '' || h === '#' || h === '#home') return { page: 'home' }
-  if (h === '#ideas' || h === '#future/ideas') return { page: 'life', dim: 'ideas' }
-  if (/^#ideas\/(IDEA|X)-[\w-]+$/.test(h)) return { page: 'life', dim: 'ideas', idea: h.slice(7) }
+  const room = roomOf(h)
+  if (room) return room
   if (h === '#present/play') return { page: 'life', dim: 'travel' }
   if (under(h, '#present') && !PRESENT_TABS.has(h.split('/')[1] ?? '')) return { page: 'life', dim: null }
   if (under(h, '#dim')) return { page: 'life', dim: dimKeyFromHash(h) }

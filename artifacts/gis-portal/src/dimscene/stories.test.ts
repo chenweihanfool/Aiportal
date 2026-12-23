@@ -132,7 +132,7 @@ describe('心智', () => {
     const s = mindStory(T, { total: 3, thisMonth: 2, clusters: [{ id: 'c1', name: '時間', count: 3 }], insights: [ins(1, '甲'), ins(20, '乙', { relation: 'refine' }), ins(50, '丙')] }, [idea('a', 2), idea('b', 30, { status: 'done', history: [{ status: 'done', at: at(5) }] }), idea('c', 3, { backfill: true })])
     expect(s.sky!(C()).stars).toHaveLength(5); expect(s.sky!(C()).lines).toHaveLength(2)
     expect(s.sky!(C({ day: LAST - 25 })).stars).toHaveLength(2)
-    expect(s.card(0, 1, LAST)).toMatchObject({ now: '乙', link: { hash: '#insight/INS-20' } })
+    expect(s.card(0, 1, LAST)).toMatchObject({ now: '乙', link: { hash: '#thing/insight/INS-20' } })
     expect(s.inChip(0, 'refine', LAST)).toBe(1)
     expect(s.card(1, 0, LAST).state).toBe('2 個想法，做完 1 個。')
     sound(s)

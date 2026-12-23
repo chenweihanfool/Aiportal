@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { DimStage } from './DimStage'
-import { IdeasPage } from './IdeasPage'
+import { RoomFlat } from './RoomFlat'
+import { isRoom } from './rooms'
 import { FindPage, HomePage, LifeList, tagOf, titleOf } from './HorizonPages'
 import { RIVER_STEP, RIVER_TAP, ThingPage, type RiverItem } from './ThingPage'
 import { WayPage } from './WayPage'
@@ -14,7 +15,7 @@ import { DIMENSIONS } from './dimensions'
 import { dimHash } from './dimensionPageModel'
 import { prefersReducedMotion } from './homeHooks'
 import {
-  buildHeights, campsOf, change, dateAt, depthOf, hitMeta, notesNear, readPower, sayDate, sayDay, savePower, seaHits, shortTitle, TODAY, waveOf,
+  buildHeights, campsOf, change, dateAt, dayIndex, depthOf, hitMeta, notesNear, readPower, sayDate, sayDay, savePower, seaHits, shortTitle, TODAY, waveOf,
   type EclipseView, type Note, type Power, type Terrain,
 } from './horizonModel'
 import type { HorizonScene, SeaItem } from './horizonScene'
@@ -67,7 +68,7 @@ const kept: { day: number; raw: string; kind: MemKind; dim: number | null; focus
 
 /** 沒指定面向時走哪條稜線：上次看的，不然是這兩週變最多的 */
 function ridgeOf(stage: Stage, V: Terrain['V']): number | null {
-  if (stage.page !== 'life' || stage.dim === 'ideas') return null
+  if (stage.page !== 'life' || isRoom(stage.dim)) return null
   const k = DIMENSIONS.findIndex((d) => d.key === stage.dim)
   if (k >= 0) return k
   if (kept.dim !== null) return kept.dim
@@ -108,6 +109,11 @@ export function HorizonStage(p: HorizonStageProps) {
   const camps = useMemo(() => campsOf(notes), [notes])
   const around = useMemo(() => (day === TODAY ? [] : notesNear(notes, day)), [notes, day])
   const calmK = DIMENSIONS.findIndex((d) => d.key === 'calm')
+
+  // 網址指明要看哪一類、哪一天
+  const forKind = stage.page === 'find' ? stage.kind : undefined, forDate = stage.page === 'life' ? stage.date : undefined
+  useEffect(() => { if (forKind) setKind(forKind) }, [forKind, setKind])
+  useEffect(() => { const i = forDate ? dayIndex(forDate, todayIso) : null; if (i !== null) setDay(Math.max(0, Math.min(TODAY, i))) }, [forDate, todayIso, setDay])
 
   // ── 海面上要浮哪些字 ──
   const parsed = useMemo(() => parseQuery(raw), [raw])
@@ -257,13 +263,13 @@ export function HorizonStage(p: HorizonStageProps) {
       {page === 'home' && (
         <HomePage {...p} time={time} power={power} onPower={(v) => { setPower(v); savePower(v) }} />
       )}
-      {stage.page === 'life' && stage.dim === 'ideas' && (
-        <DimStage key="ideas" k="ideas" want={stage.idea ?? null} time={time} pw={pw} dashboard={p.dashboard} host={host} scenic={p.scenic} covered={p.covered} save={power === 'save'} onReady={setDimReady}>
-          <IdeasPage route={{ kind: 'latest' }} unlockedPassword={pw} onRequestUnlock={() => {}} />
+      {stage.page === 'life' && isRoom(stage.dim) && (
+        <DimStage key={stage.dim === 'topic' ? `topic:${stage.want}` : stage.dim} k={stage.dim} want={stage.want ?? null} onAsk={p.onAsk} time={time} pw={pw} dashboard={p.dashboard} host={host} scenic={p.scenic} covered={p.covered} save={power === 'save'} onReady={setDimReady}>
+          <RoomFlat room={stage.dim} want={stage.want ?? null} pw={pw} />
         </DimStage>
       )}
       {page === 'life' && climb !== null && (
-        <DimStage key={climb} k={climb} time={time} pw={pw} dashboard={p.dashboard} host={host} scenic={p.scenic} covered={p.covered} save={power === 'save'} onReady={setDimReady}>
+        <DimStage key={climb} k={climb} want={stage.page === 'life' ? stage.want ?? null : null} onAsk={p.onAsk} time={time} pw={pw} dashboard={p.dashboard} host={host} scenic={p.scenic} covered={p.covered} save={power === 'save'} onReady={setDimReady}>
           <LifeList k={climb} time={time} notes={notes} goals={p.way.goals} body={p.dimBody(DIMENSIONS[climb]!.key)} tail={p.dimTail(DIMENSIONS[climb]!.key)} links={p.dimLinks(DIMENSIONS[climb]!.key)} onOpenHhi={p.onOpenHhi} />
         </DimStage>
       )}

@@ -6,7 +6,9 @@ import { linkRows, Rows } from './HorizonPages'
 import { dayIndex, sayDate, shortTitle, TODAY, type Terrain } from './horizonModel'
 import { fullOf, mergeThing, plain, thatDay, type Thing } from './memoryModel'
 import { prefersReducedMotion } from './homeHooks'
-import { goto } from './navBack'
+import { goto, gotoLateral } from './navBack'
+import { LEVELS } from './timelineLogic'
+import { levelOf, readPeriod, useDays } from './useDays'
 import { MarkdownView } from './MarkdownView'
 import { apiSearchPreview } from './omniSearchApi'
 import { isSearchKind, kindLabel, type SearchKind, type SearchPreview } from './omniSearchModel'
@@ -17,7 +19,7 @@ export const RIVER_STEP = 260
 export const RIVER_TAP = 'hsk-river-tap'
 
 /** 從水面升起來的原文：沒有框，海還在後面 */
-function Rise({ pw, title, sub, read, body, date, onClose }: { pw: string; title: string; sub: string; read: { kind: SearchKind; id: string } | null; body: string | null; date: string | null; onClose: () => void }) {
+function Rise({ pw, title, sub, read, body, date, onClose }: { pw: string; title: string; sub: string; read: { kind: SearchKind | 'period'; id: string } | null; body: string | null; date: string | null; onClose: () => void }) {
   const [src, setSrc] = useState(read), [got, setGot] = useState<{ state: 'loading' | 'ok' | 'none' | 'error'; text: string }>({ state: body ? 'ok' : 'loading', text: body ?? '' })
   const box = useRef<HTMLDivElement>(null)
   const close = useRef(onClose); close.current = onClose
@@ -32,8 +34,9 @@ function Rise({ pw, title, sub, read, body, date, onClose }: { pw: string; title
     if (!src) return
     const ctl = new AbortController()
     setGot({ state: 'loading', text: '' })
-    apiSearchPreview(pw, src.kind, src.id, ctl.signal)
-      .then((d) => { if (!ctl.signal.aborted) { const x = d?.bodyMd || (d && d.one !== title ? d.one : ''); setGot({ state: x ? 'ok' : 'none', text: x || '' }) } })
+    const text = src.kind === 'period' ? readPeriod(pw, src.id) : apiSearchPreview(pw, src.kind, src.id, ctl.signal).then((d) => d?.bodyMd || (d && d.one !== title ? d.one : ''))
+    text
+      .then((x) => { if (!ctl.signal.aborted) { setGot({ state: x ? 'ok' : 'none', text: x || '' }) } })
       .catch(() => { if (!ctl.signal.aborted) setGot({ state: 'error', text: '' }) })
     return () => ctl.abort()
   }, [pw, src, title])
@@ -45,7 +48,7 @@ function Rise({ pw, title, sub, read, body, date, onClose }: { pw: string; title
         {got.state === 'loading' ? <p>正在浮上來…</p> : got.state === 'error' ? <p>原文暫時讀不到，等一下再試。</p> : got.state === 'none' ? <p>{src?.kind === 'diary' ? '那天沒有日記。' : '這件事只記了標題，沒有更多內容。'}</p> : <MarkdownView text={plain(got.text)} />}
       </div>
       <p className="hsk-doors">
-        {src && src.kind !== 'diary' && date && <button type="button" className="hsk-link" data-testid="river-diary" onClick={() => setSrc({ kind: 'diary', id: date })}>看當天日記</button>}
+        {src && src.kind !== 'diary' && date && !(src.kind === 'period' && !src.id.startsWith('day/')) && <button type="button" className="hsk-link" data-testid="river-diary" onClick={() => setSrc({ kind: 'diary', id: date })}>看當天日記</button>}
         <button type="button" className="hsk-link" onClick={onClose}>放回水裡</button>
       </p>
     </div>
@@ -53,7 +56,7 @@ function Rise({ pw, title, sub, read, body, date, onClose }: { pw: string; title
 }
 
 export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, scenic, onSea }: { pw: string; kind: string; id: string; todayIso: string; terrain: Terrain; local: Thing | null; settled: boolean; scenic: boolean; onSea: (kin: Thing['kin'], river: RiverItem[], reading: boolean) => void }) {
-  const known = isSearchKind(kind)
+  const known = isSearchKind(kind), level = kind === 'days' ? levelOf(id) : null, days = useDays(pw, level, id)
   const [pre, setPre] = useState<{ state: 'loading' | 'done' | 'error'; data: SearchPreview | null }>({ state: known ? 'loading' : 'done', data: null })
   useEffect(() => {
     if (!isSearchKind(kind)) return
@@ -63,7 +66,7 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
       .catch(() => { if (!ctl.signal.aborted) setPre({ state: 'error', data: null }) })
     return () => ctl.abort()
   }, [pw, kind, id])
-  const t = useMemo(() => mergeThing(local, pre.data, known ? kindLabel(kind) : ''), [local, pre.data, known, kind])
+  const t = useMemo(() => (level ? days.thing : mergeThing(local, pre.data, known ? kindLabel(kind) : '')), [level, days.thing, local, pre.data, known, kind])
   const steps = useMemo(() => (t?.steps ?? []).map((s) => ({ ...s, title: plain(s.title) })), [t])
   const river = scenic && steps.length > 0
   /** step＝讀眼前這件；all＝讀整份 */
@@ -110,12 +113,12 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
   }, [whole, t, river])
   const back = <BackToOrigin className="hsk-back" fallback={<button type="button" className="nav-back hsk-back" data-testid="back-origin" onClick={() => goto('#past')}>‹ 回到 記得什麼</button>} />
   if (!t) {
-    const wait = pre.state === 'loading' || !settled
+    const wait = level ? days.state === 'loading' : pre.state === 'loading' || !settled, bad = level ? days.state === 'error' : pre.state === 'error'
     const full = known ? fullOf(kind, id) : null
     return (
       <section className="hsk-hero hsk-in" aria-label="一件事">
-        <div>{back}<h1 data-testid="thing-title">{wait ? '打開中…' : pre.state === 'error' ? '這件事暫時讀不到' : '找不到這件事'}</h1>
-          {!wait && <p className="hsk-lead">{pre.state === 'error' ? '知識庫沒有回應，等一下再試。' : '它可能改了名字，或還沒被整理進知識庫。'}{full && <button type="button" className="hsk-link" onClick={() => goto(full.hash)}>{full.label}</button>}</p>}
+        <div>{back}<h1 data-testid="thing-title">{wait ? '打開中…' : bad ? '這件事暫時讀不到' : '找不到這件事'}</h1>
+          {!wait && <p className="hsk-lead">{bad ? '知識庫沒有回應，等一下再試。' : '它可能改了名字，或還沒被整理進知識庫。'}{full && <button type="button" className="hsk-link" onClick={() => goto(full.hash)}>{full.label}</button>}</p>}
         </div>
       </section>
     )
@@ -133,7 +136,8 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
               <h1 data-testid="thing-title" className={t.title.length > 16 ? 'hsk-long' : ''}>{plain(t.title)}</h1>
               {say && <p ref={sayEl} className={`hsk-lead${whole ? '' : ' is-short'}`} data-testid="thing-say">{say}</p>}
               {(cutOff || whole) && <button type="button" className="hsk-link" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? '收起來' : '看完整段'}</button>}
-              {!whole && (
+              {level && <p className="hsk-moves" role="group" aria-label="一次走多遠" data-testid="river-levels">{LEVELS.map((x) => <button key={x.level} type="button" aria-pressed={x.level === level} onClick={() => gotoLateral(`#past/timeline/${x.level}`)}>一{x.label}</button>)}</p>}
+              {!whole && !level && (
                 <p className="hsk-moves" data-testid="thing-moves">
                   {t.moves.length === 0 ? '還沒寫明影響到哪個面向。' : <>影響到{t.moves.map((m) => <button key={m.href} type="button" title={m.sub} onClick={() => goto(m.href)}><i style={{ background: DIMENSIONS.find((d) => d.label === m.label)?.color }} />{m.label}{m.sub && <span>{m.sub}</span>}</button>)}</>}
                 </p>

@@ -1,6 +1,23 @@
 // 面向場景要的真資料：每一面只抓自己用得到的，讀不到的來源當作沒有，場景照樣開（6.3.0）。
 import { useMemo } from 'react'
 import { apiFetchIdeas } from './boardApi'
+import { apiFetchCaseStatus } from './caseStatusApi'
+import { reportsStory } from './dimscene/bottles'
+import { topicStory } from './dimscene/chart'
+import { deskStory } from './dimscene/fleet'
+import { rulesStory, viewsStory } from './dimscene/guides'
+import { handbookStory, reposStory } from './dimscene/isles'
+import { maybeStory } from './dimscene/maybe'
+import { thoughtStory } from './dimscene/thought'
+import { buildIndex, type GraphIndex } from './graphInsights'
+import { apiFetchHermesGraph } from './hermesGraphApi'
+import { apiFetchLifeViews } from './lifeViewApi'
+import { apiFetchPrinciples } from './principleApi'
+import { apiFetchRepoActivity, apiFetchRepoTree } from './repoTreeApi'
+import { apiFetchRepos } from './repoApi'
+import { apiFetchReportCatalog, apiFetchTopicsData } from './statsApi'
+import { apiFetchClaimVerdicts, apiFetchThought } from './thoughtApi'
+import { claimStates } from './thoughtModel'
 import { apiFetchCompanion, apiFetchPersonActions, visibleQuietPeople } from './companion'
 import { DIMENSIONS } from './dimensions'
 import { muscleAxes } from './dimFacts'
@@ -24,12 +41,16 @@ import type { Terrain } from './horizonModel'
 import { apiFetchInsights } from './insightApi'
 import { apiFetchDailyLife } from './milestones'
 import { parsePlay } from './playView'
+import { isRoom, ROOMS } from './rooms'
 import type { DashboardSummary } from './portalApi'
 import { parseRelation } from './relationView'
 import { apiFetchGantt } from './taskGanttModel'
 import { apiFetchTrips } from './tripsApi'
 
 const soft = <T,>(p: Promise<T>): Promise<T | null> => p.catch(() => null)
+/** 「還沒有資料」跟「讀不到」要分得出來：前者是 { v: null }，後者是 null */
+const box = <T,>(p: Promise<T>): Promise<{ v: T } | null> => p.then((v) => ({ v })).catch(() => null)
+const indexOf = (g: Awaited<ReturnType<typeof apiFetchHermesGraph>> | null): GraphIndex | null => { try { return g?.available && g.graph ? buildIndex(g.graph) : null } catch { return null } }
 /** 每個面向要抓的東西一次抓齊，場景只蓋一次 */
 const LOAD: Record<string, (pw: string) => Promise<unknown[]>> = {
   social: (pw) => Promise.all([soft(apiFetchCompanion(pw)), soft(apiFetchPersonActions(pw)), soft(apiFetchMarks(pw))]),
@@ -39,6 +60,16 @@ const LOAD: Record<string, (pw: string) => Promise<unknown[]>> = {
   travel: (pw) => Promise.all([soft(apiFetchTrips(pw)), soft(apiFetchFood(pw)), soft(apiFetchWishes(pw))]),
   ideas: (pw) => Promise.all([soft(apiFetchIdeas(pw)), soft(apiFetchIdeaMap(pw)), soft(apiFetchCollisions(pw)), soft(apiFetchVerdicts(pw))]),
   lifeFreedom: async () => [],
+  views: (pw) => Promise.all([box(apiFetchLifeViews(pw))]),
+  rules: (pw) => Promise.all([box(apiFetchPrinciples(pw))]),
+  thought: (pw) => Promise.all([box(apiFetchThought(pw)), soft(apiFetchClaimVerdicts(pw))]),
+  maybe: (pw) => Promise.all([soft(apiFetchCollisions(pw)), soft(apiFetchVerdicts(pw)), soft(apiFetchIdeas(pw))]),
+  hearts: (pw) => Promise.all([soft(apiFetchInsights(pw))]),
+  handbook: (pw) => Promise.all([soft(apiFetchTopicsData(pw)), soft(apiFetchHermesGraph(pw))]),
+  topic: (pw) => Promise.all([soft(apiFetchTopicsData(pw))]),
+  desk: (pw) => Promise.all([soft(apiFetchHermesGraph(pw)), soft(apiFetchTopicsData(pw)), soft(apiFetchCaseStatus(pw))]),
+  reports: (pw) => Promise.all([soft(apiFetchReportCatalog(pw))]),
+  repos: (pw) => Promise.all([soft(apiFetchRepos(pw)), soft(apiFetchRepoTree(pw)), soft(apiFetchRepoActivity(pw))]),
 }
 type Of<F extends (...a: never[]) => Promise<unknown>> = Awaited<ReturnType<F>> | null
 
@@ -51,7 +82,7 @@ export function useDimStory(key: string, pw: string, todayIso: string, terrain: 
     if (!got) return null
     const story = make(got)
     if (key === 'fitness' && got[0] === null && story) return { ...story, things: [], empty: '訓練紀錄暫時讀不到，晚點再來看。' }
-    if (key === 'ideas' && got[0] === null && story) return { ...story, things: [], empty: '想法暫時讀不到，晚點再來看。' }
+    if (isRoom(key) && got[0] === null && story) return { things: [], scene: story.scene, chips: [], put: () => null, inChip: () => -1, say: story.say, card: story.card, note: () => '', hint: '', turnHint: '', turn: 'cells', empty: `${ROOMS[key].label}暫時讀不到，晚點再來看。` }
     // 來源全讀不到時照實說，別說成「沒有」
     return story && story.things.length === 0 && got.length > 0 && got.every((x) => x === null) ? { ...story, empty: '資料暫時讀不到，晚點再來看。' } : story
     function make(got: unknown[]): Story | null {
@@ -72,6 +103,19 @@ export function useDimStory(key: string, pw: string, todayIso: string, terrain: 
       case 'travel': return playStory(todayIso, parsePlay(data), (got[0] as Of<typeof apiFetchTrips>)?.trips ?? [], (got[1] as Of<typeof apiFetchFood>)?.places ?? [], (got[2] as Of<typeof apiFetchWishes>) ?? [])
       case 'ideas': { const v = (got[3] as Of<typeof apiFetchVerdicts>) ?? []; return ideasStory(todayIso, (got[0] as Of<typeof apiFetchIdeas>)?.ideas ?? [], got[1] as Of<typeof apiFetchIdeaMap>, (got[2] as Of<typeof apiFetchCollisions>) ?? [], foldLinkVerdicts(v), foldAccepts(v), want) }
       case 'lifeFreedom': return financeStory(todayIso, data, JSON.parse(rowKey) as Array<number | null>)
+      case 'views': return viewsStory(todayIso, (got[0] as Of<() => ReturnType<typeof box<Awaited<ReturnType<typeof apiFetchLifeViews>>>>>)?.v ?? null)
+      case 'rules': return rulesStory(todayIso, (got[0] as Of<() => ReturnType<typeof box<Awaited<ReturnType<typeof apiFetchPrinciples>>>>>)?.v ?? null)
+      case 'thought': return thoughtStory(todayIso, (got[0] as Of<() => ReturnType<typeof box<Awaited<ReturnType<typeof apiFetchThought>>>>>)?.v ?? null, claimStates((got[1] as Of<typeof apiFetchClaimVerdicts>) ?? []))
+      case 'maybe': return maybeStory(todayIso, (got[0] as Of<typeof apiFetchCollisions>) ?? [], foldAccepts((got[1] as Of<typeof apiFetchVerdicts>) ?? []), (got[2] as Of<typeof apiFetchIdeas>)?.ideas ?? [], want)
+      case 'hearts': return mindStory(todayIso, got[0] as Of<typeof apiFetchInsights>, [], want)
+      case 'handbook': return handbookStory(todayIso, (got[0] as Of<typeof apiFetchTopicsData>)?.value ?? null, indexOf(got[1] as Of<typeof apiFetchHermesGraph>))
+      case 'topic': return topicStory(todayIso, (got[0] as Of<typeof apiFetchTopicsData>)?.value?.topics.find((t) => t.id === want) ?? null)
+      case 'desk': return deskStory(todayIso, indexOf(got[0] as Of<typeof apiFetchHermesGraph>), (got[1] as Of<typeof apiFetchTopicsData>)?.value?.topics ?? [], new Map(((got[2] as Of<typeof apiFetchCaseStatus>) ?? []).map((r) => [r.caseName, r.status])))
+      case 'reports': return reportsStory(todayIso, (got[0] as Of<typeof apiFetchReportCatalog>)?.value ?? null, import.meta.env.BASE_URL ?? '/')
+      case 'repos': {
+        const r = got[0] as Of<typeof apiFetchRepos>, t = got[1] as Of<typeof apiFetchRepoTree>, a = got[2] as Of<typeof apiFetchRepoActivity>
+        return reposStory(todayIso, r ? { repos: r.repos, feed: t?.tree ?? null, overrides: t?.overrides ?? [], ai: t?.ai ?? [], weeks: a?.status === 'ok' ? a.weeks : null } : null)
+      }
       default: return null
     }
     }
