@@ -379,12 +379,8 @@ try {
   await page.keyboard.press(']')
   await page.waitForSelector('[data-testid="horizon-life"]', { timeout: 5000 })
   check('按 ] 從今天切到過得怎樣 (#present)', true)
-  await page.waitForSelector('[data-testid="st-fun-eat"]', { timeout: 5000 })
-  await page.waitForSelector('[data-testid="quiet-people"]', { timeout: 5000 })
-  const presentFunOk = (await page.locator('[data-testid="st-fun-eat"]').isVisible()) &&
-    (await page.locator('[data-testid="st-fun-go"]').isVisible()) &&
-    (await page.locator('[data-testid="quiet-people"]').isVisible())
-  check('過得怎樣含想吃／想去小盒與陪伴人物行動', presentFunOk)
+  await page.waitForSelector('[data-testid="dim-page"]', { timeout: 5000 })
+  check('過得怎樣只顯示一個面向，沒有登記欄位', await page.locator('[data-testid="dim-page"]').count() === 1 && await page.locator('.hsk-body :is(input, textarea, select)').count() === 0)
   await page.keyboard.press(']')
   await page.waitForSelector('[data-testid="horizon-find"]', { timeout: 5000 })
   await page.keyboard.press(']')

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deltaText, dimHash, dimHref, dimKeyFromHash, dimNeighbors, dimOverview, rangeStats, recentDigest } from './dimensionPageModel'
+import { dimHash, dimHref, dimKeyFromHash, dimOverview, rangeStats, recentDigest } from './dimensionPageModel'
 import { dimensionSeries } from './homeView'
 
 const hist = (vals: Array<number | null>, end = '2026-10-16') => {
@@ -43,17 +43,6 @@ describe('hash helpers', () => {
     expect(dimHash('mind')).toBe('dim/mind')
     expect(dimHref('mind')).toBe('#dim/mind')
     expect(dimKeyFromHash(dimHref('lifeFreedom'))).toBe('lifeFreedom')
-  })
-  it('neighbors wrap around', () => {
-    expect(dimNeighbors('lifeFreedom')).toEqual({ prev: 'travel', next: 'fitness' })
-    expect(dimNeighbors('travel')).toEqual({ prev: 'social', next: 'lifeFreedom' })
-    expect(dimNeighbors('x')).toBeNull()
-  })
-  it('deltaText', () => {
-    expect(deltaText(3)).toBe('▲ 3')
-    expect(deltaText(-2)).toBe('▼ 2')
-    expect(deltaText(0)).toBe('— 持平')
-    expect(deltaText(null)).toBeNull()
   })
 })
 

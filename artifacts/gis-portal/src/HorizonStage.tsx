@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { createPortal } from 'react-dom'
 import { FindPage, HomePage, LifePage, ThingPage, tagOf, titleOf } from './HorizonPages'
 import { WayPage } from './WayPage'
+import type { DimLink } from './DimensionPage'
 import { DIMENSIONS } from './dimensions'
 import { dimHash } from './dimensionPageModel'
 import { prefersReducedMotion } from './homeHooks'
@@ -44,10 +45,10 @@ export interface HorizonStageProps {
   settled: boolean
   /** 抽屜開著：場景停住 */
   covered: boolean
-  quickLog: ReactNode
+  /** 面向頁第一屏以下：這一面現在怎樣、分數怎麼來、接著看 */
   dimBody: (key: string) => ReactNode
-  /** 某條稜線底下另外要放的（想吃想玩、陪伴）；null＝網址沒指定面向 */
-  extras: (key: string | null) => ReactNode
+  dimTail: (key: string) => ReactNode
+  dimLinks: (key: string) => readonly DimLink[]
   onOpenHhi: () => void
   onOpenBrief: () => void
   onOpenDay: (date: string) => void
@@ -245,7 +246,7 @@ export function HorizonStage(p: HorizonStageProps) {
         <HomePage {...p} time={time} power={power} onPower={(v) => { setPower(v); savePower(v) }} />
       )}
       {page === 'life' && climb !== null && (
-        <LifePage key={climb} k={climb} time={time} notes={notes} goals={p.way.goals} body={p.dimBody(DIMENSIONS[climb]!.key)} extras={p.extras(stage.page === 'life' ? stage.dim : null)} onOpenHhi={p.onOpenHhi} />
+        <LifePage key={climb} k={climb} time={time} notes={notes} goals={p.way.goals} body={p.dimBody(DIMENSIONS[climb]!.key)} tail={p.dimTail(DIMENSIONS[climb]!.key)} links={p.dimLinks(DIMENSIONS[climb]!.key)} onOpenHhi={p.onOpenHhi} />
       )}
       {page === 'find' && (
         <FindPage time={time} inputRef={findRef} raw={raw} setRaw={setRaw} kind={kind} setKind={setKind} find={find} q={parsed.q} hitOk={hitOk} memory={memo} recent={recent} openHit={openHit} />

@@ -1,11 +1,11 @@
-// 面向頁（#dim/<key>）的純邏輯：說明文字、區間統計、上一個／下一個面向。
-// 各面向「衡量什麼」「資料來源」的一句話在 dimensions.ts（面向註冊表）；算法公式在 DimensionCards.tsx 的 *SummaryBody／MindDetailBody／SocialDetailBody。
+// 面向頁（#dim/<key>）的純邏輯：說明文字、區間統計、近況。
+// 各面向「衡量什麼」「資料來源」的一句話在 dimensions.ts（面向註冊表）；算法公式在 dimFacts.ts。
 import type { HhiRow } from './boardView'
 import { DIMENSIONS } from './dimensions'
 import { addDays, type DimSeries } from './homeView'
 
 /** 分數的共同說明（使用者 2026-10-30：統一用分數）：六個面向都是公式算出的絕對分 */
-export const SCORE_NOTE = '幸福值＝底盤 40%（財務、身體、從容）＋近況 60%（心智、玩樂、關係），最弱面向再修正 15%，事件當天全額反映。面向分數是公式算出的絕對分（0–100），滿分條件見下方「分數怎麼來」；做得更好分數就會往上，不會因為維持高水準而掉回中間。和自己近 90 天比的名次在「近況」。'
+export const SCORE_NOTE = '幸福值＝底盤 40%（財務、身體、從容）＋近況 60%（心智、玩樂、關係），最弱面向再修正 15%，事件當天全額反映。面向分數是公式算出的絕對分（0–100），做得更好分數就會往上，不會因為維持高水準而掉回中間。'
 
 /** 詳細數據裡「面向分數的由來」那一行：raw 是子系統的原始欄位（從容的 busyIndex 方向相反，分開標） */
 export function rawToScoreText(raw: number | null, score: number | null): string {
@@ -59,16 +59,6 @@ export const dimHash = (key: string) => `dim/${key}`
 /** 面向頁的連結：`<a href>` 一律用這個。少了 # 會變成站內路徑 /dim/<key>，伺服器回首頁 HTML，畫面是白的（2.72.0 修過） */
 export const dimHref = (key: string) => `#${dimHash(key)}`
 
-/** 前一個與後一個面向（循環），給頁首的切換用 */
-export function dimNeighbors(key: string): { prev: string; next: string } | null {
-  const i = DIMENSIONS.findIndex((d) => d.key === key)
-  if (i < 0) return null
-  const n = DIMENSIONS.length
-  return { prev: DIMENSIONS[(i - 1 + n) % n]!.key, next: DIMENSIONS[(i + 1) % n]!.key }
-}
-
-/** 與昨天（序列最後兩個有值的相鄰日）的差說明；沒有就 null */
-export const deltaText = (delta: number | null): string | null => (delta === null ? null : delta > 0 ? `▲ ${delta}` : delta < 0 ? `▼ ${-delta}` : '— 持平')
 
 // ── 寬螢幕側欄卡片的純邏輯（2.62.0）──
 

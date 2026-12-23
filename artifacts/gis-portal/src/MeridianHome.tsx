@@ -1,6 +1,6 @@
 // MERIDIAN 首頁（5.0.0，對應 spec C3）：
 // 三欄連續時間骨架（左過去：人生觀＋判準／中此刻：幸福指數＋走勢＋六面向／右未來：目標羅盤＋聚焦想法）
-// ＋動態 SVG 跨時態光束（CrossBeams）＋底部「今天該看的」最多 3 則＋折疊快速登記與知識庫統計。
+// ＋動態 SVG 跨時態光束（CrossBeams）＋底部「今天該看的」最多 3 則＋折疊的知識庫統計。
 // 所有缺資料狀態嚴格沿用 StateFrame，絕不放示範值。
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { CrossBeams } from './CrossBeams'
@@ -9,16 +9,13 @@ import { DimensionGauge, MindIndexCard, SUMMARY_BODIES, SocialIndexCard } from '
 import { GoalCompassMini } from './GoalCompass'
 import { HhiDrawer } from './HhiDrawer'
 import { HorizonStage } from './HorizonStage'
-import { DimensionDetail, DimensionPanel, dimensionLinks } from './DimensionDetail'
-import { DimensionPage } from './DimensionPage'
-import { PresentExtras } from './PresentExtras'
+import { DimBody, DimTail, dimensionLinks } from './DimensionPage'
 import { buildMemory, buildThing } from './memoryModel'
 import { apiFetchTopicsData, fetchReportCatalog } from './statsApi'
 import type { Stage } from './timeRulerModel'
 import { buildNotes, buildTerrain, eclipseOf, readHomeStyle, saveHomeStyle, sayDate, type HomeStyle } from './horizonModel'
 import { BriefSection, YearHeat } from './HomeSections'
 import { DayPanel, MonthDigestPanel, type DigestSources } from './MemoryPanels'
-import { QuickLog } from './QuickLog'
 import { StateFrame } from './StateFrame'
 import { prefillHermesChat } from './chatView'
 import { apiFetchIdeas } from './boardApi'
@@ -346,11 +343,6 @@ export function MeridianHome({
     nowPushes,
   }), [activeGoals, goalAi, judgedGoalProposals, lifeViews.data, judgedViewProposals, nowPushes])
 
-  const relationNames = useMemo(() => {
-    const r = parseRelation(dashboard.find((s) => s.subsystemId === 'social-index')?.data ?? null)
-    return { core: r?.core.map((p) => p.name) ?? [], others: r?.others ?? [] }
-  }, [dashboard])
-
   const kb = useMemo(() => knowledgeStats(graphRes.data?.metrics), [graphRes.data])
   const focusIdeas = useMemo(
     () => (ideasRes.data?.ideas ?? []).filter((i) => i.status === 'doing' || i.status === 'evaluating').slice(0, 4),
@@ -615,23 +607,9 @@ export function MeridianHome({
             scenic={scenic}
             settled={!waiting}
             covered={drawer !== null}
-            quickLog={<QuickLog pw={pw} names={relationNames.core} others={relationNames.others} onLocked={onRequestUnlock} />}
-            dimBody={(key) => (
-              <DimensionPage
-                dimKey={key}
-                hhiData={hhiSummary?.data ?? undefined}
-                hhiFetchedAt={hhiSummary?.fetchedAt ?? null}
-                hhiError={hhiSummary?.status === 'error'}
-                unlocked={unlocked}
-                unlockedPassword={unlockedPassword}
-                toneOf={hhiTone}
-                onRequestUnlock={onRequestUnlock}
-                panel={<DimensionPanel dimKey={key} dashboard={dashboard} pw={pw} />}
-                detail={<DimensionDetail dimKey={key} dashboard={dashboard} pw={pw} />}
-                links={dimensionLinks(key, sites, onSiteSelect)}
-              />
-            )}
-            extras={(key) => (key === null || key === 'travel' || key === 'social' ? <PresentExtras pw={pw!} show={key === null ? 'all' : key === 'travel' ? 'fun' : 'people'} onRequestUnlock={onRequestUnlock} /> : null)}
+            dimBody={(key) => <DimBody dimKey={key} dashboard={dashboard} pw={pw!} onRequestUnlock={onRequestUnlock} />}
+            dimTail={(key) => <DimTail dimKey={key} dashboard={dashboard} />}
+            dimLinks={(key) => dimensionLinks(key, sites, onSiteSelect)}
             onOpenHhi={openHhi}
             onOpenBrief={openBrief}
             onOpenDay={openDay}
@@ -956,10 +934,10 @@ export function MeridianHome({
           </div>
         )}
 
-        {/* 預設折疊：快速登記與知識庫累積軌跡 */}
-        <details className="fold-strip" data-testid="home-quicklog-fold">
+        {/* 預設折疊：知識庫累積軌跡 */}
+        <details className="fold-strip" data-testid="home-kb-fold">
           <summary className="fold-summary">
-            <span>＋ 展開快速登記（工／玩／吃／人／想法）與知識庫累積軌跡</span>
+            <span>＋ 知識庫累積軌跡</span>
             <span className="m-mono m-dim">
               {kb.events !== null ? `${kb.events.toLocaleString()} 事件` : '— 事件'}
               {' · '}
@@ -969,9 +947,6 @@ export function MeridianHome({
             </span>
           </summary>
           <div className="fold-body">
-            <div>
-              <QuickLog pw={pw} names={relationNames.core} others={relationNames.others} onLocked={onRequestUnlock} />
-            </div>
             <div className="kb-counters">
               <div className="kb-stat">
                 <div className="kb-stat-num">{kb.events !== null ? kb.events.toLocaleString() : '—'}</div>

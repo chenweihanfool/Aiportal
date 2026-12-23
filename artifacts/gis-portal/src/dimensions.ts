@@ -67,13 +67,13 @@ export const DIMENSIONS: DimensionDef[] = [
     key: 'social', label: '關係', icon: '🤝', color: '#ee7a6e',
     scoreKey: 'socialScore', weightKey: 'socialWeight', defaultWeight: 0.172,
     subsystemId: 'social-index', rawField: null, detail: 'social',
-    about: { measures: '核心圈（系統依互動自動長出來）有沒有照顧到＋最近有沒有好好相處＋認識的廣度；同事看互動性質（社交算、公事不算）', source: '日記萃取＋陪伴卡已聯絡' },
+    about: { measures: '核心圈（系統依互動自動長出來）有沒有照顧到＋最近有沒有好好相處＋認識的廣度；同事看互動性質（社交算、公事不算）', source: '日記（HERMES 每天抽取）' },
   },
   {
     key: 'travel', label: '玩樂', icon: '🎮', color: '#f29e4c',
     scoreKey: 'travelScore', weightKey: 'travelWeight', defaultWeight: 0.214,
     subsystemId: 'travel', rawField: 'travelScore', detail: 'subsystem',
-    about: { measures: '旅行、新店、玩過看過的作品（遊戲、電影、影集、書、展演）都是體驗，給點數後慢慢退（餘韻）；有排定的旅行再加分', source: '遊記＋美食地圖＋作品紀錄' },
+    about: { measures: '旅行、新店、玩過看過的作品（遊戲、電影、影集、書、展演）都是體驗，給點數後慢慢退（餘韻）；有排定的旅行再加分', source: '遊記＋美食地圖＋日記裡的作品' },
   },
 ]
 
