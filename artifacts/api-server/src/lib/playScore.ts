@@ -97,6 +97,18 @@ export function workPoints(stars: number): { points: number; halfLife: number } 
   return { points: WORK_POINTS[s] ?? 0, halfLife: s >= 5 ? WORK_TOP_HALF_LIFE : WORK_HALF_LIFE };
 }
 
+/** closed＝日記說已經玩了或不想玩了；留著是為了讓同名的舊清單項目也一起離開 */
+export interface WishItem { title: string; kind: WorkKind; releaseDate: string | null; since: string; closed?: boolean }
+
+const titleKey = (t: string) => t.replace(/\s+/g, "").toLowerCase();
+
+/** 想玩清單＝頁面時代的舊清單＋日記萃取的；同名以日記為準（上市日改了就跟著改），那天之後玩過的自動離開 */
+export function mergeWishes<T extends WishItem>(manual: readonly T[], diary: readonly WishItem[], works: readonly PlayWork[]): Array<T | WishItem> {
+  const fromDiary = new Set(diary.map((w) => titleKey(w.title)));
+  const played = (w: WishItem) => works.some((k) => titleKey(k.title) === titleKey(w.title) && k.date >= w.since);
+  return [...diary, ...manual.filter((w) => !fromDiary.has(titleKey(w.title)))].filter((w) => !w.closed && !played(w));
+}
+
 /** 全部來源都是 null（讀不到）＝分數 null；有來源但沒事件＝真的 0 分（加期待加分） */
 export function computePlay(src: PlaySources, today: string): PlayResult {
   const t = dayNo(today);
@@ -205,4 +217,16 @@ export function worksOfFeed(payload: unknown): PlayWork[] | null {
     out.push({ date: w["date"], title: w["title"].trim(), kind, stars: w["stars"], source: "diary" });
   }
   return out;
+}
+
+/** feed works 的 payload.wishes（選填，2026-12-23 起）；沒有＝空 */
+export function wishesOfFeed(payload: unknown): WishItem[] {
+  const items = (payload as { wishes?: unknown } | null)?.wishes;
+  if (!Array.isArray(items)) return [];
+  return (items as Array<Record<string, unknown>>).flatMap((w) => {
+    if (typeof w?.["date"] !== "string" || !DATE.test(w["date"]) || typeof w["title"] !== "string" || !w["title"].trim()) return [];
+    const kind = (WORK_KINDS as readonly string[]).includes(w["kind"] as string) ? (w["kind"] as WorkKind) : "other";
+    const r = w["releaseDate"];
+    return [{ title: w["title"].trim(), kind, releaseDate: typeof r === "string" && DATE.test(r) ? r : null, since: w["date"], ...(w["closed"] === true ? { closed: true } : {}) }];
+  });
 }

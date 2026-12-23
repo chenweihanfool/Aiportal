@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { careOf, computeRelation, contactsOf, coreDaysOf, coreStatesOf, parseContactBody, parseMarkBody, parseNearBody, reconnectDays, type RelationSources } from "./relationScore";
+import { careOf, computeRelation, contactsOf, coreDaysOf, coreStatesOf, nearDaysOf, parseContactBody, parseMarkBody, parseNearBody, reconnectDays, type RelationSources } from "./relationScore";
 
 const T = "2026-11-28";
 const shift = (d: number) => new Date(Date.parse(`${T}T00:00:00Z`) - d * 86_400_000).toISOString().slice(0, 10);
@@ -190,5 +190,21 @@ describe("親近登記", () => {
     expect(parseNearBody({ date: shift(1) }, T)).toEqual({ date: shift(1) });
     for (const d of [shift(2), shift(-1), "2026-02-30", "", null, 5]) expect(typeof parseNearBody({ date: d }, T)).toBe("string");
     expect(typeof parseNearBody(undefined, T)).toBe("string");
+  });
+});
+
+describe("親密由日記萃取（relationDays quality=intimate）", () => {
+  const meal = row("太太", 0, { quality: "together", category: "family" });
+  const intimate = (ago = 0) => row("太太", ago, { quality: "intimate", category: "family" });
+  it("跟舊登記同分：一天 9 點另外加，兩邊都有也只算一次", () => {
+    const viaTable = computeRelation(src([meal], { near: [T] }), T);
+    expect(computeRelation(src([meal, intimate()]), T)).toEqual(viaTable);
+    expect(computeRelation(src([meal, intimate(), intimate()], { near: [T] }), T)).toEqual(viaTable);
+  });
+  it("不當成一般互動：核心圈、照顧率、活動量不變；excludeDate 與未來不算", () => {
+    expect(contactsOf(src([intimate()]), T)).toEqual([]);
+    expect(computeRelation(src([meal, intimate()], { excludeDate: T }), T)).toEqual(computeRelation(src([meal], { excludeDate: T }), T));
+    expect(computeRelation(src([meal, intimate(-1)]), T)).toEqual(computeRelation(src([meal]), T));
+    expect([...nearDaysOf(src([meal, intimate(3)], { near: [T, "壞"] }))].sort()).toEqual([shift(3), T]);
   });
 });

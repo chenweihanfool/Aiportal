@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computePlay, mergeWorks, parseWishBody, parseWorkBody, workKey, workPoints, worksOfFeed, type PlayWork } from "./playScore";
+import { computePlay, mergeWishes, mergeWorks, wishesOfFeed, parseWishBody, parseWorkBody, workKey, workPoints, worksOfFeed, type PlayWork } from "./playScore";
 
 const T = "2026-11-28";
 const work = (date: string, stars: number, title = "作品", source: PlayWork["source"] = "manual"): PlayWork => ({ date, title, kind: "game", stars, source });
@@ -83,5 +83,20 @@ describe("parseWorkBody", () => {
     expect(typeof parseWorkBody({ date: T, title: "a", kind: "game", stars: 3, note: nul }, T)).toBe("string");
     expect(typeof parseWishBody({ title: `a${nul}`, kind: "game" })).toBe("string");
     expect(workKey({ date: T, title: " Elden  Ring " })).toBe(workKey({ date: T, title: "eldenring" }));
+  });
+});
+
+describe("想玩清單由日記萃取", () => {
+  const wish = (title: string, since: string, over = {}) => ({ title, kind: "game" as const, releaseDate: null, since, ...over });
+  it("同名以日記為準；那天之後玩過的、日記說不玩了的都離開清單", () => {
+    const old = [{ ...wish("Elden Ring", "2026-10-01"), id: 1 }, { ...wish("只在舊清單", "2026-10-01"), id: 2 }, { ...wish("不想玩了", "2026-10-01"), id: 3 }];
+    const diary = [wish("elden ring", "2026-11-01", { releaseDate: "2027-01-01" }), wish("玩過了", "2026-11-01"), wish("以前玩過又想玩", "2026-11-20"), wish("不想玩了", "2026-11-10", { closed: true })];
+    const played = [work("2026-11-05", 4, "玩過了"), work("2026-11-01", 4, "以前玩過又想玩")];
+    expect(mergeWishes(old, diary, played).map((w) => [w.title, w.releaseDate])).toEqual([["elden ring", "2027-01-01"], ["以前玩過又想玩", null], ["只在舊清單", null]]);
+  });
+  it("wishesOfFeed：沒有欄位＝空；壞列略過", () => {
+    expect(wishesOfFeed({ works: [] })).toEqual([]);
+    expect(wishesOfFeed(null)).toEqual([]);
+    expect(wishesOfFeed({ wishes: [{ date: "x", title: "a", kind: "game" }, { date: T, title: " 新作 ", kind: "game", releaseDate: "2027-01-01" }] })).toEqual([wish("新作", T, { releaseDate: "2027-01-01" })]);
   });
 });

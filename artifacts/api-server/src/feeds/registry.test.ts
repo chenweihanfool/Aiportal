@@ -81,6 +81,7 @@ describe("feed registry", () => {
     expect(validateFeedRequest("companion", body({})).ok).toBe(true);
     expect(validateFeedRequest("companion", body({ relationSince: "2026-08-15", relationDays: [r] })).ok).toBe(true);
     expect(validateFeedRequest("companion", body({ relationSince: null, relationDays: [] })).ok).toBe(true);
+    expect(validateFeedRequest("companion", body({ relationDays: [{ ...r, quality: "intimate" }] })).ok).toBe(true);
     for (const bad of [{ nature: "work" }, { date: "dddd-dd-dd" }, { quality: "x" }, { type: "x" }, { name: "" }])
       expect(validateFeedRequest("companion", body({ relationDays: [{ ...r, ...bad }] })).ok).toBe(false);
   });
@@ -89,6 +90,10 @@ describe("feed registry", () => {
     const body = (works: unknown[]) => ({ schemaVersion: 1, generatedAt: "2026-11-28", payload: { computedAt: "2026-11-28T22:00:00+08:00", works } });
     const ok = { date: "2026-11-27", title: "Hades II", kind: "game", stars: 5, quote: "好玩到停不下來" };
     expect(validateFeedRequest("works", body([ok])).ok).toBe(true);
+    const withWish = (w: unknown) => { const b = body([ok]); return validateFeedRequest("works", { ...b, payload: { ...b.payload, wishes: [w] } }).ok; };
+    expect(withWish({ date: "2026-11-27", title: "新作", kind: "game", releaseDate: "2027-01-01" })).toBe(true);
+    expect(withWish({ date: "2026-11-27", title: "新作", kind: "game", closed: true })).toBe(true);
+    expect(withWish({ date: "2026-11-27", title: "新作", kind: "game", releaseDate: "明年" })).toBe(false);
     expect(validateFeedRequest("works", body([{ ...ok, date: "dddd-dd-dd" }])).ok).toBe(false);
     expect(validateFeedRequest("works", body([{ ...ok, date: "2026/11/27" }])).ok).toBe(false);
     expect(validateFeedRequest("works", body([{ ...ok, stars: 6 }])).ok).toBe(false);

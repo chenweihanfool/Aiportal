@@ -2,7 +2,7 @@
 // 舊社交欄位（廣度、強度…，social_index_history）照舊附上給前端，socialScore 換成關係分。
 import { db, companionPersonActionsTable, feedSnapshotTable, happinessIndexHistoryTable, hermesGraphSnapshotTable, relationContactsTable, relationMarksTable, relationNearTable } from "@workspace/db";
 import { desc, eq, lt } from "drizzle-orm";
-import { computeRelation, coreStatesOf, type ContactType, type CoreState, type ManualContact, type Mark, type Quality, type RelationResult, type RelationSources } from "./relationScore";
+import { computeRelation, coreStatesOf, nearDaysOf, type ContactType, type CoreState, type ManualContact, type Mark, type Quality, type RelationResult, type RelationSources } from "./relationScore";
 import { fetchSocialIndex } from "./socialIndex";
 import { taipeiToday } from "./companionActions";
 import { loadRetired } from "./portalSettings";
@@ -56,7 +56,7 @@ export function relationTodayOf(data: RelationData, previousCore: RelationSource
   const events = now.core
     .filter((m) => m.lastDate === today)
     .map((m) => ({ label: now.reconnected.includes(m.name) ? `久違重聯：${m.name}` : `和${m.name}相處`, points: 1 }));
-  if (now.score !== null && data.near?.includes(today)) events.push({ label: "好時光", points: 1 }); // 明細不寫原因
+  if (now.score !== null && nearDaysOf(data).has(today)) events.push({ label: "好時光", points: 1 }); // 明細不寫原因
   return { without, events };
 }
 
