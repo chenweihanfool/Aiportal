@@ -97,6 +97,8 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
     read(); el.addEventListener('scroll', read, { passive: true })
     return () => el.removeEventListener('scroll', read)
   }, [river, last])
+  const { rest, more } = days
+  useEffect(() => { if (level && rest && now >= last - 8) more() }, [level, rest, more, now, last])
   // 打開的這件排在中間時，直接從它開始
   useEffect(() => {
     if (!river || here === 0) return
@@ -125,7 +127,7 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
     return (
       <section className="hsk-hero hsk-in" aria-label="一件事">
         <div>{back}<h1 data-testid="thing-title">{wait ? '打開中…' : bad ? '這件事暫時讀不到' : '找不到這件事'}</h1>
-          {!wait && <p className="hsk-lead">{bad ? '知識庫沒有回應，等一下再試。' : '它可能改了名字，或還沒被整理進知識庫。'}{full && <button type="button" className="hsk-link" onClick={() => goto(full.hash)}>{full.label}</button>}</p>}
+          {!wait && <p className="hsk-lead">{bad ? '知識庫沒有回應，等一下再試。' : '它可能改了名字、還沒被整理進知識庫，或資料暫時讀不到。'}{full && <button type="button" className="hsk-link" onClick={() => goto(full.hash)}>{full.label}</button>}</p>}
         </div>
       </section>
     )
@@ -163,7 +165,7 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
         </div>
         <div className="hsk-body">
           <div className="hsk-in hsk-end">
-            <p className="hsk-src">{steps.length > 1 ? '這是目前記得的最早一件。' : '目前只記得這一件。'}{thatDay(t.date, terrain, todayIso)}</p>
+            <p className="hsk-src">{level && rest ? <button type="button" className="hsk-link" onClick={more}>再往前拿更早的</button> : steps.length > 1 ? '這是目前記得的最早一件。' : '目前只記得這一件。'}{thatDay(t.date, terrain, todayIso)}</p>
             <nav className="hsk-doors" aria-label="接著看">
               {last > 0 && <button type="button" className="hsk-link" onClick={() => flowTo(0)}>回到最近</button>}
               {t.full && <button type="button" className="hsk-link" data-testid="thing-full" onClick={() => goto(t.full!.hash)}>{t.full.label}</button>}

@@ -94,7 +94,7 @@ const decoded = (page, sel) => page.locator(sel).evaluateAll((els) => els.map((e
   check('相片牆：縮圖用 -t.webp、帶解鎖碼', media.filter((m) => m.name === 'IMG_1-t.webp' || m.name === 'IMG_2-t.webp').length >= 2 && media.every((m) => m.authed))
   check('相片牆：畫出來（naturalWidth > 0）', (await decoded(page, '.fm-thumb img')).every((w) => w > 0))
   check('外部 https 圖：直接由 <img> 載入，沒有走 /api/media', external.length >= 1 && !media.some((m) => m.name.includes('ext')))
-  await page.locator('.fm-thumb').first().click()
+  await page.locator('.fm-thumb:has(img[data-media-state="ready"])').first().click()
   await page.waitForSelector('.fm-lightbox img[data-media-state="ready"]', { timeout: 10000 })
   check('燈箱：載檢視圖 IMG_1.webp', media.some((m) => m.name === 'IMG_1.webp' && m.authed))
   await page.keyboard.press('ArrowRight')

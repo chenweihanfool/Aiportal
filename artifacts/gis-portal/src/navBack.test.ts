@@ -29,7 +29,7 @@ describe('routeLabel', () => {
     expect(routeLabel('#thing/case/a')).toBe('剛才那件事')
     expect(routeLabel('#goal/G-01')).toBe('目標：G-01')
     expect(routeLabel('#goal/G-01', { goal: (c) => (c === 'G-01' ? '時間自主' : undefined) })).toBe('目標：時間自主')
-    expect(routeLabel('#dossier')).toBe('卷宗索引')
+    expect(routeLabel('#dossier')).toBe('案件與人')
     expect(routeLabel('#dossier/case/' + encodeURIComponent('王小明 案'))).toBe('卷宗：王小明 案')
     expect(routeLabel('#knowledge')).toBe('知識')
     expect(routeLabel('#knowledge/abc')).toBe('知識：abc')

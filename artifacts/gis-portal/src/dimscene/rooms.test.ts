@@ -128,6 +128,8 @@ describe('案件、報告、倉庫、日子', () => {
   it('時間之河：每期一件，讀得到那一期', () => {
     const it0 = { level: 'week' as const, periodKey: '2026-W50', startDate: at(9), endDate: at(3), title: '', summary: '慢的一週', hasReport: true, rangeInferred: false, periodNote: null, generation: 1, eventCount: 0, events: [], reportScore: null }
     expect(daysThing('week', [it0], '2026-W50')!.steps[0]).toMatchObject({ title: '慢的一週', here: true, read: { kind: 'period', id: 'week/2026-W50' } }); expect(daysThing('day', [], null)).toBeNull()
+    // 指定的那一期沒有紀錄：從它之前最近的一期開始，不是最新的
+    expect(daysThing('week', [{ ...it0, periodKey: '2026-W51' }, { ...it0, periodKey: '2026-W48' }, { ...it0, periodKey: '2026-W40' }], '2026-W49')!.steps.map((s) => s.here)).toEqual([false, true, false])
   })
 })
 

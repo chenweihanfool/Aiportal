@@ -571,7 +571,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
       if (fresh) { gl.bindTexture(gl.TEXTURE_2D, seaTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, page2d); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE) }
       for (const x of stones) {
         if (!x) continue
-        const u = x.at - flow, hot = hotWord === x.id, lit = (u < 0 ? clamp(1 + u * 1.9, 0, 1) : clamp(1.1 - u * 0.24, 0, 1)) * (river.read ? 0 : 1)
+        const u = x.at - flow, hot = hotWord === x.id, lit = (u < 0 ? clamp(1 + u * (W < 900 ? 3.4 : 1.9), 0, 1) : clamp(1.1 - u * 0.24, 0, 1)) * (river.read ? 0 : 1)
         x.a += ((expo > 0.5 ? (hot && !river.read ? 1 : lit) : 0) - x.a) * E(5); x.d += ((hot ? 0 : clamp(Math.abs(u) * 0.09, 0, 0.5)) - x.d) * E(5)
         if (Math.abs(u) < 0.3 && !x.rung && x.c) { x.rung = true; drop(x.c[0], x.c[1], 0.07, 0.6) }
         if (Math.abs(u) > 0.8) x.rung = false

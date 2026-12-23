@@ -272,6 +272,8 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
     if (!t) return null
     const at = (ids: readonly string[]): Link[] => ids.flatMap((p) => { const x = s.places?.find((y) => y.id === p); return x ? [{ label: x.name, sub: x.area ?? '地點', href: thingHash('place', x.id) }] : [] })
     const steps = t.days.flatMap((d) => (d.entries.length > 0 ? d.entries.map((e) => ({ title: e.text, sub: [day(okDate(d.date)), e.time, d.title].filter(Boolean).join('・'), photos: e.photos })) : d.title ? [{ title: d.title, sub: day(okDate(d.date)) }] : []).map((x) => ({ ...x, date: okDate(d.date), href: null, here: false, folk: at(d.placeIds), read: { kind: 'diary' as const, id: d.date } })))
+    // 時間之河從最近往回走
+    steps.reverse()
     return { title: t.name, from: `${day(okDate(t.start))}・遊記${t.area ? `・${t.area}` : ''}`, date: okDate(t.start), say: t.summary ?? '', steps: steps.slice(0, STEPS), kin: at(t.placeIds), moves: [], full: { label: '看它在哪裡', hash: mapHash(t.name) } }
   }
   if (kind === 'place') {

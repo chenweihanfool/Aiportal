@@ -29,7 +29,7 @@ export function routeLabel(hash: string, names: NavNames = {}): string {
     const code = dec(h.slice('#goal/'.length).split('/')[0] ?? '')
     return `目標：${names.goal?.(code) ?? code}`
   }
-  if (h === '#dossier') return '卷宗索引'
+  if (h === '#dossier') return '案件與人'
   if (h.startsWith('#dossier/')) {
     const parts = h.slice('#dossier/'.length).split('/')
     if (parts.length >= 2 && parts[1]) return `卷宗：${dec(parts.slice(1).join('/'))}`
