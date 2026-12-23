@@ -133,3 +133,7 @@
 @media (max-aspect-ratio: 4/5) { .ds-views { gap: 0 16px; } .ds-views button { font-size: 16px; } }
 .hsk .hsk-moves [aria-pressed="true"] { color: var(--hsk-now); font-weight: 700; }
 .ds-tag.is-pack { min-height: 30px; } .ds-tag.is-pack span { display: none; }
+/* 店家、旅行的相片：沒有框，邊緣融進海裡 */
+.hsk .ds-photo { width: 100%; height: clamp(110px, 19vh, 190px); object-fit: cover; margin: 10px 0 4px; mask-image: linear-gradient(#000 72%, transparent), linear-gradient(90deg, #000 80%, transparent); mask-composite: intersect; }
+.ds-photo[data-media-state="failed"] { display: none; }
+.ds-now { white-space: pre-line; }

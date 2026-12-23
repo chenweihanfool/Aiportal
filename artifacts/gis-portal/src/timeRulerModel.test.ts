@@ -92,8 +92,8 @@ describe('parseTenseRoute 與 parseGoalCode', () => {
       ['#graph/timeline', { page: 'thing', kind: 'days', id: 'day' }], ['#past/timeline/week', { page: 'thing', kind: 'days', id: 'week' }], ['#graph/timeline/day/2026-12-01', { page: 'thing', kind: 'days', id: 'day/2026-12-01' }],
     ]
     for (const [h, want] of map) expect(parseStage(h), h).toEqual(want)
-    // 還沒改成場景的
-    for (const h of ['#year', '#architecture', '#food/nearby']) expect(parseStage(h), h).toBeNull()
+    for (const [h, want] of [['#year', life('year')], ['#year/2025', life('year', '2025')], ['#architecture', life('route')], ['#architecture/L2', life('route', 'L2')], ['#food/nearby', life('around')]] as const) expect(parseStage(h), h).toEqual(want)
+    expect(parseStage('#year/1999')).toBeNull()
   })
   it('parseGoalCode', () => {
     expect(parseGoalCode('#goal/G-01')).toBe('G-01')

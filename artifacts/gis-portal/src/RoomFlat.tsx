@@ -1,10 +1,15 @@
 // 場景起不來的裝置：照舊用文字版面，內容不會少。
+import { ArchitectureView } from './ArchitectureView'
 import { DossierView } from './DossierView'
+import { FoodMapView } from './FoodMapView'
+import { hhiTone } from './format'
+import { taipeiDate } from './homeView'
 import { IdeasPage } from './IdeasPage'
 import { KnowledgeView } from './KnowledgeView'
 import { RepoTreePage } from './RepoTreePage'
 import { TensePage } from './TensePage'
 import type { RoomKey } from './rooms'
+import { YearReview } from './YearReview'
 
 const none = () => {}
 export function RoomFlat({ room, want, pw }: { room: RoomKey; want: string | null; pw: string }) {
@@ -19,6 +24,9 @@ export function RoomFlat({ room, want, pw }: { room: RoomKey; want: string | nul
     case 'reports': return tab({ tense: 'past', tab: 'reports' })
     case 'desk': return <DossierView unlockedPassword={pw} route="index" onRequestUnlock={none} />
     case 'repos': return <RepoTreePage unlockedPassword={pw} onRequestUnlock={none} />
+    case 'year': return <YearReview year={Number(want ?? taipeiDate(new Date()).slice(0, 4))} unlocked unlockedPassword={pw} toneOf={hhiTone} onRequestUnlock={none} />
+    case 'route': return <ArchitectureView unlockedPassword={pw} onBack={none} onRequestUnlock={none} />
+    case 'around': return <FoodMapView onBack={none} unlockedPassword={pw} autoNearby />
     case 'handbook': case 'topic': return <KnowledgeView unlockedPassword={pw} onRequestUnlock={none} />
   }
 }

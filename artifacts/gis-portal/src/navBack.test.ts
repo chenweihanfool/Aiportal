@@ -40,7 +40,7 @@ describe('routeLabel', () => {
     expect(routeLabel('#year')).toBe('年度回顧')
     expect(routeLabel('#year/2025')).toBe('年度回顧')
     expect(routeLabel('#food')).toBe('美食地圖')
-    expect(routeLabel('#food/nearby')).toBe('美食地圖')
+    expect(routeLabel('#food/nearby')).toBe('附近美食')
     expect(routeLabel('#trips')).toBe('遊記')
     expect(routeLabel('#trips/t1')).toBe('遊記')
     expect(routeLabel('#architecture')).toBe('知識庫架構')

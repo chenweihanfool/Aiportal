@@ -27,7 +27,7 @@ export function zoneOfHash(hash: string): TenseZone {
   const h = stripQuery(hash)
   if (under(h, '#future', '#goal', '#ideas', '#view', '#past/views', '#past/principles', '#past/thought', '#thought')) return 'future'
   if (under(h, '#present', '#dim', '#trips', '#food', '#year')) return 'present'
-  if (under(h, '#past', '#thing', '#insight', '#graph/timeline', '#dossier', '#reports', '#knowledge', '#repos')) return 'past'
+  if (under(h, '#architecture', '#past', '#thing', '#insight', '#graph/timeline', '#dossier', '#reports', '#knowledge', '#repos')) return 'past'
   return 'home'
 }
 
@@ -67,6 +67,10 @@ function roomOf(h: string): Stage | null {
   if (under(h, '#past/dossier')) return life('desk')
   if (h === '#trips' || under(h, '#present/trips')) return life('travel')
   if (h.startsWith('#trips/')) return { page: 'thing', kind: 'trip', id: rest('#trips') }
+  if (h === '#food/nearby') return life('around')
+  const year = /^#year(?:\/(20\d{2}))?$/.exec(h)
+  if (year) return life('year', year[1])
+  if (under(h, '#architecture')) return life('route', rest('#architecture'))
   if (h === '#food' || under(h, '#present/food')) return life('travel', 'map')
   // 時間軸就是一條時間之河：day、week…，後面可以接從哪一期開始
   const day = /^#graph\/timeline\/day\/(\d{4}-\d{2}-\d{2})$/.exec(h), level = /^#past\/timeline\/(day|week|month|quarter|year)$/.exec(h)
@@ -94,7 +98,7 @@ export function parseStage(hash: string): Stage | null {
     try { return { page: 'thing', kind, id: decodeURIComponent(raw) } } catch { return { page: 'thing', kind, id: raw } }
   }
   // 認不得的網址一律回今天；認得的完整頁交給 App
-  return zoneOfHash(h) === 'home' && h !== '#architecture' ? { page: 'home' } : null
+  return zoneOfHash(h) === 'home' ? { page: 'home' } : null
 }
 
 export function zoneToHash(zone: TenseZone): string {

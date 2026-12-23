@@ -1,11 +1,11 @@
 // 玩樂的另一面：在哪裡（6.4.0）。台灣浮在海上，去過、想去的地方是島上的燈；靠近一個縣市，店名就浮在它真正的位置上。取代原本另開的美食地圖。
-import type { FoodPlace } from '../foodMap'
+import { coverPhoto, type FoodPlace } from '../foodMap'
 import type { Trip } from '../tripsApi'
 import { iconFor } from './icons'
 import { COUNTIES, inTaiwan, toScene, twAt } from './taiwan'
 import { cut, dayIx, LAST, md, sayMd, type CardRow, type Ctx, type Say, type Story, type Thing } from './types'
 
-export interface Spot { key: string; name: string; ix: number | null; want: boolean; love: boolean; food: boolean; at: readonly [number, number] | null; area: string; line: string; rows: CardRow[]; href: string | null }
+export interface Spot { key: string; name: string; ix: number | null; want: boolean; love: boolean; food: boolean; at: readonly [number, number] | null; area: string; line: string; rows: CardRow[]; href: string | null; photo?: string }
 const tidy = (s: string) => s.replace(/臺/g, '台')
 const countyOf = (area: string | null, ll: readonly [number, number] | null): string | null => {
   const hit = area ? Object.keys(COUNTIES).find((c) => tidy(area).includes(c)) : undefined
@@ -24,7 +24,7 @@ export function mapStory(today: string, places: readonly FoodPlace[], trips: rea
       key: p.id, name: p.name, county, want, love: p.status === 'favorite', food: p.kind === 'food', at: ll && inTaiwan(ll[0], ll[1]) ? ll : null, area: p.area ?? '', ix: want ? dayIx(p.addedAt, today) : dayIx(date, today),
       line: p.why ? cut(p.why, 60) : want ? (p.kind === 'food' ? '想吃，還沒去' : '想去，還沒去') : p.status === 'favorite' ? '愛店' : '去過了',
       rows: [...(p.mustTry.length > 0 ? [{ text: '必點', foot: cut(p.mustTry.join('、'), 20) }] : []), ...(p.rating !== null ? [{ text: '給它', foot: '★'.repeat(Math.round(p.rating)) }] : []), ...(p.source ? [{ text: '誰說的', foot: cut(p.source, 14) }] : [])],
-      href: p.mapUrl && /^https:\/\//.test(p.mapUrl) ? p.mapUrl : ll ? `https://www.google.com/maps/search/?api=1&query=${ll[1]},${ll[0]}` : null,
+      href: p.mapUrl && /^https:\/\//.test(p.mapUrl) ? p.mapUrl : ll ? `https://www.google.com/maps/search/?api=1&query=${ll[1]},${ll[0]}` : null, ...(coverPhoto(p) ? { photo: coverPhoto(p)! } : {}),
     })
   }
   for (const t of trips) {
@@ -60,7 +60,7 @@ export function mapStory(today: string, places: readonly FoodPlace[], trips: rea
     },
     chips: ([['been', '去過', 'hill'], ['love', '愛店', 'star'], ['want', '想去', 'boat']] as const).filter(([k]) => spots.some((s) => (k === 'want' ? s.want : k === 'love' ? s.love : !s.want))).map(([key, label]) => ({ key, label, icon: null })),
     inChip: (i, chip, day) => seen(i, day).findIndex((s) => (chip === 'want' ? s.want : chip === 'love' ? s.love : !s.want)),
-    card: (i, at, day) => { const l = seen(i, day), s = l[at] ?? l[0]!; return { title: areas[i]![0], state: `${l.length} 個地方`, now: s.name, nowSub: [s.area, s.ix !== null && !s.want ? sayMd(new Date(Date.parse(`${today}T00:00:00Z`) + (s.ix - LAST) * 864e5).toISOString()) : s.want ? '還沒去' : ''].filter(Boolean).join('，'), say: s.line, facts: s.rows, rows: [], ...(s.href ? { link: { label: '帶我去', href: s.href } } : {}) } },
+    card: (i, at, day) => { const l = seen(i, day), s = l[at] ?? l[0]!; return { title: areas[i]![0], state: `${l.length} 個地方`, now: s.name, nowSub: [s.area, s.ix !== null && !s.want ? sayMd(new Date(Date.parse(`${today}T00:00:00Z`) + (s.ix - LAST) * 864e5).toISOString()) : s.want ? '還沒去' : ''].filter(Boolean).join('，'), say: s.line, ...(s.photo ? { photo: s.photo } : {}), facts: s.rows, rows: [], ...(s.href ? { link: { label: '帶我去', href: s.href } } : {}) } },
     note: (day) => { const l = spots.filter((s) => s.ix === day).map((s) => (s.want ? `想去${s.name}` : `去了${s.name}`)); return l.length > 0 ? cut(l.join('、'), 30) : '' },
     sky: (c) => {
       if (c.sel === null) return { stars: [], lines: [], notes: [] }

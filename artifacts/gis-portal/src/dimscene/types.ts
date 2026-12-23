@@ -27,9 +27,9 @@ export interface Put {
 export interface Ctx { day: number; narrow: boolean; chip: string | null; sel: number | null; at: number; pull: number | null }
 export interface Say { h: string; p: string }
 export interface CardRow { text: string; foot?: string; dim?: boolean; /** 第幾天（0～89）。整排都有的時候畫成時間軸上的光點，不列清單 */ ix?: number }
-export interface CardView { title: string; state: string; now?: string; nowSub?: string; /** 這一件的一句話與細節 */ say?: string; facts?: readonly CardRow[]; rows: readonly CardRow[]; /** 往前、往後翻的按鈕字 */ turn?: readonly [string, string]; link?: CardLink; /** 其他去處 */ links?: readonly CardLink[] }
+export interface CardView { title: string; state: string; now?: string; nowSub?: string; /** 這一件的一句話與細節 */ say?: string; facts?: readonly CardRow[]; /** 那個地方的相片 */ photo?: string; rows: readonly CardRow[]; /** 往前、往後翻的按鈕字 */ turn?: readonly [string, string]; link?: CardLink; /** 其他去處 */ links?: readonly CardLink[] }
 /** ask＝打開跟 HERMES 的對話，這句先寫好 */
-export interface CardLink { label: string; hash?: string; href?: string; ask?: string }
+export interface CardLink { label: string; hash?: string; href?: string; ask?: string; /** 場景自己的動作：重新定位 */ act?: 'locate' }
 export interface Star { x: number; y: number; z: number; size: number; lit: number; cool: number }
 export interface SkyNote { id: number; text: string; x: number; y: number; z: number; /** 還沒去：冷光 */ cold?: boolean }
 
@@ -67,12 +67,16 @@ export interface Story {
   map?: Story
   /** 同一頁的幾種看法，第一個就是自己 */
   views?: ReadonlyArray<{ key: string; label: string; story: Story }>
+  /** 一開始看哪一種看法 */
+  viewAt?: number
+  /** 底下那條線不是近九十天時：有幾格、一開始停在哪格、每格叫什麼（年度回顧走一年、架構走八站、附近看走多遠） */
+  axis?: { n: number; home: number; label: (i: number) => string; end: string; /** 回到一開始那格的按鈕字 */ back: string; play: string; aria: string }
   /** 大數字後面的字、退回全景的按鈕字 */
   unit?: string
   wide?: string
   find?: (name: string) => [number, number] | null
   /** 左上角的大數字：不是面向分數的場景（想法庫）自己給 */
-  count?: (day: number) => number
+  count?: (day: number) => number | null
   /** 編號 → 標題，給返回鈕用 */
   nameOf?: (id: string) => string | undefined
   /** 沒有東西可畫時說的話 */

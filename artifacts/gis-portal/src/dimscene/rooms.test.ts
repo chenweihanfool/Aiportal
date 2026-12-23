@@ -9,7 +9,15 @@ import type { RepoItem } from '../repoApi'
 import { parseReportCatalog } from '../statusAsideModel'
 import { parseThought } from '../thoughtModel'
 import { daysThing } from '../useDays'
+import type { ArchStats } from '../archStats'
+import { NODES } from '../architectureData'
+import type { FoodPlace } from '../foodMap'
+import type { HermesPipelineData } from '../portalApi'
+import type { Trip } from '../tripsApi'
+import { aroundStory, guessOrigin } from './around'
 import { reportsStory } from './bottles'
+import { routeStory } from './route'
+import { yearStory } from './year'
 import { topicStory } from './chart'
 import { deskStory } from './fleet'
 import { rulesStory, viewsStory } from './guides'
@@ -21,7 +29,7 @@ import { isoAt, LAST, type Ctx, type Story } from './types'
 const T = '2026-12-22', at = (n: number) => isoAt(LAST - n, T)
 const C = (o: Partial<Ctx> = {}): Ctx => ({ day: LAST, narrow: false, chip: null, sel: null, at: 0, pull: null, ...o })
 const sound = (s: Story) => {
-  for (const day of [0, 45, LAST]) for (const narrow of [false, true]) for (const sel of [null, ...s.things.map((_, i) => i)]) {
+  for (const day of s.axis ? [0, s.axis.n >> 1, s.axis.home, s.axis.n - 1] : [0, 45, LAST]) for (const narrow of [false, true]) for (const sel of [null, ...s.things.map((_, i) => i)]) {
     const c = C({ day, narrow, sel }), sky = s.sky?.(c)
     for (const q of sky?.stars ?? []) for (const v of [q.x, q.y, q.z, q.size, q.lit]) expect(Number.isFinite(v)).toBe(true)
     for (const [a, b] of sky?.lines ?? []) { expect(sky!.stars[a]).toBeDefined(); expect(sky!.stars[b]).toBeDefined() }
@@ -120,5 +128,69 @@ describe('案件、報告、倉庫、日子', () => {
   it('時間之河：每期一件，讀得到那一期', () => {
     const it0 = { level: 'week' as const, periodKey: '2026-W50', startDate: at(9), endDate: at(3), title: '', summary: '慢的一週', hasReport: true, rangeInferred: false, periodNote: null, generation: 1, eventCount: 0, events: [], reportScore: null }
     expect(daysThing('week', [it0], '2026-W50')!.steps[0]).toMatchObject({ title: '慢的一週', here: true, read: { kind: 'period', id: 'week/2026-W50' } }); expect(daysThing('day', [], null)).toBeNull()
+  })
+})
+
+const shop = (id: string, lat: number | null, lng: number | null, o: Partial<FoodPlace> = {}): FoodPlace => ({ id, name: `店${id}`, area: '台北 大安', address: null, lat, lng, cuisine: null, tags: [], status: 'want', priceLevel: null, why: null, source: null, mustTry: [], rating: null, addedAt: at(9), visitedAt: null, days: [], mapUrl: null, kind: 'food', photos: [], ...o } as FoodPlace)
+
+describe('年度回顧', () => {
+  const day = (date: string, v: number, mind: number, formula = 'v4') => ({ date, displayedScore: v, components: { mind }, formula })
+  const trip = (id: string, name: string, start: string, end: string, status = 'done') => ({ id, name, start, end, status, area: '南投', summary: null, cover: null, placeIds: [], days: [] }) as Trip
+  const bag = { history: [day('2025-12-30', 50, 40), day('2026-03-02', 60, 90), day('2026-05-05', 80, 30), day('2026-05-06', 70, 30), day('2026-06-01', 99, 99, 'legacy')], trips: [trip('A', '山上兩日', '2026-05-09', '2026-05-10'), trip('B', '還沒去', '2026-12-30', '2026-12-31', 'planned'), trip('C', '跨年', '2025-12-31', '2026-01-02')], places: [shop('1', 25, 121, { status: 'favorite', visitedAt: '2026-03-08' })] }
+  const s = yearStory(T, bag, null), end = s.axis!.n - 1, month = (m: number) => s.things.findIndex((t) => t.id === `m${m}`)
+  it('只有過完的月份；分數高的島比較大；沒分數的在霧裡、不補 0', () => {
+    expect(s.things).toHaveLength(12); expect(s.axis!.label(end)).toBe('今天'); expect(s.count!(end)).toBe(70)
+    const p = (m: number, chip: string | null = null) => s.put(month(m), C({ day: end, chip }))!
+    expect(p(5).s).toBeGreaterThan(p(3).s); expect(p(3, 'mind').s).toBeGreaterThan(p(5, 'mind').s)
+    expect(p(6).sub).toBe('沒有分數'); expect(p(6).fog).toBeGreaterThan(0)
+    expect(s.say(C({ day: end })).p).toContain('舊的算法'); expect(s.say(C({ day: end })).h).toContain('5 月')
+  })
+  it('拖回三月，五月還沒浮出來；規劃中的不算；跨年的從元旦算', () => {
+    expect(s.put(month(5), C({ day: 70 }))).toBeNull(); expect(s.put(month(3), C({ day: 70 }))).not.toBeNull()
+    const all = s.things.flatMap((_, i) => { const p = s.put(i, C({ day: end })); return Array.from({ length: p!.n }, (_, k) => JSON.stringify(s.card(i, k, end))) }).join()
+    expect(all).toContain('山上兩日'); expect(all).not.toContain('還沒去'); expect(all).toContain('跨年'); expect(all).toContain('出門 2 天')
+    sound(s)
+  })
+  it('指名去年就先看去年，並說明只讀得到哪天以後', () => {
+    const y = yearStory(T, bag, 2025); expect(y.views![y.viewAt!]!.key).toBe('2025'); expect(y.views![y.viewAt!]!.story.say(C({ day: 364 })).p).toContain('只讀得到 12 月 30 日'); sound(y.views![y.viewAt!]!.story)
+    const none = yearStory(T, { history: null, trips: null, places: null }, null); sound(none); expect(none.say(C({ day: end })).p).toContain('讀不到'); expect(none.count!(end)).toBeNull()
+  })
+})
+
+describe('知識庫架構', () => {
+  const layer = (health: string, errorSummary: string | null = null) => ({ status: null, lastRun: `${T}T00:00:00Z`, lastRunTs: null, processed: 1, committed: 1, failed: 0, backlog: 0, errorSummary, durationSeconds: 1, schedule: ['每日 10:30'], health })
+  const live = { available: true, computedAt: T, layers: { L1: layer('ok'), L2: layer('ok'), L3: layer('crit', '寫不進去'), L4: layer('ok'), L5: layer('ok') } } as HermesPipelineData
+  const stats: ArchStats = { computedAt: `${T}T00:00:00Z`, nodes: { vault: { metrics: [{ label: '事件', value: 2318 }], error: null } } }
+  const s = routeStory(live, stats, new Date(`${T}T00:05:00Z`)), end = s.axis!.n - 1, ix = (id: string) => s.find!(id)![0]
+  it('每個節點都在；出錯的轉紅；上下游走得過去', () => {
+    for (const n of NODES) expect(s.find!(n.id), n.id).not.toBeNull()
+    expect(s.put(ix('L3'), C({ day: end }))!.ember).toBe(1); expect(s.say(C({ day: end })).h).toContain('L3'); expect(s.count!(end)).toBe(4)
+    expect(JSON.stringify(s.card(ix('vault'), 0, end))).toMatch(/2,318.*#architecture\/L3/); sound(s)
+  })
+  it('一站一站亮；讀不到狀態時照實說', () => {
+    expect(s.put(ix('portal'), C({ day: 0 }))!.lit).toBeLessThan(0.2); expect(s.put(ix('diary'), C({ day: 0 }))!.lit).toBeGreaterThan(1)
+    const off = routeStory(null, null, new Date(T)); sound(off); expect(off.count!(end)).toBeNull(); expect(JSON.stringify(off.card(off.find!('L1')![0], 0, end))).toContain('讀不到')
+  })
+})
+
+describe('附近美食', () => {
+  const me = { lat: 25, lng: 121.5, accuracyM: 20, guess: null }
+  const list = [shop('東', 25, 121.505), shop('北', 25.02, 121.5, { status: 'favorite', visitedAt: at(3) }), shop('遠', 22.6, 120.3), shop('沒座標', null, null), shop('不去', 25, 121.501, { status: 'skip' })]
+  const s = aroundStory(list, me)
+  it('方位對、近的先、走得到的才出現', () => {
+    const p = (i: number, day = 8) => s.put(i, C({ day }))
+    expect(s.things.map((t) => t.name)).toEqual(['你在這裡', '店東', '店北', '店遠'])
+    expect(p(1)!.x).toBeGreaterThan(p(0)!.x); expect(p(2)!.z).toBeLessThan(p(0)!.z)
+    expect(p(1, 1)).toBeNull(); expect(p(1, 2)).not.toBeNull(); expect(s.count!(3)).toBe(1); expect(s.count!(4)).toBe(2); expect(p(3, 4)).toBeNull()
+    expect(s.say(C({ day: 4 })).p).toContain('1 個沒有座標'); expect(JSON.stringify(s.card(1, 0, 4))).toContain('destination=25,121.505'); sound(s)
+  })
+  it('拿不到位置就站在記最多店的一區，並且說清楚', () => {
+    const g = guessOrigin(list)!; expect(g.guess).toBe('台北 大安'); const q = aroundStory(list, g); expect(q.say(C({ day: 4 })).p).toContain('拿不到你的位置'); sound(q)
+    expect(guessOrigin([])).toBeNull(); expect(aroundStory([], null).things).toHaveLength(0); expect(aroundStory(null, null).empty).toContain('讀不到')
+  })
+  it('二十家擠在同一條街也不疊在一起', () => {
+    const q = aroundStory(Array.from({ length: 24 }, (_, i) => shop(`s${i}`, 25.001 + i * 0.00002, 121.5)), me), at2 = q.things.map((_, i) => q.put(i, C({ day: 8 }))!)
+    for (let i = 0; i < at2.length; i++) for (let j = i + 1; j < at2.length; j++) expect(Math.hypot(at2[i]!.x - at2[j]!.x, at2[i]!.z - at2[j]!.z)).toBeGreaterThan(0.6)
+    expect(q.say(C({ day: 8 })).p).toContain('更遠還有 4 個')
   })
 })
