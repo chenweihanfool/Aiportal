@@ -10,6 +10,10 @@ import { goto, gotoLateral } from './navBack'
 import { LEVELS } from './timelineLogic'
 import { levelOf, readPeriod, useDays } from './useDays'
 import { MarkdownView } from './MarkdownView'
+import { MediaAuthContext } from './AuthImage'
+import { PhotoGallery } from './PhotoGallery'
+import { ReportBody } from './ReportBody'
+import type { TimelineDetail } from './timelineApi'
 import { apiSearchPreview } from './omniSearchApi'
 import { isSearchKind, kindLabel, type SearchKind, type SearchPreview } from './omniSearchModel'
 
@@ -21,6 +25,8 @@ export const RIVER_TAP = 'hsk-river-tap'
 /** 從水面升起來的原文：沒有框，海還在後面 */
 function Rise({ pw, title, sub, read, body, date, onClose }: { pw: string; title: string; sub: string; read: { kind: SearchKind | 'period'; id: string } | null; body: string | null; date: string | null; onClose: () => void }) {
   const [src, setSrc] = useState(read), [got, setGot] = useState<{ state: 'loading' | 'ok' | 'none' | 'error'; text: string }>({ state: body ? 'ok' : 'loading', text: body ?? '' })
+  /** 那一期的報告：除了文字，還能換成數字和圖 */
+  const [period, setPeriod] = useState<TimelineDetail | null>(null), [charts, setCharts] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const close = useRef(onClose); close.current = onClose
   useEffect(() => {
@@ -33,8 +39,8 @@ function Rise({ pw, title, sub, read, body, date, onClose }: { pw: string; title
   useEffect(() => {
     if (!src) return
     const ctl = new AbortController()
-    setGot({ state: 'loading', text: '' })
-    const text = src.kind === 'period' ? readPeriod(pw, src.id) : apiSearchPreview(pw, src.kind, src.id, ctl.signal).then((d) => d?.bodyMd || (d && d.one !== title ? d.one : ''))
+    setGot({ state: 'loading', text: '' }); setPeriod(null); setCharts(false)
+    const text = src.kind === 'period' ? readPeriod(pw, src.id).then((d) => { if (!ctl.signal.aborted && d.bodyMd) setPeriod(d); return d.bodyMd || d.summary || '' }) : apiSearchPreview(pw, src.kind, src.id, ctl.signal).then((d) => d?.bodyMd || (d && d.one !== title ? d.one : ''))
     text
       .then((x) => { if (!ctl.signal.aborted) { setGot({ state: x ? 'ok' : 'none', text: x || '' }) } })
       .catch(() => { if (!ctl.signal.aborted) setGot({ state: 'error', text: '' }) })
@@ -44,10 +50,11 @@ function Rise({ pw, title, sub, read, body, date, onClose }: { pw: string; title
     <div className="hsk-rise" ref={box} tabIndex={-1} role="region" aria-label={title} data-testid="river-text">
       <p className="hsk-src">{sub}</p>
       <h2>{title}</h2>
-      <div className="hsk-rise-text">
+      {charts && period ? <div data-testid="river-charts"><ReportBody level={period.level} startDate={period.startDate} endDate={period.endDate} bodyMd={period.bodyMd} reportScore={period.reportScore} password={pw} onOpenDay={(d) => goto(`#graph/timeline/day/${d}`)} md={(text, size) => <MarkdownView text={text} fontSize={size ?? '1.05rem'} />} /></div> : <div className="hsk-rise-text">
         {got.state === 'loading' ? <p>正在浮上來…</p> : got.state === 'error' ? <p>原文暫時讀不到，等一下再試。</p> : got.state === 'none' ? <p>{src?.kind === 'diary' ? '那天沒有日記。' : '這件事只記了標題，沒有更多內容。'}</p> : <MarkdownView text={plain(got.text)} />}
-      </div>
+      </div>}
       <p className="hsk-doors">
+        {period && <button type="button" className="hsk-link" data-testid="river-chart" aria-pressed={charts} onClick={() => setCharts(!charts)}>{charts ? '看文字' : '看數字和圖'}</button>}
         {src && src.kind !== 'diary' && date && !(src.kind === 'period' && !src.id.startsWith('day/')) && <button type="button" className="hsk-link" data-testid="river-diary" onClick={() => setSrc({ kind: 'diary', id: date })}>看當天日記</button>}
         <button type="button" className="hsk-link" onClick={onClose}>放回水裡</button>
       </p>
@@ -136,6 +143,7 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
               <h1 data-testid="thing-title" className={t.title.length > 16 ? 'hsk-long' : ''}>{plain(t.title)}</h1>
               {say && <p ref={sayEl} className={`hsk-lead${whole ? '' : ' is-short'}`} data-testid="thing-say">{say}</p>}
               {(cutOff || whole) && <button type="button" className="hsk-link" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? '收起來' : '看完整段'}</button>}
+              {cur.photos && cur.photos.length > 0 && <div className="hsk-pics" data-testid="river-photos"><MediaAuthContext.Provider value={pw}><PhotoGallery photos={cur.photos} label={cur.sub || plain(t.title)} resetKey={String(now)} /></MediaAuthContext.Provider></div>}
               {level && <p className="hsk-moves" role="group" aria-label="一次走多遠" data-testid="river-levels">{LEVELS.map((x) => <button key={x.level} type="button" aria-pressed={x.level === level} onClick={() => gotoLateral(`#past/timeline/${x.level}`)}>一{x.label}</button>)}</p>}
               {!whole && !level && (
                 <p className="hsk-moves" data-testid="thing-moves">
@@ -187,6 +195,7 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
                   <li key={n} className={s.here ? 'is-here' : ''} aria-current={s.here ? 'true' : undefined}>
                     {s.sub && <span>{s.sub}</span>}
                     {s.href ? <button type="button" onClick={() => goto(s.href!)}>{s.title}</button> : <b>{s.title}</b>}
+                    {s.photos && s.photos.length > 0 && <MediaAuthContext.Provider value={pw}><PhotoGallery photos={s.photos} label={s.sub || t.title} resetKey={String(n)} /></MediaAuthContext.Provider>}
                   </li>
                 ))}
               </ol>

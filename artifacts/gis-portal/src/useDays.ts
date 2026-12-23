@@ -2,13 +2,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Thing } from './memoryModel'
 import { thingHash } from './timeRulerModel'
-import { apiFetchTimelineDetail, apiFetchTimelineList, type TimelineItem, type TimelineLevel } from './timelineApi'
+import { apiFetchTimelineDetail, apiFetchTimelineList, type TimelineDetail, type TimelineItem, type TimelineLevel } from './timelineApi'
 import { oneLine, rowDateLabel } from './timelineLogic'
 
 const NAME: Record<TimelineLevel, string> = { day: '一天一天', week: '一週一週', month: '一個月一個月', quarter: '一季一季', year: '一年一年' }
 const PAGES = 4
 export const levelOf = (id: string): TimelineLevel => { const l = id.split('/')[0]; return l === 'week' || l === 'month' || l === 'quarter' || l === 'year' ? l : 'day' }
-export const readPeriod = (pw: string, id: string): Promise<string> => { const k = id.indexOf('/'); return apiFetchTimelineDetail(pw, levelOf(id), id.slice(k + 1)).then((d) => d.bodyMd || d.summary || '') }
+export const readPeriod = (pw: string, id: string): Promise<TimelineDetail> => { const k = id.indexOf('/'); return apiFetchTimelineDetail(pw, levelOf(id), id.slice(k + 1)) }
 
 /** 清單 → 一條河；want＝從哪一期開始看 */
 export function daysThing(level: TimelineLevel, items: readonly TimelineItem[], want: string | null): Thing | null {

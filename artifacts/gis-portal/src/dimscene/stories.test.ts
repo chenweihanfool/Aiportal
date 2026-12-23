@@ -93,12 +93,11 @@ describe('身體', () => {
     for (const [n, m] of [['槓鈴臥推', '胸'], ['窄握臥推', '三頭肌'], ['臀推', '臀'], ['保加利亞分腿蹲', '腿'], ['腿彎舉', '腿'], ['啞鈴彎舉', '二頭肌'], ['引體向上', '背'], ['划船機', '有氧'], ['俯身划船', '背'], ['側平舉', '肩'], ['平板支撐', '核心'], ['伏地挺身', '胸'], ['冥想', null]] as const) expect([n, muscleOf(n)]).toEqual([n, m])
     expect(moveIcon('冥想')).toBeNull()
   })
-  it('剛練過的亮、久沒練的冷；對不到肌群的不畫、那天仍寫得出來；拉到今天會少一個沒練到的', () => {
+  it('剛練過的亮、久沒練的冷；對不到肌群的不畫、那天仍寫得出來', () => {
     const s = bodyStory(T, life([[0, ['深蹲']], [3, ['深蹲', '腿推']], [30, ['槓鈴臥推']], [2, ['冥想']]]), [{ label: '腿', value: 60 }])
     expect(s.put(0, C())!.lit).toBeGreaterThan(s.put(3, C())!.lit); expect(s.put(3, C())!.late).toBe(true)
     expect(s.things).toHaveLength(9); expect(s.note(LAST - 2)).toContain('冥想')
     expect(s.card(0, 0, LAST).rows.map((r) => r.ix)).toEqual([LAST, LAST - 3])
-    expect(s.say(C({ pull: 3 })).h).toBe('今天練胸，七天沒練到的從 8 個變 7 個')
     expect(s.card(0, 1, LAST)).toMatchObject({ now: '深蹲、腿推', title: '腿' })
     expect(s.note(LAST - 3)).toContain('深蹲')
     sound(s)

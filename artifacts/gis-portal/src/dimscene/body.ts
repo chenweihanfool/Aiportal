@@ -49,13 +49,9 @@ export function bodyStory(today: string, life: DailyLife | null, axes: ReadonlyA
   const first = (i: number, day: number) => { const l = ses[use[i]!]!, k = l.findIndex((x) => x.ix <= day); return k < 0 ? l.length : k }
   const since = (i: number, day: number) => { const x = seen(i, day)[0]; return x ? day - x.ix : null }
   const now = (i: number) => axes.find((a) => a.label === names[use[i]!])?.value ?? null
-  const missing = (day: number, pulled: number | null) => use.filter((k, i) => k < 9 && i !== pulled && (since(i, day) ?? 99) >= 7)
+  const missing = (day: number) => use.filter((k, i) => k < 9 && (since(i, day) ?? 99) >= 7)
   const say = (c: Ctx): Say => {
-    const miss = missing(c.day, null), old = use.map((_, i) => ({ i, d: since(i, c.day) })).filter((x) => use[x.i]! < 9).sort((a, b) => (b.d ?? 999) - (a.d ?? 999))
-    if (c.pull !== null) {
-      const n = things[c.pull]!.name, l = seen(c.pull, c.day)[0], a = miss.length, b = missing(c.day, c.pull).length
-      return { h: a !== b ? `今天練${n}，七天沒練到的從 ${a} 個變 ${b} 個` : `今天再練一次${n}`, p: l ? `上次是 ${Math.round(c.day - l.ix)} 天前：${cut(l.names.join('、'), 26)}。` : '九十天裡還沒有練過。' }
-    }
+    const miss = missing(c.day), old = use.map((_, i) => ({ i, d: since(i, c.day) })).filter((x) => use[x.i]! < 9).sort((a, b) => (b.d ?? 999) - (a.d ?? 999))
     const g = GROUPS.find((x) => x.key === c.chip), near = (i: number) => seen(i, c.day).filter((x) => x.ix > c.day - 28).length
     if (g) {
       const l = use.map((k, i) => ({ n: names[k]!, c: near(i) })).filter((x) => g.has.includes(x.n)).sort((a, b) => b.c - a.c)
@@ -71,10 +67,9 @@ export function bodyStory(today: string, life: DailyLife | null, axes: ReadonlyA
       const f = first(i, c.day), l = seen(i, c.day), d = since(i, c.day), p = SPOTS[i]!.at
       return { x: p[0], y: p[1], z: p[2], s: 0.3, lit: d === null ? 0 : d <= 7 ? 1.05 - d * 0.05 : 0.7 * Math.exp(-(d - 7) / 9), ember: d === null ? 1 : clamp((d - 4) / 9, 0, 1), first: f, n: Math.max(0, Math.min(things[i]!.cells.length - f, l.length)), sub: d === null ? '沒練過' : ago(d), late: (d ?? 99) >= 14 }
     },
-    face: (c) => { const i = c.sel ?? c.pull; return i === null ? -0.42 : SPOTS[i]!.back ? Math.PI - 0.35 : -0.25 },
+    face: (c) => { const i = c.sel; return i === null ? -0.42 : SPOTS[i]!.back ? Math.PI - 0.35 : -0.25 },
     chips: GROUPS.filter((g) => use.some((k) => g.has.includes(names[k]!) && ses[k]!.length > 0)).map(({ key, label, icon }) => ({ key, label, icon })),
     inChip: (i, chip, day) => (GROUPS.find((g) => g.key === chip)?.has.includes(things[i]!.name) && seen(i, day).length > 0 ? 0 : -1),
-    canPull: (i, day) => use[i]! < 9 && (since(i, day) ?? 99) >= 1,
     card: (i, at, day) => {
       const l = seen(i, day), x = l[at], d = since(i, day), v = now(i)
       return { title: things[i]!.name, state: `${d === null ? '這段時間沒有練過。' : `${ago(d)}練的，四週內 ${l.filter((y) => y.ix > day - 28).length} 次。`}${day === LAST && v !== null ? `本週訓練量是維持量的 ${Math.round(v)}%。` : ''}`, ...(x ? { now: x.names.join('、'), nowSub: sayMd(isoAt(x.ix, today)) } : {}), rows: l.slice(0, 34).map((y) => ({ text: cut(y.names.join('、'), 24), foot: md(isoAt(y.ix, today)), ix: y.ix })) }

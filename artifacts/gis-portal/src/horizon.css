@@ -136,8 +136,8 @@
 .hsk-tl li::before { content: ""; position: absolute; left: -27px; top: 9px; width: 9px; height: 9px; border-radius: 50%; background: #8a6d55; }
 .hsk-tl li.is-here::before { background: var(--hsk-now); box-shadow: 0 0 10px var(--hsk-now); }
 .hsk-tl span { display: block; color: #b9c7ca; font-size: 15px; }
-.hsk-tl b, .hsk .hsk-tl button { display: block; width: 100%; font-weight: 700; font-size: 18px; line-height: 1.45; padding: 4px 0; }
-.hsk .hsk-tl button:hover { color: var(--hsk-now); }
+.hsk-tl b, .hsk .hsk-tl li > button { display: block; width: 100%; font-weight: 700; font-size: 18px; line-height: 1.45; padding: 4px 0; }
+.hsk .hsk-tl li > button:hover { color: var(--hsk-now); }
 .hsk-see { padding: 18px 0; border-top: 1px solid #ffffff1f; }
 .hsk-see b { display: block; font-size: 20px; line-height: 1.45; }
 .hsk-see p { color: #b9c7ca; font-size: 15px; }
@@ -253,3 +253,10 @@
   .hsk-bank::after { left: -20px; right: -20px; width: auto; height: 82%; background: linear-gradient(#03070b00, #03070bd9 22%, #03070be0); }
   .hsk-rise-text { font-size: 17px; }
 }
+
+/* 那一刻的相片，排在標題下面；點一張放大 */
+.hsk-pics .fm-gallery { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; margin: 14px 0 4px; }
+.hsk .hsk-pics .fm-thumb { border: 0; border-radius: 3px; min-height: 0; padding: 0; }
+.hsk .fm-lightbox { pointer-events: auto; }
+.hsk .fm-lightbox-nav { padding: 0; text-align: center; }
+@media (max-width: 899px) { .hsk-pics .fm-gallery { display: flex; overflow-x: auto; scrollbar-width: none; margin: 4px 0; } .hsk .hsk-pics .fm-thumb { flex: 0 0 96px; } }

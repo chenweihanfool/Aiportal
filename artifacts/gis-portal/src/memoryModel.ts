@@ -15,6 +15,7 @@ import { kindLabel, type SearchKind, type SearchPreview } from './omniSearchMode
 import type { Principle } from './principleModel'
 import type { ReportCatalogItem } from './statusAsideModel'
 import { thingHash } from './timeRulerModel'
+import type { FoodPhoto } from './foodMap'
 import type { Trip } from './tripsApi'
 
 export type MemKind = 'all' | 'case' | 'person' | 'insight' | 'topic' | 'diary' | 'place' | 'report' | 'idea'
@@ -108,7 +109,7 @@ export const memKindOf = (k: SearchKind): MemKind | null => HIT_KIND[k] ?? null
 /** 知識庫的 [[2026-11-23_標題]] 換成看得懂的字 */
 export const plain = (s: string): string => s.replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, (_, __, x: string) => `「${x.replace(/^\d{4}-(\d{2})-(\d{2})_/, (_m, a: string, b: string) => `${Number(a)}/${Number(b)} `)}」`)
 export interface Link { label: string; sub?: string; href: string }
-export interface Step { date: string | null; title: string; sub: string; href: string | null; here: boolean; /** 知識庫裡跟這件事連著的人、案件、物件 */ folk?: Link[]; /** 影響到哪個面向 */ dim?: number | null; /** 原文在哪，可以就地讀 */ read?: { kind: SearchKind | 'period'; id: string } }
+export interface Step { date: string | null; title: string; sub: string; href: string | null; here: boolean; /** 知識庫裡跟這件事連著的人、案件、物件 */ folk?: Link[]; /** 影響到哪個面向 */ dim?: number | null; /** 原文在哪，可以就地讀 */ read?: { kind: SearchKind | 'period'; id: string }; /** 那一刻拍的相片 */ photos?: FoodPhoto[] }
 export interface Thing {
   title: string
   /** 哪裡來的（標題上面那行） */
@@ -270,7 +271,7 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
     const t = s.trips?.find((x) => x.id === id)
     if (!t) return null
     const at = (ids: readonly string[]): Link[] => ids.flatMap((p) => { const x = s.places?.find((y) => y.id === p); return x ? [{ label: x.name, sub: x.area ?? '地點', href: thingHash('place', x.id) }] : [] })
-    const steps = t.days.flatMap((d) => (d.entries.length > 0 ? d.entries.map((e) => ({ title: e.text, sub: [day(okDate(d.date)), e.time, d.title].filter(Boolean).join('・') })) : d.title ? [{ title: d.title, sub: day(okDate(d.date)) }] : []).map((x) => ({ ...x, date: okDate(d.date), href: null, here: false, folk: at(d.placeIds), read: { kind: 'diary' as const, id: d.date } })))
+    const steps = t.days.flatMap((d) => (d.entries.length > 0 ? d.entries.map((e) => ({ title: e.text, sub: [day(okDate(d.date)), e.time, d.title].filter(Boolean).join('・'), photos: e.photos })) : d.title ? [{ title: d.title, sub: day(okDate(d.date)) }] : []).map((x) => ({ ...x, date: okDate(d.date), href: null, here: false, folk: at(d.placeIds), read: { kind: 'diary' as const, id: d.date } })))
     return { title: t.name, from: `${day(okDate(t.start))}・遊記${t.area ? `・${t.area}` : ''}`, date: okDate(t.start), say: t.summary ?? '', steps: steps.slice(0, STEPS), kin: at(t.placeIds), moves: [], full: { label: '看它在哪裡', hash: mapHash(t.name) } }
   }
   if (kind === 'place') {
@@ -278,9 +279,11 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
     if (!p) return null
     const went = p.status !== 'want', days = [...new Set([...p.days.map((d) => okDate(typeof d === 'string' ? d : null)), went ? okDate(p.visitedAt ?? p.addedAt) : null])].filter((d): d is string => d !== null).sort().reverse()
     const trips = (s.trips ?? []).filter((t) => t.placeIds.includes(id)).map((t) => ({ label: t.name, sub: '遊記', href: thingHash('trip', t.id) }))
+    const gone: Step[] = days.map((d) => ({ date: d, title: went ? `去了${p.name}` : `寫到${p.name}`, sub: day(d), href: null, here: false, read: { kind: 'diary' as const, id: d } }))
+    if (gone[0] && p.photos.length > 0) gone[0].photos = p.photos
     return {
       title: p.name, from: [p.area, p.cuisine, went ? '去過' : '還沒去'].filter(Boolean).join('・'), date: days[0] ?? null, say: [p.why, p.mustTry.length > 0 ? `必點：${p.mustTry.join('、')}。` : ''].filter(Boolean).join(' '),
-      steps: [...days.map((d) => ({ date: d, title: went ? `去了${p.name}` : `寫到${p.name}`, sub: day(d), href: null, here: false, read: { kind: 'diary' as const, id: d } })), ...(p.addedAt && !days.includes(okDate(p.addedAt) ?? '') ? [{ date: okDate(p.addedAt), title: '第一次記下它', sub: day(okDate(p.addedAt)), href: null, here: false }] : [])],
+      steps: [...gone, ...(p.addedAt && !days.includes(okDate(p.addedAt) ?? '') ? [{ date: okDate(p.addedAt), title: '第一次記下它', sub: day(okDate(p.addedAt)), href: null, here: false }] : [])],
       kin: trips, moves: [], full: { label: '看它在哪裡', hash: mapHash(p.name) },
     }
   }
