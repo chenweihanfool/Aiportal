@@ -43,6 +43,7 @@ export function useDimStory(key: string, pw: string, todayIso: string, terrain: 
     const got = res.data
     if (!got) return null
     const story = make(got)
+    if (key === 'fitness' && got[0] === null && story) return { ...story, things: [], empty: '訓練紀錄暫時讀不到，晚點再來看。' }
     // 來源全讀不到時照實說，別說成「沒有」
     return story && story.things.length === 0 && got.length > 0 && got.every((x) => x === null) ? { ...story, empty: '資料暫時讀不到，晚點再來看。' } : story
     function make(got: unknown[]): Story | null {
@@ -53,7 +54,9 @@ export function useDimStory(key: string, pw: string, todayIso: string, terrain: 
         const gone = new Set((marks ?? []).filter((m) => m.removed).map((m) => m.name))
         // 讀不到「不再提醒」的設定就不列久未聯絡的人，免得把已故或不想看到的人點出來
         const quiet = c && actions && marks ? visibleQuietPeople(c.quietPeople, actions, todayIso).filter((q) => !gone.has(q.name)) : []
-        const shown = new Set(quiet.map((q) => q.name)), hide = new Set((c?.quietPeople ?? []).map((q) => q.name).filter((n) => !shown.has(n)))
+        // 核心圈以外的人：設過不提醒、暫緩、移出的都不放；設定讀不到就分不出來，整批不放
+        const shown = new Set(quiet.map((q) => q.name))
+        const hide = actions && marks ? new Set([...actions.filter((a) => a.action === 'never' || (a.action === 'snooze' && a.until !== null && a.until >= todayIso)).map((a) => a.name), ...gone, ...(c?.quietPeople ?? []).map((q) => q.name).filter((n) => !shown.has(n))]) : null
         return relationStory(todayIso, parseRelation(data), parseRelationDays(c), quiet, hide)
       }
       case 'fitness': return bodyStory(todayIso, got[0] as Of<typeof apiFetchDailyLife>, muscleAxes(data))

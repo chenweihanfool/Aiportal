@@ -38,7 +38,7 @@ export function meetOf(r: RelationDay, today: string): Meet {
 /** 跟後端 relationScore.careOf 同一條：平常間隔的 1.5 倍內滿分，3.5 倍歸零，每人先取到小數兩位 */
 export const careOf = (since: number, gap: number): number => Math.round(clamp(1 - (since - 1.5 * gap) / (2 * gap), 0, 1) * 100) / 100
 
-export function relationStory(today: string, relation: RelationData | null, days: readonly RelationDay[], quiet: readonly QuietPerson[], hide: ReadonlySet<string> = new Set()): Story {
+export function relationStory(today: string, relation: RelationData | null, days: readonly RelationDay[], quiet: readonly QuietPerson[], hide: ReadonlySet<string> | null = new Set()): Story {
   const by = new Map<string, RelationDay[]>()
   for (const r of days) by.set(r.name, [...(by.get(r.name) ?? []), r])
   const people: Person[] = []
@@ -52,7 +52,7 @@ export function relationStory(today: string, relation: RelationData | null, days
   for (const c of [...(relation?.core ?? [])].sort((a, b) => Number(b.daily) - Number(a.daily) || b.score - a.score)) add(c.name, c.daily, true, c.gapDays, c.lastDate, null)
   for (const q of quiet.slice(0, 5)) add(q.name, false, false, q.usualGapDays ?? 30, q.lastDate, q.lastEvent ?? null)
   // 核心圈以外、九十天內碰過面的人也各有一盞燈；太多就把最久的幾位合成一盞
-  const rest = [...by].filter(([n]) => !hide.has(n) && !people.some((p) => p.name === n)).map(([name, l]) => ({ name, meets: l.map((r) => meetOf(r, today)).filter((m) => m.ix >= 0 && m.ix <= LAST).sort((a, b) => b.ix - a.ix) })).filter((x) => x.meets.length > 0).sort((a, b) => b.meets[0]!.ix - a.meets[0]!.ix)
+  const rest = [...by].filter(([n]) => hide !== null && !hide.has(n) && !people.some((p) => p.name === n)).map(([name, l]) => ({ name, meets: l.map((r) => meetOf(r, today)).filter((m) => m.ix >= 0 && m.ix <= LAST).sort((a, b) => b.ix - a.ix) })).filter((x) => x.meets.length > 0).sort((a, b) => b.meets[0]!.ix - a.meets[0]!.ix)
   const room = Math.max(1, Math.min(MAX_CASUAL, MAX_PEOPLE - people.length)), solo = rest.length > room ? room - 1 : rest.length
   for (const x of rest.slice(0, solo)) people.push({ name: x.name, home: false, core: false, casual: true, gap: 30, meets: x.meets, ang: 0 })
   const many = rest.slice(solo)

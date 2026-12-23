@@ -307,6 +307,11 @@ try {
       const t = await page.locator('[data-testid="quiet-people"]').innerText()
       check('提醒設定讀不到就不列名單', t.includes('暫時讀不到') && !t.includes('小江'), t)
     }),
+    ...[['不再提醒', { '/api/companion/person-actions': { actions: [{ name: '已故長輩', action: 'never', until: null }] } }], ['已移出', { '/api/relation/marks': { marks: [{ name: '已故長輩', pinned: false, daily: false, removed: true }] } }], ['設定讀不到', { '/api/companion/person-actions': null }], ['沒有設定', {}]].map(([why, over]) => one(`圈外的人 ${why}`, WIDE, '#dim/social', { '/api/feed/companion': (() => { const f = structuredClone(responses['/api/feed/companion']); f.payload.relationDays.push({ date: at(45), name: '已故長輩', type: 'face_to_face', nature: 'social', quality: 'together', category: 'other', what: '去醫院看他' }); return f })(), ...over }, async (page) => {
+      await page.waitForSelector(READY, { timeout: 30000 }); await page.waitForTimeout(600)
+      const has = (await page.locator('.ds-tags').innerHTML()).includes('已故長輩')
+      check(`圈外的人：${why}${why === '沒有設定' ? '就看得到' : '就不出現'}`, has === (why === '沒有設定'))
+    })),
     one('舊後端', PHONE, '#dim/travel', { '/api/dashboard': { summaries: [summaries[0]], unlocked: true }, '/api/play/wishes': null, '/api/happiness/history': { history: [] } }, async (page) => {
       await page.waitForSelector(READY, { timeout: 30000 }); await openList(page); await page.waitForTimeout(500)
       check('子系統沒資料也不會壞', await page.locator('[data-testid="wish-list"]').count() === 1 && await page.locator('[data-testid="page-broken"]').count() === 0)

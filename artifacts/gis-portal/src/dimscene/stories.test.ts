@@ -73,6 +73,7 @@ describe('關係', () => {
     const all = JSON.stringify(s.things.map((_, i) => s.card(i, 0, LAST)))
     for (let k = 0; k < 9; k++) expect(all).toContain(`喝茶${k}`)
     expect(all).not.toContain('不想看到'); expect(s.put(0, C())!.sub).toBe('1 天前')
+    expect(relationStory(T, R([core('甲')]), l, [], null).things.map((x) => x.name)).toEqual(['甲'])
     sound(s)
   })
   it('舊推送端沒有「做了什麼」也能看', () => {
