@@ -42,6 +42,10 @@ export function useDimStory(key: string, pw: string, todayIso: string, terrain: 
   return useMemo(() => {
     const got = res.data
     if (!got) return null
+    const story = make(got)
+    // 來源全讀不到時照實說，別說成「沒有」
+    return story && story.things.length === 0 && got.length > 0 && got.every((x) => x === null) ? { ...story, empty: '資料暫時讀不到，晚點再來看。' } : story
+    function make(got: unknown[]): Story | null {
     const data = (JSON.parse(dataKey) as Record<string, unknown> | null) ?? undefined
     switch (key) {
       case 'social': {
@@ -49,7 +53,8 @@ export function useDimStory(key: string, pw: string, todayIso: string, terrain: 
         const gone = new Set((marks ?? []).filter((m) => m.removed).map((m) => m.name))
         // 讀不到「不再提醒」的設定就不列久未聯絡的人，免得把已故或不想看到的人點出來
         const quiet = c && actions && marks ? visibleQuietPeople(c.quietPeople, actions, todayIso).filter((q) => !gone.has(q.name)) : []
-        return relationStory(todayIso, parseRelation(data), parseRelationDays(c), quiet)
+        const shown = new Set(quiet.map((q) => q.name)), hide = new Set((c?.quietPeople ?? []).map((q) => q.name).filter((n) => !shown.has(n)))
+        return relationStory(todayIso, parseRelation(data), parseRelationDays(c), quiet, hide)
       }
       case 'fitness': return bodyStory(todayIso, got[0] as Of<typeof apiFetchDailyLife>, muscleAxes(data))
       case 'calm': return calmStory(todayIso, got[0] as Of<typeof apiFetchGantt>)
@@ -57,6 +62,7 @@ export function useDimStory(key: string, pw: string, todayIso: string, terrain: 
       case 'travel': return playStory(todayIso, parsePlay(data), (got[0] as Of<typeof apiFetchTrips>)?.trips ?? [], (got[1] as Of<typeof apiFetchFood>)?.places ?? [], (got[2] as Of<typeof apiFetchWishes>) ?? [])
       case 'lifeFreedom': return financeStory(todayIso, data, JSON.parse(rowKey) as Array<number | null>)
       default: return null
+    }
     }
   }, [res.data, key, todayIso, dataKey, rowKey])
 }

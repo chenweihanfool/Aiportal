@@ -233,7 +233,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     drag = null; pull = null; wake()
   }
   // 手指壓在東西上＝要拖它，不讓頁面跟著捲；壓在空白處照樣上下捲頁
-  const onTouch = (e: TouchEvent) => { const t = e.touches[0]; if (e.touches.length === 1 && t && !(e.target as HTMLElement).closest('button,a,input,summary,[data-ds-text]') && hit(t.clientX, t.clientY) !== null) e.preventDefault() }
+  const onTouch = (e: TouchEvent) => { const t = e.touches[0]; if (e.touches.length === 1 && t && !(e.target as HTMLElement).closest('button,a,input,summary,[data-ds-text]')) { const i = st.sel === null ? hit(t.clientX, t.clientY) : null; if (i !== null && st.pullable[i]) e.preventDefault() } }
   const onLost = (e: Event) => { e.preventDefault(); fail('lost') }
 
   function targetOf(i: number, p: Put, t: number): V3 {
@@ -317,7 +317,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     } else if (kind === 'ridge') {
       // 站在那一天旁邊看：拖時間就是沿著山走
       const at = dx - (nw ? 1.7 : 4.3)
-      cp = [at + Math.sin(yaw) * 13, 5.6 + tilt * 0.4, nw ? 13.5 : 8.6]; ct = [at + (nw ? 0 : 0.3), nw ? 4.1 : 4.3, -8]
+      cp = [at + Math.sin(yaw) * 13, 5.6 + tilt * 0.4, nw ? 13.5 : 8.6]; ct = [at + (nw ? 0 : 0.3), nw ? 4.1 : 4.3 - 1.1 * clamp((780 - H) / 180, 0, 1), -8]
     } else {
       const R = nw ? 16.5 : 13
       cp = [Math.sin(yaw) * R, (nw ? 6.1 : 3.6) + tilt * 0.5, -4 + Math.cos(yaw) * R]; ct = [0, nw ? 0 : 0.72, -5]

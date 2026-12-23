@@ -47,7 +47,7 @@ describe('關係', () => {
   const core = (name: string, o = {}) => ({ name, score: 5, lastDate: at(3), daysSince: 3, gapDays: 10, care: 1, state: 'ok' as const, pinned: false, daily: false, outDays: 0, ...o })
   const R = (c: RelationData['core']): RelationData => ({ score: 70, careScore: 50, goodTimeScore: 60, breadthScore: 40, core: c, joined: [], left: [], reconnected: [], others: [], retired: false })
   const day = (n: number, name: string, what?: string, o = {}) => ({ date: at(n), name, type: 'face_to_face' as const, quality: 'together', ...(what ? { what } : {}), ...o })
-  it('照顧率跟後端同一條公式', () => { for (const g of [7, 14, 30]) for (const d of [0, 5, 10, 21, 40, 90]) expect(careOf(d, g)).toBeCloseTo(serverCare(d, g), 9) })
+  it('照顧率跟後端同一條公式', () => { for (const g of [7, 14, 30]) for (const d of [0, 5, 10, 21, 40, 90]) expect(careOf(d, g)).toBe(Math.round(serverCare(d, g) * 100) / 100) })
   it('做了什麼看得到；同場的人找得到；親密只寫好時光', () => {
     const s = relationStory(T, R([core('老婆', { daily: true, state: 'daily' }), core('爸爸'), core('媽媽')]), [day(3, '爸爸', '一起吃晚餐', { with: ['媽媽'] }), day(3, '媽媽', '一起吃晚餐', { with: ['爸爸'] }), day(2, '老婆', '不該出現的字', { quality: 'intimate' })], [])
     const dad = s.things.findIndex((x) => x.name === '爸爸'), wife = s.things.findIndex((x) => x.name === '老婆')
@@ -65,6 +65,15 @@ describe('關係', () => {
     expect(plain(s.say(C({ pull: i('丙') })).h)).toBe('跟丙見一面')
     expect(s.card(i('丙'), 0, LAST).now).toBe('一起吃拉麵')
     expect(s.put(i('乙'), C())!.z).toBeLessThan(s.put(i('甲'), C())!.z)
+  })
+  it('核心圈以外碰過面的人也看得到；太多合成一盞；提醒設定擋掉的不出現；舊登記的日期也算', () => {
+    const l = Array.from({ length: 9 }, (_, k) => day(k + 1, `路人${k}`, `喝茶${k}`))
+    const s = relationStory(T, R([core('甲', { lastDate: at(1), daysSince: 1 })]), [day(50, '甲', '看展'), ...l, day(5, '不想看到', '吃飯')], [], new Set(['不想看到']))
+    expect(s.things.map((x) => x.name)).toEqual(['甲', '路人0', '路人1', '路人2', '路人3', '路人4', '其他 4 人'])
+    const all = JSON.stringify(s.things.map((_, i) => s.card(i, 0, LAST)))
+    for (let k = 0; k < 9; k++) expect(all).toContain(`喝茶${k}`)
+    expect(all).not.toContain('不想看到'); expect(s.put(0, C())!.sub).toBe('1 天前')
+    sound(s)
   })
   it('舊推送端沒有「做了什麼」也能看', () => {
     expect(meetOf(day(1, '甲'), T).cell).toMatchObject({ icon: 'meet', text: '見面' })

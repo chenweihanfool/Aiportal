@@ -7,7 +7,7 @@
 .m-shell:has(.ds-layer) .hsk-layer { visibility: hidden; }
 .ds-tags > * { position: absolute; left: 0; top: 0; white-space: nowrap; font: inherit; line-height: 1.3; border: 0; background: none; color: #f4f6f3; cursor: pointer; pointer-events: auto; text-align: center; text-shadow: 0 0 10px #000, 0 0 3px #000, 0 0 2px #000; transition: opacity 0.3s; will-change: transform; }
 .ds-tag { padding: 3px 10px; min-height: 44px; }
-.ds-tag b { display: block; font-size: 16px; }
+.ds-tag b { display: block; font-size: 16px; max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
 .ds-tag span { display: block; font-size: 14px; color: #cdd6d6; }
 .ds-tag.is-late span { color: #ff9d8c; }
 .ds-tag:hover b, .ds-note:hover { color: var(--hsk-now); }
@@ -21,24 +21,27 @@
 .ds-score { width: fit-content; display: flex; align-items: baseline; gap: 16px; }
 .hsk .ds-hero .hsk-n { font-size: clamp(84px, 11vw, 150px); line-height: 0.88; letter-spacing: -0.04em; }
 .ds-name { font-size: 18px; }
-.hsk .ds-words h1 { font-size: clamp(25px, 3vw, 42px); line-height: 1.3; margin-top: 12px; text-wrap: balance; }
+.hsk .ds-words h1 { font-size: clamp(25px, 3vw, 42px); line-height: 1.3; margin-top: 12px; text-wrap: balance; overflow-wrap: anywhere; }
 .ds-words { width: fit-content; transition: opacity 0.3s; }
 .ds-words p { margin-top: 8px; color: #dbe3e1; font-size: 17px; }
 .ds-near .ds-words { opacity: 0; visibility: hidden; }
 
-.ds-card { position: absolute; right: 0; top: 7vh; width: min(370px, 42vw); text-shadow: 0 0 14px #03060a, 0 0 4px #03060a; cursor: auto; animation: ds-in 0.45s both; }
+.ds-card { position: absolute; right: 0; top: 7vh; width: min(370px, 42vw); text-shadow: 0 0 14px #03060a, 0 0 4px #03060a; cursor: auto; animation: ds-in 0.45s both; display: flex; flex-direction: column; max-height: calc(100% - 7vh - 168px); }
+/* 矮螢幕、很長的內容：各自在自己的格子裡捲，不壓到時間軸 */
+.ds-card > * { flex: none; }
+.hsk .ds-card h2, .ds-state { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .ds-card::before { content: ""; position: absolute; z-index: -1; inset: -90px -140px -90px -130px; background: radial-gradient(closest-side, #04080ce0, #04080cc0 60%, #04080c00); pointer-events: none; }
 @keyframes ds-in { from { opacity: 0; transform: translateY(14px); } }
 .hsk .ds-card:focus-visible { outline: none; }
 .hsk .ds-card h2 { font-size: 32px; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
 .ds-state { margin: 6px 0 14px; color: #dbe3e1; }
-.ds-now { font-size: 23px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+.ds-now { font-size: 23px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; flex: 0 1 auto; min-height: 1.4em; max-height: 7em; overflow-y: auto; }
 .ds-sub { color: #dbe3e1; }
 .ds-turn { display: flex; flex-wrap: wrap; gap: 0 22px; }
 .ds-turn > * { color: var(--hsk-now); min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; }
 .ds-turn > :disabled { opacity: 0.4; cursor: default; }
 .ds-turn > :not(:disabled):hover { text-decoration: underline; text-underline-offset: 4px; }
-.ds-card ol { list-style: none; margin: 8px 0 6px; padding: 0; border-left: 1px solid #ffd2a066; }
+.ds-card ol { list-style: none; margin: 8px 0 6px -6px; padding: 0 0 0 6px; flex: 0 1 auto; min-height: 64px; overflow-y: auto; background: linear-gradient(#ffd2a066, #ffd2a066) 6px 0 / 1px 100% no-repeat; }
 .ds-card li { padding: 0 0 9px 20px; position: relative; }
 .ds-card li::before { content: ""; position: absolute; left: -5px; top: 9px; width: 9px; height: 9px; border-radius: 50%; background: var(--hsk-now); box-shadow: 0 0 12px var(--hsk-now); }
 .ds-card li.dim::before { background: #8a6d55; box-shadow: none; }
@@ -64,7 +67,7 @@
 .ds-body > details > summary { cursor: pointer; padding: 18px 0; font-size: 19px; font-weight: 700; list-style-position: inside; }
 .ds-body > details > summary span { margin-left: 14px; font-size: 15px; font-weight: 400; color: #b9c7ca; }
 .ds-body > details[open] > summary { margin-bottom: 26px; border-bottom: 1px solid #ffffff1f; }
-.hsk-flat .ds-hero { height: auto; min-height: 0; gap: 18px; cursor: auto; }
+.hsk .ds-flat, .hsk-flat .ds-hero { height: auto; min-height: 0; gap: 18px; cursor: auto; }
 
 @media (max-aspect-ratio: 4/5) {
   .ds-hero { padding-block: 10px 84px; }
@@ -73,7 +76,7 @@
   .hsk .ds-words h1 { font-size: 25px; margin-top: 4px; }
   .ds-words p { font-size: 16px; margin-top: 4px; }
   .ds-near .ds-say { display: none; }
-  .ds-card { position: static; width: auto; }
+  .ds-card { position: static; width: auto; max-height: none; }
   .hsk .ds-card h2 { font-size: 27px; }
   .ds-state { margin-bottom: 6px; }
   .ds-now { font-size: 20px; }

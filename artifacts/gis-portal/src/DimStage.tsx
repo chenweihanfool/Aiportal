@@ -146,7 +146,7 @@ export function DimStage({ k, time, pw, dashboard, host, scenic, covered, save, 
   return (
     <>
       {host && !flat && createPortal(<div className={`ds-layer${down ? ' is-down' : ''}`} ref={layer} data-testid="ds-layer" />, host, 'ds-layer')}
-      <section ref={hero} className={`hsk-hero ds-hero hsk-in${card ? ' ds-near' : ''}`} aria-label={d.label}>
+      <section ref={hero} className={`hsk-hero ds-hero hsk-in${card ? ' ds-near' : ''}${flat ? ' ds-flat' : ''}`} aria-label={d.label}>
         <div className="ds-say">
           <div data-ds-text={card && narrow ? undefined : ''} className="ds-score">
             <p className="hsk-n" data-testid="life-score">{v === null ? '—' : Math.round(v)}</p>

@@ -159,6 +159,21 @@ async function hands(page, at, k, phone, writes) {
     await page.keyboard.press('Escape'); await page.waitForTimeout(150)
   }
   check(`${at}：點得開，Esc 退回全景`, bad.length === 0 && await T(page, 'ds-card').count() === 0 && (await page.evaluate(() => location.hash)) === `#dim/${k}`, bad.join('、'))
+  // 打開卡片時，時間軸和底下的按鈕不能被壓住（矮螢幕也是）
+  if (!phone) {
+    const old = page.viewportSize(), over = []
+    for (const size of [{ width: 1280, height: 600 }, { width: 1366, height: 657 }, old]) {
+      await page.setViewportSize(size); await page.waitForTimeout(500)
+      for (const t of tags.slice(0, 6)) {
+        await page.locator('.ds-tag').nth(t.i).evaluate((e) => e.click()); await T(page, 'ds-card').waitFor(); await page.waitForTimeout(500)
+        const r = await page.evaluate(() => { const c = document.querySelector('.ds-card').getBoundingClientRect(), b = document.querySelector('.ds-bar').getBoundingClientRect(), k = document.querySelector('[data-testid="ds-back"]').getBoundingClientRect(); return c.bottom <= b.top + 1 && k.bottom <= c.bottom + 1 })
+        if (!r) over.push(`${size.width}×${size.height} ${t.name}`)
+        await page.keyboard.press('Escape'); await page.waitForTimeout(80)
+      }
+    }
+    await page.waitForTimeout(300)
+    check(`${at}：卡片不壓時間軸`, over.length === 0, over.join('、'))
+  }
   // 有很多筆的那個：按鈕、左右鍵都翻得動
   let turned = null
   for (const t of tags) {

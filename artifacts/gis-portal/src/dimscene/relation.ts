@@ -13,7 +13,7 @@ export function parseRelationDays(companion: unknown): RelationDay[] {
 }
 
 interface Meet { ix: number; what: string; cell: Cell; mates: string[] }
-interface Person { name: string; home: boolean; core: boolean; gap: number; meets: Meet[]; ang: number }
+interface Person { name: string; home: boolean; core: boolean; casual: boolean; gap: number; meets: Meet[]; ang: number }
 
 const KINDS: ReadonlyArray<{ key: string; label: string; icon: IconKey; has: readonly IconKey[] }> = [
   { key: 'eat', label: '吃飯', icon: 'meal', has: ['meal', 'pot', 'coffee', 'cake'] },
@@ -21,7 +21,7 @@ const KINDS: ReadonlyArray<{ key: string; label: string; icon: IconKey; has: rea
   { key: 'in', label: '在家', icon: 'home', has: ['home', 'fix', 'care', 'paint', 'moon', 'tv', 'pad', 'book', 'gift', 'talk'] },
   { key: 'call', label: '電話訊息', icon: 'phone', has: ['phone', 'msg'] },
 ]
-const MAX_PEOPLE = 20
+const MAX_PEOPLE = 20, MAX_CASUAL = 6
 
 export function meetOf(r: RelationDay, today: string): Meet {
   const ix = dayIx(r.date, today), foot = md(r.date), strong = r.quality !== 'none'
@@ -35,22 +35,28 @@ export function meetOf(r: RelationDay, today: string): Meet {
   return what ? { ix, what, cell: { ...got, foot, strong }, mates } : { ix, what: '見了面', cell: { icon: 'meet', text: '見面', foot, strong }, mates }
 }
 
-/** 跟後端 relationScore.careOf 同一條：平常間隔的 1.5 倍內滿分，3.5 倍歸零 */
-export const careOf = (since: number, gap: number): number => clamp(1 - (since - 1.5 * gap) / (2 * gap), 0, 1)
+/** 跟後端 relationScore.careOf 同一條：平常間隔的 1.5 倍內滿分，3.5 倍歸零，每人先取到小數兩位 */
+export const careOf = (since: number, gap: number): number => Math.round(clamp(1 - (since - 1.5 * gap) / (2 * gap), 0, 1) * 100) / 100
 
-export function relationStory(today: string, relation: RelationData | null, days: readonly RelationDay[], quiet: readonly QuietPerson[]): Story {
+export function relationStory(today: string, relation: RelationData | null, days: readonly RelationDay[], quiet: readonly QuietPerson[], hide: ReadonlySet<string> = new Set()): Story {
   const by = new Map<string, RelationDay[]>()
   for (const r of days) by.set(r.name, [...(by.get(r.name) ?? []), r])
   const people: Person[] = []
   const add = (name: string, home: boolean, core: boolean, gap: number, last: string, lastWhat: string | null) => {
     if (people.length >= MAX_PEOPLE || people.some((p) => p.name === name)) return
     const meets = (by.get(name) ?? []).map((r) => meetOf(r, today))
-    // 紀錄裡沒有逐日互動時，至少有最後一次的日期
-    if (meets.length === 0 && /^\d{4}-\d{2}-\d{2}$/.test(last)) meets.push({ ix: dayIx(last, today), what: lastWhat || '見了面', cell: lastWhat ? { ...iconFor(lastWhat), foot: md(last), strong: true } : { icon: 'meet', text: '見面', foot: md(last), strong: true }, mates: [] })
-    people.push({ name, home, core, gap: Math.max(1, gap), meets: meets.filter((m) => m.ix <= LAST).sort((a, b) => b.ix - a.ix || Number(b.cell.strong) - Number(a.cell.strong)), ang: 0 })
+    // 後端知道的最後一次比逐日紀錄新（或根本沒有逐日紀錄）時補上那一次
+    if (meets.every((m) => m.ix < dayIx(last, today)) && /^\d{4}-\d{2}-\d{2}$/.test(last)) meets.push({ ix: dayIx(last, today), what: lastWhat || '見了面', cell: lastWhat ? { ...iconFor(lastWhat), foot: md(last), strong: true } : { icon: 'meet', text: '見面', foot: md(last), strong: true }, mates: [] })
+    people.push({ name, home, core, casual: false, gap: Math.max(1, gap), meets: meets.filter((m) => m.ix <= LAST).sort((a, b) => b.ix - a.ix || Number(b.cell.strong) - Number(a.cell.strong)), ang: 0 })
   }
   for (const c of [...(relation?.core ?? [])].sort((a, b) => Number(b.daily) - Number(a.daily) || b.score - a.score)) add(c.name, c.daily, true, c.gapDays, c.lastDate, null)
   for (const q of quiet.slice(0, 5)) add(q.name, false, false, q.usualGapDays ?? 30, q.lastDate, q.lastEvent ?? null)
+  // 核心圈以外、九十天內碰過面的人也各有一盞燈；太多就把最久的幾位合成一盞
+  const rest = [...by].filter(([n]) => !hide.has(n) && !people.some((p) => p.name === n)).map(([name, l]) => ({ name, meets: l.map((r) => meetOf(r, today)).filter((m) => m.ix >= 0 && m.ix <= LAST).sort((a, b) => b.ix - a.ix) })).filter((x) => x.meets.length > 0).sort((a, b) => b.meets[0]!.ix - a.meets[0]!.ix)
+  const room = Math.max(1, Math.min(MAX_CASUAL, MAX_PEOPLE - people.length)), solo = rest.length > room ? room - 1 : rest.length
+  for (const x of rest.slice(0, solo)) people.push({ name: x.name, home: false, core: false, casual: true, gap: 30, meets: x.meets, ang: 0 })
+  const many = rest.slice(solo)
+  if (many.length > 0) people.push({ name: `其他 ${many.length} 人`, home: false, core: false, casual: true, gap: 30, meets: many.flatMap((x) => x.meets.map((m) => ({ ...m, what: `${x.name}：${m.what}`, cell: { ...m.cell, text: cut(x.name, 5) } }))).sort((a, b) => b.ix - a.ix), ang: 0 })
   const away = people.filter((p) => !p.home), home = people.filter((p) => p.home)
   away.forEach((p, i) => { p.ang = spread(i, away.length) }); home.forEach((p, i) => { p.ang = home.length < 2 ? -0.05 : (i / (home.length - 1) - 0.5) * Math.min(0.62, 0.25 * (home.length - 1)) })
   // 圖集有上限：每人最多幾格，新的優先
@@ -87,19 +93,20 @@ export function relationStory(today: string, relation: RelationData | null, days
     return { x, y, z, s: p.home ? 0.38 : 0.47, lit: p.home ? 1 : clamp(1.12 - r * 0.25, 0.34, 1), ember: clamp((r - 1) / 1.4, 0, 1), first: f, n: p.meets.length - f, sub: p.home ? '在家' : d === null ? '還沒碰面' : ago(d), late: r > 2, top: (p.home ? 0.38 : 0.47) * 1.6 }
   }
   const say = (c: Ctx): Say => {
-    const o = people.filter((p) => !p.home).map((p) => ({ p, r: ratio(p, c.day), d: since(p, c.day) })).sort((a, b) => b.r - a.r), far = o.filter((x) => x.r > 2 && x.d !== null), near = o.filter((x) => x.r <= 1.5)
+    const o = people.filter((p) => !p.home && !p.casual).map((p) => ({ p, r: ratio(p, c.day), d: since(p, c.day) })).sort((a, b) => b.r - a.r), far = o.filter((x) => x.r > 2 && x.d !== null), near = o.filter((x) => x.r <= 1.5)
     if (c.pull !== null) {
       const p = people[c.pull]!, m = seen(p, c.day)[0], a = care(c.day, null), b = care(c.day, c.pull)
-      return { h: p.core && a !== null && b !== null && b !== a ? `跟${p.name}見一面，照顧率 ${a} 變 ${b}` : `跟${p.name}見一面`, p: m ? `上次是 ${Math.round(c.day - m.ix)} 天前：${cut(m.what, 26)}。` : '這段時間還沒有碰面。' }
+      return { h: p.core && a !== null && b !== null && b !== a ? `跟${cut(p.name, 12)}見一面，照顧率 ${a} 變 ${b}` : `跟${cut(p.name, 12)}見一面`, p: m ? `上次是 ${Math.round(c.day - m.ix)} 天前：${cut(m.what, 26)}。` : '這段時間還沒有碰面。' }
     }
     const k = KINDS.find((x) => x.key === c.chip)
     if (k) {
       const n = people.map((p) => ({ p, n: seen(p, c.day).filter((m) => m.ix > c.day - LAST - 1 && m.cell.icon && k.has.includes(m.cell.icon)).length })).sort((a, b) => b.n - a.n), top = n.filter((x) => x.n > 0), none = n.filter((x) => x.n === 0 && !x.p.home)
       return top.length === 0 ? { h: `這段時間沒有${k.label}`, p: '' } : { h: `${k.label}，最常跟${top[0]!.p.name}`, p: `九十天裡，${top.slice(0, 3).map((x) => `${x.p.name} ${x.n} 次`).join('、')}。${none.length > 0 ? `${none.slice(0, 2).map((x) => x.p.name).join('、')}${none.length > 2 ? `等 ${none.length} 人` : ''}沒有過。` : ''}` }
     }
+    if (o.length === 0 && people.some((p) => p.casual)) return { h: '海上有幾盞朋友的燈', p: '' }
     if (o.length === 0) return { h: '岸上的燈都亮著', p: '海上還沒有別人的燈。' }
     if (far.length === 0) return { h: '大家都在近海', p: `${near.length} 個人都在平常的節奏裡。` }
-    return { h: `${far.slice(0, 2).map((x) => keep(x.p.name)).join('和')}漂得最遠`, p: `${far[0]!.p.name}上次是 ${Math.round(far[0]!.d!)} 天前${near.length > 0 ? `，${near.length} 個人還在平常的節奏裡` : ''}。` }
+    return { h: `${far.slice(0, 2).map((x) => keep(cut(x.p.name, 10))).join('和')}漂得最遠`, p: `${far[0]!.p.name}上次是 ${Math.round(far[0]!.d!)} 天前${near.length > 0 ? `，${near.length} 個人還在平常的節奏裡` : ''}。` }
   }
   return {
     scene: 'sea', things, turn: 'cells', put, say, mates,
@@ -108,7 +115,7 @@ export function relationStory(today: string, relation: RelationData | null, days
     canPull: (i, day) => !people[i]!.home && ratio(people[i]!, day) > 0.3,
     card: (i, at, day) => {
       const p = people[i]!, l = seen(p, day), m = l[at], r = ratio(p, day), d = since(p, day)
-      const state = p.home ? '天天在一起，燈一直在岸上。' : d === null ? '這段時間還沒有碰面。' : `${ago(d)}碰面，平常約每 ${Math.round(p.gap)} 天。${r <= 1.5 ? '還在平常的節奏裡。' : r <= 2.5 ? '開始往外漂了。' : '已經漂進霧裡。'}`
+      const state = p.home ? '天天在一起，燈一直在岸上。' : d === null ? '這段時間還沒有碰面。' : p.casual ? `${ago(d)}碰面，不在核心圈裡。` : `${ago(d)}碰面，平常約每 ${Math.round(p.gap)} 天。${r <= 1.5 ? '還在平常的節奏裡。' : r <= 2.5 ? '開始往外漂了。' : '已經漂進霧裡。'}`
       return { title: p.name, state, ...(m ? { now: m.what, nowSub: sayMd(isoAt(m.ix, today)) + (m.mates.length > 0 ? `，還有${m.mates.join('、')}` : '') } : {}), rows: l.map((x) => ({ text: cut(x.what, 24), foot: md(isoAt(x.ix, today)), dim: !x.cell.strong })) }
     },
     note: (day) => {
