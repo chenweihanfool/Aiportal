@@ -236,7 +236,7 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
       title: x.title, from: `${day(okDate(x.bornAt))}・想法`, date: okDate(x.bornAt), say: x.why ?? '',
       steps: [...[...x.history].sort((a, b) => later(a.at, b.at)).map((h) => ({ date: okDate(h.at), title: `變成「${(STATUS_LABEL as Record<string, string>)[h.status] ?? h.status}」`, sub: day(okDate(h.at)), href: null, here: false })), born].slice(0, STEPS),
       kin: uniq(s.insights.filter((i) => i.links.ideas.some((l) => l.id === id)).slice(0, 6).map((i) => ({ label: shortTitle(i.text, 24), sub: `${day(okDate(i.date))}・心得`, href: thingHash('insight', i.id) }))),
-      moves: [...rootsOf('idea', id, s), ...(k >= 0 ? [lifeOf(k, '這個想法屬於這個面向')] : [])], full: { label: '在想法庫打開', hash: `#ideas/${encodeURIComponent(id)}` },
+      moves: [...rootsOf('idea', id, s), ...(k >= 0 ? [lifeOf(k, '這個想法屬於這個面向')] : [])], full: { label: '看它在天上的樣子', hash: `#ideas/${encodeURIComponent(id)}` },
     }
   }
   if (kind === 'diary' && okDate(id) === id) {
@@ -297,7 +297,7 @@ export function fullOf(kind: SearchKind, id: string): Thing['full'] {
     case 'topic': return { label: '打開這頁知識', hash: `#knowledge/${e}` }
     case 'trip': case 'place': return { label: '看海上的地圖', hash: mapHash() }
     case 'insight': return { label: '在心得島上看', hash: `#insight/${e}` }
-    case 'idea': return { label: '在想法庫打開', hash: `#ideas/${e}` }
+    case 'idea': return { label: '看它在天上的樣子', hash: `#ideas/${e}` }
     default: return null
   }
 }

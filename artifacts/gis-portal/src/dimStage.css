@@ -120,3 +120,7 @@
 .ds-marks button span { display: none; position: absolute; bottom: 34px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 15px; pointer-events: none; }
 .ds-marks button:is(:hover, :focus-visible) { z-index: 1; }
 .ds-marks button:is(:hover, :focus-visible) span { display: block; }
+/* 想法庫：底下的門是文字，不是面向的分數 */
+.hsk .ds-doors button::before { display: none; }
+.hsk .ds-doors [aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--hsk-now); }
+@media (max-aspect-ratio: 4/5) { .hsk .ds-doors { overflow-x: auto; justify-content: flex-start; scrollbar-width: none; } }

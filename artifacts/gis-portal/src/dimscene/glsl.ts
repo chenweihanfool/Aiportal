@@ -163,7 +163,7 @@ void main(){vec2 u=(gl_FragCoord.xy*2.-R)/R.y;vec3 d=normalize(X*u.x*F+Y*u.y*F-Z
    float gr=fb(m.xz*4.5+m.y*vec2(1.,9.)),lay=n2(vec2(m.y*17.+gr*2.,float(i)));vec3 col=vec3(.013,.017,.018)*(.35+gr*1.3)*(.65+.6*lay);
    col*=.55+.75*max(n.y,0.);col+=vec3(.16,.075,.035)*pow(max(dot(n,normalize(vec3(SD.x,.25,SD.z))),0.),2.)*(.4+gr);
    vec3 lp=vec3(cd.x,.75,cd.y)*1.5-m;col+=K[i].rgb*K[i].a*.20*(.3+gr)*max(dot(n,normalize(lp)),0.)/(.5+dot(lp,lp)*.35);
-   vec2 wc=m.xz*13.;float win=step(.82,h1(floor(wc)+float(i)*3.))*smoothstep(.5,.15,length(fract(wc)-.5))*smoothstep(.42,.1,m.y)*smoothstep(.02,.07,m.y);col+=vec3(1.,.62,.28)*win*(.1+K[i].a)*1.2*H[i].x;
+   vec2 wc=m.xz*13.;float win=step(mix(.97,.70,clamp(K[i].a,0.,1.)),h1(floor(wc)+float(i)*3.))*smoothstep(.5,.15,length(fract(wc)-.5))*smoothstep(.42,.1,m.y)*smoothstep(.02,.07,m.y);col+=vec3(1.,.62,.28)*win*(.05+K[i].a)*(1.-H[i].z)*1.35*H[i].x;
    col+=vec3(.12,.11,.10)*smoothstep(.06,0.,m.y)*(.4+n2(m.xz*14.+T*.5));
    // 那件事刻在面向你的崖上：沿視線投上去，岩石的起伏還在，字不會歪
    vec3 nr=vec3(cd.x,0,cd.y);float dn=dot(d,nr);if(dn<-1e-4){float tq=dot(c-C,nr)/dn;vec3 pq=C+d*tq-c;float su=dot(pq,rt)/s,sv=(1.27*s-(C.y+d.y*tq))/(1.55*s);if(abs(su)<.495&&sv>0.&&sv<.64){float k=inkAt(i,J[i].z+su,sv,t,s);col*=1.-.6*k;col+=mix(K[i].rgb*vec3(1.1,1.1,1.05),vec3(.36,.44,.55),H[i].z)*k*(.22+K[i].a*1.15)*(.62+.6*gr);}}

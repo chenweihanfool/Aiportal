@@ -34,7 +34,8 @@ export function zoneOfHash(hash: string): TenseZone {
 // ── 山海頁（同一個場景，換頁不重建） ──
 export type Stage =
   | { page: 'home' }
-  | { page: 'life'; dim: string | null }
+  /** dim='ideas' 是想法庫：同一種場景頁，idea 是要靠近看的那一個 */
+  | { page: 'life'; dim: string | null; idea?: string }
   | { page: 'find' }
   | { page: 'way'; code: string | null }
   | { page: 'thing'; kind: string; id: string }
@@ -45,6 +46,8 @@ export const thingHash = (kind: string, id: string): string => `#thing/${kind}/$
 export function parseStage(hash: string): Stage | null {
   const h = stripQuery(hash)
   if (h === '' || h === '#' || h === '#home') return { page: 'home' }
+  if (h === '#ideas' || h === '#future/ideas') return { page: 'life', dim: 'ideas' }
+  if (/^#ideas\/(IDEA|X)-[\w-]+$/.test(h)) return { page: 'life', dim: 'ideas', idea: h.slice(7) }
   if (h === '#present/play') return { page: 'life', dim: 'travel' }
   if (under(h, '#present') && !PRESENT_TABS.has(h.split('/')[1] ?? '')) return { page: 'life', dim: null }
   if (under(h, '#dim')) return { page: 'life', dim: dimKeyFromHash(h) }

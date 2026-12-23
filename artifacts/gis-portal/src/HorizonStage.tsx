@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { DimStage } from './DimStage'
+import { IdeasPage } from './IdeasPage'
 import { FindPage, HomePage, LifeList, tagOf, titleOf } from './HorizonPages'
 import { RIVER_STEP, RIVER_TAP, ThingPage, type RiverItem } from './ThingPage'
 import { WayPage } from './WayPage'
@@ -66,7 +67,7 @@ const kept: { day: number; raw: string; kind: MemKind; dim: number | null; focus
 
 /** 沒指定面向時走哪條稜線：上次看的，不然是這兩週變最多的 */
 function ridgeOf(stage: Stage, V: Terrain['V']): number | null {
-  if (stage.page !== 'life') return null
+  if (stage.page !== 'life' || stage.dim === 'ideas') return null
   const k = DIMENSIONS.findIndex((d) => d.key === stage.dim)
   if (k >= 0) return k
   if (kept.dim !== null) return kept.dim
@@ -255,6 +256,11 @@ export function HorizonStage(p: HorizonStageProps) {
 
       {page === 'home' && (
         <HomePage {...p} time={time} power={power} onPower={(v) => { setPower(v); savePower(v) }} />
+      )}
+      {stage.page === 'life' && stage.dim === 'ideas' && (
+        <DimStage key="ideas" k="ideas" want={stage.idea ?? null} time={time} pw={pw} dashboard={p.dashboard} host={host} scenic={p.scenic} covered={p.covered} save={power === 'save'} onReady={setDimReady}>
+          <IdeasPage route={{ kind: 'latest' }} unlockedPassword={pw} onRequestUnlock={() => {}} />
+        </DimStage>
       )}
       {page === 'life' && climb !== null && (
         <DimStage key={climb} k={climb} time={time} pw={pw} dashboard={p.dashboard} host={host} scenic={p.scenic} covered={p.covered} save={power === 'save'} onReady={setDimReady}>

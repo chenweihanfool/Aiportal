@@ -290,12 +290,15 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   const onTouch = (e: TouchEvent) => { const t = e.touches[0]; if (e.touches.length === 1 && t && !(e.target as HTMLElement).closest('button,a,input,summary,[data-ds-text]')) { const i = st.sel === null ? hit(t.clientX, t.clientY) : null; if (i !== null && st.pullable[i]) { held = true; e.preventDefault() } } }
   const onLost = (e: Event) => { e.preventDefault(); fail('lost') }
 
+  /** 島不會讓路：靠近看一座時，擋在鏡頭跟它中間的先不畫 */
+  const inWay = (i: number): boolean => { const a = st.sel === null || i === st.sel || things[i]!.shape !== 'isle' ? null : st.puts[st.sel], p = st.puts[i]; return !!a && !!p && p.z > a.z + 0.4 }
+
   function targetOf(i: number, p: Put, t: number): V3 {
     if (pull && pull.i === i && pull.w) return pull.w
     if (kind === 'body') return onBody(i)
     if (kind === 'ridge' || kind === 'map') return [p.x, p.y, p.z]
     // 靠近看一個東西時，其他的都退到它後面，不擋鏡頭
-    const front = st.sel !== null && i !== st.sel && kind === 'sea' && !['stone', 'tower'].includes(things[i]!.shape) && !st.mates.some(([m]) => m === i) ? st.puts[st.sel] : null
+    const front = things[i]!.shape !== 'isle' && st.sel !== null && i !== st.sel && kind === 'sea' && !['stone', 'tower'].includes(things[i]!.shape) && !st.mates.some(([m]) => m === i) ? st.puts[st.sel] : null
     if (front) p = { ...p, z: Math.min(p.z, front.z - 7 - (i % 4) * 2.4), x: p.x + (Math.abs(p.x - front.x) < 2.2 ? (p.x < front.x ? -2 : 2) : 0) }
     const floats = things[i]!.shape === 'lantern' || things[i]!.shape === 'boat'
     let y = p.y
@@ -331,7 +334,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     items.forEach((it, i) => {
       const p = st.puts[i], shape = things[i]!.shape
       if (!p) { it.lit = mix(it.lit, 0, ease(5)); it.s = it.lit < 0.02 ? 0 : it.s; it.seen = it.s > 0; J[i * 4 + 3] = 5; if (it.s > 0) { L.set([...it.w, it.s], i * 4); K.set([1, 0.5, 0.2, it.lit], i * 4); HH.set([it.tilt, it.tall, it.fog, 0], i * 4); J.set([it.off + it.first, 1, 0, SHAPE[shape]], i * 4) } return }
-      if (!it.seen) { it.w = targetOf(i, p, t); it.spin = p.first; it.first = p.first; it.s = p.s; it.tall = p.tall ?? 0; it.seen = true }
+      if (!it.seen) { it.w = targetOf(i, p, t); it.spin = p.first; it.first = p.first; it.s = p.s; it.tall = p.tall ?? 0; it.seen = true; if (shape === 'isle' && !still) it.fog = 1 }
       if (p.first < it.first && st.playing) { ripple(it.w[0], it.w[2], 0.6); it.hot = t }
       it.first = p.first
       let g = 0
@@ -346,7 +349,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       const dim = st.sel !== null ? (i === st.sel || mate ? 1 : 0.3) : st.chipAt ? (st.chipAt[i]! >= 0 ? 1.15 : 0.1) : 1
       const lit = st.pulled === i ? 1 : p.lit
       it.lit = mix(it.lit, Math.max(i === st.sel && shape !== 'star' ? 0.75 : 0, lit) * dim, ease(5)); it.ember = mix(it.ember, st.pulled === i ? 0 : p.ember ?? 0, ease(4)); it.fog = mix(it.fog, st.pulled === i ? 0 : p.fog ?? 0, ease(3))
-      it.s = mix(it.s, kind === 'ridge' && st.sel !== null && i !== st.sel ? 0.001 : nw && M > 9 && st.sel === null ? p.s * 0.8 : p.s, ease(4)); it.tall = mix(it.tall, p.tall ?? 0, ease(3)); it.tilt = mix(it.tilt, st.pulled === i ? 0 : p.tilt ?? 0, ease(3))
+      it.s = mix(it.s, (kind === 'ridge' && st.sel !== null && i !== st.sel) || inWay(i) ? 0.001 : nw && M > 9 && st.sel === null ? p.s * 0.8 : p.s, ease(4)); it.tall = mix(it.tall, p.tall ?? 0, ease(3)); it.tilt = mix(it.tilt, st.pulled === i ? 0 : p.tilt ?? 0, ease(3))
       const flick = still ? 1 : 1 + 0.05 * Math.sin(t * 5 + i * 9) * Math.sin(t * 2.3 + i)
       const weak = shape === 'stone' ? 0.35 : shape === 'tower' ? 0.5 : 1
       L.set([...it.w, it.s], i * 4)
@@ -366,7 +369,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       if (s) {
         const v = sub(s.w, cp), dist = Math.hypot(...v), f = things[st.sel!]!.shape === 'star' ? (nw ? 0.34 : 0.26) : clamp((s.s * 2.6) / dist, 0.1, 0.4), r = unit(cross(unit(v), [0, 1, 0]))
         ff = f; const k = f * dist
-        ct = nw ? [s.w[0], s.w[1] + k * 0.06, s.w[2]] : [s.w[0] + r[0] * k * 0.42, s.w[1], s.w[2] + r[2] * k * 0.42]
+        ct = nw ? [s.w[0], s.w[1] + k * (things[st.sel!]!.shape === 'star' ? 0.06 : 0.2), s.w[2]] : [s.w[0] + r[0] * k * 0.42, s.w[1], s.w[2] + r[2] * k * 0.42]
       } else { const yw = yaw * 1.5, pt = (nw ? 0.3 : 0.235) + tilt * 0.03; ct = [cp[0] + Math.sin(yw) * 10, cp[1] + Math.tan(pt) * 10, cp[2] - Math.cos(yw) * 10] }
     } else if (kind === 'body') {
       if (s) { const c = items[on!]!.w, k = nw ? 1.5 : 1; cp = [c[0] * 0.85 + 0.1, c[1] + 0.35, GI.z + 6.4 * k]; ct = nw ? [c[0], c[1] - 0.5, GI.z] : [c[0] + 1.05, c[1] - 0.05, GI.z] }
@@ -382,8 +385,9 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       const at = dx - (nw ? 1.7 : 4.3)
       cp = [at + Math.sin(yaw) * 13, 6.8 + tilt * 0.4, nw ? 13.5 : 12.2]; ct = [at + (nw ? 0 : 0.3), nw ? 4.7 : 3.75 - 0.9 * clamp((780 - H) / 180, 0, 1), -8]
     } else {
-      const R = nw ? 16.5 : 13
-      cp = [Math.sin(yaw) * R, (nw ? 6.1 : 3.6) + tilt * 0.5, -4 + Math.cos(yaw) * R]; ct = [0, nw ? 0 : 0.72, -5]
+      // 群島從高一點的地方看，前後排才分得開
+      const isles = things[0]?.shape === 'isle', R = nw ? 16.5 : isles ? 14 : 13
+      cp = [Math.sin(yaw) * R, (nw ? (isles ? 8.4 : 6.1) : isles ? 6.2 : 3.6) + tilt * 0.5, -4 + Math.cos(yaw) * R]; ct = [0, nw ? 0 : 0.72, -5]
     }
     const k = ease(2.6)
     cam = cam.map((v, i) => mix(v, cp[i]!, k)) as V3; tar = tar.map((v, i) => mix(v, ct[i]!, k)) as V3; fov = mix(fov, ff, k)
@@ -439,7 +443,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   function labels(nw: boolean) {
     type B = [number, number, number, number]
     const used: B[] = [], hits = (a: B, b: B) => a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1]
-    let names = nw && things[0]?.shape !== 'carve' ? 9 : 99
+    let names = nw && things[0]?.shape !== 'carve' ? (kind === 'sky' && things[0]?.shape === 'lantern' ? 5 : 9) : 99
     const text: B[] = avoid.map((r) => [r.left - 6, r.top - 4, r.width + 12, r.height + 8])
     const order = items.map((it, i) => ({ it, i })).sort((a, b) => (names < 99 ? b.it.lit - a.it.lit : b.it.w[2] - a.it.w[2]))
     // 山壁上的刻痕：名字寫在它右邊的岩面（右邊是還沒到的日子，不會壓到舊刻痕），放不下才換左邊或上面

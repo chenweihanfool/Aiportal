@@ -7,11 +7,17 @@ import { muscleAxes } from './dimFacts'
 import { bodyStory } from './dimscene/body'
 import { calmStory } from './dimscene/calm'
 import { financeStory } from './dimscene/finance'
+import { ideasStory } from './dimscene/ideas'
 import { mindStory } from './dimscene/mind'
 import { playStory } from './dimscene/play'
 import { parseRelationDays, relationStory } from './dimscene/relation'
 import type { Story } from './dimscene/types'
 import { apiFetchFood } from './foodApi'
+import { apiFetchCollisions } from './collideApi'
+import { foldAccepts } from './collide'
+import { foldLinkVerdicts } from './ideaMap'
+import { apiFetchIdeaMap } from './ideaMapApi'
+import { apiFetchVerdicts } from './insightWeaveApi'
 import { apiFetchMarks, apiFetchWishes } from './hhiV4Api'
 import { useAsync } from './homeHooks'
 import type { Terrain } from './horizonModel'
@@ -31,11 +37,12 @@ const LOAD: Record<string, (pw: string) => Promise<unknown[]>> = {
   calm: (pw) => Promise.all([soft(apiFetchGantt(pw))]),
   mind: (pw) => Promise.all([soft(apiFetchInsights(pw)), soft(apiFetchIdeas(pw))]),
   travel: (pw) => Promise.all([soft(apiFetchTrips(pw)), soft(apiFetchFood(pw)), soft(apiFetchWishes(pw))]),
+  ideas: (pw) => Promise.all([soft(apiFetchIdeas(pw)), soft(apiFetchIdeaMap(pw)), soft(apiFetchCollisions(pw)), soft(apiFetchVerdicts(pw))]),
   lifeFreedom: async () => [],
 }
 type Of<F extends (...a: never[]) => Promise<unknown>> = Awaited<ReturnType<F>> | null
 
-export function useDimStory(key: string, pw: string, todayIso: string, terrain: Terrain, dashboard: readonly DashboardSummary[]): Story | null {
+export function useDimStory(key: string, pw: string, todayIso: string, terrain: Terrain, dashboard: readonly DashboardSummary[], want: string | null = null): Story | null {
   const res = useAsync(pw, LOAD[key]!), k = DIMENSIONS.findIndex((d) => d.key === key)
   // 儀表板定時重抓會換物件：內容沒變就不重蓋場景
   const dataKey = JSON.stringify(dashboard.find((d) => d.subsystemId === DIMENSIONS[k]?.subsystemId)?.data ?? null), rowKey = JSON.stringify(terrain.V[k] ?? [])
@@ -44,6 +51,7 @@ export function useDimStory(key: string, pw: string, todayIso: string, terrain: 
     if (!got) return null
     const story = make(got)
     if (key === 'fitness' && got[0] === null && story) return { ...story, things: [], empty: '訓練紀錄暫時讀不到，晚點再來看。' }
+    if (key === 'ideas' && got[0] === null && story) return { ...story, things: [], empty: '想法暫時讀不到，晚點再來看。' }
     // 來源全讀不到時照實說，別說成「沒有」
     return story && story.things.length === 0 && got.length > 0 && got.every((x) => x === null) ? { ...story, empty: '資料暫時讀不到，晚點再來看。' } : story
     function make(got: unknown[]): Story | null {
@@ -62,9 +70,10 @@ export function useDimStory(key: string, pw: string, todayIso: string, terrain: 
       case 'calm': return calmStory(todayIso, got[0] as Of<typeof apiFetchGantt>)
       case 'mind': return mindStory(todayIso, got[0] as Of<typeof apiFetchInsights>, (got[1] as Of<typeof apiFetchIdeas>)?.ideas ?? [])
       case 'travel': return playStory(todayIso, parsePlay(data), (got[0] as Of<typeof apiFetchTrips>)?.trips ?? [], (got[1] as Of<typeof apiFetchFood>)?.places ?? [], (got[2] as Of<typeof apiFetchWishes>) ?? [])
+      case 'ideas': { const v = (got[3] as Of<typeof apiFetchVerdicts>) ?? []; return ideasStory(todayIso, (got[0] as Of<typeof apiFetchIdeas>)?.ideas ?? [], got[1] as Of<typeof apiFetchIdeaMap>, (got[2] as Of<typeof apiFetchCollisions>) ?? [], foldLinkVerdicts(v), foldAccepts(v), want) }
       case 'lifeFreedom': return financeStory(todayIso, data, JSON.parse(rowKey) as Array<number | null>)
       default: return null
     }
     }
-  }, [res.data, key, todayIso, dataKey, rowKey])
+  }, [res.data, key, todayIso, dataKey, rowKey, want])
 }
