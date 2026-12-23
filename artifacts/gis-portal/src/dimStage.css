@@ -12,7 +12,9 @@
 .ds-tag.is-late span { color: #ff9d8c; }
 .ds-tag:hover b, .ds-note:hover { color: var(--hsk-now); }
 .ds-tags .ds-tag:focus-visible { opacity: 1 !important; outline: 2px solid var(--hsk-now); outline-offset: 2px; }
-.ds-tags .ds-note { touch-action: pan-y pinch-zoom; padding: 7px 8px; font-size: 15px; text-align: left; }
+.ds-tags .ds-note { padding: 7px 8px; font-size: 15px; text-align: left; }
+/* 手指碰到的字直接穿過去：滑動交給場景與捲頁，輕點由 scene.ts 認出是哪個字 */
+@media (pointer: coarse) { .ds-tags > * { pointer-events: none; } }
 
 .ds-hero { position: relative; justify-content: flex-start; gap: 0; touch-action: pan-y pinch-zoom; padding-block: 3vh 10px; cursor: grab; user-select: none; -webkit-user-select: none; }
 .ds-card { user-select: text; -webkit-user-select: text; }
@@ -20,9 +22,9 @@
 .ds-hero :is(.ds-say, .ds-score, .ds-words) { pointer-events: none; }
 .ds-say { max-width: min(24em, 31vw); text-shadow: 0 0 18px #03060a, 0 0 5px #03060a; }
 .ds-score { width: fit-content; display: flex; align-items: baseline; gap: 16px; }
-.hsk .ds-hero .hsk-n { font-size: clamp(84px, 11vw, 150px); line-height: 0.88; letter-spacing: -0.04em; }
+.hsk .ds-hero .hsk-n { font-size: clamp(60px, min(11vw, 17vh), 150px); line-height: 0.88; letter-spacing: -0.04em; }
 .ds-name { font-size: 18px; }
-.hsk .ds-words h1 { font-size: clamp(25px, 3vw, 42px); line-height: 1.3; margin-top: 12px; text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.hsk .ds-words h1 { font-size: clamp(22px, min(3vw, 4.7vh), 42px); line-height: 1.3; margin-top: 12px; text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .ds-words { width: fit-content; transition: opacity 0.3s; }
 .ds-words p { margin-top: 8px; color: #dbe3e1; font-size: 17px; }
 .ds-near .ds-words { opacity: 0; visibility: hidden; }

@@ -183,6 +183,8 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     })
     return best
   }
+  /** 觸控時字不收指標（才滑得動），輕點落在哪個字上由這裡認 */
+  const wordAt = (x: number, y: number): HTMLElement | null => ([...tags.children] as HTMLElement[]).find((e) => { if (e.style.pointerEvents === 'none' || e.style.opacity === '0') return false; const r = e.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom }) ?? null
   const onDown = (e: PointerEvent) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button,a,input,summary,[data-ds-text]')) return
     const i = hit(e.clientX, e.clientY)
@@ -227,6 +229,8 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   const onUp = (e: PointerEvent) => {
     if (!drag || e.pointerId !== drag.id) return
     if (e.type === 'pointerup' && drag.far < 7) {
+      const word = e.pointerType === 'mouse' ? null : wordAt(e.clientX, e.clientY)
+      if (word) { drag = null; pull = null; word.click(); wake(); return }
       if (drag.i !== null) hooks.onPick(st.sel === drag.i ? null : drag.i)
       else { const g = kind === 'ridge' ? null : sea(e.clientX, e.clientY); if (g) ripple(g[0], g[1], 0.7); if (st.pulled !== null) hooks.onPull(null) }
     }

@@ -199,10 +199,11 @@ function PeopleStory(p: StoryProps) {
   const actions = useAsync(pw, apiFetchPersonActions)
   const life = useAsync(pw, apiFetchDailyLife)
   const insight = useMemo(() => activityInsight(history ?? [], life.data), [history, life.data])
-  // 提醒設定沒讀到就不列名單，免得「不再提醒」的人（例如已故）又冒出來
-  const quiet = companion.data && actions.data ? rotateQuiet(visibleQuietPeople(companion.data.quietPeople, actions.data, today), today) : null
+  // 提醒設定沒讀到就不列名單，免得「不再提醒」（例如已故）或已移出的人又冒出來
+  const gone = new Set((marks.data ?? []).filter((m) => m.removed).map((m) => m.name))
+  const quiet = companion.data && actions.data && marks.data ? rotateQuiet(visibleQuietPeople(companion.data.quietPeople, actions.data, today).filter((q) => !gone.has(q.name)), today) : null
   const muted = (actions.data ?? []).filter((a) => a.action === 'never').map((a) => a.name)
-  const removed = (marks.data ?? []).filter((m) => m.removed).map((m) => m.name)
+  const removed = [...gone]
   const core = relation?.core ?? []
   const daily = core.filter((c) => c.state === 'daily'), others = core.filter((c) => c.state !== 'daily')
   const st = blockState({ unlocked: true, loading: companion.loading, error: companion.error, hasData: !!companion.data, nowMs: now.getTime(), updatedAtMs: companion.data ? Date.parse(companion.data.computedAt) : null, expectedEveryMin: 10 })

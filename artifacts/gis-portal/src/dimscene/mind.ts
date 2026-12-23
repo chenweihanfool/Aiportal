@@ -51,7 +51,7 @@ export function mindStory(today: string, data: InsightData | null, ideas: readon
     }
     const month = own.map((g) => ({ g, n: seen(g, c.day).filter((x) => x.ix > c.day - 30).length })).sort((a, b) => b.n - a.n)[0], last = [...all].sort((a, b) => b.ix - a.ix)[0], idea = groups.find((g) => g.idea), born = idea ? seen(idea, c.day).filter((x) => x.ix > c.day - 7).length : 0
     if (!last) return { h: '天上還沒有星', p: '' }
-    return { h: month && month.n > 0 ? `最近想得最多的是「${month.g.name}」` : '這個月的天空很安靜', p: `最新一顆：${cut(last.text, 30)}${/[。！？]$/.test(last.text) ? '' : '。'}${born > 0 ? `這七天冒出 ${born} 個新想法。` : ''}` }
+    return { h: month && month.n > 0 ? `最近想得最多的是「${cut(month.g.name, 12)}」` : '這個月的天空很安靜', p: `最新一顆：${cut(last.text, 30)}${/[。！？]$/.test(last.text) ? '' : '。'}${born > 0 ? `這七天冒出 ${born} 個新想法。` : ''}` }
   }
   return {
     scene: 'sky', things, turn: 'cells', say,

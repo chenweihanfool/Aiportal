@@ -109,7 +109,7 @@ describe('從容', () => {
     const s = calmStory(T, g([t(1, '繳牌照稅', -3), t(2, '年度報告', 20), t(3, '看牙醫', null), t(4, '寄包裹', -1)])), i = (id: string) => s.things.findIndex((x) => x.id === id)
     expect(s.put(i('1'), C())!.z).toBeGreaterThan(s.put(i('2'), C())!.z)
     expect(s.put(i('3'), C())!.fog).toBeGreaterThan(0)
-    expect(plain(s.say(C({ pull: i('1') })).h)).toBe('做完「繳牌照稅」，逾期 2 件變 1 件')
+    expect(plain(s.say(C({ pull: i('1') })).h)).toBe('逾期 2 件變 1 件'); expect(s.say(C({ pull: i('1') })).p).toMatch(/^做完「繳牌照稅」之後，/)
     expect(s.rough!(C({ pull: i('1') }))).toBeLessThan(s.rough!(C()))
     expect(s.card(i('1'), 0, LAST)).toMatchObject({ title: '繳牌照稅', now: '晚了 3 天', link: { href: 'https://x.test/tasks/1' } })
     sound(s)

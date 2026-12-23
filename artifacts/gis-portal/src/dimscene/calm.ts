@@ -32,12 +32,13 @@ export function calmStory(today: string, g: GanttData | null): Story {
   const say = (c: Ctx): Say => {
     const n = count(c.day, null)
     if (c.pull !== null) {
-      const b = boats[c.pull]!, m = count(c.day, c.pull), t = cut(b.t.title, 14)
-      return { h: n.late !== m.late ? `做完「${t}」，${keep(`逾期 ${n.late} 件變 ${m.late} 件`)}` : n.soon !== m.soon ? `做完「${t}」，三天內要交的 ${n.soon} 件變 ${m.soon} 件` : `先做完「${t}」`, p: m.late + m.soon === 0 ? '海面會平下來。' : `還剩 ${m.late + m.soon} 件在近海。` }
+      const b = boats[c.pull]!, m = count(c.day, c.pull), t = cut(b.t.title, 14), then = m.late + m.soon === 0 ? '海面會平下來。' : `還剩 ${m.late + m.soon} 件在近海。`
+      // 結果放最前面：任務名常常很長，不能把會變幾件擠掉
+      return { h: n.late !== m.late ? keep(`逾期 ${n.late} 件變 ${m.late} 件`) : n.soon !== m.soon ? `三天內要交的 ${n.soon} 件變 ${m.soon} 件` : '近海的船一樣多', p: `做完「${t}」之後，${then}` }
     }
     if (c.chip) {
       const own = boats.filter((b) => String(b.t.projectId) === c.chip && where(b, c.day) === 'open'), late = own.filter((b) => (left(b, c.day) ?? 1) < 0).length
-      return { h: `${own[0]?.project ?? ''}還有 ${own.length} 件`, p: late > 0 ? `其中 ${late} 件已經過期。` : own.length > 0 ? '都還在期限內。' : '' }
+      return { h: `${cut(own[0]?.project ?? '', 12)}還有 ${own.length} 件`, p: late > 0 ? `其中 ${late} 件已經過期。` : own.length > 0 ? '都還在期限內。' : '' }
     }
     const worst = boats.map((b, i) => ({ b, i, d: left(b, c.day) })).filter((x) => where(x.b, c.day) === 'open' && x.d !== null).sort((a, b) => a.d! - b.d!)[0]
     const h = n.late >= 3 ? '近海擠滿了過期的船' : n.late > 0 ? `${n.late} 件過期的還沒靠岸` : n.soon > 0 ? `三天內有 ${n.soon} 艘要進港` : '海面很平'

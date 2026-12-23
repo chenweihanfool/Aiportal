@@ -96,17 +96,17 @@ export function relationStory(today: string, relation: RelationData | null, days
     const o = people.filter((p) => !p.home && !p.casual).map((p) => ({ p, r: ratio(p, c.day), d: since(p, c.day) })).sort((a, b) => b.r - a.r), far = o.filter((x) => x.r > 2 && x.d !== null), near = o.filter((x) => x.r <= 1.5)
     if (c.pull !== null) {
       const p = people[c.pull]!, m = seen(p, c.day)[0], a = care(c.day, null), b = care(c.day, c.pull)
-      return { h: p.core && a !== null && b !== null && b !== a ? `跟${cut(p.name, 12)}見一面，照顧率 ${a} 變 ${b}` : `跟${cut(p.name, 12)}見一面`, p: m ? `上次是 ${Math.round(c.day - m.ix)} 天前：${cut(m.what, 26)}。` : '這段時間還沒有碰面。' }
+      return { h: p.core && a !== null && b !== null && b !== a ? `跟${cut(p.name, 8)}見一面，照顧率 ${a} 變 ${b}` : `跟${cut(p.name, 8)}見一面`, p: m ? `上次是 ${Math.round(c.day - m.ix)} 天前：${cut(m.what, 26)}。` : '這段時間還沒有碰面。' }
     }
     const k = KINDS.find((x) => x.key === c.chip)
     if (k) {
       const n = people.map((p) => ({ p, n: seen(p, c.day).filter((m) => m.ix > c.day - LAST - 1 && m.cell.icon && k.has.includes(m.cell.icon)).length })).sort((a, b) => b.n - a.n), top = n.filter((x) => x.n > 0), none = n.filter((x) => x.n === 0 && !x.p.home)
-      return top.length === 0 ? { h: `這段時間沒有${k.label}`, p: '' } : { h: `${k.label}，最常跟${top[0]!.p.name}`, p: `九十天裡，${top.slice(0, 3).map((x) => `${x.p.name} ${x.n} 次`).join('、')}。${none.length > 0 ? `${none.slice(0, 2).map((x) => x.p.name).join('、')}${none.length > 2 ? `等 ${none.length} 人` : ''}沒有過。` : ''}` }
+      return top.length === 0 ? { h: `這段時間沒有${k.label}`, p: '' } : { h: `${k.label}，最常跟${cut(top[0]!.p.name, 8)}`, p: `九十天裡，${top.slice(0, 3).map((x) => `${cut(x.p.name, 8)} ${x.n} 次`).join('、')}。${none.length > 0 ? `${none.slice(0, 2).map((x) => cut(x.p.name, 8)).join('、')}${none.length > 2 ? `等 ${none.length} 人` : ''}沒有過。` : ''}` }
     }
     if (o.length === 0 && people.some((p) => p.casual)) return { h: '海上有幾盞朋友的燈', p: '' }
     if (o.length === 0) return { h: '岸上的燈都亮著', p: '海上還沒有別人的燈。' }
     if (far.length === 0) return { h: '大家都在近海', p: `${near.length} 個人都在平常的節奏裡。` }
-    return { h: `${far.slice(0, 2).map((x) => keep(cut(x.p.name, 10))).join('和')}漂得最遠`, p: `${far[0]!.p.name}上次是 ${Math.round(far[0]!.d!)} 天前${near.length > 0 ? `，${near.length} 個人還在平常的節奏裡` : ''}。` }
+    return { h: `${far.slice(0, 2).map((x) => keep(cut(x.p.name, 8))).join('和')}漂得最遠`, p: `${cut(far[0]!.p.name, 8)}上次是 ${Math.round(far[0]!.d!)} 天前${near.length > 0 ? `，${near.length} 個人還在平常的節奏裡` : ''}。` }
   }
   return {
     scene: 'sea', things, turn: 'cells', put, say, mates,

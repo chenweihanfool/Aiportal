@@ -58,16 +58,16 @@ export function playStory(today: string, play: PlayData | null, trips: readonly 
   const say = (c: Ctx): Say => {
     if (c.pull !== null) {
       const x = isles[c.pull]!
-      return { h: x.points >= 4 && !x.name.includes('…') && x.cells[0]!.icon && ['pad', 'film', 'tv', 'book', 'show'].includes(x.cells[0]!.icon) ? `玩過「${x.name}」，喜歡就多 2 到 4 點餘味` : x.points > 0 ? `去「${x.name}」，多 ${pts(x.points)} 點餘味` : `去「${x.name}」`, p: x.points === 1 ? '新店算 1 點，成了愛店算 2 點。' : '玩樂分看的就是這些餘味還剩多少。' }
+      return { h: x.points >= 4 && !x.name.includes('…') && x.cells[0]!.icon && ['pad', 'film', 'tv', 'book', 'show'].includes(x.cells[0]!.icon) ? `玩過「${cut(x.name, 8)}」，喜歡就多 2 到 4 點餘味` : x.points > 0 ? `去「${cut(x.name, 10)}」，多 ${pts(x.points)} 點餘味` : `去「${cut(x.name, 14)}」`, p: x.points === 1 ? '新店算 1 點，成了愛店算 2 點。' : '玩樂分看的就是這些餘味還剩多少。' }
     }
     const list = isles.filter((x) => on(x, c.day)), chip = CHIPS.find((x) => x.key === c.chip)
     if (chip) {
       const l = list.filter((x) => x.kind === chip.key)
-      return { h: l.length === 0 ? `這時候還沒有${chip.label}` : chip.key === 'want' ? `霧裡還有 ${l.length} 座島` : `${chip.label}，${l.length} 座島`, p: l.length > 0 ? `${l.slice(0, 3).map((x) => x.name).join('、')}${l.length > 3 ? '…' : ''}` : '' }
+      return { h: l.length === 0 ? `這時候還沒有${chip.label}` : chip.key === 'want' ? `霧裡還有 ${l.length} 座島` : `${chip.label}，${l.length} 座島`, p: l.length > 0 ? `${l.slice(0, 3).map((x) => cut(x.name, 10)).join('、')}${l.length > 3 ? '…' : ''}` : '' }
     }
     const best = list.filter((x) => !x.future).map((x) => ({ x, r: remain(x, c.day) })).sort((a, b) => b.r - a.r), lit = best.filter((x) => x.r >= 0.3), next = wants.filter((x) => x.ix !== null && x.ix > c.day).sort((a, b) => a.ix! - b.ix!)[0]
-    const tail = next ? `最近能等的是${next.name}，還有 ${next.ix! - c.day} 天。` : wants.length > 0 ? `霧裡還有 ${wants.length} 座沒去過的島。` : ''
-    return lit.length === 0 ? { h: '島都暗下來了', p: `這陣子沒有留下餘味的體驗。${tail}` } : { h: `「${lit[0]!.x.name}」的餘味最亮`, p: `海上還有 ${lit.length} 座島亮著。${tail}` }
+    const tail = next ? `最近能等的是${cut(next.name, 12)}，還有 ${next.ix! - c.day} 天。` : wants.length > 0 ? `霧裡還有 ${wants.length} 座沒去過的島。` : ''
+    return lit.length === 0 ? { h: '島都暗下來了', p: `這陣子沒有留下餘味的體驗。${tail}` } : { h: `「${cut(lit[0]!.x.name, 14)}」的餘味最亮`, p: `海上還有 ${lit.length} 座島亮著。${tail}` }
   }
   return {
     scene: 'sea', things, turn: 'cells', say,

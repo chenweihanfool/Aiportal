@@ -14,6 +14,8 @@ let chromium
 try { ({ chromium } = req('playwright')) } catch { ({ chromium } = req('playwright-core')) }
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist/public')
 const SHOTS = process.env.E2E_SHOTS_DIR || path.join(os.tmpdir(), 'life-e2e-shots')
+/** E2E_ONLY=look,haul,head,rest 只跑其中幾段（可分開並行）；不給就全跑 */
+const part = (n) => !process.env.E2E_ONLY || process.env.E2E_ONLY.split(',').includes(n)
 const SHOTS_ONLY = !!process.env.E2E_SHOTS_ONLY
 fs.mkdirSync(SHOTS, { recursive: true })
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
@@ -210,20 +212,60 @@ async function hands(page, at, k, phone, writes) {
   check(`${at}：玩一輪沒有寫入任何東西`, writes.length === 0, writes.join('、'))
 }
 /** 真的用滑鼠把東西拉過來 */
+/** 分數在頁首底下、標題一個字都沒被截掉、面向按鈕還在第一屏；空字串＝沒問題 */
+const fitsHead = (page) => page.evaluate(() => {
+  const q = (id) => document.querySelector(`[data-testid="${id}"]`), n = q('life-score').getBoundingClientRect(), h = q('life-title'), six = document.querySelector('.ds-six').getBoundingClientRect(), chips = document.querySelector('.ds-chips')?.getBoundingClientRect(), more = q('ds-more').getBoundingClientRect()
+  return [n.top < 56 ? `分數上緣 ${Math.round(n.top)}` : '', h.scrollHeight > h.clientHeight + 3 ? `標題被截：${h.innerText}` : '', six.bottom > innerHeight + 1 ? `面向按鈕底 ${Math.round(six.bottom)}` : '', chips && more.bottom > chips.top + 1 ? '說明壓到分類' : ''].filter(Boolean).join('；')
+})
+/** 名字與標題全部變得很長 */
+const stretch = (x) => Array.isArray(x) ? x.map(stretch) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, ['name', 'title', 'summary'].includes(k) && typeof v === 'string' ? `${v}這是一個故意寫得非常非常長的名稱用來看版面會不會壞掉` : stretch(v)])) : x
+async function head(k, long) {
+  await one(`標題與分數 ${k}`, WIDE, `#dim/${k}`, long ? stretch(responses) : {}, async (page) => {
+    await page.waitForSelector(READY, { timeout: 30000 }); const bad = new Set()
+    for (const size of [{ width: 1280, height: 600 }, { width: 1366, height: 657 }, WIDE, PHONE]) {
+      await page.setViewportSize(size); await page.waitForTimeout(250)
+      const look = async (what) => { const b = await fitsHead(page); if (b) bad.add(`${size.width}×${size.height} ${what}：${b}`) }
+      for (let d = 1; d <= 89; d += 4) { await T(page, 'hsk-day').fill(String(d)); await page.waitForTimeout(20); await look(`第 ${d} 天`) }
+      for (const c of await page.locator('.ds-chips button').all()) { await c.click(); await page.waitForTimeout(30); await look(await c.innerText()); await c.click() }
+    }
+    check(`${k}：${long ? '名字極長' : '平常的資料'}，每一天、每一類的分數與標題都看得完整`, bad.size === 0, [...bad].slice(0, 6).join(' | '))
+  })
+}
+/** 手機：手指壓在星旁的字上，直滑要捲頁、橫滑要翻、輕點要換到那則 */
+async function fingers() {
+  await one('手指壓在字上', PHONE, '#dim/mind', {}, async (page) => {
+    await page.waitForSelector(READY, { timeout: 30000 }); await page.waitForTimeout(1200)
+    const cdp = await page.context().newCDPSession(page), touch = async (from, to) => { await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] }); for (let i = 1; i <= 10 && to; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + (to.x - from.x) * i / 10, y: from.y + (to.y - from.y) * i / 10 }] }); await page.waitForTimeout(16) } await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await page.waitForTimeout(700) }
+    const spot = (sel) => page.locator(sel).evaluateAll((l) => l.filter((e) => e.style.opacity === '1' && e.style.pointerEvents !== 'none').map((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, t: e.textContent } }))
+    const top = () => page.evaluate(() => document.getElementById('meridian-scroll').scrollTop), now = () => T(page, 'ds-now').innerText()
+    const tag = (await spot('.ds-tag'))[0]; await touch(tag)
+    check('手機：輕點名字會靠近看', await T(page, 'ds-card').count() === 1, tag.t)
+    await page.waitForTimeout(1200)
+    const a = await now(), n = (await spot('.ds-note'))[0]
+    await touch(n, { x: n.x > 195 ? n.x - 150 : n.x + 150, y: n.y }); const b = await now()
+    const back = (await spot('.ds-note')); if (n.x <= 195 && a === b) await touch(back[0], { x: back[0].x - 100, y: back[0].y })
+    check('手機：手指壓在星旁的字上橫滑，會翻', await now() !== a, `${n.t}：${a} → ${await now()}`)
+    await page.waitForTimeout(900); let hit = null
+    for (const m of await spot('.ds-note')) { const was = await now(); await touch(m); if (await now() !== was) { hit = m.t; break } }
+    check('手機：輕點星旁的字會換到那則', hit !== null && await T(page, 'ds-card').count() === 1, hit ?? '')
+    const m = (await spot('.ds-note'))[0]; await touch(m, { x: m.x, y: Math.max(40, m.y - 220) })
+    check('手機：手指壓在星旁的字上直滑，會捲頁', await top() > 60, String(await top()))
+  })
+}
 async function haul(k, want, no) {
   await one(`拉過來 ${k}`, WIDE, `#dim/${k}`, {}, async (page) => {
     await page.waitForSelector(READY, { timeout: 30000 }); await page.waitForTimeout(2500)
-    const before = await T(page, 'life-title').innerText(); let said = ''
+    const before = await T(page, 'life-title').innerText(); let said = '', whole = ''
     for (const t of await seen(page)) {
       if (no.includes(t.name)) continue
       const x = t.x + t.w / 2, y = t.y + t.h + 22
       await page.mouse.move(x, y); await page.mouse.down()
       for (let i = 1; i <= 10; i++) { await page.mouse.move(x + (k === 'fitness' ? i * 42 : 0), y + (k === 'fitness' ? 0 : i * (560 - y) / 10)); await page.waitForTimeout(35) }
-      said = (await T(page, 'life-title').innerText()).replace(/\u2060/g, ''); await page.screenshot({ path: path.join(SHOTS, `pull-${k}.png`) }); await page.mouse.up(); await page.waitForTimeout(400)
+      said = (await T(page, 'life-title').innerText()).replace(/\u2060/g, ''); whole = await fitsHead(page); await page.screenshot({ path: path.join(SHOTS, `pull-${k}.png`) }); await page.mouse.up(); await page.waitForTimeout(400)
       if (await T(page, 'ds-back').count()) await T(page, 'ds-back').click()
       if (want.test(said)) break
     }
-    check(`拉過來 ${k}：標題說會怎樣，不改任何紀錄`, want.test(said), `${before} → ${said}`)
+    check(`拉過來 ${k}：標題說會怎樣，不改任何紀錄`, want.test(said) && whole === '', `${before} → ${said} ${whole}`)
   })
 }
 async function look(name, viewport, k) {
@@ -275,9 +317,10 @@ async function one(title, viewport, hash, over, fn) {
   await ctx.close()
 }
 try {
-  for (const [name, vp] of [['pc', WIDE], ['phone', PHONE]]) await Promise.all([KEYS.slice(0, 3), KEYS.slice(3)].map(async (ks) => { for (const k of ks) await look(name, vp, k) }))
-  if (!SHOTS_ONLY) await Promise.all([haul('social', /見一面/, ['老婆', '女兒']), haul('calm', /做完「/, []), haul('fitness', /^今天再?練/, [])])
-  if (!SHOTS_ONLY) await Promise.all([
+  if (part('look')) for (const [name, vp] of [['pc', WIDE], ['phone', PHONE]]) await Promise.all([KEYS.slice(0, 3), KEYS.slice(3)].map(async (ks) => { for (const k of ks) await look(name, vp, k) }))
+  if (!SHOTS_ONLY && part('haul')) await Promise.all([haul('social', /見一面/, ['老婆', '女兒']), haul('calm', /逾期 \d+ 件變 \d+ 件|三天內要交的 \d+ 件變 \d+ 件/, []), haul('fitness', /^今天再?練/, [])])
+  if (!SHOTS_ONLY && part('head')) { await fingers(); for (const l of [false, true]) await Promise.all([KEYS.slice(0, 3), KEYS.slice(3)].map(async (ks) => { for (const k of ks) await head(k, l) })) }
+  if (!SHOTS_ONLY && part('rest')) await Promise.all([
     one('換面向', WIDE, '#dim/social', {}, async (page) => {
       await page.waitForSelector(READY, { timeout: 30000 })
       for (const k of ['calm', 'mind', 'fitness', 'travel', 'lifeFreedom', 'social']) { await T(page, `life-dim-${k}`).click(); await page.waitForFunction((x) => location.hash === `#dim/${x}`, k); await page.waitForSelector(READY, { timeout: 15000 }); await page.waitForTimeout(300) }
@@ -307,10 +350,12 @@ try {
       const t = await page.locator('[data-testid="quiet-people"]').innerText()
       check('提醒設定讀不到就不列名單', t.includes('暫時讀不到') && !t.includes('小江'), t)
     }),
-    ...[['不再提醒', { '/api/companion/person-actions': { actions: [{ name: '已故長輩', action: 'never', until: null }] } }], ['已移出', { '/api/relation/marks': { marks: [{ name: '已故長輩', pinned: false, daily: false, removed: true }] } }], ['設定讀不到', { '/api/companion/person-actions': null }], ['沒有設定', {}]].map(([why, over]) => one(`圈外的人 ${why}`, WIDE, '#dim/social', { '/api/feed/companion': (() => { const f = structuredClone(responses['/api/feed/companion']); f.payload.relationDays.push({ date: at(45), name: '已故長輩', type: 'face_to_face', nature: 'social', quality: 'together', category: 'other', what: '去醫院看他' }); return f })(), ...over }, async (page) => {
+    ...[['不再提醒', { '/api/companion/person-actions': { actions: [{ name: '已故長輩', action: 'never', until: null }] } }], ['已移出', { '/api/relation/marks': { marks: [{ name: '已故長輩', pinned: false, daily: false, removed: true }] } }], ['設定讀不到', { '/api/companion/person-actions': null }], ['已聯絡', { '/api/companion/person-actions': { actions: [{ name: '已故長輩', action: 'contacted', until: null, reason: null, updatedAt: `${at(3)}T03:00:00Z` }] } }], ['沒有設定', {}]].flatMap(([why, over]) => [[why, over, false], [`${why}（也在很久沒聯絡名單）`, over, true]]).map(([why, over, listed]) => one(`圈外的人 ${why}`, WIDE, '#dim/social', { '/api/feed/companion': (() => { const f = structuredClone(responses['/api/feed/companion']); f.payload.relationDays.push({ date: at(45), name: '已故長輩', type: 'face_to_face', nature: 'social', quality: 'together', category: 'other', what: '去醫院看他' }); if (listed) f.payload.quietPeople.unshift({ name: '已故長輩', lastDate: at(45), daysQuiet: 45, events: 2, lastEvent: '去醫院看他', usualGapDays: 10, overdue: 3 }); return f })(), ...over }, async (page) => {
       await page.waitForSelector(READY, { timeout: 30000 }); await page.waitForTimeout(600)
       const has = (await page.locator('.ds-tags').innerHTML()).includes('已故長輩')
-      check(`圈外的人：${why}${why === '沒有設定' ? '就看得到' : '就不出現'}`, has === (why === '沒有設定'))
+      const want = /^(沒有設定|已聯絡)/.test(why)
+      check(`圈外的人：${why}${want ? '看得到' : '不出現'}`, has === want)
+      if (listed && !want) { await openList(page); await page.waitForSelector('[data-testid="quiet-people"]', { timeout: 30000 }); await page.waitForTimeout(500); check(`清單：${why}不列`, !(await page.locator('[data-testid="quiet-people"]').innerText()).includes('已故長輩')) }
     })),
     one('舊後端', PHONE, '#dim/travel', { '/api/dashboard': { summaries: [summaries[0]], unlocked: true }, '/api/play/wishes': null, '/api/happiness/history': { history: [] } }, async (page) => {
       await page.waitForSelector(READY, { timeout: 30000 }); await openList(page); await page.waitForTimeout(500)
