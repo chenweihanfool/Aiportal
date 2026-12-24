@@ -6,6 +6,7 @@ import { landMap, LAND_N } from './land'
 import { twMap, TW_N } from './taiwan'
 import { crestAt, dayX, ridgeBase, RIDGES, RIDGE_SPAN, RIDGE_X, SLOTS } from './ridge'
 import { drawIcon } from './icons'
+import { FLOW, flowExtent, flowModeOf, riseOf, TimeFlow, type FlowSpot } from './timeFlow'
 import { FOCUS_WORD_ASPECT, moodVisual, WATER_WORD_ASPECT, WaterWordRenderer, type WaterWordRect } from './waterWords'
 import { clamp, mix, periodCamPose, type Cell, type Story, type Put, type SceneKind, type SkyNote, type Star, type Shape, type Thing, type WordMood } from './types'
 
@@ -58,18 +59,15 @@ export interface DimScene {
   /** 測試與驗收用：目前立在水上的每個字之投影螢幕矩形與最小投影字高 */
   waterWords: () => WaterWordRect[]
 }
-/** 立體形體相對自己大小的半寬與高（對齊 glsl.ts 的 dayObj，排字時拿來避開） */
-const FORM_EXTENT: Readonly<Record<number, readonly [number, number]>> = {
-  1: [1.05, 0.9], 2: [0.74, 1.75], 3: [1.0, 0.95], 4: [0.95, 1.3], 5: [0.76, 1.6], 6: [0.8, 1.3], 7: [0.7, 0.85], 8: [0.75, 0.85], 9: [0.7, 1.6],
-  10: [0.66, 1.1], 11: [0.68, 0.95], 12: [0.9, 1.36], 13: [0.52, 1.28], 14: [2.15, 1.1], 15: [0.74, 1.75], 16: [0.86, 0.65], 17: [0.5, 1.85], 18: [0.85, 0.85], 19: [0.95, 1.4],
-  25: [0.52, 1.42], 26: [0.7, 1.0], 27: [0.64, 1.08], 28: [0.7, 1.12], 29: [1.28, 1.08], 30: [0.86, 1.45], 31: [1.2, 0.8], 33: [0.88, 1.25], 34: [0.38, 1.18], 35: [0.6, 0.12],
+/** 這一處光漩怎麼動、多高、幾節 */
+const flowOf = (p: Put): { mode: FlowSpot['mode']; a: number; mask: number } => {
+  const form = p.form ?? 13, aux = p.aux ?? 0, mode = flowModeOf(form, p.wordMood === 'stuck' || p.late === true || (p.ember ?? 0) > 0.4)
+  if (mode === FLOW.chain) return { mode, a: clamp(Math.floor(aux / 4096) || 12, 2, 12), mask: aux % 4096 }
+  if (mode === FLOW.puffs) return { mode, a: clamp(Math.round(aux % 10), 1, 8), mask: 0 }
+  if (mode === FLOW.poles) return { mode, a: clamp(aux, -1, 1), mask: 0 }
+  return { mode, a: riseOf(p.lit), mask: 0 }
 }
-/** 錨鏈與里程碑依個數變寬 */
-const extentOf = (form: number, aux: number): readonly [number, number] => {
-  if (form === 20) { const n = clamp(Math.floor(aux / 4096) || 12, 2, 12); return [((n - 1) / 2) * (n <= 7 ? 0.54 : 0.44) + 0.22, 0.45] }
-  if (form === 32) { const n = clamp(Math.round(aux % 10), 1, 8); return [((n - 1) / 2) * (n <= 4 ? 0.54 : 0.38) + 0.2, 0.55] }
-  return FORM_EXTENT[form] ?? [0.7, 1.3]
-}
+const extentOf = (p: Put): readonly [number, number] => { const f = flowOf(p); return flowExtent(f.mode, f.a) }
 /** 找字的位置時左右試幾處：<1＝字寬的幾成、>=1＝排在形體旁邊 */
 const WORD_DX = [0, 0.3, -0.3, 0.55, -0.55, 0.8, -0.8, 1, -1, 2, -2, 3.5, -3.5] as const
 export interface SceneSetup { kind: SceneKind; things: readonly Thing[]; ridges?: NonNullable<Story['ridges']>; still: boolean; save: boolean; altitude?: number; waterWords?: boolean }
@@ -152,6 +150,10 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     if (useWaterWords) wordProg = program(WORD_VS, WORD_FS)
   } catch (e) { drop(); throw e }
   const water = useWaterWords && wordProg ? new WaterWordRenderer(gl, Math.max(1, things.length), wordProg) : null
+  let flow: TimeFlow | null = null
+  try { if (water) flow = new TimeFlow(gl, program) } catch (e) { drop(); throw e }
+  /** 光粒聚成字走到哪：0＝剛散開、1＝字已經站好 */
+  let gather = 1
   let lastWaterRects: WaterWordRect[] = []
   let wheelAcc = 0
   ;(cv as unknown as { __waterWords?: () => WaterWordRect[] }).__waterWords = () => lastWaterRects
@@ -516,12 +518,12 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       const flick = still ? 1 : 1 + 0.05 * Math.sin(t * 5 + i * 9) * Math.sin(t * 2.3 + i)
       const weak = p.form ? 1 : shape === 'stone' ? 0.35 : shape === 'tower' ? 0.5 : 1
       L.set([...it.w, it.s], i * 4)
-      K.set([1, mix(0.56, 0.24, it.ember), mix(0.25, 0.11, it.ember), (it.lit + Math.exp(-(t - it.hot) * 1.6) * 0.5) * flick * weak * (1 - it.fog * 0.75)], i * 4)
+      K.set([1, mix(0.56, 0.24, it.ember), mix(0.25, 0.11, it.ember), (it.lit + Math.exp(-(t - it.hot) * 1.6) * 0.5) * flick * weak * (1 - it.fog * 0.75) * (flow && p.form && !isEnvForm(p.form) ? (i === st.sel ? 0.3 : p.station ? 0.34 : 0.05) : 1)], i * 4) // 光粒自己會亮，底下的水只留一點暖光
       if (p.form) {
         const isHot = (p.focus || i === hovered || i === st.sel || st.mates.some(([m]) => m === i) || i === st.pulled) ? 1 : 0
         const hotVal = i === st.sel && p.stepPart ? 1 + p.stepPart : isHot
         const bobs = (p.form >= 1 && p.form <= 16) || p.form === 18 || (p.form >= 25 && p.form <= 29) || p.form === 31 || p.form === 32 || p.form === 34
-        J.set([p.aux ?? 0, hotVal, p.yaw ?? 0, 10 + p.form], i * 4)
+        J.set([p.aux ?? 0, hotVal, p.yaw ?? 0, flow && !isEnvForm(p.form) ? 5 : 10 + p.form], i * 4)
         HH.set([it.tilt + (bobs && !still ? Math.sin(t * 0.9 + i * 2.1) * (0.025 + rough * 0.11) : 0), it.tall, it.fog, p.form === 17 ? it.s * 1.48 : p.form === 19 ? 0 : p.form === 33 ? it.s * 0.74 : it.s * 0.55], i * 4)
       } else {
         J.set([it.off + p.first, Math.min(p.n, MAX_CELLS - it.off - p.first), it.spin - p.first, SHAPE[shape]], i * 4)
@@ -552,13 +554,13 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       if (useWaterWords) {
         if (nw) {
           // 形體在上半、字在下半：寬或高的東西退遠一點才放得下
-          const p = st.puts[on!]!, [ew, eh] = p.form ? extentOf(p.form, p.aux ?? 0) : [0.7, 1.3], asp = W / Math.max(1, H)
+          const p = st.puts[on!]!, [ew, eh] = p.form ? extentOf(p) : [0.7, 1.3], asp = W / Math.max(1, H)
           const dist = Math.max(z * 1.24, (ew * s.s) / (0.86 * ff * asp), (eh * s.s) / (0.62 * ff))
           cp = [s.w[0] + 0.08, s.w[1] + 1.15, s.w[2] + dist]
           ct = [s.w[0], s.w[1] - dist * ff * 0.42, s.w[2]]
         } else {
           // 形體留在左半邊、右半邊空出水面放字；寬的東西退遠一點
-          const p = st.puts[on!]!, hw = (p.form ? extentOf(p.form, p.aux ?? 0)[0] : 0.7) * s.s, asp = W / Math.max(1, H)
+          const p = st.puts[on!]!, hw = (p.form ? extentOf(p)[0] : 0.7) * s.s, asp = W / Math.max(1, H)
           const zz = Math.max(z, hw / (0.45 * ff * asp) / 1.04)
           const shiftR = Math.max(zz * 0.24 * clamp(asp / 1.5, 0.85, 1.18), hw * 1.3)
           cp = [s.w[0] + shiftR * 0.32, s.w[1] + 0.88, s.w[2] + zz * 1.04]
@@ -609,6 +611,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       gl.clear(gl.COLOR_BUFFER_BIT)
       if (waterPlan.ovUpRefCount > 0) water.drawBatch(waterPlan.ovUpRefData, waterPlan.ovUpRefCount, vp, X, 1, 1, false)
       if (waterPlan.focusRefData) water.drawBatch(waterPlan.focusRefData, 1, vp, X, 1, 1, true)
+      if (flow) drawFlow(flow, vp, t, water.bh / 2 / fov, true)
       gl.activeTexture(gl.TEXTURE4)
       gl.bindTexture(gl.TEXTURE_2D, water.fA.t)
       gl.generateMipmap(gl.TEXTURE_2D)
@@ -663,10 +666,16 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     }
     gl.uniform1f(U('BP'), tower ? 0.35 + tower.lit * 0.6 : 0)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
-    if (st.sky && stars && lines) drawSky(st.sky, t, X, Y, Z)
+    if (st.sky && stars && lines && !flow) drawSky(st.sky, t, X, Y, Z)
+    if (flow) drawFlow(flow, vp, t, cv.height / 2 / fov, false)
     if (water && waterPlan) {
       if (waterPlan.ovUpCount > 0) water.drawBatch(waterPlan.ovUpData, waterPlan.ovUpCount, vp, X, 0, 0, false)
-      if (waterPlan.focusData) water.drawBatch(waterPlan.focusData, 1, vp, X, 0, 0, true)
+      if (waterPlan.focusData && st.sel !== null) {
+        gather = still ? 1 : Math.min(1, gather + dt / 1.15)
+        waterPlan.focusData[7] = clamp((gather - 0.62) / 0.34, 0, 1)
+        if (flow && !still) { const from = spotAt(st.sel); if (from) flow.drawGather(from, waterPlan.focusData, X, gather, vp, t, cv.height / 2 / fov) }
+        water.drawBatch(waterPlan.focusData, 1, vp, X, 0, 0, true)
+      }
     }
     labels(nw)
     first = false
@@ -674,11 +683,43 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     if (!raf && (!still || --dirty > 0)) raf = requestAnimationFrame(frame)
   }
 
-  /** 每個立體形體在螢幕上真正佔到的框（用目標大小算，縮小沉下去的也算得到原本的位置） */
+  /** 第 i 件事的光漩 */
+  function spotAt(i: number): FlowSpot | null {
+    const p = st.puts[i], it = items[i]!
+    if (!p?.form || isEnvForm(p.form) || it.s < 0.02 || (p.y < -0.25 && p.form !== 19)) return null
+    const f = flowOf(p), sel = i === st.sel, main = p.station === true
+    const mood: WordMood = p.wordMood ?? ((p.ember ?? 0) > 0.4 ? 'stuck' : 'normal')
+    const hot = i === hovered || document.activeElement === it.el ? 1.3 : 1
+    return {
+      x: it.w[0], y: Math.max(0, it.w[1] - 0.06), z: it.w[2], s: it.s, mode: f.mode, a: f.a, mask: f.mask, mood,
+      lit: clamp(it.lit * hot * (sel ? 1 : main ? 0.95 : 0.9), 0, 1.3) * (1 - 0.7 * it.fog),
+      count: Math.round((sel ? 4600 : main ? 2200 : 520) * (narrow() ? 0.7 : 1)), seed: i + 1, under: false,
+    }
+  }
+  /** 時間的水流：依先後穿過每一站，從腳邊流向日蝕 */
+  function drawFlow(f: TimeFlow, vp: Float32Array, t: number, px: number, mir: boolean) {
+    const spots = items.flatMap((_, i) => { const s = spotAt(i); return s ? [s] : [] })
+    const bars = avoid.filter((r) => r.top > H * 0.52).map((r) => r.top)
+    f.low = bars.length ? 1 - 2 * Math.min(...bars) / H : -1.2
+    const mirror = st.puts.flatMap((p, i) => (p?.form === 19 ? [i] : []))
+    const way = st.puts.flatMap((p, i) => (p && (p.station === true || p.flow !== undefined) && p.form !== 19 ? [{ i, p }] : [])).sort((a, b) => (a.p.flow ?? a.i) - (b.p.flow ?? b.i))
+    if (way.length > 0) {
+      const pts = way.map(({ i, p }) => [items[i]!.w[0], items[i]!.w[2], clamp(p.wordMood === 'stuck' ? 0.1 : p.lit * 0.8, 0, 1)] as [number, number, number])
+      const first = pts[0]!, last = pts[pts.length - 1]!, k = sdUnit[0] / -sdUnit[2]
+      const nearZ = Math.max(first[1] + 2.5, cam[2] - 3)
+      const all = [[first[0] - 3.4, nearZ, first[2]], ...pts, [last[0] * 0.5 + (cam[0] + k * (cam[2] + 22)) * 0.5, Math.min(last[1] - 7, -20), last[2]], [cam[0] + k * (cam[2] + 60), -60, last[2]]] as Array<[number, number, number]>
+      const reached = way.filter(({ p }) => (p.fog ?? 0) < 0.6 && p.y > -0.05).length
+      f.drawStream(all, reached >= way.length ? all.length : reached, 0.42 + 0.26 * (st.altitude ?? setup.altitude ?? 0), 1 + 0.32 * (st.altitude ?? setup.altitude ?? 0), st.sel === null ? 1 : 0.6, Math.round((st.sel === null ? 46000 : 20000) * (narrow() ? 0.65 : 1)), cam, vp, t, px, mir)
+    } else f.drawStream([], 0, 0, 1, 0, 0, cam, vp, t, px, mir)
+    // 倒影那一面：水上是今天、水下是當年
+    const twins = mirror.flatMap((i) => { const s = spots.find((x) => x.seed === i + 1); return s ? [{ ...s, y: 0, under: true, count: s.count, lit: s.lit * 0.9 }] : [] })
+    f.drawSpots(mir ? spots : [...spots, ...twins], vp, t, px, mir)
+  }
+  /** 每處光漩在螢幕上真正佔到的框（用目標大小算，縮小沉下去的也算得到原本的位置） */
   function shapeRect(i: number): [number, number, number, number] | null {
     const p = st.puts[i], it = items[i]!
     if (!p?.form || isEnvForm(p.form) || (p.y < -0.25 && p.form !== 19)) return null
-    const s = Math.max(p.s, i === st.sel ? it.s : 0), [hw, up] = extentOf(p.form, p.aux ?? 0)
+    const s = Math.max(p.s, i === st.sel ? it.s : 0), [hw, up] = extentOf(p)
     const mid = project([it.w[0], it.w[1] + s * up * 0.5, it.w[2]])
     if (!mid) return null
     const k = pxAt(mid[2]) * s, down = p.form === 19 ? up * 1.05 : 0.06
@@ -764,18 +805,18 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       const fc = st.focusCard
       const mood: WordMood = p.wordMood ?? (p.late || (p.ember ?? 0) > 0.4 ? 'stuck' : 'normal')
       const mv = moodVisual(mood, p.wordDepth ?? (p.ember ?? 0), true)
-      water.syncFocus(fc.title, fc.state, fc.now, nw)
+      if (water.syncFocus(fc.title, fc.state, fc.now, nw)) { gather = 0; flow?.sample(water.focusSource) }
       const fm = water.focusMetrics
 
       const objScr = items[i]?.scr
       const minFontTarget = nw ? 15.2 : 17.6
       let quadW: number, quadH: number, ax: number, ay: number
       if (nw) {
-        quadW = clamp(W - 20, 290, 370)
+        quadW = clamp(W - 24, 290, 370)
         quadH = quadW / FOCUS_WORD_ASPECT
         if (quadH * fm.minFontFrac < minFontTarget) {
           quadH = Math.min(barTop - 160, minFontTarget / fm.minFontFrac)
-          quadW = Math.min(W - 14, quadH * FOCUS_WORD_ASPECT)
+          quadW = Math.min(W - 24, quadH * FOCUS_WORD_ASPECT)
         }
         ax = W * 0.5
         const own = shapeRect(i)
@@ -896,7 +937,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
         const mine = gapOf(box, own)
         for (const o of shapeBoxes) {
           const k = overlap(box, o.b)
-          if (k > 0) c += (o.main ? 260 : 130) + k * (o.main ? 0.5 : 0.22)
+          if (k > 0) c += o.main ? 260 + k * 0.5 : 80 + k * 0.1
           if (o.main && o.i !== i && gapOf(box, o.b) < mine + 8) c += 240
         }
         return { c, box }
@@ -1136,7 +1177,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     if (dead) return
     dead = true; cancelAnimationFrame(raf); clearInterval(timer)
     removeEventListener('resize', size); stage.removeEventListener('pointerdown', onDown); stage.removeEventListener('pointermove', onMove); stage.removeEventListener('pointerup', onUp); stage.removeEventListener('pointercancel', onUp); stage.removeEventListener('pointerleave', onLeave); stage.removeEventListener('click', onClick); stage.removeEventListener('touchstart', onTouch); stage.removeEventListener('wheel', onWheel); cv.removeEventListener('webglcontextlost', onLost)
-    water?.destroy()
+    water?.destroy(); flow?.destroy()
     stage.style.cursor = ''; cv.remove(); tags.remove(); drop()
   }
   addEventListener('resize', size); stage.addEventListener('pointerdown', onDown); stage.addEventListener('pointermove', onMove); stage.addEventListener('pointerup', onUp); stage.addEventListener('pointercancel', onUp); stage.addEventListener('pointerleave', onLeave); stage.addEventListener('click', onClick); stage.addEventListener('touchstart', onTouch, { passive: false }); stage.addEventListener('wheel', onWheel, { passive: false }); cv.addEventListener('webglcontextlost', onLost)

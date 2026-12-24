@@ -232,6 +232,9 @@ export class WaterWordRenderer {
     this.updateDpr(window.devicePixelRatio || 1)
   }
 
+  /** 剛寫好的那張字（光粒從這裡取點） */
+  get focusSource(): HTMLCanvasElement { return this.focusCanvas }
+
   updateDpr(dpr: number) {
     const maxTex = (this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) as number) || 4096
     const capByAtlas = Math.min(maxTex / (COLS * BASE_CW), maxTex / (this.rows * BASE_CH))

@@ -360,7 +360,7 @@ export function buildBriefCard(opts: BriefCardOpts): CardView {
 
   let state = ''
   if (multi) {
-    const rawPrefix = opts.stepLabel ? shortTitle(opts.stepLabel, 8, '') : shortState(opts.state, 8)
+    const rawPrefix = opts.stepLabel ? shortTitle(opts.stepLabel, 10, '') : shortState(opts.state, 10)
     const prefix = rawPrefix && normalizeCompare(rawPrefix) !== normalizeCompare(title)
       ? rawPrefix
       : (opts.state && normalizeCompare(opts.state) !== normalizeCompare(title) ? shortState(opts.state, 8) : '')

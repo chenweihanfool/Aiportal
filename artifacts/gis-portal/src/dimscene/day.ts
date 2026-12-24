@@ -882,8 +882,8 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
     const e = entries[i]!
     if (e.kind === 'slot' || e.kind === 'event') {
       const k = slotEntries.findIndex((x) => x.i === i), n = slotEntries.length
-      const a = n <= 1 ? 0.04 : (k / (n - 1)) * (c.narrow ? 1.15 : 1.14) - (c.narrow ? 0.56 : 0.48)
-      const D = (c.narrow ? 7.8 : 6.8) + (k % 2) * (c.narrow ? 2.5 : 3.2)
+      const a = n <= 1 ? 0.04 : (k / (n - 1)) * (c.narrow ? 1.7 : 1.14) - (c.narrow ? 0.85 : 0.48)
+      const D = (c.narrow ? 7.8 : 6.8) + (k % 2) * (c.narrow ? 4.2 : 3.2)
       return { x: daySeaX(a, D, c), y: 0.06, z: 3 - D, s: c.narrow ? 0.62 : 0.78 }
     }
     if (e.kind === 'spectrum') {

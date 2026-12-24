@@ -14,42 +14,28 @@ const open = async (h, o = {}) => { const { w = 1440, hh = 900, geo } = o, c = a
   await p.addInitScript(() => localStorage.setItem('portal_unlocked', 'tok')); if (o.init) await p.addInitScript((to) => { const R = Date, off = to - R.now(); window.Date = class extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + off) } static now() { return R.now() + off } } }, Date.parse(`${TODAY}T01:00:00Z`)); else await p.clock.setFixedTime(new Date(`${TODAY}T01:00:00Z`))
   await p.route('**/*', (r) => { const u = new URL(r.request().url()); if (u.origin !== BASE) return r.abort(); if (!u.pathname.startsWith('/api/')) return r.continue(); if (o.dead?.includes(u.pathname)) return r.fulfill({ status: 500, body: '{}' }); const x = o.over?.(u) ?? responses[u.pathname] ?? responses[u.pathname + u.search]; return r.fulfill({ status: x === undefined ? 404 : 200, contentType: 'application/json', body: JSON.stringify(x ?? {}) }) })
   await p.goto(`${BASE}/${h}`); await p.locator('.ds-tag, .ds-flat, [data-testid="river-levels"], [data-testid="thing-title"]').first().waitFor({ state: 'attached', timeout: 20000 }); await p.waitForTimeout(1500); return p }
-const clean = (x) => x.replace(/\u2060/g, ''), T = (p, id) => p.locator(`[data-testid="${id}"]`).first().innerText().then(clean).catch(() => ''), card = (p) => p.locator('.ds-card').innerText({ timeout: 4000 }).then(clean).catch(() => '')
+const clean = (x) => x.replace(/\u2060/g, ''), T = (p, id) => p.locator(`[data-testid="${id}"]`).first().innerText().then(clean).catch(() => ''), card = (p) => p.locator('.ds-card, [data-testid="ds-water-sr"]').first().innerText({ timeout: 4000 }).then(clean).catch(() => '')
 const pick = async (p, n) => { await p.evaluate((n) => [...document.querySelectorAll('.ds-tag')].find((e) => e.textContent.replace(/\u2060/g, '').includes(n))?.click(), n); await p.waitForTimeout(1300) }
-const day = async (p, n) => { await p.locator('#hsk-day').fill(String(n)); await p.waitForTimeout(800) }, tap = async (p, id) => { await p.locator(`[data-testid="${id}"]`).first().click(); await p.waitForTimeout(900) }, word = async (p, t) => { await p.locator('.ds-card').getByText(t, { exact: false }).first().click(); await p.waitForTimeout(1800) }
-const checkBriefCard = async (p) => p.evaluate(() => {
-  const c = document.querySelector('.ds-card')
-  if (!c) return { ok: false, reason: '無卡片' }
-  const h2 = c.querySelector('h2'), st = c.querySelector('.ds-state'), nw = c.querySelector('.ds-now')
-  const len = (el) => [...(el?.textContent || '').replace(/\u2060/g, '').trim()].length
-  const total = len(h2) + len(st) + len(nw)
-  const hasList = c.querySelectorAll('ol,dl,.ds-say-note,.ds-sub').length > 0
-  const hasEllipsis = [h2, st, nw].some((el) => (el?.textContent || '').includes('…'))
-  const hasScroll = [c, ...c.querySelectorAll('*')].some((el) => {
-    const cs = getComputedStyle(el)
-    return (cs.overflowY === 'auto' || cs.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 2
+const day = async (p, n) => { await p.locator('#hsk-day').fill(String(n)); await p.waitForTimeout(800) }, tap = async (p, id) => { await p.locator(`[data-testid="${id}"]`).first().click(); await p.waitForTimeout(900) }, word = async (p, t) => { await p.locator('.ds-card, .ds-water-actions').getByText(t, { exact: false }).first().click(); await p.waitForTimeout(1800) }
+// 時間軸頁靠近一件事：字寫在海面上（不是浮動卡片），量真正畫出來的字
+const checkBriefCard = async (p) => {
+  await p.waitForTimeout(700)
+  return p.evaluate(() => {
+    if (document.querySelector('.ds-card')) return { ok: false, reason: '還有浮動卡片' }
+    const w = document.querySelector('.ds-gl')?.__waterWords?.().find((x) => x.kind === 'focus')
+    if (!w) return { ok: false, reason: '海面上沒有字' }
+    const len = (t) => [...(t || '').replace(/[\u2060\s]/g, '')].length, said = (document.querySelector('[data-testid="ds-water-sr"]')?.textContent || '')
+    const total = len(w.title) + len(w.state) + len(w.now), r = w.rect
+    const ellipsis = `${w.title}${w.state}${w.now}`.includes('…')
+    const oob = r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1
+    const ui = [...document.querySelectorAll('[data-ds-text], header, .m-top, .m-bottom-nav')].filter((e) => { const c = getComputedStyle(e); return c.visibility !== 'hidden' && +c.opacity > 0.05 }).map((e) => [e, e.getBoundingClientRect()])
+    const hit = ui.find(([, u]) => u.width > 1 && u.height > 1 && Math.min(r.right, u.right) - Math.max(r.left, u.left) > 2 && Math.min(r.bottom, u.bottom) - Math.max(r.top, u.top) > 2)
+    const overlap = hit ? hit[0].className || hit[0].tagName : ''
+    const same = len(said) === total // 報讀軟體唸的和海面上寫的是同一段
+    const ok = w.alpha > 0.9 && w.minFontPx >= 15 && len(w.title) <= 14 && len(w.now) <= 36 && total <= 60 && !ellipsis && !oob && !overlap && same
+    return { ok, total, alpha: w.alpha, px: w.minFontPx, ellipsis, oob, overlap, same }
   })
-  const cr = c.getBoundingClientRect()
-  const oob = cr.left < -1 || cr.top < -1 || cr.right > innerWidth + 1 || cr.bottom > innerHeight + 1
-  const textEls = [...c.querySelectorAll('h2, .ds-state, .ds-now, .ds-turn button, .ds-turn a')].filter((el) => el.getBoundingClientRect().height > 1)
-  const rects = textEls.map((el) => {
-    const r = el.getBoundingClientRect()
-    return { t: (el.textContent || '').slice(0, 12), l: r.left, tp: r.top, r: r.right, b: r.bottom }
-  })
-  let overlap = ''
-  for (let i = 0; i < rects.length && !overlap; i++) {
-    for (let j = i + 1; j < rects.length; j++) {
-      const a = rects[i], b = rects[j]
-      if (Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1.5 && Math.min(a.b, b.b) - Math.max(a.tp, b.tp) > 1.5) {
-        overlap = `${a.t}×${b.t}`; break
-      }
-    }
-  }
-  const bar = document.querySelector('.ds-bar')?.getBoundingClientRect()
-  const hitBar = bar && Math.min(cr.right, bar.right) - Math.max(cr.left, bar.left) > 1.5 && Math.min(cr.bottom, bar.bottom) - Math.max(cr.top, bar.top) > 1.5
-  const ok = len(h2) <= 14 && len(nw) <= 36 && total <= 60 && !hasList && !hasEllipsis && !hasScroll && !oob && !overlap && !hitBar
-  return { ok, total, h2: len(h2), nw: len(nw), hasList, hasEllipsis, hasScroll, oob, overlap, hitBar }
-})
+}
 const fps = (p) => p.evaluate(() => new Promise((r) => { let n = 0; const t0 = performance.now(), f = () => { n++; performance.now() - t0 > 1500 ? r(Math.round(n / 1.5)) : requestAnimationFrame(f) }; f() }))
 const geo = { latitude: 25.033, longitude: 121.5434, accuracy: 30 }
 const jobs = [
@@ -110,15 +96,16 @@ const jobs = [
     const p = await open('#past/timeline')
     ok('預設進最近一天 60 分', (await T(p, 'life-score')) === '60' && !/當日總結/.test(await T(p, 'life-title')), await T(p, 'life-title'))
     ok('讀原文預設收合', await p.locator('[data-testid="day-raw"]').evaluate((e) => !e.open))
-    const hEvening = await T(p, 'life-title')
+    const onSea = (q) => q.evaluate(() => document.querySelector('.ds-gl').__waterWords().filter((w) => w.kind === 'overview' && w.alpha > 0.5).length)
+    await p.waitForTimeout(1500); const hEvening = await T(p, 'life-title'), nEvening = await onSea(p)
     await day(p, 0); const hDawn = await T(p, 'life-title')
-    ok('清晨與晚上主標題不同', hDawn !== hEvening && await p.locator('[data-testid="ds-soul"]').count() === 0, `${hDawn} / ${hEvening}`)
+    ok('主標題整天固定、清晨不問靈魂一問', hDawn === hEvening && await p.locator('[data-testid="ds-soul"]').count() === 0, `${hDawn} / ${hEvening}`); await p.waitForTimeout(1500); const nDawn = await onSea(p); ok('清晨浮出的事比晚上少', nDawn < nEvening && nEvening === 4, `${nDawn} / ${nEvening}`)
     await day(p, 7); ok('深夜浮現靈魂一問', /插單/.test(await T(p, 'ds-soul')), await T(p, 'ds-soul'))
     await day(p, 6); await pick(p, '陽台澆花')
     const db = await checkBriefCard(p)
     ok('靠近時段只顯示一句且字數<=60無重疊', db.ok && /陽台澆花/.test(await card(p)), JSON.stringify(db))
     await p.keyboard.press('Escape'); await p.waitForTimeout(700)
-    ok('Esc 先退回整片海', await p.locator('.ds-card').count() === 0)
+    ok('Esc 先退回整片海', await p.locator('.ds-water-actions').count() === 0 && await p.locator('[data-testid="ds-water-sr"]').count() === 0)
     await tap(p, 'ds-view-mirror')
     ok('翻到水面倒影', /倒影/.test(await p.locator('.ds-name').innerText()))
     await p.locator('.ds-tag').first().click({ force: true }); await p.waitForTimeout(900)

@@ -179,3 +179,7 @@ export interface Put {
   /** 總覽水上字的主標題（未設則用 thing.name） */
   wordTitle?: string
 }
+export interface Put {
+  /** 時間水流穿過這一處的先後（未設則照 station 的順序） */
+  flow?: number
+}
