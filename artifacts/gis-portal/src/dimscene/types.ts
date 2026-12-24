@@ -183,3 +183,16 @@ export interface Put {
   /** 時間水流穿過這一處的先後（未設則照 station 的順序） */
   flow?: number
 }
+/** 航程的一段：同一類的事排在一起，count＝裡面真的有幾件 */
+export interface Chapter { label: string; items: readonly number[]; count: number }
+export interface Story {
+  /** 順著時間之流走的先後；有給就能一站一站往前，不必用滑鼠找 */
+  chapters?: readonly Chapter[]
+}
+/** 依類別把東西排成航程（沒有的類別不列） */
+export const chaptersOf = <E extends { kind: string }>(entries: readonly E[], order: ReadonlyArray<readonly [string, readonly E['kind'][]]>): Chapter[] =>
+  order.flatMap(([label, kinds]) => {
+    const items = entries.flatMap((e, i) => (kinds.includes(e.kind) ? [i] : []))
+    const count = items.reduce((n, i) => n + 1 + ((entries[i] as { extra?: readonly unknown[] }).extra?.length ?? 0), 0)
+    return items.length > 0 ? [{ label, items, count }] : []
+  })

@@ -10,7 +10,7 @@ import type { TimelineDetail, TimelineLevel } from '../timelineApi'
 import { buildBriefCard, cargoPartLocal, localToWorldOffset, pickOneSentence, shortTitle, splitStepSentences, stepSatelliteOffsets } from './brief'
 import { balanceTitle3, dayFormFor, matchSummarySentences, parseDay, shortenPhrase, visualWidth } from './day'
 import { DAY_FORM, matchAllSceneHints, matchSceneHint, parseSceneHints, stripSceneComments, type DayFormKey, type SceneHint } from './sceneHints'
-import { clamp, md, mix, periodCamPose, room, sayMd, type CardLink, type Ctx, type Put, type Say, type Star, type Story, type Thing } from './types'
+import { chaptersOf, clamp, md, mix, periodCamPose, room, sayMd, type CardLink, type Ctx, type Put, type Say, type Star, type Story, type Thing } from './types'
 
 export type PeriodLevel = Exclude<TimelineLevel, 'day'>
 
@@ -2546,7 +2546,8 @@ export function periodStory(input: PeriodInput): Story {
       return `第 ${ix + 1}／${phaseCount} 站${ph.score !== null ? `・${ph.score} 分` : ''}`
     },
     hint: '',
-    turnHint: '左右拖動，看下一項',
+    turnHint: '',
+    chapters: chaptersOf(entries, [[{ week: '每一天', month: '每一週', quarter: '每個月', year: '每一季' }[p.level], ['phase']], ['轉折', ['turn']], ['脈絡', ['thread']], ['取捨', ['spectrum']], ['案件', ['case']], ['人', ['person']], ['起落', ['lane']], ['任務', ['task']], ['主題', ['topic']], ['里程碑', ['milestone']], ['接下來', ['next']]]),
     empty: input.loadError ? `這${LEVEL_UNIT[p.level]}暫時讀不到，等一下再試。` : `這${LEVEL_UNIT[p.level]}沒寫到。`,
   })
 }

@@ -72,6 +72,18 @@ const jobs = [
     await p.keyboard.press('Escape'); await p.waitForTimeout(700)
     await pick(p, '12 月 20 日'); await word(p, '降下去'); ok('從週點某天降進單日場景', /#past\/timeline\/day\/2026-12-20/.test(p.url()) && (await T(p, 'life-score')) === '80', p.url())
   }],
+  ['航行', async () => {
+    const p = await open('#past/timeline'), focus = () => p.evaluate(() => { const w = document.querySelector('.ds-gl').__waterWords().find((x) => x.kind === 'focus'); return w ? `${w.title}｜${w.now}` : '' }), top = () => p.evaluate(() => document.getElementById('meridian-scroll').scrollTop)
+    const total = await p.locator('.ds-chapters button i').allInnerTexts().then((a) => a.reduce((n, x) => n + Number(x), 0)); ok('底部章節列出全部的事', total >= 10, total)
+    await p.mouse.move(720, 420); await p.mouse.wheel(0, 100); await p.waitForTimeout(900)
+    const first = await focus(); ok('滾一下字自己浮出來、頁面沒被捲走', first !== '' && await top() === 0, first)
+    const b = await checkBriefCard(p); ok('航行中的字清楚、不壓到別的', b.ok, JSON.stringify(b))
+    const seen = new Set([first]); let n = 1
+    for (; n < 60; n++) { await p.mouse.wheel(0, 100); await p.waitForTimeout(720); if (await top() > 0) break; seen.add(await focus()) }
+    ok('一路滾到底每件都看到，走完才捲到原文', n < 60 && n >= total && seen.size >= total, `${n} 站 ${seen.size} 句 ${total} 件`)
+    await p.evaluate(() => { document.getElementById('meridian-scroll').scrollTop = 0 }); await p.waitForTimeout(500); await p.mouse.wheel(0, -100); await p.waitForTimeout(900); ok('往回滾就退一站', await focus() !== '' && await p.locator('[data-testid="ds-older"]').isEnabled())
+    await p.keyboard.press('Escape'); await p.waitForTimeout(600); await p.locator('.ds-chapters button', { hasText: '下一步' }).click(); await p.waitForTimeout(900); ok('點章節直接到那一段', /下一步/.test(await p.locator('.ds-chapters [aria-current]').innerText()))
+  }],
   ['月報', async () => {
     const p = await open('#past/timeline/month')
     ok('月報進入場景、主標題無省略號', /2026 年 12 月/.test(await p.locator('.ds-name').innerText()) && !(await T(p, 'life-title')).includes('…'))
@@ -99,7 +111,8 @@ const jobs = [
     const onSea = (q) => q.evaluate(() => document.querySelector('.ds-gl').__waterWords().filter((w) => w.kind === 'overview' && w.alpha > 0.5).length)
     await p.waitForTimeout(1500); const hEvening = await T(p, 'life-title'), nEvening = await onSea(p)
     await day(p, 0); const hDawn = await T(p, 'life-title')
-    ok('主標題整天固定、清晨不問靈魂一問', hDawn === hEvening && await p.locator('[data-testid="ds-soul"]').count() === 0, `${hDawn} / ${hEvening}`); await p.waitForTimeout(1500); const nDawn = await onSea(p); ok('清晨浮出的事比晚上少', nDawn < nEvening && nEvening === 4, `${nDawn} / ${nEvening}`)
+    ok('主標題整天固定、清晨不問靈魂一問', hDawn === hEvening && await p.locator('[data-testid="ds-soul"]').count() === 0, `${hDawn} / ${hEvening}`); await p.waitForTimeout(1500); const nDawn = await onSea(p); ok('清晨浮出的事比晚上少', nDawn < nEvening && nEvening >= 4 && nEvening <= 5, // 四件主要的事，外加輪流浮出的一件
+       `${nDawn} / ${nEvening}`)
     await day(p, 7); ok('深夜浮現靈魂一問', /插單/.test(await T(p, 'ds-soul')), await T(p, 'ds-soul'))
     await day(p, 6); await pick(p, '陽台澆花')
     const db = await checkBriefCard(p)

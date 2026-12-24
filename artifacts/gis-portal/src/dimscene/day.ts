@@ -9,7 +9,7 @@ import { thingHash } from '../timeRulerModel'
 import { buildBriefCard, pickOneSentence, shortTitle, splitStepSentences, stepSatelliteOffsets, stripParens } from './brief'
 import { iconFor, type IconKey } from './icons'
 import { DAY_FORM, matchAllSceneHints, matchSceneHint, parseSceneHints, stripSceneComments, type DayFormKey, type SceneHint } from './sceneHints'
-import { clamp, md, mix, room, sayMd, seaX, spread, type CardLink, type Ctx, type Put, type Say, type Star, type Story, type Thing } from './types'
+import { chaptersOf, clamp, md, mix, room, sayMd, seaX, spread, type CardLink, type Ctx, type Put, type Say, type Star, type Story, type Thing } from './types'
 
 export { DAY_FORM, type DayFormKey } from './sceneHints'
 
@@ -662,13 +662,6 @@ function envKindFor(part: ScorePart, idx: number): ScoreEnvKind {
   const fallback: ScoreEnvKind[] = ['sail', 'current', 'fog', 'clarity', 'corona']
   return fallback[idx % 5]!
 }
-const ENV_LABEL: Record<ScoreEnvKind, string> = {
-  sail: '風帆',
-  fog: '海霧',
-  corona: '日蝕光環',
-  current: '海面水流',
-  clarity: '水的清澈度',
-}
 const ENV_FORM: Record<ScoreEnvKind, number> = {
   sail: DAY_FORM.windsail,
   fog: DAY_FORM.envFog,
@@ -860,9 +853,9 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
       case 'action':
         return { id: `act:${idx}`, name: shortTitle(e.item.hintTitle || e.item.text, 10), shape: 'tower', cells: makeCells(st, true) }
       case 'scoreEnv':
-        return { id: `score:${e.env}`, name: `${ENV_LABEL[e.env]}・${e.part.label} ${e.part.value}／4`, shape: 'star', cells: makeCells(st, e.part.value >= 3) }
+        return { id: `score:${e.env}`, name: `${e.part.label} ${e.part.value}／4`, shape: 'star', cells: makeCells(st, e.part.value >= 3) }
       case 'joke':
-        return { id: 'joke', name: '漂過的小船', shape: 'boat', cells: makeCells(st, true) }
+        return { id: 'joke', name: '小插曲', shape: 'boat', cells: makeCells(st, true) }
     }
   })
 
@@ -1174,7 +1167,7 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
       case 'scoreEnv': {
         const p = e.part
         return buildBriefCard({
-          title: `${ENV_LABEL[e.env]}・${p.label}`,
+          title: p.label,
           fallbackTitle: p.label,
           state: `${p.value}／4 分${e.total !== null ? `・總分 ${e.total}` : ''}`,
           rawLine: cur.text,
@@ -1184,7 +1177,7 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
       }
       case 'joke':
         return buildBriefCard({
-          title: cur.title || '漂過的小船',
+          title: cur.title || '小插曲',
           fallbackTitle: '小意外',
           state: sayMd(day.date),
           rawLine: cur.text,
@@ -1237,7 +1230,8 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
     altitude: 0,
     waterWords: true,
     hint: '',
-    turnHint: '左右拖動，看下一項',
+    turnHint: '',
+    chapters: chaptersOf(entries, [['這一天', ['slot', 'event']], ['取捨', ['spectrum']], ['懸著的事', ['stuck']], ['下一步', ['action']], ['評分', ['scoreEnv']], ['小插曲', ['joke']]]),
     empty: input.loadError ? '這天暫時讀不到，等一下再試。' : '那天沒寫到。',
   })
 }
@@ -1472,7 +1466,8 @@ function buildMirrorStory(day: ParsedDay): Story {
     },
     waterWords: true,
     hint: '',
-    turnHint: '左右拖動，換下一個倒影',
+    turnHint: '',
+    chapters: chaptersOf(entries, [['當年', ['echo', 'lead']], ['脈絡', ['thread']]]),
     empty: '這天沒有寫到歷史共鳴。',
   })
 }

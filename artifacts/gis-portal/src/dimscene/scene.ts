@@ -48,6 +48,8 @@ export interface SceneHooks {
   onFail: (why: 'gl' | 'slow' | 'lost') => void
   onSwipeDay?: (dir: -1 | 1) => void
   onSail?: (nextDay: number) => void
+  /** 順著時間之流往前／往回一站；走到頭了回 false */
+  onVoyage?: (dir: -1 | 1) => boolean
 }
 export interface DimScene {
   set: (s: SceneState) => void
@@ -155,7 +157,11 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   /** 光粒聚成字走到哪：0＝剛散開、1＝字已經站好 */
   let gather = 1
   let lastWaterRects: WaterWordRect[] = []
-  let wheelAcc = 0
+  let wheelAcc = 0, wheelAt = 0, wheelHold = 0
+  /** 沒人碰的時候，小光點輪流自己浮出名字：[第幾個, 亮度] */
+  let spot: [number, number] | null = null
+  /** 換站時鏡頭微微拉高再落下，像沿著水流滑過去 */
+  let hopSel: number | null = null, hopT = -9, hopH = 0
   ;(cv as unknown as { __waterWords?: () => WaterWordRect[] }).__waterWords = () => lastWaterRects
   ;(cv as unknown as { __shapeBoxes?: () => unknown[] }).__shapeBoxes = () => items.flatMap((it, i) => { const b = it.s < 0.05 ? null : shapeRect(i); return b ? [{ id: things[i]!.id, form: st.puts[i]!.form, main: st.puts[i]!.station === true, sel: i === st.sel, left: b[0], top: b[1], right: b[0] + b[2], bottom: b[1] + b[3] }] : [] })
   const locs = new Map<string, WebGLUniformLocation | null>()
@@ -235,7 +241,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   let pull: { i: number; w: V3 | null } | null = null
   let hovered: number | null = null
   let sdUnit: V3 = unit([0.4, 0.1, -1])
-  let drag: { id: number; x: number; y: number; yaw: number; tilt: number; far: number; i: number | null; spin: number; step: number; t0: number; touch: boolean } | null = null
+  let drag: { id: number; x: number; y: number; yaw: number; tilt: number; far: number; i: number | null; spin: number; step: number; t0: number; touch: boolean; paged?: boolean; lastY?: number } | null = null
   let avoid: DOMRect[] = []
   const narrow = () => W / H < 0.8
   const wake = () => { dirty = 3; if (!raf && !dead && !paused) raf = requestAnimationFrame(frame) }
@@ -341,8 +347,11 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     drag.far = Math.max(drag.far, Math.hypot(mx, my))
     if (drag.far < 7) return
     wake()
+    // 頁面已經往下捲開：手指照樣捲頁
+    if (hooks.onVoyage && drag.touch) { const box = document.getElementById('meridian-scroll'); if (box && (drag.paged || box.scrollTop > 4)) { drag.paged = true; box.scrollTop -= my - (drag.lastY ?? my); drag.lastY = my; return } }
     if (st.sel !== null && kind !== 'body') {
-      if (st.turn === 'things' || things[st.sel]!.shape === 'star' || st.puts[st.sel]?.n === 1) { const n = Math.trunc(mx / -90); if (n !== drag.step) { const dir = n > drag.step ? 1 : -1; drag.step = n; if (st.turn === 'things') hooks.onStep(dir); else hooks.onTurn(st.at + dir) } return }
+      if (hooks.onVoyage && drag.touch && Math.abs(my) > Math.abs(mx)) return
+      if (hooks.onVoyage || st.turn === 'things' || things[st.sel]!.shape === 'star' || st.puts[st.sel]?.n === 1) { const n = Math.trunc(mx / -90); if (n !== drag.step) { const dir = n > drag.step ? 1 : -1; drag.step = n; if (hooks.onVoyage) hooks.onVoyage(dir); else if (st.turn === 'things') hooks.onStep(dir); else hooks.onTurn(st.at + dir) } return }
       const p = st.puts[st.sel], it = items[st.sel]!
       if (!p) return
       it.spin = clamp(drag.spin - mx / (narrow() ? 120 : 170), p.first - 0.45, p.first + p.n - 0.55)
@@ -369,7 +378,8 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     if (kind === 'body') { GI.drag = drag.spin + mx / Math.min(W, 1100) * 4.4; return }
     // 時間軸水上字模式：拖曳沿航路前進，與底部時間軸同步，同時保留些微海面視角微晃
     if (useWaterWords && hooks.onSail && st.axis && st.sel === null && !pull) {
-      const axisDelta = Math.abs(mx) >= Math.abs(my) ? -mx : my
+      if (Math.abs(my) > Math.abs(mx) || drag.touch) return
+      const axisDelta = -mx
       const stepN = Math.trunc(axisDelta / (narrow() ? 68 : 88))
       if (stepN !== drag.step) {
         const dir = stepN > drag.step ? 1 : -1
@@ -383,35 +393,45 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     yaw = clamp(drag.yaw - (mx / W) * 1.1, -0.55, 0.55)
     if (e.pointerType === 'mouse') tilt = clamp(drag.tilt + (my / H) * 9, -1.4, 9)
   }
+  // 滾一下就順著時間之流往前一站；走完了才放行捲頁，讓人讀原文
   const onWheel = (e: WheelEvent) => {
-    if (!useWaterWords || !hooks.onSail || !st.axis) return
+    if (!useWaterWords || !hooks.onVoyage || e.ctrlKey) return
     const scroller = document.getElementById('meridian-scroll')
     if (scroller && scroller.scrollTop > 4) return
     if ((e.target as HTMLElement | null)?.closest?.('.ds-body')) return
-    const dy = e.deltaY * (e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? H : 1)
+    const dy = e.deltaY * (e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? H : 1), now = performance.now()
     if (Math.abs(dy) < 0.5) return
-    // 已到航路最尾端且繼續往下滾：放行原生捲頁以到達頁底「讀原文」
-    if (st.sel === null && dy > 0 && st.axis.cur >= st.axis.end) return
-    if (st.sel !== null) {
-      // 靠近物件時往下滾到底不卡死讀原文，往上或橫向滾先退回航路
-      if (dy > 0) return
-      e.preventDefault()
-      hooks.onPick(null)
-      return
-    }
-    e.preventDefault()
+    // 觸控板放手後還會滑一陣子：同一口氣的餘勢不算下一站
+    const fresh = now - wheelAt > 160
+    wheelAt = now
+    if (fresh) wheelAcc = 0
+    if (now < wheelHold) { e.preventDefault(); return }
     wheelAcc += dy
-    if (Math.abs(wheelAcc) >= 60) {
-      const dir = wheelAcc > 0 ? 1 : -1
-      wheelAcc = 0
-      const nextPos = clamp(st.axis.cur + dir, 0, st.axis.end)
-      if (nextPos !== st.axis.cur) hooks.onSail(nextPos)
-    }
+    if (Math.abs(wheelAcc) < 40) { e.preventDefault(); return }
+    const dir = wheelAcc > 0 ? 1 : -1
+    wheelAcc = 0
+    if (hooks.onVoyage(dir)) { e.preventDefault(); wheelHold = now + 620 } else if (dir < 0) e.preventDefault()
   }
+  /** 手指往上滑＝往前一站；走完了就往下捲到原文 */
+  const swipe = (dir: -1 | 1) => {
+    if (hooks.onVoyage?.(dir) === false && dir > 0) { const box = document.getElementById('meridian-scroll'); box?.scrollTo({ top: box.clientHeight * 0.8, behavior: still ? 'auto' : 'smooth' }) }
+  }
+  // 手指或滑鼠剛好落在海上的字（透明按鈕）時也一樣能走
+  let tagDown: [number, number, number] | null = null
+  const onTagDown = (e: PointerEvent) => { tagDown = e.pointerType === 'touch' ? [e.pointerId, e.clientX, e.clientY] : null }
+  const onTagUp = (e: PointerEvent) => {
+    const d = tagDown; tagDown = null
+    if (!d || d[0] !== e.pointerId) return
+    const mx = e.clientX - d[1], my = e.clientY - d[2]
+    if (Math.abs(my) > 44 && Math.abs(my) > Math.abs(mx)) swipe(my < 0 ? 1 : -1)
+  }
+  if (useWaterWords && hooks.onVoyage) { tags.addEventListener('wheel', onWheel, { passive: false }); tags.addEventListener('pointerdown', onTagDown); tags.addEventListener('pointerup', onTagUp) }
   const onUp = (e: PointerEvent) => {
     if (!drag || e.pointerId !== drag.id) return
     if (e.type === 'pointerup' && drag.far < 7) tap = { x: e.clientX, y: e.clientY, i: drag.i }
-    else if (e.type === 'pointerup' && drag.touch && st.sel === null && !pull && hooks.onSwipeDay) {
+    else if (e.type === 'pointerup' && drag.touch && hooks.onVoyage && !drag.paged && Math.abs(e.clientY - drag.y) > 44 && Math.abs(e.clientY - drag.y) > Math.abs(e.clientX - drag.x)) {
+      swipe(e.clientY < drag.y ? 1 : -1)
+    } else if (e.type === 'pointerup' && drag.touch && st.sel === null && !pull && hooks.onSwipeDay) {
       const mx = e.clientX - drag.x, my = e.clientY - drag.y
       if (Math.abs(mx) > 90 && Math.abs(my) < 55 && performance.now() - drag.t0 < 420) hooks.onSwipeDay(mx > 0 ? -1 : 1)
     }
@@ -532,6 +552,13 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       }
     })
 
+    // ── 小光點輪流報名字 ──
+    spot = null
+    if (useWaterWords && !still && st.sel === null && !st.playing && hovered === null && st.puts.some((p) => p?.station)) {
+      const quiet = items.flatMap((it, i) => { const p = st.puts[i]; return p && !p.station && it.scr && !(p.y < -0.25 && p.form !== 19) && !isEnvForm(p.form) ? [i] : [] })
+      if (quiet.length > 0) { const u = t / 3.8, f = u % 1; spot = [quiet[Math.floor(u) % quiet.length]!, Math.min(1, f * 5, (1 - f) * 5)] }
+    }
+
     // ── 鏡頭 ──
     let cp: V3, ct: V3, ff = nw ? 0.52 : 0.4
     const on = st.sel !== null && st.puts[st.sel] ? st.sel : null, s = on === null ? null : { w: aimOf(on), s: items[on]!.s }, z = s ? (st.puts[st.sel!]!.zoom ?? 3.6) : 0
@@ -590,6 +617,11 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
         const tarY = mix(nw ? 0 : 0.72, nw ? -0.35 : -0.26, atmo.flip)
         cp = [Math.sin(yaw) * R0, baseY + tilt * 0.5, -4 + Math.cos(yaw) * R0]; ct = [0, tarY, tarZ]
       }
+    }
+    if (useWaterWords && !still) {
+      if (st.sel !== hopSel) { hopSel = st.sel; hopT = t; hopH = Math.min(1.5, Math.hypot(cp[0] - cam[0], cp[2] - cam[2]) * 0.13) }
+      const q = (t - hopT) / 1.1
+      if (q < 1) cp = [cp[0], cp[1] + hopH * Math.sin(q * Math.PI), cp[2]]
     }
     const k = ease(2.6)
     cam = cam.map((v, i) => mix(v, cp[i]!, k)) as V3; tar = tar.map((v, i) => mix(v, ct[i]!, k)) as V3; fov = mix(fov, ff, k)
@@ -689,7 +721,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     if (!p?.form || isEnvForm(p.form) || it.s < 0.02 || (p.y < -0.25 && p.form !== 19)) return null
     const f = flowOf(p), sel = i === st.sel, main = p.station === true
     const mood: WordMood = p.wordMood ?? ((p.ember ?? 0) > 0.4 ? 'stuck' : 'normal')
-    const hot = i === hovered || document.activeElement === it.el ? 1.3 : 1
+    const hot = i === hovered || document.activeElement === it.el ? 1.3 : i === spot?.[0] ? 1 + 0.5 * spot[1] : 1
     return {
       x: it.w[0], y: Math.max(0, it.w[1] - 0.06), z: it.w[2], s: it.s, mode: f.mode, a: f.a, mask: f.mask, mood,
       lit: clamp(it.lit * hot * (sel ? 1 : main ? 0.95 : 0.9), 0, 1.3) * (1 - 0.7 * it.fog),
@@ -895,7 +927,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     // 決定哪些物件在總覽出字：主要站點 + 當前滑過／鍵盤聚焦（同時清楚可讀不超過該期站數，滑過次要物暫時出字）
     const order = items.map((it, i) => ({ it, i, p: st.puts[i] })).filter(({ p, it, i }) => {
       if (!p || !it.scr || (p.y < -0.25 && p.form !== 19)) return false
-      return p.station === true || i === hovered || i === st.pulled || document.activeElement === it.el
+      return p.station === true || i === spot?.[0] || i === hovered || i === st.pulled || document.activeElement === it.el
     }).sort((a, b) => {
       const pri = (x: typeof a) => (x.i === hovered || document.activeElement === x.it.el ? 3 : x.p?.focus ? 2 : x.p?.station ? 1 : 0)
       const dp = pri(b) - pri(a)
@@ -959,7 +991,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       const [ax, ay] = chosen
       // 近處的字接近底列時淡出
       const nearBarFade = clamp((barTop - (ay - botOff)) / 36, 0, 1)
-      const alpha = (isHot ? 1.0 : mix(0.86, 1.0, clamp(it.lit, 0, 1))) * nearBarFade
+      const alpha = (isHot ? 1.0 : mix(0.86, 1.0, clamp(it.lit, 0, 1))) * nearBarFade * (i === spot?.[0] ? spot[1] * 0.8 : 1)
       if (alpha < 0.08) continue
 
       const placed = unprojectToWater(ax, ay, quadW, quadH, mv.yLift, mood === 'stuck' ? 0.030 : 0.022, it.w[2])
