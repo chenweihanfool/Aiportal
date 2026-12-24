@@ -1,12 +1,13 @@
 // 面向場景的引擎（6.3.0，原生 WebGL2，沒有函式庫）：只管畫、鏡頭、手勢與標籤，不抓資料、不寫說明文字。
 // 由 DimStage.tsx 懶載入；有哪些東西、在哪裡由各面向的 Story 決定（stories/）。
-import { FULL_VS, LINE_FS, MAX_RIPPLES, MAX_THINGS, STAR_FS, STAR_VS, fragment } from './glsl'
+import { FULL_VS, LINE_FS, MAX_RIPPLES, MAX_THINGS, STAR_FS, STAR_VS, WORD_FS, WORD_VS, fragment } from './glsl'
 import { giantMap, GIANT_N, SPOTS } from './giant'
 import { landMap, LAND_N } from './land'
 import { twMap, TW_N } from './taiwan'
 import { crestAt, dayX, ridgeBase, RIDGES, RIDGE_SPAN, RIDGE_X, SLOTS } from './ridge'
 import { drawIcon } from './icons'
-import { clamp, mix, periodCamPose, type Cell, type Story, type Put, type SceneKind, type SkyNote, type Star, type Shape, type Thing } from './types'
+import { FOCUS_WORD_ASPECT, moodVisual, WATER_WORD_ASPECT, WaterWordRenderer, type WaterWordRect } from './waterWords'
+import { clamp, mix, periodCamPose, type Cell, type Story, type Put, type SceneKind, type SkyNote, type Star, type Shape, type Thing, type WordMood } from './types'
 
 type V3 = [number, number, number]
 export interface SceneState {
@@ -32,6 +33,10 @@ export interface SceneState {
   altitude?: number
   /** 各站水域的局部海況（位置、半徑、品質、亮起與有無資料） */
   zones?: ReadonlyArray<{ x: number; z: number; r: number; q: number; lit: number; has: number }>
+  /** 時間軸水上字：聚焦物件的標題、狀態小字與一句話 */
+  focusCard?: { title: string; state: string; now: string } | null
+  /** 時間軸目前航路格數（供滾輪／拖曳沿航路前進與時間軸同步） */
+  axis?: { cur: number; end: number } | null
 }
 export interface SceneHooks {
   onPick: (i: number | null) => void
@@ -41,9 +46,19 @@ export interface SceneHooks {
   onNote: (id: number) => void
   onFail: (why: 'gl' | 'slow' | 'lost') => void
   onSwipeDay?: (dir: -1 | 1) => void
+  onSail?: (nextDay: number) => void
 }
-export interface DimScene { set: (s: SceneState) => void; setPaused: (on: boolean) => void; focus: (i: number) => void; destroy: () => void; /** 測試用：東西在畫面上的位置 */ at: (i: number) => [number, number] | null }
-export interface SceneSetup { kind: SceneKind; things: readonly Thing[]; ridges?: NonNullable<Story['ridges']>; still: boolean; save: boolean; altitude?: number }
+export interface DimScene {
+  set: (s: SceneState) => void
+  setPaused: (on: boolean) => void
+  focus: (i: number) => void
+  destroy: () => void
+  /** 測試用：東西在畫面上的位置 */
+  at: (i: number) => [number, number] | null
+  /** 測試與驗收用：目前立在水上的每個字之投影螢幕矩形與最小投影字高 */
+  waterWords: () => WaterWordRect[]
+}
+export interface SceneSetup { kind: SceneKind; things: readonly Thing[]; ridges?: NonNullable<Story['ridges']>; still: boolean; save: boolean; altitude?: number; waterWords?: boolean }
 
 /** 同一個海面在日→週→月→季→年之間切換時記住上一鏡頭位置，讓鏡頭平滑升高／降下 */
 let lastSeaPose: { cam: V3; tar: V3; fov: number; alt: number; at: number } | null = null
@@ -92,6 +107,7 @@ function drawCell(g: CanvasRenderingContext2D, c: Cell, x: number, y: number) {
 
 export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: SceneSetup, hooks: SceneHooks): DimScene {
   const { kind, still } = setup
+  const useWaterWords = Boolean(setup.waterWords && kind === 'sea')
   const things = setup.things.slice(0, MAX_THINGS)
   const cv = document.createElement('canvas')
   cv.className = 'ds-gl'; cv.setAttribute('aria-hidden', 'true')
@@ -103,7 +119,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   const drop = () => gl.getExtension('WEBGL_lose_context')?.loseContext()
   if (/swiftshader|llvmpipe|softpipe|basic render/i.test(renderer)) { drop(); throw new Error('software rendering') }
   const tags = document.createElement('div')
-  tags.className = 'ds-tags'
+  tags.className = useWaterWords ? 'ds-tags is-water' : 'ds-tags'
 
   const program = (vs: string, fs: string): WebGLProgram => {
     const p = gl.createProgram()!
@@ -115,11 +131,16 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   let cells = 0
   const offs = things.map((t) => { const o = cells; cells = Math.min(MAX_CELLS, cells + t.cells.length); return o })
   const cols = cells > 160 ? 24 : 16, shrink = cells > 160 ? 170 / CELL_W : 1, cellW = Math.round(CELL_W * shrink), cellH = Math.round(CELL_H * shrink), rows = Math.max(1, Math.ceil(cells / cols))
-  let main: WebGLProgram, stars: WebGLProgram | null = null, lines: WebGLProgram | null = null
+  let main: WebGLProgram, stars: WebGLProgram | null = null, lines: WebGLProgram | null = null, wordProg: WebGLProgram | null = null
   try {
     main = program(FULL_VS, fragment(kind === 'sea' ? 0 : kind === 'ridge' ? 1 : kind === 'body' ? 3 : kind === 'map' ? 4 : 2, cols, rows, cellW))
     if (kind === 'sky' || kind === 'sea') { stars = program(STAR_VS, STAR_FS); lines = program(STAR_VS, LINE_FS) }
+    if (useWaterWords) wordProg = program(WORD_VS, WORD_FS)
   } catch (e) { drop(); throw e }
+  const water = useWaterWords && wordProg ? new WaterWordRenderer(gl, Math.max(1, things.length), wordProg) : null
+  let lastWaterRects: WaterWordRect[] = []
+  let wheelAcc = 0
+  ;(cv as unknown as { __waterWords?: () => WaterWordRect[] }).__waterWords = () => lastWaterRects
   const locs = new Map<string, WebGLUniformLocation | null>()
   const U = (n: string, p = main) => { const k = `${p === main ? '' : p === stars ? 's' : 'l'}${n}`; if (!locs.has(k)) locs.set(k, gl.getUniformLocation(p, n)); return locs.get(k)! }
 
@@ -208,6 +229,12 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     const el = document.createElement('button'), b = document.createElement('b'), s = document.createElement('span')
     el.type = 'button'; el.className = 'ds-tag'; el.dataset['testid'] = 'ds-thing'; b.textContent = t.name; el.append(b, s); el.style.opacity = '0'
     el.onclick = () => hooks.onPick(st.sel === i ? null : i)
+    if (useWaterWords) {
+      el.onpointerenter = () => { if (hovered !== i) { hovered = i; wake() } }
+      el.onpointerleave = () => { if (hovered === i) { hovered = null; wake() } }
+      el.onfocus = () => { wake() }
+      el.onblur = () => { wake() }
+    }
     tags.append(el)
     return { el, b, sub: s, off: offs[i]!, w: [0, 0, 0], seen: false, s: 0, lit: 0, ember: 0, fog: 0, tilt: 0, tall: 0, spin: 0, first: 0, hot: -99, scr: null }
   })
@@ -218,7 +245,12 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   const size = () => {
     W = innerWidth; H = innerHeight
     const k = Math.min(devicePixelRatio || 1, 1.5) * q
-    cv.width = Math.max(1, Math.round(W * k)); cv.height = Math.max(1, Math.round(H * k)); gl.viewport(0, 0, cv.width, cv.height); wake()
+    cv.width = Math.max(1, Math.round(W * k)); cv.height = Math.max(1, Math.round(H * k)); gl.viewport(0, 0, cv.width, cv.height)
+    if (water) {
+      water.updateDpr(devicePixelRatio || 1)
+      water.resizeFbos(cv.width, cv.height)
+    }
+    wake()
   }
 
   // ── 手勢：東西＝拖它，空白＝轉視角，點海＝水波 ──
@@ -242,6 +274,16 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   const ray = (x: number, y: number): V3 => { const u = (x * 2 - W) / H * fov, v = (H - y * 2) / H * fov; return unit([0, 1, 2].map((k) => ax.X[k]! * u + ax.Y[k]! * v - ax.Z[k]!) as V3) }
   const sea = (x: number, y: number): [number, number] | null => { const d = ray(x, y); if (d[1] > -0.012) return null; const t = -cam[1] / d[1]; return [cam[0] + d[0] * t, cam[2] + d[2] * t] }
   const hit = (x: number, y: number): number | null => {
+    if (water && st.sel === null) {
+      for (const wr of lastWaterRects) {
+        if (wr.kind !== 'overview' || wr.alpha < 0.25) continue
+        const r = wr.rect
+        if (x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6) {
+          const idx = things.findIndex((th) => th.id === wr.id)
+          if (idx >= 0) return idx
+        }
+      }
+    }
     let best: number | null = null, bd = 1
     items.forEach((it, i) => {
       const p = st.puts[i]
@@ -307,8 +349,46 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       return
     }
     if (kind === 'body') { GI.drag = drag.spin + mx / Math.min(W, 1100) * 4.4; return }
+    // 時間軸水上字模式：拖曳沿航路前進，與底部時間軸同步，同時保留些微海面視角微晃
+    if (useWaterWords && hooks.onSail && st.axis && st.sel === null && !pull) {
+      const axisDelta = Math.abs(mx) >= Math.abs(my) ? -mx : my
+      const stepN = Math.trunc(axisDelta / (narrow() ? 68 : 88))
+      if (stepN !== drag.step) {
+        const dir = stepN > drag.step ? 1 : -1
+        drag.step = stepN
+        const nextPos = clamp(st.axis.cur + dir, 0, st.axis.end)
+        if (nextPos !== st.axis.cur) hooks.onSail(nextPos)
+      }
+      yaw = clamp(drag.yaw - (mx / W) * 0.42, -0.32, 0.32)
+      return
+    }
     yaw = clamp(drag.yaw - (mx / W) * 1.1, -0.55, 0.55)
     if (e.pointerType === 'mouse') tilt = clamp(drag.tilt + (my / H) * 9, -1.4, 9)
+  }
+  const onWheel = (e: WheelEvent) => {
+    if (!useWaterWords || !hooks.onSail || !st.axis) return
+    const scroller = document.getElementById('meridian-scroll')
+    if (scroller && scroller.scrollTop > 4) return
+    if ((e.target as HTMLElement | null)?.closest?.('.ds-body')) return
+    const dy = e.deltaY * (e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? H : 1)
+    if (Math.abs(dy) < 0.5) return
+    // 已到航路最尾端且繼續往下滾：放行原生捲頁以到達頁底「讀原文」
+    if (st.sel === null && dy > 0 && st.axis.cur >= st.axis.end) return
+    if (st.sel !== null) {
+      // 靠近物件時往下滾到底不卡死讀原文，往上或橫向滾先退回航路
+      if (dy > 0) return
+      e.preventDefault()
+      hooks.onPick(null)
+      return
+    }
+    e.preventDefault()
+    wheelAcc += dy
+    if (Math.abs(wheelAcc) >= 60) {
+      const dir = wheelAcc > 0 ? 1 : -1
+      wheelAcc = 0
+      const nextPos = clamp(st.axis.cur + dir, 0, st.axis.end)
+      if (nextPos !== st.axis.cur) hooks.onSail(nextPos)
+    }
   }
   const onUp = (e: PointerEvent) => {
     if (!drag || e.pointerId !== drag.id) return
@@ -328,7 +408,10 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     const word = wordAt(c.x, c.y)
     if (word) word.click()
     else if (c.i !== null) hooks.onPick(st.sel === c.i ? null : c.i)
-    else { const g = kind === 'ridge' ? null : sea(c.x, c.y); if (g) ripple(g[0], g[1], 0.7); if (st.pulled !== null) hooks.onPull(null) }
+    else {
+      if (useWaterWords && st.sel !== null) { hooks.onPick(null); wake(); return }
+      const g = kind === 'ridge' ? null : sea(c.x, c.y); if (g) ripple(g[0], g[1], 0.7); if (st.pulled !== null) hooks.onPull(null)
+    }
     wake()
   }
   // 手指壓在東西上＝要拖它，不讓頁面跟著捲；壓在空白處照樣上下捲頁
@@ -446,8 +529,19 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       if (s) { const f = st.sky?.notes.find((n) => n.id === st.at), w: V3 = f ? [mix(s.w[0], f.x, 0.6), s.w[1], mix(s.w[2], f.z, 0.6)] : s.w; cp = [w[0] + Math.sin(yaw) * z, w[1] + z * 0.72, w[2] + Math.cos(yaw) * z * (nw ? 1.2 : 0.95)]; ct = nw ? [w[0], w[1] - 0.25, w[2]] : [w[0] + z * 0.24, w[1], w[2]] }
       else { const R = nw ? 17 : 12.4; cp = [(nw ? 0 : -1.5) + Math.sin(yaw) * R, (nw ? 14.5 : 11.4) + tilt * 0.4, Z_MAP + Math.cos(yaw) * R]; ct = [nw ? 0 : -1.5, 0, Z_MAP + (nw ? 1.4 : 1.15)] }
     } else if (s) {
-      cp = [s.w[0] + (nw ? 0.1 : 0.2), s.w[1] + (kind === 'ridge' ? 0.5 : 0.8), s.w[2] + z * (nw ? 1.12 : 1)]
-      ct = nw ? [s.w[0] - 0.06, s.w[1] + z * 0.012, s.w[2]] : [s.w[0] + z * 0.115, s.w[1] + 0.1, s.w[2]]
+      if (useWaterWords) {
+        if (nw) {
+          cp = [s.w[0] + 0.08, s.w[1] + 1.15, s.w[2] + z * 1.24]
+          ct = [s.w[0], s.w[1] - z * 0.14, s.w[2]]
+        } else {
+          const shiftR = z * 0.24 * clamp((W / Math.max(1, H)) / 1.5, 0.85, 1.18)
+          cp = [s.w[0] + shiftR * 0.32, s.w[1] + 0.88, s.w[2] + z * 1.04]
+          ct = [s.w[0] + shiftR, s.w[1] + 0.06, s.w[2]]
+        }
+      } else {
+        cp = [s.w[0] + (nw ? 0.1 : 0.2), s.w[1] + (kind === 'ridge' ? 0.5 : 0.8), s.w[2] + z * (nw ? 1.12 : 1)]
+        ct = nw ? [s.w[0] - 0.06, s.w[1] + z * 0.012, s.w[2]] : [s.w[0] + z * 0.115, s.w[1] + 0.1, s.w[2]]
+      }
     } else if (kind === 'ridge') {
       // 站在那一天旁邊看：拖時間就是沿著山走
       const at = dx - (nw ? 1.7 : 4.3)
@@ -475,6 +569,36 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     const Z = unit(sub(cam, tar)), X = unit(cross([0, 1, 0], Z)), Y = cross(Z, X)
     ax = { X, Y, Z }
 
+    // ── 視圖投影矩陣（供星線與水上發光字共用）──
+    const asp = W / Math.max(1, H), fp = 1 / fov, zn = 0.1, zf = 400, pA = (zf + zn) / (zn - zf), pB = (2 * zf * zn) / (zn - zf)
+    const vp = new Float32Array(16), eye: V3 = [-dot(X, cam), -dot(Y, cam), -dot(Z, cam)]
+    for (let c = 0; c < 4; c++) { const x = c < 3 ? X[c]! : eye[0], y = c < 3 ? Y[c]! : eye[1], z = c < 3 ? Z[c]! : eye[2]; vp[c * 4] = (x * fp) / asp; vp[c * 4 + 1] = y * fp; vp[c * 4 + 2] = z * pA + (c === 3 ? pB : 0); vp[c * 4 + 3] = -z }
+
+    // ── 水上字：先規劃每個字的世界座標與螢幕矩形，再把倒影畫進 fA、水下字畫進 fB ──
+    const waterPlan = water ? planWaterWords(nw, t, X, Z) : null
+    if (water && waterPlan) {
+      gl.clearColor(0, 0, 0, 0)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, water.fA.f)
+      gl.viewport(0, 0, water.bw, water.bh)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      if (waterPlan.ovUpRefCount > 0) water.drawBatch(waterPlan.ovUpRefData, waterPlan.ovUpRefCount, vp, X, 1, 1, false)
+      if (waterPlan.focusRefData) water.drawBatch(waterPlan.focusRefData, 1, vp, X, 1, 1, true)
+      gl.activeTexture(gl.TEXTURE4)
+      gl.bindTexture(gl.TEXTURE_2D, water.fA.t)
+      gl.generateMipmap(gl.TEXTURE_2D)
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, water.fB.f)
+      gl.viewport(0, 0, water.bw, water.bh)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      if (waterPlan.ovDnCount > 0) water.drawBatch(waterPlan.ovDnData, waterPlan.ovDnCount, vp, X, 0, 1, false)
+      gl.activeTexture(gl.TEXTURE5)
+      gl.bindTexture(gl.TEXTURE_2D, water.fB.t)
+      gl.generateMipmap(gl.TEXTURE_2D)
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+      gl.viewport(0, 0, cv.width, cv.height)
+    }
+
     // ── 畫 ──
     gl.disable(gl.BLEND); gl.useProgram(main); gl.bindVertexArray(vao)
     const G = new Float32Array(MAX_RIPPLES * 4)
@@ -491,6 +615,13 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     gl.uniform1i(U('M'), M); gl.uniform4fv(U('L'), L); gl.uniform4fv(U('K'), K); gl.uniform4fv(U('J'), J); gl.uniform4fv(U('H'), HH); gl.uniform4fv(U('G'), G)
     gl.uniform4fv(U('ZP'), ZP); gl.uniform4fv(U('ZQ'), ZQ); gl.uniform1i(U('ZN'), zones.length)
     gl.uniform1i(U('Q'), 0); gl.uniform1i(U('D'), 1); gl.uniform1i(U('E'), 2); gl.uniform1i(U('B'), 3)
+    if (water) {
+      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, water.fA.t)
+      gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, water.fB.t)
+      gl.uniform1i(U('WA'), 4); gl.uniform1i(U('WB'), 5); gl.uniform1f(U('WW'), 1)
+    } else {
+      gl.uniform1f(U('WW'), 0)
+    }
     if (kind === 'map') {
       const l = st.sel === null ? [] : (st.sky?.notes ?? []).slice(0, 24), a = new Float32Array(96)
       l.forEach((n, i) => a.set([n.x, n.y, n.z, (n.id === st.at ? 1.25 : 0.55) * (n.cold ? -1 : 1)], i * 4)); gl.uniform4fv(U('PL'), a); gl.uniform1i(U('PN'), l.length)
@@ -507,10 +638,336 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     gl.uniform1f(U('BP'), tower ? 0.35 + tower.lit * 0.6 : 0)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     if (st.sky && stars && lines) drawSky(st.sky, t, X, Y, Z)
+    if (water && waterPlan) {
+      if (waterPlan.ovUpCount > 0) water.drawBatch(waterPlan.ovUpData, waterPlan.ovUpCount, vp, X, 0, 0, false)
+      if (waterPlan.focusData) water.drawBatch(waterPlan.focusData, 1, vp, X, 0, 0, true)
+    }
     labels(nw)
     first = false
     // 這一格裡面可能已經排過下一格（降畫質時）：不要排兩次，不然會越畫越多
     if (!raf && (!still || --dirty > 0)) raf = requestAnimationFrame(frame)
+  }
+
+  /** 計算所有立在水上的字的世界座標、倒影強度與精確投影螢幕矩形（保證不疊形體、不疊他字、不出界、不糊字） */
+  function planWaterWords(nw: boolean, t: number, X: V3, Z: V3) {
+    if (!water) return null
+    type B = [number, number, number, number]
+    const hits = (a: B, b: B) => a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1]
+
+    // 更新總覽圖集（只含實際有 put 的物件）
+    const atlasEntries = things.map((th, i) => {
+      const p = st.puts[i]
+      return { title: p?.wordTitle ?? th.name, sub: p?.sub ?? '' }
+    })
+    water.syncAtlas(atlasEntries)
+
+    // 先更新每個 3D 物件的投影位置
+    items.forEach((it, i) => {
+      const p = st.puts[i]
+      it.scr = p ? project(aimOf(i)) : null
+      if (it.scr) it.scr[2] = p?.form === 22 ? Math.max(48, Math.min(W, H) * 0.08) : (it.s / it.scr[2] / fov) * H / 2
+    })
+
+    const barCandidates = avoid.filter((r) => r.top > H * 0.52).map((r) => r.top)
+    const barTop = Math.min(H - (nw ? 118 : 88), ...(barCandidates.length ? barCandidates : [H - (nw ? 124 : 94)]))
+    const topAvoid = avoid.filter((r) => r.top < H * 0.36)
+    const textAvoid: B[] = avoid.map((r) => [r.left - 8, r.top - 6, r.width + 16, r.height + 12])
+    const hzPt = project([cam[0] - Z[0] * 250, 0, cam[2] - Z[2] * 250])
+    const horizonY = hzPt ? hzPt[1] : H * 0.25
+
+    const projectWordBox = (wx: number, wy: number, wz: number, worldW: number, worldH: number, lF: number, rF: number, tF: number, bF: number): { rect: WaterWordRect['rect']; quadPxH: number } | null => {
+      const pts: Array<[number, number]> = []
+      const us = [lF, rF], vs = [1 - tF, 1 - bF]
+      for (const u of us) {
+        for (const v of vs) {
+          const lx = (u - 0.5) * worldW
+          const ly = (v - 0.04) * worldH
+          const pr = project([wx + X[0] * lx, wy + ly, wz + X[2] * lx])
+          if (!pr) return null
+          pts.push([pr[0], pr[1]])
+        }
+      }
+      const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1])
+      const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys)
+      const pBot = project([wx, wy - 0.04 * worldH, wz])
+      const pTop = project([wx, wy + 0.96 * worldH, wz])
+      const quadPxH = pBot && pTop ? Math.abs(pBot[1] - pTop[1]) : (bottom - top) / Math.max(0.1, bF - tF)
+      return { rect: { left, top, right, bottom, width: right - left, height: bottom - top }, quadPxH }
+    }
+
+    const unprojectToWater = (sx: number, sy: number, quadW: number, quadH: number, yLift: number, waveAmp: number, fallbackZ: number) => {
+      const safeAy = Math.max(sy, horizonY + 18)
+      const g = sea(sx, safeAy)
+      let wx: number, wz: number, wy = yLift
+      if (g) {
+        wx = g[0]; wz = g[1]
+      } else {
+        const depth = Math.max(2.5, cam[2] - fallbackZ)
+        const u = (sx * 2 - W) / H * fov, v = (H - safeAy * 2) / H * fov
+        wx = cam[0] + (X[0] * u + ax.Y[0] * v - Z[0]) * depth
+        wy = Math.max(0.06, cam[1] + (X[1] * u + ax.Y[1] * v - Z[1]) * depth)
+        wz = cam[2] + (X[2] * u + ax.Y[2] * v - Z[2]) * depth
+      }
+      const depth = Math.max(1.2, -dot(sub([wx, wy, wz], cam), Z))
+      const pitchCos = Math.max(0.55, ax.Y[1])
+      const worldH = ((quadH / (H * 0.5)) * depth * fov) / pitchCos
+      const worldW = (quadW / (H * 0.5)) * depth * fov
+      const bob = still ? 0 : Math.sin(t * 0.8 + wx * 0.9 + wz * 0.5) * waveAmp * clamp(depth / 7, 0.4, 1.4)
+      const tiltA = still ? 0 : Math.sin(t * 0.65 + wx * 1.1) * 0.014
+      return { wx, wy: wy + bob, wz, worldW, worldH, depth, tiltA }
+    }
+
+    const rects: WaterWordRect[] = []
+
+    // ── 模式 B：靠近單一物件（sel !== null）→ 標題＋小字＋一句話直接立在物件旁水上（高解析獨立貼圖）──
+    if (st.sel !== null && st.focusCard && st.puts[st.sel]) {
+      const i = st.sel
+      const p = st.puts[i]!
+      const fc = st.focusCard
+      const mood: WordMood = p.wordMood ?? (p.late || (p.ember ?? 0) > 0.4 ? 'stuck' : 'normal')
+      const mv = moodVisual(mood, p.wordDepth ?? (p.ember ?? 0), true)
+      water.syncFocus(fc.title, fc.state, fc.now, nw)
+      const fm = water.focusMetrics
+
+      const objScr = items[i]?.scr
+      const minFontTarget = nw ? 15.2 : 17.6
+      let quadW: number, quadH: number, ax: number, ay: number
+      if (nw) {
+        quadW = clamp(W - 20, 290, 370)
+        quadH = quadW / FOCUS_WORD_ASPECT
+        if (quadH * fm.minFontFrac < minFontTarget) {
+          quadH = Math.min(barTop - 160, minFontTarget / fm.minFontFrac)
+          quadW = Math.min(W - 14, quadH * FOCUS_WORD_ASPECT)
+        }
+        ax = W * 0.5
+        const objBottom = objScr ? objScr[1] + Math.min(objScr[2] * 0.92, H * 0.16) : H * 0.38
+        const topLim = Math.max(76, objBottom + 10) + quadH * (1 - fm.topFrac)
+        ay = clamp(topLim, 78 + quadH, barTop - 16)
+      } else {
+        const rightAvoidTop = topAvoid.filter((r) => r.right > W * 0.44).map((r) => r.bottom)
+        const topSafe = Math.max(76, ...(rightAvoidTop.length ? rightAvoidTop.map((y) => y + 12) : [76]))
+        const objRight = objScr ? clamp(objScr[0] + Math.min(objScr[2] * 1.05, W * 0.14), W * 0.24, W * 0.48) : W * 0.42
+        const leftStart = Math.max(W * 0.47, objRight + 22)
+        const availW = Math.max(340, W - leftStart - 22)
+        quadW = clamp(availW * 0.94, 380, Math.min(580, availW))
+        quadH = quadW / FOCUS_WORD_ASPECT
+        if (quadH * fm.minFontFrac < minFontTarget) {
+          quadH = Math.min(barTop - topSafe - 24, minFontTarget / fm.minFontFrac)
+          quadW = Math.min(availW, quadH * FOCUS_WORD_ASPECT)
+        }
+        const leftX = clamp(leftStart, 18, W - quadW - 18)
+        ax = leftX + quadW * 0.5
+        const waterLine = project([items[i]!.w[0], 0, items[i]!.w[2]])
+        const idealAy = waterLine ? Math.max(waterLine[1] + 24, topSafe + quadH + 14) : (topSafe + barTop) * 0.54 + quadH * 0.42
+        ay = clamp(idealAy, topSafe + quadH + 8, barTop - 18)
+      }
+
+      const placed = unprojectToWater(ax, ay, quadW, quadH, Math.max(0.05, mv.yLift), 0.022, items[i]!.w[2])
+      const fgData = new Float32Array([
+        placed.wx, placed.wy, placed.wz, placed.worldW,
+        mv.rgb[0] * 1.08, mv.rgb[1] * 1.08, mv.rgb[2] * 1.08, 1.0,
+        0, placed.tiltA, placed.worldH, 0,
+      ])
+      // 靠近時把該字的倒影壓暗（0.24），避免倒影搶戲或與字疊糊
+      const refData = new Float32Array([
+        placed.wx, placed.wy, placed.wz, placed.worldW,
+        mv.rgb[0] * 0.92, mv.rgb[1] * 0.92, mv.rgb[2] * 0.92, 0.24,
+        0, placed.tiltA, placed.worldH, 0,
+      ])
+      const pb = projectWordBox(placed.wx, placed.wy, placed.wz, placed.worldW, placed.worldH, fm.leftFrac, fm.rightFrac, fm.topFrac, fm.bottomFrac)
+      if (pb) {
+        rects.push({
+          id: things[i]!.id,
+          kind: 'focus',
+          title: fc.title,
+          state: fc.state,
+          now: fc.now,
+          rect: pb.rect,
+          minFontPx: pb.quadPxH * fm.minFontFrac,
+          alpha: 1,
+          mood,
+          underwater: false,
+        })
+      }
+      lastWaterRects = rects
+      return {
+        ovUpData: new Float32Array(0), ovUpRefData: new Float32Array(0), ovUpCount: 0, ovUpRefCount: 0,
+        ovDnData: new Float32Array(0), ovDnCount: 0,
+        focusData: fgData, focusRefData: refData,
+      }
+    }
+
+    // ── 模式 A：整片海總覽（sel === null）→ 每站短標題立在形體旁水上，次要物滑過或聚焦才出字 ──
+    const upList: number[] = []
+    const upRefList: number[] = []
+    const dnList: number[] = []
+    const usedBoxes: B[] = []
+
+    // 收集所有主要站點形體真實投影框（含鷹架高處與倒影水下形體，確保字完全不擋形體）
+    const shapeBoxes: Array<{ i: number; b: B }> = []
+    items.forEach((it, i) => {
+      const p = st.puts[i]
+      if (!p || !it.scr || (p.y < -0.25 && p.form !== 19)) return
+      if (!p.station && i !== hovered && document.activeElement !== it.el) return
+      const rX = clamp(it.scr[2] * 0.65, 16, nw ? 26 : 44)
+      const topPt = project([it.w[0], it.w[1] + (p.form === 19 ? it.s * 1.4 : (p.top ?? it.s * 1.35)), it.w[2]])
+      const botPt = project([it.w[0], p.form === 19 ? -it.s * 1.55 : it.w[1] - 0.05, it.w[2]])
+      const sTop = topPt ? Math.min(it.scr[1] - rX * 0.6, topPt[1] - 4) : it.scr[1] - rX
+      const sBot = botPt ? Math.max(it.scr[1] + rX * 0.6, botPt[1] + 4) : it.scr[1] + rX
+      shapeBoxes.push({ i, b: [it.scr[0] - rX, sTop, rX * 2, Math.max(24, sBot - sTop)] })
+    })
+
+    // 決定哪些物件在總覽出字：主要站點 + 當前滑過／鍵盤聚焦（同時清楚可讀不超過該期站數，滑過次要物暫時出字）
+    const order = items.map((it, i) => ({ it, i, p: st.puts[i] })).filter(({ p, it, i }) => {
+      if (!p || !it.scr || (p.y < -0.25 && p.form !== 19)) return false
+      return p.station === true || i === hovered || i === st.pulled || document.activeElement === it.el
+    }).sort((a, b) => {
+      const pri = (x: typeof a) => (x.i === hovered || document.activeElement === x.it.el ? 3 : x.p?.focus ? 2 : x.p?.station ? 1 : 0)
+      const dp = pri(b) - pri(a)
+      return dp !== 0 ? dp : b.it.w[2] - a.it.w[2]
+    })
+
+    for (const { it, i, p } of order) {
+      if (!p || !it.scr) continue
+      const m = water.metrics[i]!
+      const isHot = i === hovered || document.activeElement === it.el || p.focus === true
+      const mood: WordMood = p.wordMood ?? (p.late || (p.ember ?? 0) > 0.4 ? 'stuck' : 'normal')
+      const mv = moodVisual(mood, p.wordDepth ?? (p.ember ?? 0), isHot)
+
+      // 依遠近微調字高，同時嚴格守住最小投影字高（桌機 >= 16px、手機 >= 14px）
+      const depthNorm = clamp((it.scr[1] - horizonY) / Math.max(120, barTop - horizonY), 0, 1)
+      const persp = mix(0.95, 1.08, depthNorm)
+      const minFontPxGoal = nw ? 14.6 : 16.8
+      const baseQuadH = Math.ceil(minFontPxGoal / Math.max(0.14, m.minFontFrac))
+      const quadH = clamp(baseQuadH * persp, baseQuadH, nw ? 92 : 112)
+      const quadW = quadH * WATER_WORD_ASPECT
+      const visW = quadW * m.usedWFrac
+      const visH = quadH * m.usedHFrac
+
+      const myBox = shapeBoxes.find((sb) => sb.i === i)?.b
+      const sLeft = myBox ? myBox[0] : it.scr[0] - 24
+      const sTop = myBox ? myBox[1] : it.scr[1] - 24
+      const sRight = myBox ? myBox[0] + myBox[2] : it.scr[0] + 24
+      const sBot = myBox ? myBox[1] + myBox[3] : it.scr[1] + 24
+      const cx = it.scr[0], cy = (sTop + sBot) * 0.5
+      const botOff = quadH * (1 - m.bottomFrac)
+      const topOff = quadH * m.topFrac
+
+      // 候選位置：優先貼在形體腳下水面、其次左右水面、其次上方（且底邊需低於海平線才真正在水上）
+      const cands: Array<[number, number]> = p.form === 19
+        ? [
+            [sLeft - visW * 0.5 - 14, sBot - 8 + botOff],
+            [sRight + visW * 0.5 + 14, sBot - 8 + botOff],
+            [sLeft - visW * 0.5 - 14, cy + visH * 0.5 + botOff],
+            [sRight + visW * 0.5 + 14, cy + visH * 0.5 + botOff],
+            [cx, sBot + visH + botOff + 10],
+          ]
+        : [
+            [cx, sBot + visH + botOff + 8],
+            [sRight + visW * 0.5 + 10, sBot + 4 + botOff],
+            [sLeft - visW * 0.5 - 10, sBot + 4 + botOff],
+            [cx, sTop - 8 + botOff],
+            [sRight + visW * 0.5 + 10, cy + visH * 0.5 + botOff],
+            [sLeft - visW * 0.5 - 10, cy + visH * 0.5 + botOff],
+            [cx + visW * 0.42, sBot + visH + botOff + 12],
+            [cx - visW * 0.42, sBot + visH + botOff + 12],
+            [cx + visW * 0.42, sTop - 10 + botOff],
+            [cx - visW * 0.42, sTop - 10 + botOff],
+            [cx, sBot + visH + botOff + 28],
+            [cx, sTop - 26 + botOff],
+          ]
+
+      let chosen: [number, number] | null = null
+      let chosenVisBox: B | null = null
+      for (const [rawAx, rawAy] of cands) {
+        const ax = clamp(rawAx, visW * 0.5 + 8, W - visW * 0.5 - 8)
+        const ay = Math.max(rawAy, horizonY + 18)
+        const vLeft = ax - visW * 0.5
+        const vTop = ay - quadH + topOff
+        const vBot = ay - botOff
+        if (vLeft < 6 || vLeft + visW > W - 6 || vTop < 56 || vBot > barTop - 8) continue
+        const padBox: B = [vLeft - 6, vTop - 5, visW + 12, visH + 10]
+        if (textAvoid.some((b) => hits(padBox, b))) continue
+        if (usedBoxes.some((b) => hits(padBox, b))) continue
+        if (shapeBoxes.some((sb) => hits(padBox, sb.b))) continue
+        chosen = [ax, ay]
+        chosenVisBox = padBox
+        break
+      }
+      // 若所有嚴格無擋形體位置都滿，退一步允許貼近自身形體緣但不疊任何字與 UI
+      if (!chosen) {
+        for (const [rawAx, rawAy] of cands) {
+          const ax = clamp(rawAx, visW * 0.5 + 8, W - visW * 0.5 - 8)
+          const ay = Math.max(rawAy, horizonY + 18)
+          const vLeft = ax - visW * 0.5
+          const vTop = ay - quadH + topOff
+          const vBot = ay - botOff
+          if (vLeft < 6 || vLeft + visW > W - 6 || vTop < 56 || vBot > barTop - 8) continue
+          const padBox: B = [vLeft - 6, vTop - 5, visW + 12, visH + 10]
+          if (textAvoid.some((b) => hits(padBox, b))) continue
+          if (usedBoxes.some((b) => hits(padBox, b))) continue
+          if (shapeBoxes.some((sb) => sb.i !== i && hits(padBox, sb.b))) continue
+          chosen = [ax, ay]
+          chosenVisBox = padBox
+          break
+        }
+      }
+      if (!chosen || !chosenVisBox) continue
+
+      const [ax, ay] = chosen
+      // 近處的字接近底列時淡出
+      const nearBarFade = clamp((barTop - (ay - botOff)) / 36, 0, 1)
+      const alpha = (isHot ? 1.0 : mix(0.86, 1.0, clamp(it.lit, 0, 1))) * nearBarFade
+      if (alpha < 0.08) continue
+
+      const placed = unprojectToWater(ax, ay, quadW, quadH, mv.yLift, mood === 'stuck' ? 0.030 : 0.022, it.w[2])
+      const pb = projectWordBox(placed.wx, placed.wy, placed.wz, placed.worldW, placed.worldH, 0.5 - m.usedWFrac * 0.5, 0.5 + m.usedWFrac * 0.5, m.topFrac, m.bottomFrac)
+      if (!pb) continue
+      // 投影後僅確認沒出界也沒壓到底列（碰撞以穩定未晃動框 chosenVisBox 鎖定，避免浪晃造成閃爍）
+      if (pb.rect.left < 1 || pb.rect.right > W - 1 || pb.rect.top < 48 || pb.rect.bottom > barTop - 1) continue
+
+      usedBoxes.push(chosenVisBox)
+      const boost = isHot ? 1.18 : 1.0
+      const inst = [
+        placed.wx, placed.wy, placed.wz, placed.worldW,
+        mv.rgb[0] * boost, mv.rgb[1] * boost, mv.rgb[2] * boost, alpha,
+        i, placed.tiltA, placed.worldH, 0,
+      ]
+      if (mv.underwater) {
+        dnList.push(...inst)
+      } else {
+        upList.push(...inst)
+        upRefList.push(
+          placed.wx, placed.wy, placed.wz, placed.worldW,
+          mv.rgb[0] * boost, mv.rgb[1] * boost, mv.rgb[2] * boost, alpha * 0.56,
+          i, placed.tiltA, placed.worldH, 0,
+        )
+      }
+      rects.push({
+        id: things[i]!.id,
+        kind: 'overview',
+        title: p.wordTitle ?? things[i]!.name,
+        state: p.sub,
+        now: '',
+        rect: pb.rect,
+        minFontPx: pb.quadPxH * m.minFontFrac,
+        alpha,
+        mood,
+        underwater: mv.underwater,
+      })
+    }
+
+    lastWaterRects = rects
+    return {
+      ovUpData: new Float32Array(upList),
+      ovUpRefData: new Float32Array(upRefList),
+      ovUpCount: upList.length / 12,
+      ovUpRefCount: upRefList.length / 12,
+      ovDnData: new Float32Array(dnList),
+      ovDnCount: dnList.length / 12,
+      focusData: null,
+      focusRefData: null,
+    }
   }
 
   function drawSky(sky: NonNullable<SceneState['sky']>, t: number, X: V3, Y: V3, Z: V3) {
@@ -532,6 +989,34 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   }
 
   function labels(nw: boolean) {
+    // 時間軸水上字模式：字已由 WebGL 立在水上，DOM .ds-tag 只保留透明可操作按鈕與螢幕閱讀器標籤
+    if (water) {
+      items.forEach((it, i) => {
+        const p = st.puts[i], e = it.el
+        const alive = !!p && !!it.scr && !(p.y < -0.25 && p.form !== 19) && (st.sel === null || st.mates.some(([m]) => m === i))
+        const labelText = p?.wordTitle ?? things[i]!.name
+        if (it.b.textContent !== labelText) it.b.textContent = labelText
+        if (it.sub.textContent !== (p?.sub ?? '')) it.sub.textContent = p?.sub ?? ''
+        const aria = p?.sub ? `${labelText}，${p.sub}` : labelText
+        if (e.getAttribute('aria-label') !== aria) e.setAttribute('aria-label', aria)
+        if (!alive || !it.scr) {
+          e.style.opacity = '0'
+          e.style.pointerEvents = 'none'
+          e.tabIndex = -1
+          return
+        }
+        const sz = clamp(Math.round(it.scr[2] * 1.4), 44, nw ? 66 : 82)
+        const x = clamp(it.scr[0] - sz * 0.5, 4, W - sz - 4)
+        const y = clamp(it.scr[1] - sz * 0.5, 48, H - sz - 4)
+        e.style.width = `${sz}px`
+        e.style.height = `${sz}px`
+        e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`
+        e.style.opacity = '1'
+        e.style.pointerEvents = ''
+        e.tabIndex = 0
+      })
+      return
+    }
     type B = [number, number, number, number]
     const used: B[] = [], hits = (a: B, b: B) => a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1]
     let names = nw && things[0]?.shape !== 'carve' ? (kind === 'sky' && things[0]?.shape === 'lantern' ? 5 : 9) : 99
@@ -649,11 +1134,12 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   function destroy() {
     if (dead) return
     dead = true; cancelAnimationFrame(raf); clearInterval(timer)
-    removeEventListener('resize', size); stage.removeEventListener('pointerdown', onDown); stage.removeEventListener('pointermove', onMove); stage.removeEventListener('pointerup', onUp); stage.removeEventListener('pointercancel', onUp); stage.removeEventListener('pointerleave', onLeave); stage.removeEventListener('click', onClick); stage.removeEventListener('touchstart', onTouch); cv.removeEventListener('webglcontextlost', onLost)
+    removeEventListener('resize', size); stage.removeEventListener('pointerdown', onDown); stage.removeEventListener('pointermove', onMove); stage.removeEventListener('pointerup', onUp); stage.removeEventListener('pointercancel', onUp); stage.removeEventListener('pointerleave', onLeave); stage.removeEventListener('click', onClick); stage.removeEventListener('touchstart', onTouch); stage.removeEventListener('wheel', onWheel); cv.removeEventListener('webglcontextlost', onLost)
+    water?.destroy()
     stage.style.cursor = ''; cv.remove(); tags.remove(); drop()
   }
-  addEventListener('resize', size); stage.addEventListener('pointerdown', onDown); stage.addEventListener('pointermove', onMove); stage.addEventListener('pointerup', onUp); stage.addEventListener('pointercancel', onUp); stage.addEventListener('pointerleave', onLeave); stage.addEventListener('click', onClick); stage.addEventListener('touchstart', onTouch, { passive: false }); cv.addEventListener('webglcontextlost', onLost)
+  addEventListener('resize', size); stage.addEventListener('pointerdown', onDown); stage.addEventListener('pointermove', onMove); stage.addEventListener('pointerup', onUp); stage.addEventListener('pointercancel', onUp); stage.addEventListener('pointerleave', onLeave); stage.addEventListener('click', onClick); stage.addEventListener('touchstart', onTouch, { passive: false }); stage.addEventListener('wheel', onWheel, { passive: false }); cv.addEventListener('webglcontextlost', onLost)
   paint(); size(); measure()
-  document.fonts?.ready.then(() => { if (!dead) paint() }).catch(() => {})
-  return { set, destroy, focus: (i) => items[i]?.el.focus({ preventScroll: true }), at: (i) => { const s = items[i]?.scr; return s ? [s[0], s[1]] : null }, setPaused: (on) => { if (paused === on) return; paused = on; last = 0; tags.style.visibility = on ? 'hidden' : ''; if (on) { cancelAnimationFrame(raf); raf = 0 } else wake() } }
+  document.fonts?.ready.then(() => { if (!dead) { paint(); if (water) { water.syncAtlas(things.map((th, i) => ({ title: st.puts[i]?.wordTitle ?? th.name, sub: st.puts[i]?.sub ?? '' })), true); if (st.focusCard) water.syncFocus(st.focusCard.title, st.focusCard.state, st.focusCard.now, narrow(), true); wake() } } }).catch(() => {})
+  return { set, destroy, focus: (i) => items[i]?.el.focus({ preventScroll: true }), at: (i) => { const s = items[i]?.scr; return s ? [s[0], s[1]] : null }, waterWords: () => lastWaterRects, setPaused: (on) => { if (paused === on) return; paused = on; last = 0; tags.style.visibility = on ? 'hidden' : ''; if (on) { cancelAnimationFrame(raf); raf = 0 } else wake() } }
 }

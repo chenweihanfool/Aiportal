@@ -164,3 +164,18 @@ export interface CardLink {
   /** 點擊「讀原文」時在頁底原文定位並微亮的關鍵片段 */
   rawQuery?: string
 }
+export type WordMood = 'done' | 'stuck' | 'echo' | 'normal'
+export interface Story {
+  /** 時間軸場景：字直接立在水面上（取代浮動標籤與右側暗底塊），滾輪／拖曳沿航路前進 */
+  waterWords?: boolean
+}
+export interface Put {
+  /** 總覽時立在水上清楚可讀的主要站點字（次要物為 false，滑過或靠近才出字） */
+  station?: boolean
+  /** 水上字的語意狀態：done 金亮浮起、stuck 越久越紅越沉、echo 冷色水下、normal 暖白浮於水面 */
+  wordMood?: WordMood
+  /** 沉浮與紅化程度 0..1（done 越高越浮起、stuck 越久越紅越沉） */
+  wordDepth?: number
+  /** 總覽水上字的主標題（未設則用 thing.name） */
+  wordTitle?: string
+}

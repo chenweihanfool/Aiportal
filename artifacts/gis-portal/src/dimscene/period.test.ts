@@ -206,7 +206,7 @@ describe('週／月／季／年報場景（同一片海，愈看愈遠）', () =
     sound(empty)
   })
 
-  it('打開先停在整期總覽（最後一站往右一格），走到單站換主標題與點亮附屬物；無日報分數不放大數字、白話按鈕與完整標題', () => {
+  it('打開先停在整期總覽（最後一站往右一格），走到單站左側保留主題不重複站字；無日報分數不放大數字、白話按鈕與完整標題', () => {
     const d1: PeriodChildInfo = {
       level: 'day', periodKey: '2026-12-15', startDate: '2026-12-15', endDate: '2026-12-15',
       title: '北段收尾', summary: '北段測繪初版完成', hasReport: true,
@@ -226,7 +226,8 @@ describe('週／月／季／年報場景（同一片海，愈看愈遠）', () =
     expect(w.axis!.home).toBe(7) // 打開停在總覽
     expect(w.axis!.end).toBe('整週總覽')
     expect(w.count!(7)).toBe(70) // (90+50)/2
-    expect(w.say(C({ day: 7 })).h).not.toBe(w.say(C({ day: 0 })).h) // 走到第 1 天換成當天日報重點
+    expect(w.say(C({ day: 7 })).h).toBe(w.say(C({ day: 0 })).h) // 左側大標題保留整期主題，不重複單站字（站字已立在水上）
+    expect(w.waterWords).toBe(true)
     const zs = w.zones!(C({ day: 7 }))
     expect(zs[0]!.q).toBeGreaterThan(0.9) // 90 分亮金平靜
     expect(zs[1]!.q).toBeLessThan(0.15) // 50 分灰暗起霧
@@ -239,5 +240,55 @@ describe('週／月／季／年報場景（同一片海，愈看愈遠）', () =
     expect(plainPeriodLabel('quarter', '2026-Q2')).toBe('第 2 季')
     expect(plainPeriodLabel('year', '2026')).toBe('2026 年')
     expect(extractPeriodTitle('主戲是「把位子讓出去、把時間收回來」這句話。', null, '預設')).toBe('把位子讓出去、把時間收回來')
+  })
+
+  it('場景行逐一對回每一步：分類物件保持分類名、每步用各自場景行標題與一句話；人與案件保持人名與案名', () => {
+    const md = `## 職業發展
+年度專案總量約 40 件。
+- 溪北段 101 號新登錄案，從現場測量到發成果完成結案
+- 開發跨區格式整合腳本並實際上線
+
+### 👥 人事協同與業務畫像
+- **[[王承辦]]**（主辦，12/18 同場）：
+  - 協同觀察：對資料夾結構熟悉，當場協調完交件順序。
+  - 業務指南：提早一天傳清冊給他確認。
+
+### 🗂️ 專案脈絡與轉折提煉
+- **[[溪北測繪案]]**：
+  - 進展摘要：十二點外業複測完成並送出成果表。
+  - 卡關點：兩處界樁尚未補齊座標。
+  - 下一步：下週二補測完送件。
+
+<!-- scene v1
+物｜溪北段 101 號新登錄案｜測量儀｜溪北新登錄結案｜從現場測量到發成果全程完成結案。｜
+物｜開發跨區格式整合腳本並實際上線｜鷹架｜跨區腳本落地｜自寫格式整合腳本已跨區正式上線。｜
+物｜王承辦（主辦，12/18 同場）｜人｜同場排好交件序｜對資料夾結構熟悉，當場就把交件順序排定。｜[[王承辦]]
+物｜十二點外業複測完成並送出成果表｜測量儀｜十二點複測送表｜外業十二點複測全部過關並已送出成果表。｜[[溪北測繪案]]
+物｜兩處界樁尚未補齊座標｜測量儀｜兩處界樁缺座標｜還有兩處界樁還沒補齊座標導致暫停。｜[[溪北測繪案]]
+物｜下週二補測完送件｜測量儀｜週二補測完送件｜排定下週二把最後兩點補完直接送件。｜[[溪北測繪案]]
+-->`
+    const st = periodStory({ level: 'year', periodKey: '2026', today: '2026-12-24', detail: mkDetail('year', '2026', '2026-01-01', '2026-12-31', md), children: [], milestones: null })
+    const catIdx = st.things.findIndex((t) => t.id.startsWith('topic:'))
+    expect(st.things[catIdx]!.name).toBe('職業發展') // 分類名不被第一條場景行蓋掉
+    expect(st.card(catIdx, 0, 4).title).toBe('職業發展')
+    expect(st.card(catIdx, 0, 4).now).toContain('40 件')
+    expect(st.card(catIdx, 1, 4).title).toBe('溪北新登錄結案')
+    expect(st.card(catIdx, 1, 4).now).toBe('從現場測量到發成果全程完成結案。')
+    expect(st.card(catIdx, 2, 4).title).toBe('跨區腳本落地')
+    expect(st.card(catIdx, 2, 4).now).toBe('自寫格式整合腳本已跨區正式上線。')
+
+    const pIdx = st.things.findIndex((t) => t.id.startsWith('person:'))
+    expect(st.things[pIdx]!.name).toBe('王承辦')
+    expect(st.card(pIdx, 0, 4).title).toBe('王承辦')
+    expect(st.card(pIdx, 0, 4).now).toBe('對資料夾結構熟悉，當場就把交件順序排定。')
+
+    const cIdx = st.things.findIndex((t) => t.id.startsWith('case:'))
+    expect(st.things[cIdx]!.name).toBe('溪北測繪案')
+    expect(st.card(cIdx, 0, 4).title).toBe('溪北測繪案')
+    expect(st.card(cIdx, 0, 4).now).toBe('外業十二點複測全部過關並已送出成果表。')
+    expect(st.card(cIdx, 1, 4).title).toBe('溪北測繪案')
+    expect(st.card(cIdx, 1, 4).now).toBe('還有兩處界樁還沒補齊座標導致暫停。')
+    expect(st.card(cIdx, 2, 4).title).toBe('溪北測繪案')
+    expect(st.card(cIdx, 2, 4).now).toBe('排定下週二把最後兩點補完直接送件。')
   })
 })

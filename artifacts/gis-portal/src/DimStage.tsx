@@ -167,8 +167,9 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
 
   // ── 場景 ──
   const swipeDay = useCallback((dir: -1 | 1) => { sailTimeline(dir < 0 ? prevTimelineKey : nextTimelineKey) }, [sailTimeline, prevTimelineKey, nextTimelineKey])
-  const act = useRef({ pick, step, turn, pull: setPull, swipeDay })
-  act.current = { pick, step, turn, pull: setPull, swipeDay }
+  const sailRoute = useCallback((nextDay: number) => { setPlay(false); setPull(null); setDay(nextDay) }, [setDay])
+  const act = useRef({ pick, step, turn, pull: setPull, swipeDay, sailRoute })
+  act.current = { pick, step, turn, pull: setPull, swipeDay, sailRoute }
   const saveRef = useRef(save); saveRef.current = save
   const on = !flat && story !== null && !empty && host !== null
   useEffect(() => {
@@ -178,9 +179,9 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
     const fail = (e: unknown) => { if (dead) return; console.warn('面向場景起不來', e); broken = true; setFlat(true); setOpen(true) }
     import('./dimscene/scene').then((m) => {
       if (dead) return
-      made = m.createDimScene(box, stage, { kind: story.scene, things: story.things, ...(story.ridges ? { ridges: story.ridges } : {}), still, save: saveRef.current, altitude: story.altitude ?? 0 }, {
+      made = m.createDimScene(box, stage, { kind: story.scene, things: story.things, ...(story.ridges ? { ridges: story.ridges } : {}), still, save: saveRef.current, altitude: story.altitude ?? 0, waterWords: Boolean(story.waterWords) }, {
         onPick: (i) => act.current.pick(i), onTurn: (n) => act.current.turn(n), onStep: (x) => act.current.step(x), onPull: (i) => act.current.pull(i), onNote: (n) => act.current.turn(n), onFail: fail,
-        ...(isTimeline ? { onSwipeDay: (dir: -1 | 1) => act.current.swipeDay(dir) } : {}),
+        ...(isTimeline ? { onSwipeDay: (dir: -1 | 1) => act.current.swipeDay(dir), onSail: (n: number) => act.current.sailRoute(n) } : {}),
       })
       setScene(made)
     }).catch(fail)
@@ -188,13 +189,17 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   }, [on, story, still, isTimeline])
   const ready = scene !== null || flat || empty
   useEffect(() => { onReady(ready); return () => onReady(false) }, [ready, onReady])
+  const card = story && sel !== null && puts[sel] ? story.card(sel, at, day) : null
+  const useWaterWords = Boolean(story?.waterWords && !flat)
   useEffect(() => {
     if (!scene || !story) return
     scene.set({
       puts, sel, at, turn: story.turn, mates: sel !== null && story.mates ? story.mates(sel, at, day) : [], chipAt: chip ? story.things.map((_, i) => (puts[i] ? story.inChip(i, chip, day) : -1)) : null,
       pullable: story.things.map((_, i) => puts[i] !== null && story.things[i]!.shape !== 'isle' && story.canPull?.(i, day) === true), pulled: pull, rough: story.rough?.(ctx) ?? 0.4, beam: story.beam?.(day) ?? null, day: axis ? (day / Math.max(1, end)) * TODAY : day, playing: play, sky: story.sky?.(ctx) ?? null, face: story.face?.(ctx) ?? 0, atmo: story.atmo?.(ctx) ?? null, altitude: story.altitude ?? 0, zones: story.zones?.(ctx) ?? [],
+      focusCard: useWaterWords && card ? { title: card.title, state: card.state, now: card.now ?? '' } : null,
+      axis: axis ? { cur: day, end } : null,
     })
-  }, [scene, story, puts, ctx, sel, at, chip, pull, day, play, axis, end])
+  }, [scene, story, puts, ctx, sel, at, chip, pull, day, play, axis, end, useWaterWords, card])
 
   // 往下捲到清單：標籤先收起來，場景看不到就停
   const [down, setDown] = useState<0 | 1 | 2>(0)
@@ -263,22 +268,25 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
     return () => window.clearTimeout(timer)
   }, [rawOpen, rawTarget, still])
 
-  const card = story && sel !== null && puts[sel] ? story.card(sel, at, day) : null
   const say = story && !empty ? story.say(ctx) : null
   const note = story && !empty ? story.note(day) : ''
   const soul = story && !empty && !flat && !card ? story.soul?.(ctx) ?? null : null
   const things = story?.turn === 'things'
   const openRawAt = (query: string) => { setRawOpen(true); setRawTarget({ query, nonce: Date.now() }) }
   const go = (l: CardLink) => (l.href ? <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a> : <button key={l.label} type="button" data-testid={l.rawQuery !== undefined ? 'ds-read-raw' : undefined} onClick={() => (l.rawQuery !== undefined ? openRawAt(l.rawQuery) : l.act === 'locate' ? (pick(null), locate()) : l.ask ? onAsk(l.ask) : l.hash === 'map' ? swap(card!.title) : goto(l.hash!))}>{l.label}</button>)
-  const cardRef = useRef<HTMLElement>(null)
-  useEffect(() => { if (sel !== null) cardRef.current?.focus({ preventScroll: true }) }, [sel])
+  const cardRef = useRef<HTMLElement>(null), waterBarRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (sel === null) return
+    if (useWaterWords) waterBarRef.current?.focus({ preventScroll: true })
+    else cardRef.current?.focus({ preventScroll: true })
+  }, [sel, useWaterWords])
   /** 每一筆都有日期：排在底下的時間軸上，不列清單 */
   const marks = card && !flat && card.rows.length > 0 && card.rows.every((r) => r.ix !== undefined) ? card.rows : null
   const from = Math.max(0, Math.min(at - 2, (card?.rows.length ?? 0) - 6)), canStep = !!card && card.turn !== false && count + (things || story?.flow ? 2 : 0) > 1
   return (
     <>
-      {host && !flat && createPortal(<div className={`ds-layer${down ? ' is-down' : ''}`} ref={layer} data-testid="ds-layer" />, host, 'ds-layer')}
-      <section ref={hero} className={`hsk-hero ds-hero hsk-in${isTimeline ? ' ds-day' : ''}${card ? ' ds-near' : ''}${flat ? ' ds-flat' : ''}`} aria-label={d.label}>
+      {host && !flat && createPortal(<div className={`ds-layer${down ? ' is-down' : ''}${useWaterWords ? ' is-water' : ''}`} ref={layer} data-testid="ds-layer" />, host, 'ds-layer')}
+      <section ref={hero} className={`hsk-hero ds-hero hsk-in${isTimeline ? ' ds-day' : ''}${useWaterWords ? ' ds-water' : ''}${card ? ' ds-near' : ''}${flat ? ' ds-flat' : ''}`} aria-label={d.label}>
         <div className="ds-say">
           <div data-ds-text={card && narrow ? undefined : ''} className="ds-score">
             {periodLevel ? (
@@ -308,7 +316,14 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
             <p data-testid="ds-more">{say?.p ?? (empty && !isTimeline ? story.empty : '')}</p>
           </div>
         </div>
-        {card && story && (
+        {card && story && useWaterWords && (
+          <div className="ds-sr-only" role="region" aria-live="polite" data-testid="ds-water-sr">
+            <h2>{card.title}</h2>
+            <p>{card.state}</p>
+            {card.now && <p data-testid="ds-now">{card.now}</p>}
+          </div>
+        )}
+        {card && story && !useWaterWords && (
           <aside className="ds-card" ref={cardRef} tabIndex={-1} data-testid="ds-card" data-ds-text="" aria-live="polite">
             <h2>{card.title}</h2>
             <p className="ds-state">{card.state}</p>
@@ -348,8 +363,20 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
           </div>
         )}
         {soul && <p className="ds-soul" data-testid="ds-soul" data-ds-text="">{soul}</p>}
+        {card && story && useWaterWords && (
+          <div className="ds-water-actions" ref={waterBarRef} tabIndex={-1} role="toolbar" aria-label="這一項的操作" data-testid="ds-water-actions" data-ds-text="">
+            {canStep && (
+              <>
+                <button type="button" data-testid="ds-older" disabled={!things && !story.flow && at >= count - 1} onClick={() => (things ? step(1) : turn(at + 1))}>{card.turn ? card.turn[0] : '下一句'}</button>
+                <button type="button" data-testid="ds-newer" disabled={!things && !story.flow && at <= 0} onClick={() => (things ? step(-1) : turn(at - 1))}>{card.turn ? card.turn[1] : '上一句'}</button>
+              </>
+            )}
+            {[...(card.link ? [card.link] : []), ...(card.links ?? [])].map(go)}
+            <button type="button" data-testid="ds-back" onClick={() => pick(null)}>{story.wide ?? '看整片海'}</button>
+          </div>
+        )}
         {!(isTimeline && flat) && <div className="ds-bar" data-ds-text="">
-          <output htmlFor="hsk-day" data-testid="hsk-out">{label}{note ? `　${note}` : ''}{!flat && !empty && !note && (sel !== null || day === home) && <span>　{sel !== null ? story?.turnHint : story?.hint}</span>}{day !== home && !play && <button type="button" className="hsk-link" data-testid="hsk-today" onClick={() => setDay(home)}>{axis?.back ?? '回到今天'}</button>}</output>
+          <output htmlFor="hsk-day" data-testid="hsk-out">{label}{note ? `　${note}` : ''}{!flat && !empty && !note && (sel !== null || day === home) && <span>　{sel !== null ? story?.turnHint : story?.hint}</span>}{day !== home && !play && <button type="button" className="hsk-link" data-testid="hsk-today" onClick={() => setDay(home)}>{axis?.back ?? '回到今天'}</button>}{useWaterWords && !card && <button type="button" className="hsk-link" data-testid="ds-bar-raw" onClick={() => openRawAt('')}>讀原文</button>}</output>
           {!flat && !still && !empty && <button type="button" className="ds-play" data-testid="ds-play" onClick={replay}>{play ? '停' : axis?.play ?? '重播九十天'}</button>}
           <div className="ds-track">
             <input id="hsk-day" data-testid="hsk-day" type="range" min={0} max={end} value={day} aria-label={axis?.aria ?? '拖動時間，看那一天'} aria-valuetext={`${label}${note ? `，${note}` : ''}`} onChange={(e) => { setPlay(false); setPull(null); setDay(Number(e.target.value)) }} />

@@ -9,7 +9,7 @@ import {
 import type { TimelineDetail, TimelineLevel } from '../timelineApi'
 import { buildBriefCard, cargoPartLocal, localToWorldOffset, pickOneSentence, shortTitle, splitStepSentences, stepSatelliteOffsets } from './brief'
 import { balanceTitle3, dayFormFor, matchSummarySentences, parseDay, shortenPhrase, visualWidth } from './day'
-import { DAY_FORM, matchSceneHint, parseSceneHints, stripSceneComments, type DayFormKey, type SceneHint } from './sceneHints'
+import { DAY_FORM, matchAllSceneHints, matchSceneHint, parseSceneHints, stripSceneComments, type DayFormKey, type SceneHint } from './sceneHints'
 import { clamp, md, mix, periodCamPose, room, sayMd, type CardLink, type Ctx, type Put, type Say, type Star, type Story, type Thing } from './types'
 
 export type PeriodLevel = Exclude<TimelineLevel, 'day'>
@@ -75,6 +75,8 @@ export interface PeriodThread {
   text: string
   sectionTitle: string
   matchedProse: string | null
+  hintTitle: string | null
+  hintLine: string | null
 }
 
 export interface PeriodTurn {
@@ -91,6 +93,7 @@ export interface PeriodTurn {
 export interface PeriodPerson {
   name: string
   meta: string
+  rawHead: string
   observe: string | null
   guide: string | null
   raw: string
@@ -98,11 +101,14 @@ export interface PeriodPerson {
   formId: number
   hintTitle: string | null
   hintLine: string | null
+  observeHint: SceneHint | null
+  guideHint: SceneHint | null
 }
 
 export interface PeriodCase {
   name: string
   meta: string
+  rawHead: string
   flow: FlowStep[] | null
   progress: string | null
   blocker: string | null
@@ -112,6 +118,10 @@ export interface PeriodCase {
   formId: number
   hintTitle: string | null
   hintLine: string | null
+  progressHint: SceneHint | null
+  blockerHint: SceneHint | null
+  nextHint: SceneHint | null
+  rawHints: SceneHint[]
 }
 
 export interface PeriodTask {
@@ -119,6 +129,8 @@ export interface PeriodTask {
   kind: TaskLine['kind']
   date: string | null
   dayIx: number | null
+  hintTitle: string | null
+  hintLine: string | null
 }
 
 export interface PeriodSpectrum {
@@ -127,12 +139,15 @@ export interface PeriodSpectrum {
   values: number[]
   text: string
   matchedProse: string | null
+  hintTitle: string | null
+  hintLine: string | null
 }
 
 export interface PeriodTopic {
   title: string
   lead: string
   bullets: string[]
+  rawBody: string
   phaseIx: number | null
   form: DayFormKey
   formId: number
@@ -167,10 +182,14 @@ export interface ParsedPeriod {
   cases: PeriodCase[]
   tasks: PeriodTask[]
   taskLead: string
+  taskRawBody: string
   nextTitle: string
   nextLead: string
   nextBullets: string[]
+  nextRawBody: string
   topics: PeriodTopic[]
+  hints: SceneHint[]
+  overviewHints: SceneHint[]
   milestones: PeriodMilestoneCluster[]
   milestoneTotal: number | null
   milestoneAvg: number | null
@@ -303,7 +322,7 @@ function extractRichBullets(body: string): { bullets: string[]; checkDone: strin
     if (t.startsWith('|')) {
       if (/^\|[\s:|-]+\|$/.test(t)) continue
       const cells = t.split('|').slice(1, -1).map((c) => stripNoise(c))
-      if (cells.length >= 2 && !/^(?:週次|項目|維度|分類|季度|月份|目標|優先級)$/.test(cells[0]!)) {
+      if (cells.length >= 2 && !/^(?:週次|項目|維度|分類|季度|月份|目標|優先級|#|資產項目|編號|日期|階段)$/.test(cells[0]!)) {
         const label = cells[0]!
         const rest = cells.slice(1).filter(Boolean).join('・')
         if (rest && !/^合計$/.test(label)) tableRows.push({ label, text: rest })
@@ -542,7 +561,33 @@ function childOverviewOf(child: PeriodChildInfo | null): string {
       if (clean && !DATA_SCOPE_RE.test(clean)) return clean
     }
   }
+  for (const s of parsed.sections) {
+    if (/趨勢分析/.test(s.title)) {
+      const clean = stripNoise(parseViz(s.body).lead)
+      if (clean && !DATA_SCOPE_RE.test(clean)) return clean
+    }
+  }
   return child.summary || ''
+}
+
+function childShortTitleOf(child: PeriodChildInfo | null): string | null {
+  if (!child?.detail?.bodyMd) return null
+  const body = stripSceneComments(child.detail.bodyMd)
+  const parsed = parseReportSections(body)
+  for (const s of parsed.sections) {
+    if (/代表詞語/.test(s.title)) {
+      const zh = s.body.split('\n').map(stripNoise).find((l) => /^中文[：:]/.test(l))
+      const val = zh ? zh.replace(/^中文[：:]\s*/, '').trim() : ''
+      if (val) return shortTitle(val, 12)
+    }
+  }
+  const ov = childOverviewOf(child)
+  if (!ov || DATA_SCOPE_RE.test(ov)) return null
+  const childHints = parseSceneHints(child.detail.bodyMd)
+  const oh = matchSceneHint(childHints, ov)
+  if (oh) return shortTitle(oh.title, 12)
+  const t = extractPeriodTitle(ov, null, '')
+  return t ? shortTitle(t, 12) : null
 }
 
 /** 依層級建立預設的子期（週＝7 天、月＝4–5 週、季＝3 個月、年＝Q1–Q4），再跟報告內的 phase 與實際 children 合併 */
@@ -578,7 +623,10 @@ function buildBasePhases(
           if (text) { const fm = dayFormFor(text); formId = fm.formId; form = fm.form }
         }
         const leadSrc = parsedDay.summaryLead || parsedDay.slots.map((sl) => sl.text).join('。') || parsedDay.title
-        dayTitle = extractPeriodTitle(leadSrc || text, null, /^\d{4}-\d{2}-\d{2}$/.test(d) ? sayMd(d) : d)
+        const slotHintTitle = parsedDay.slots.find((sl) => sl.hintLine)?.short || parsedDay.slots[0]?.short
+        dayTitle = slotHintTitle
+          ? shortTitle(slotHintTitle, 12)
+          : extractPeriodTitle(leadSrc || text, null, /^\d{4}-\d{2}-\d{2}$/.test(d) ? sayMd(d) : d)
         daySummary = extractPeriodSubtitle(leadSrc || text, dayTitle, parsedDay.slots.map((sl) => sl.text))
       } else if (child?.hasReport) {
         if (score === null && child.detail?.reportScore?.total != null) {
@@ -725,7 +773,7 @@ function buildBasePhases(
     const quality = score !== null
       ? clamp((score - 50) / 40, 0.04, 1.0)
       : (hasData ? (cq !== null && tm !== null ? mix(cq, tm, 0.5) : (cq ?? tm ?? fallbackQuality)) : 0.42)
-    const stTitle = text ? extractPeriodTitle(sh?.title || text, null, `第 ${q} 季`) : null
+    const stTitle = sh?.title ? shortTitle(sh.title, 12) : (childShortTitleOf(child) || (text ? extractPeriodTitle(text, null, `第 ${q} 季`) : null))
     const stSub = childOv ? extractPeriodSubtitle(childOv, stTitle ?? '', [text]) : (text ? extractPeriodSubtitle(text, stTitle ?? '', []) : null)
     return {
       label: `第 ${q} 季`,
@@ -775,10 +823,13 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
   const cases: PeriodCase[] = []
   const tasks: PeriodTask[] = []
   let taskLead = ''
+  let taskRawBody = ''
   let nextTitle = ''
   let nextLead = ''
   const nextBullets: string[] = []
+  let nextRawBody = ''
   const topics: PeriodTopic[] = []
+  const overviewHints: SceneHint[] = []
 
   const addLane = (lane: string, text: string, sectionTitle: string, prose: string) => {
     const clean = stripNoise(text)
@@ -796,22 +847,25 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
     })
   }
 
-  const addTopic = (title: string, lead: string, bullets: string[]) => {
+  const addTopic = (title: string, lead: string, bullets: string[], rawBody = '') => {
     const cleanLead = stripNoiseLines(lead)
     const cleanBullets = bullets.map(stripNoise).filter((b) => b && !NONE_RE.test(b))
-    if (!cleanLead && cleanBullets.length === 0) return
+    const raw = rawBody || [lead, ...bullets].filter(Boolean).join('\n')
+    const rawHints = matchAllSceneHints(hints, raw)
+    if (!cleanLead && cleanBullets.length === 0 && rawHints.length === 0) return
     const probe = `${title} ${cleanLead.replace(/\n/g, ' ')} ${cleanBullets[0] ?? ''}`
-    const sh = matchSceneHint(hints, cleanBullets[0] ?? cleanLead, probe)
     const fm = dayFormFor(probe, title)
+    const firstHint = rawHints[0] ?? null
     topics.push({
       title,
       lead: cleanLead,
       bullets: cleanBullets,
+      rawBody: raw,
       phaseIx: null,
-      form: sh ? sh.form : fm.form,
-      formId: sh ? sh.formId : fm.formId,
-      hintTitle: sh?.title ?? null,
-      hintLine: sh?.oneLine ?? null,
+      form: firstHint ? firstHint.form : fm.form,
+      formId: firstHint ? firstHint.formId : fm.formId,
+      hintTitle: null,
+      hintLine: null,
     })
   }
 
@@ -829,6 +883,7 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
       if (!nextTitle) nextTitle = title
       if (rich.prose) nextLead = [nextLead, rich.prose].filter(Boolean).join('\n')
       nextBullets.push(...rich.bullets, ...rich.tableRows.map((r) => `${r.label}：${r.text}`))
+      nextRawBody = [nextRawBody, s.body].filter(Boolean).join('\n')
       return
     }
     // 2. 概覽／主題／一句話（含舊版「一句話趨勢」「一句話趨勢分析」，排除「運動總結」免混進主概覽）
@@ -838,13 +893,25 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
       const txt = [rich.prose, ...rich.bullets].filter((l) => l && !DATA_SCOPE_RE.test(l)).join('\n')
       if (txt) overview = [overview, txt].filter(Boolean).join('\n')
       if (rich.tableRows.length > 0) {
-        addTopic(title, '', rich.tableRows.map((r) => `${r.label}：${r.text}`))
+        addTopic(title, '', rich.tableRows.map((r) => `${r.label}：${r.text}`), s.body)
       }
       for (const it of v.items) {
         if (it.kind === 'phase') reportPhases.push({ label: it.label, text: stripNoise(it.text) })
         else if (it.kind === 'lane') addLane(it.lane, it.text, title, rich.prose)
-        else if (it.kind === 'thread') threads.push({ name: it.name, cells: it.cells, text: stripNoise(it.text), sectionTitle: title, matchedProse: matchProse(rich.prose, it.name) })
-        else if (it.kind === 'day') turns.push({ date: it.date, dayIx: detectDayInSpan(it.date, startDate, endDate), text: stripNoise(it.text), sectionTitle: title, matchedProse: matchProse(rich.prose, it.text), formId: DAY_FORM.beacon, hintTitle: null, hintLine: null })
+        else if (it.kind === 'thread') {
+          const clean = stripNoise(it.text)
+          const strip = it.cells.map((c) => (c ? '■' : '□')).join('')
+          const sh = matchSceneHint(hints, `〔${it.name}〕${strip}`, `〔${it.name}〕${strip} ${clean}`)
+          threads.push({ name: it.name, cells: it.cells, text: clean, sectionTitle: title, matchedProse: matchProse(rich.prose, it.name), hintTitle: sh?.title ?? null, hintLine: sh?.oneLine ?? null })
+        }
+        else if (it.kind === 'day') {
+          const clean = stripNoise(it.text)
+          const sh = matchSceneHint(hints, clean, `${it.date} ${clean}`)
+          turns.push({ date: it.date, dayIx: detectDayInSpan(it.date, startDate, endDate), text: clean, sectionTitle: title, matchedProse: matchProse(rich.prose, clean), formId: sh ? sh.formId : DAY_FORM.beacon, hintTitle: sh?.title ?? null, hintLine: sh?.oneLine ?? null })
+        }
+      }
+      for (const h of matchAllSceneHints(hints, v.lead)) {
+        if (!overviewHints.some((x) => x.oneLine === h.oneLine)) overviewHints.push(h)
       }
       return
     }
@@ -852,10 +919,12 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
     if (s.kind === 'tasks') {
       const tl = parseTaskLines(s.body)
       const rich = extractRichBullets(s.body)
+      taskRawBody = [taskRawBody, s.body].filter(Boolean).join('\n')
       if (tl) {
         for (const t of tl) {
           const clean = stripNoise(t.text)
-          tasks.push({ text: clean, kind: t.kind, date: t.date, dayIx: detectDayInSpan(`${t.date ?? ''} ${clean}`, startDate, endDate) })
+          const sh = matchSceneHint(hints, clean, `${t.date ?? ''} ${clean}`)
+          tasks.push({ text: clean, kind: t.kind, date: t.date, dayIx: detectDayInSpan(`${t.date ?? ''} ${clean}`, startDate, endDate), hintTitle: sh?.title ?? null, hintLine: sh?.oneLine ?? null })
         }
         if (rich.prose) taskLead = [taskLead, rich.prose].filter(Boolean).join('\n')
       } else {
@@ -863,9 +932,16 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
         if (clean && !NONE_RE.test(clean)) {
           taskLead = [taskLead, clean].filter(Boolean).join('\n')
           const hasOverdue = /逾期\s*[1-9]/.test(clean)
-          const sents = clean.split(/[。！？\n]+/).map((x) => x.trim()).filter(Boolean)
-          for (const st of sents.slice(0, 2)) {
-            tasks.push({ text: st, kind: hasOverdue && /逾期/.test(st) ? 'overdue' : 'due', date: null, dayIx: detectDayInSpan(st, startDate, endDate) })
+          const bodyHints = matchAllSceneHints(hints, s.body)
+          if (bodyHints.length > 0) {
+            for (const bh of bodyHints) {
+              tasks.push({ text: clean, kind: hasOverdue && /逾期/.test(bh.match) ? 'overdue' : 'due', date: null, dayIx: detectDayInSpan(clean, startDate, endDate), hintTitle: bh.title, hintLine: bh.oneLine })
+            }
+          } else {
+            const sents = clean.split(/[。！？\n]+/).map((x) => x.trim()).filter(Boolean)
+            for (const st of sents.slice(0, 2)) {
+              tasks.push({ text: st, kind: hasOverdue && /逾期/.test(st) ? 'overdue' : 'due', date: null, dayIx: detectDayInSpan(st, startDate, endDate), hintTitle: null, hintLine: null })
+            }
           }
         }
       }
@@ -878,10 +954,15 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
         for (const e of ents) {
           const { name, meta } = cleanEntryHead(e.head)
           const pb = parsePersonBody(e.body)
-          const sh = matchSceneHint(hints, `${name} ${pb.observe ?? ''} ${pb.raw}`)
+          const headH = matchSceneHint(hints, e.head, `${e.head} ${e.body}`)
+          const obsH = pb.observe ? matchSceneHint(hints, pb.observe, `${e.head} ${pb.observe}`) : null
+          const rawGuideH = pb.guide ? matchSceneHint(hints, pb.guide) : null
+          const guideH = rawGuideH && rawGuideH.oneLine !== (obsH ?? headH)?.oneLine ? rawGuideH : null
+          const sh = obsH ?? headH
           people.push({
             name,
             meta,
+            rawHead: e.head,
             observe: pb.observe,
             guide: pb.guide,
             raw: pb.raw,
@@ -889,11 +970,13 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
             formId: sh ? sh.formId : DAY_FORM.person,
             hintTitle: sh?.title ?? null,
             hintLine: sh?.oneLine ?? null,
+            observeHint: obsH ?? headH,
+            guideHint: guideH,
           })
         }
       } else {
         const rich = extractRichBullets(s.body)
-        addTopic(title, rich.prose, rich.bullets)
+        addTopic(title, rich.prose, rich.bullets, s.body)
       }
       return
     }
@@ -907,19 +990,28 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
           const progress = flow?.find((f) => f.label === '進展')?.text ?? null
           const blocker = flow?.find((f) => f.label === '卡關')?.text ?? null
           const next = flow?.find((f) => f.label === '下一步')?.text ?? null
-          const sh = matchSceneHint(hints, `${name} ${progress ?? ''} ${e.body}`)
+          const progressHint = progress ? matchSceneHint(hints, progress) : null
+          const blockerHint = blocker ? matchSceneHint(hints, blocker) : null
+          const nextHint = next ? matchSceneHint(hints, next) : null
+          const rawHints = matchAllSceneHints(hints, `${e.head}\n${e.body}`)
+          const firstHint = progressHint ?? rawHints[0] ?? null
           cases.push({
             name,
             meta,
+            rawHead: e.head,
             flow,
             progress: progress ? stripNoise(progress) : null,
             blocker: blocker ? stripNoise(blocker) : null,
             next: next ? stripNoise(next) : null,
             raw: stripNoise(e.body),
             dayIx: detectDayInSpan(`${meta} ${progress ?? ''} ${e.body}`, startDate, endDate),
-            formId: sh ? sh.formId : DAY_FORM.cargo,
-            hintTitle: sh?.title ?? null,
-            hintLine: sh?.oneLine ?? null,
+            formId: firstHint ? firstHint.formId : DAY_FORM.cargo,
+            hintTitle: firstHint?.title ?? null,
+            hintLine: firstHint?.oneLine ?? null,
+            progressHint,
+            blockerHint,
+            nextHint,
+            rawHints,
           })
         }
       } else {
@@ -929,7 +1021,7 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
             if (/第\s*\d+\s*週/.test(r.label)) reportPhases.push({ label: r.label.replace(/[（(][^）)]*[）)]/g, '').replace(/\s+/g, ''), text: r.text })
           }
         }
-        addTopic(title, rich.prose, [...rich.bullets, ...rich.tableRows.map((r) => `${r.label}：${r.text}`)])
+        addTopic(title, rich.prose, [...rich.bullets, ...rich.tableRows.map((r) => `${r.label}：${r.text}`)], s.body)
       }
       return
     }
@@ -969,12 +1061,17 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
       } else if (it.kind === 'lane') {
         addLane(it.lane, it.text, title, rich.prose)
       } else if (it.kind === 'thread') {
+        const clean = stripNoise(it.text)
+        const strip = it.cells.map((c) => (c ? '■' : '□')).join('')
+        const sh = matchSceneHint(hints, `〔${it.name}〕${strip}`, `〔${it.name}〕${strip} ${clean}`)
         threads.push({
           name: it.name,
           cells: it.cells,
-          text: stripNoise(it.text),
+          text: clean,
           sectionTitle: title,
-          matchedProse: matchProse(rich.prose, `${it.name} ${it.text}`),
+          matchedProse: matchProse(rich.prose, `${it.name} ${clean}`),
+          hintTitle: sh?.title ?? null,
+          hintLine: sh?.oneLine ?? null,
         })
       } else if (it.kind === 'day') {
         const clean = stripNoise(it.text)
@@ -990,17 +1087,21 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
           hintLine: sh?.oneLine ?? null,
         })
       } else if (it.kind === 'spectrum') {
+        const clean = stripNoise(it.text)
+        const sh = matchSceneHint(hints, clean, `${it.left}↔${it.right}｜${it.values.join('→')}｜${clean}`)
         spectrums.push({
           left: it.left,
           right: it.right,
           values: it.values,
-          text: stripNoise(it.text),
-          matchedProse: matchProse(rich.prose, `${it.left} ${it.right} ${it.text}`),
+          text: clean,
+          matchedProse: matchProse(rich.prose, `${it.left} ${it.right} ${clean}`),
+          hintTitle: sh?.title ?? null,
+          hintLine: sh?.oneLine ?? null,
         })
       } else if (it.kind === 'stuck') {
         addLane('停滯', `${it.days} 天｜${it.text}`, title, rich.prose)
       } else if (it.kind === 'slot') {
-        addTopic(title, `${it.slot}：${it.text}`, [])
+        addTopic(title, `${it.slot}：${it.text}`, [], s.body)
       }
     }
 
@@ -1020,7 +1121,11 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
     }
 
     if (!consumed && /轉折|十大事件/.test(title)) {
-      const items = rich.bullets.length > 0 ? rich.bullets : (rich.prose ? rich.prose.split(/\n+/) : [])
+      const items = rich.bullets.length > 0
+        ? rich.bullets
+        : rich.tableRows.length > 0
+          ? rich.tableRows.map((r) => `${r.label}：${r.text}`)
+          : (rich.prose ? rich.prose.split(/\n+/) : [])
       for (const item of items) {
         const clean = stripNoise(item)
         if (!clean) continue
@@ -1042,9 +1147,12 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
 
     if (!consumed) {
       const allBullets = [...rich.bullets, ...rich.tableRows.map((r) => `${r.label}：${r.text}`)]
-      addTopic(title, rich.prose, allBullets)
+      addTopic(title, rich.prose, allBullets, s.body)
     } else if (rich.bullets.length > 0) {
-      addTopic(title, '', rich.bullets)
+      addTopic(title, '', rich.bullets, s.body)
+    } else if (rich.prose) {
+      const proseHints = matchAllSceneHints(hints, v.lead)
+      if (proseHints.length > 0) addTopic(title, rich.prose, [], v.lead)
     }
   }
 
@@ -1110,10 +1218,14 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
     cases,
     tasks,
     taskLead,
+    taskRawBody,
     nextTitle,
     nextLead,
     nextBullets,
+    nextRawBody,
     topics,
+    hints,
+    overviewHints,
     milestones: msInfo.clusters,
     milestoneTotal: msInfo.total,
     milestoneAvg: msInfo.avg,
@@ -1423,10 +1535,47 @@ export function periodStory(input: PeriodInput): Story {
   const reservedMs = Math.min(3, p.milestones.length)
   const remain = () => Math.max(0, MAX - entries.length - reservedNext - reservedMs)
 
+  // 若有概覽段落的場景行尚未被其他段落涵蓋，補進主題摘要，確保每筆場景行都能走到
+  const coveredOutsideOverview = new Set<string>()
+  for (const ph of p.phases) if (ph.hintLine) coveredOutsideOverview.add(ph.hintLine)
+  for (const l of p.lanes) if (l.hintLine) coveredOutsideOverview.add(l.hintLine)
+  for (const th of p.threads) if (th.hintLine) coveredOutsideOverview.add(th.hintLine)
+  for (const tr of p.turns) if (tr.hintLine) coveredOutsideOverview.add(tr.hintLine)
+  for (const sp of p.spectrums) if (sp.hintLine) coveredOutsideOverview.add(sp.hintLine)
+  for (const pe of p.people) {
+    if (pe.observeHint?.oneLine) coveredOutsideOverview.add(pe.observeHint.oneLine)
+    if (pe.guideHint?.oneLine) coveredOutsideOverview.add(pe.guideHint.oneLine)
+  }
+  for (const ca of p.cases) {
+    for (const rh of ca.rawHints) coveredOutsideOverview.add(rh.oneLine)
+  }
+  for (const tk of p.tasks) if (tk.hintLine) coveredOutsideOverview.add(tk.hintLine)
+  for (const tp of p.topics) {
+    for (const th of matchAllSceneHints(p.hints, tp.rawBody)) coveredOutsideOverview.add(th.oneLine)
+  }
+  for (const nh of matchAllSceneHints(p.hints, p.nextRawBody)) coveredOutsideOverview.add(nh.oneLine)
+  const extraOverviewHints = p.overviewHints.filter((h) => !coveredOutsideOverview.has(h.oneLine))
+  const topicsAll: PeriodTopic[] = extraOverviewHints.length > 0
+    ? [
+        ...p.topics,
+        {
+          title: `${LEVEL_UNIT[p.level]}主題`,
+          lead: p.overview,
+          bullets: [],
+          rawBody: extraOverviewHints.map((h) => h.match).join('\n'),
+          phaseIx: null,
+          form: extraOverviewHints[0]!.form,
+          formId: extraOverviewHints[0]!.formId,
+          hintTitle: null,
+          hintLine: null,
+        },
+      ]
+    : p.topics
+
   // 2. 階段性轉折 / 關鍵轉折
   pushGrouped(p.turns, Math.min(3, remain()), (item, ix, extra) => ({ kind: 'turn', ix, item, ...(extra ? { extra } : {}) }))
   // 3. 出現格繩索（threads）
-  for (let i = 0; i < Math.min(3, p.threads.length, remain()); i++) entries.push({ kind: 'thread', ix: i, item: p.threads[i]! })
+  for (let i = 0; i < Math.min(4, p.threads.length, remain()); i++) entries.push({ kind: 'thread', ix: i, item: p.threads[i]! })
   // 4. 矛盾光譜（季報核心矛盾）
   for (let i = 0; i < Math.min(2, p.spectrums.length, remain()); i++) entries.push({ kind: 'spectrum', ix: i, item: p.spectrums[i]! })
   // 5. 人（週報人事協同）
@@ -1439,7 +1588,7 @@ export function periodStory(input: PeriodInput): Story {
   // 8. 任務浮標
   pushGrouped(p.tasks, Math.min(2, remain()), (item, ix, extra) => ({ kind: 'task', ix, item, ...(extra ? { extra } : {}) }))
   // 9. 其他段落（舊格式與年報各主題）
-  pushGrouped(p.topics, Math.min(6, remain()), (item, ix, extra) => ({ kind: 'topic', ix, item, ...(extra ? { extra } : {}) }))
+  pushGrouped(topicsAll, Math.min(6, remain()), (item, ix, extra) => ({ kind: 'topic', ix, item, ...(extra ? { extra } : {}) }))
   // 10. 地平線遠光（下週／下月／下季／明年）
   if (hasNext && entries.length < MAX) {
     entries.push({ kind: 'next', title: p.nextTitle || '遠方觀察', lead: p.nextLead, bullets: p.nextBullets })
@@ -1472,6 +1621,7 @@ export function periodStory(input: PeriodInput): Story {
         const link: CardLink | undefined = href ? { label: drillWord, hash: href } : undefined
         const mainText = ph.text || (p.level === 'week' ? '這天拿不到日報，海面留空。' : '這一站沒有下級報告，海面留空。')
         const steps: PeriodStep[] = [{
+          title: ph.hintTitle || ph.label,
           label: ph.shortLabel,
           text: mainText,
           hintLine: ph.hintLine,
@@ -1479,10 +1629,10 @@ export function periodStory(input: PeriodInput): Story {
           ...(link ? { link } : {}),
           rawQuery: ph.text || ph.label,
         }]
-        if (ph.daySummary && ph.daySummary !== ph.text) {
-          const s1 = pickOneSentence(mainText, { hintLine: ph.hintLine, title: ph.hintTitle || ph.label })
-          const s2 = pickOneSentence(ph.daySummary, { title: ph.hintTitle || ph.label })
-          if (s2 && s2 !== s1) steps.push({ label: '當日重點', text: ph.daySummary, ...(link ? { link } : {}), rawQuery: ph.daySummary.slice(0, 24) })
+        if (!ph.hintLine && ph.daySummary && ph.daySummary !== ph.text) {
+          const s1 = pickOneSentence(mainText, { title: ph.label })
+          const s2 = pickOneSentence(ph.daySummary, { title: ph.label })
+          if (s2 && s2 !== s1) steps.push({ title: ph.label, label: '當日重點', text: ph.daySummary, ...(link ? { link } : {}), rawQuery: ph.daySummary.slice(0, 24) })
         }
         return steps
       }
@@ -1499,10 +1649,12 @@ export function periodStory(input: PeriodInput): Story {
       }
       case 'thread': {
         const strip = e.item.cells.map((v) => (v ? '■' : '□')).join('')
-        const line = pickOneSentence(e.item.text || e.item.matchedProse || '', { title: e.item.name })
+        const line = pickOneSentence(e.item.text || e.item.matchedProse || '', { hintLine: e.item.hintLine, title: e.item.name })
         return [{
+          title: e.item.name,
           label: '脈絡',
           text: e.item.text || e.item.matchedProse || strip,
+          hintLine: e.item.hintLine,
           ...(!line ? { exactLine: strip } : {}),
           rawQuery: e.item.name,
         }]
@@ -1521,10 +1673,11 @@ export function periodStory(input: PeriodInput): Story {
         const steps: PeriodStep[] = [{
           label: '核心矛盾',
           text: e.item.text || e.item.matchedProse || '',
+          hintLine: e.item.hintLine,
           rawQuery: e.item.text || e.item.left,
         }]
         if (e.item.matchedProse && e.item.matchedProse !== e.item.text) {
-          const s1 = pickOneSentence(e.item.text)
+          const s1 = pickOneSentence(e.item.text, { hintLine: e.item.hintLine })
           const s2 = pickOneSentence(e.item.matchedProse)
           if (s2 && s2 !== s1) steps.push({ label: '觀察', text: e.item.matchedProse, rawQuery: e.item.matchedProse.slice(0, 24) })
         }
@@ -1534,65 +1687,138 @@ export function periodStory(input: PeriodInput): Story {
         const list = [e.item, ...(e.extra ?? [])]
         const steps: PeriodStep[] = []
         for (const it of list) {
-          if (it.observe) steps.push({ title: it.name, label: '協同觀察', text: it.observe, hintLine: it.hintLine, rawQuery: it.observe })
-          if (it.guide) steps.push({ title: it.name, label: '業務指南', text: it.guide, rawQuery: it.guide })
-          if (!it.observe && !it.guide) steps.push({ title: it.name, label: '協同', text: it.raw, hintLine: it.hintLine, rawQuery: it.raw || it.name })
+          if (it.observe) steps.push({ title: it.name, label: '協同觀察', text: it.observe, hintLine: it.observeHint?.oneLine ?? null, rawQuery: it.observe })
+          if (it.guide) steps.push({ title: it.name, label: '業務指南', text: it.guide, hintLine: it.guideHint?.oneLine ?? null, rawQuery: it.guide })
+          if (!it.observe && !it.guide) steps.push({ title: it.name, label: '協同', text: it.raw, hintLine: it.observeHint?.oneLine ?? it.hintLine, rawQuery: it.raw || it.name })
         }
-        return steps.length > 0 ? steps : [{ title: e.item.name, label: '協同', text: e.item.raw, rawQuery: e.item.name }]
+        return steps.length > 0 ? steps : [{ title: e.item.name, label: '協同', text: e.item.raw, hintLine: e.item.hintLine, rawQuery: e.item.name }]
       }
       case 'case': {
         const list = [e.item, ...(e.extra ?? [])]
         const steps: PeriodStep[] = []
         for (const it of list) {
-          if (it.progress) steps.push({ title: it.name, label: '進展', text: it.progress, hintLine: it.hintLine, part: 1, rawQuery: it.progress })
-          if (it.blocker && !NONE_RE.test(it.blocker)) steps.push({ title: it.name, label: '卡關點', text: it.blocker, part: 2, rawQuery: it.blocker })
-          if (it.next) steps.push({ title: it.name, label: '下一步', text: it.next, part: 3, rawQuery: it.next })
+          const usedLines = new Set<string>()
+          if (it.progress) {
+            if (it.progressHint) usedLines.add(it.progressHint.oneLine)
+            steps.push({ title: it.name, label: '進展', text: it.progress, hintLine: it.progressHint?.oneLine ?? null, part: 1, rawQuery: it.progress })
+          }
+          if (it.blocker && !NONE_RE.test(it.blocker)) {
+            if (it.blockerHint) usedLines.add(it.blockerHint.oneLine)
+            steps.push({ title: it.name, label: '卡關點', text: it.blocker, hintLine: it.blockerHint?.oneLine ?? null, part: 2, rawQuery: it.blocker })
+          }
+          if (it.next) {
+            if (it.nextHint) usedLines.add(it.nextHint.oneLine)
+            steps.push({ title: it.name, label: '下一步', text: it.next, hintLine: it.nextHint?.oneLine ?? null, part: 3, rawQuery: it.next })
+          }
           if (!it.progress && !(it.blocker && !NONE_RE.test(it.blocker)) && !it.next) {
-            steps.push({ title: it.name, label: '進展', text: it.raw, hintLine: it.hintLine, part: 1, rawQuery: it.raw || it.name })
+            if (it.rawHints.length > 0) {
+              for (const rh of it.rawHints) {
+                usedLines.add(rh.oneLine)
+                steps.push({ title: it.name, label: '進展', text: rh.match, hintLine: rh.oneLine, part: 1, rawQuery: rh.match })
+              }
+            } else {
+              steps.push({ title: it.name, label: '進展', text: it.raw, part: 1, rawQuery: it.raw || it.name })
+            }
+          } else {
+            // 若該案另有對到但不在三欄內的場景行，也各自補成一步，保持案名不變
+            for (const rh of it.rawHints) {
+              if (!usedLines.has(rh.oneLine)) {
+                usedLines.add(rh.oneLine)
+                steps.push({ title: it.name, label: '脈絡', text: rh.match, hintLine: rh.oneLine, part: 1, rawQuery: rh.match })
+              }
+            }
           }
         }
         return steps.length > 0 ? steps : [{ title: e.item.name, label: '進展', text: e.item.raw, part: 1, rawQuery: e.item.name }]
       }
       case 'task': {
         const list = [e.item, ...(e.extra ?? [])]
-        return list.map((it) => ({
-          title: it.kind === 'overdue' ? '逾期浮標' : '近岸任務',
+        const steps: PeriodStep[] = list.map((it) => ({
+          title: it.hintTitle || (it.kind === 'overdue' ? '逾期浮標' : '近岸任務'),
           label: it.date ? `${it.kind === 'overdue' ? '逾期' : '到期'} ${md(it.date)}` : (it.kind === 'overdue' ? '逾期' : '任務'),
           text: it.text,
+          hintLine: it.hintLine,
           rawQuery: it.text,
         }))
+        if (e.ix === 0 && p.taskRawBody) {
+          const used = new Set(p.tasks.map((t) => t.hintLine).filter(Boolean))
+          for (const th of matchAllSceneHints(p.hints, p.taskRawBody)) {
+            if (!used.has(th.oneLine)) {
+              used.add(th.oneLine)
+              steps.unshift({ title: th.title, label: '任務', text: th.match, hintLine: th.oneLine, rawQuery: th.match })
+            }
+          }
+        }
+        return steps
       }
       case 'topic': {
         const list = [e.item, ...(e.extra ?? [])]
         const steps: PeriodStep[] = []
+        const usedHints = new Set<string>()
         for (const tp of list) {
-          const tName = tp.hintTitle || tp.title
-          const leadSteps = tp.lead ? splitStepSentences(tp.lead, { title: tName, maxSteps: 3 }) : []
-          for (const ls of leadSteps) {
-            steps.push({ title: tName, label: '', text: ls.text, exactLine: ls.text, rawQuery: ls.rawQuery })
+          const catName = tp.title
+          const beforeLen = steps.length
+          const leadHints = tp.lead ? matchAllSceneHints(p.hints, tp.lead) : []
+          if (leadHints.length > 0) {
+            for (const lh of leadHints) {
+              if (usedHints.has(lh.oneLine)) continue
+              usedHints.add(lh.oneLine)
+              steps.push({ title: lh.title, label: catName, text: lh.match, hintLine: lh.oneLine, rawQuery: lh.match })
+            }
+          } else if (tp.lead) {
+            const leadSteps = splitStepSentences(tp.lead, { title: catName, maxSteps: 3 })
+            for (const ls of leadSteps) {
+              steps.push({ title: catName, label: '', text: ls.text, exactLine: ls.text, rawQuery: ls.rawQuery })
+            }
           }
           for (const b of tp.bullets) {
-            const line = pickOneSentence(b, { title: tName })
-            if (line) steps.push({ title: tName, label: '', text: b, exactLine: line, rawQuery: b.slice(0, 28) })
+            const bHints = matchAllSceneHints(p.hints, b).filter((h) => !usedHints.has(h.oneLine))
+            if (bHints.length > 0) {
+              for (const bh of bHints) {
+                usedHints.add(bh.oneLine)
+                steps.push({ title: bh.title, label: catName, text: b, hintLine: bh.oneLine, rawQuery: bh.match })
+              }
+            } else {
+              const line = pickOneSentence(b, { title: catName })
+              if (line) steps.push({ title: catName, label: '', text: b, exactLine: line, rawQuery: b.slice(0, 28) })
+            }
           }
-          if (steps.length === 0) {
-            steps.push({ title: tName, label: '', text: tp.lead || tp.bullets[0] || '', hintLine: tp.hintLine, rawQuery: tp.title })
+          // 確保此段落內對到的其餘場景行（例如表格列或引言句）每行各自成一步，標題與一句話出自同一行
+          for (const rh of matchAllSceneHints(p.hints, tp.rawBody)) {
+            if (!usedHints.has(rh.oneLine)) {
+              usedHints.add(rh.oneLine)
+              steps.push({ title: rh.title, label: catName, text: rh.match, hintLine: rh.oneLine, rawQuery: rh.match })
+            }
+          }
+          if (steps.length === beforeLen) {
+            steps.push({ title: catName, label: '', text: tp.lead || tp.bullets[0] || '', rawQuery: catName })
           }
         }
-        return steps.slice(0, 12)
+        return steps
       }
       case 'next': {
         const steps: PeriodStep[] = []
-        const leadSteps = e.lead ? splitStepSentences(e.lead, { title: e.title, maxSteps: 3 }) : []
-        for (const ls of leadSteps) {
-          steps.push({ label: '觀察', text: ls.text, exactLine: ls.text, rawQuery: ls.rawQuery })
+        const usedHints = new Set<string>()
+        const rawHints = matchAllSceneHints(p.hints, p.nextRawBody)
+        if (rawHints.length > 0) {
+          for (const nh of rawHints) {
+            if (usedHints.has(nh.oneLine)) continue
+            usedHints.add(nh.oneLine)
+            steps.push({ title: nh.title, label: '展望', text: nh.match, hintLine: nh.oneLine, rawQuery: nh.match })
+          }
         }
-        for (const b of e.bullets) {
-          const line = pickOneSentence(b, { title: e.title })
-          if (line) steps.push({ label: '方向', text: b, exactLine: line, rawQuery: b.slice(0, 28) })
+        if (steps.length === 0) {
+          const leadSteps = e.lead ? splitStepSentences(e.lead, { title: e.title, maxSteps: 3 }) : []
+          for (const ls of leadSteps) {
+            steps.push({ label: '觀察', text: ls.text, exactLine: ls.text, rawQuery: ls.rawQuery })
+          }
+          for (const b of e.bullets) {
+            const line = pickOneSentence(b, { title: e.title })
+            if (line) steps.push({ label: '方向', text: b, exactLine: line, rawQuery: b.slice(0, 28) })
+          }
         }
         if (steps.length === 0) steps.push({ label: '觀察', text: e.lead || e.bullets[0] || '', rawQuery: e.title })
-        return steps.slice(0, 8)
+        return steps
       }
       case 'milestone': {
         const m = e.item
@@ -1630,13 +1856,13 @@ export function periodStory(input: PeriodInput): Story {
       case 'spectrum':
         return { id: `spec:${e.ix}`, name: shortTitle(`${e.item.left}↔${e.item.right}`, 11), shape: 'boat', cells }
       case 'person':
-        return { id: `person:${e.ix}`, name: shortTitle(e.item.hintTitle || e.item.name, 10), shape: 'lantern', cells }
+        return { id: `person:${e.ix}`, name: shortTitle(e.item.name, 10), shape: 'lantern', cells }
       case 'case':
-        return { id: `case:${e.ix}`, name: shortTitle(e.item.hintTitle || e.item.name, 10), shape: 'boat', cells }
+        return { id: `case:${e.ix}`, name: shortTitle(e.item.name, 10), shape: 'boat', cells }
       case 'task':
-        return { id: `task:${e.ix}`, name: shortTitle(e.item.text, 10), shape: 'bottle', cells }
+        return { id: `task:${e.ix}`, name: shortTitle(e.item.hintTitle || e.item.text, 10), shape: 'bottle', cells }
       case 'topic':
-        return { id: `topic:${e.ix}`, name: shortTitle(e.item.hintTitle || e.item.title, 10), shape: 'lantern', cells }
+        return { id: `topic:${e.ix}`, name: shortTitle(e.item.title, 10), shape: 'lantern', cells }
       case 'next':
         return { id: 'next', name: shortTitle(e.title, 10), shape: 'tower', cells }
       case 'milestone':
@@ -1844,12 +2070,27 @@ export function periodStory(input: PeriodInput): Story {
       const scaleMul = current ? 1.14 : (hasData ? 1.0 : 0.86)
       const s = sp.s * scaleMul
       const localFog = !reached ? 0.68 : (ph.hasData && ph.quality < 0.38 ? mix(0.45, 0.12, ph.quality / 0.38) : 0)
+      const stationTitle = ph.hintTitle
+        ? shortTitle(ph.hintTitle, 12)
+        : ph.dayTitle
+          ? shortTitle(ph.dayTitle, 12)
+          : ph.label
+      const sameAsLabel = stationTitle.replace(/\s+/g, '') === ph.shortLabel.replace(/\s+/g, '')
+      const subText = ph.score !== null
+        ? (sameAsLabel ? `${ph.score} 分` : `${ph.shortLabel}・${ph.score} 分`)
+        : hasData
+          ? (sameAsLabel ? '有報告' : ph.shortLabel)
+          : (sameAsLabel ? '空水域' : `${ph.shortLabel}・空水域`)
       return {
         x: sp.x, y: reached ? sp.y + (current ? 0.16 : 0) : -0.10, z: sp.z, s,
         lit, fog: localFog, form, yaw: yawOf(e),
         quiet: true, focus: current,
+        station: true,
+        wordTitle: stationTitle,
+        wordMood: !hasData ? 'normal' : ph.quality >= 0.62 ? 'done' : ph.quality <= 0.38 ? 'stuck' : 'normal',
+        wordDepth: !hasData ? 0.25 : ph.quality >= 0.62 ? ph.quality : 1 - ph.quality,
         first: 0, n: stepN,
-        sub: ph.score !== null ? `${ph.shortLabel}・${ph.score} 分` : (hasData ? ph.shortLabel : `${ph.shortLabel}・空水域`),
+        sub: subText,
         top: s * (hasData ? 1.48 : 0.72), zoom: Math.max(4.0, s * 4.2),
         ...sf,
       }
@@ -1890,6 +2131,7 @@ export function periodStory(input: PeriodInput): Story {
       return {
         x: sp.x, y: sp.y, z: sp.z, s, lit: (isBad ? 0.78 : 1.05) * secLitMul, ember: isBad ? 0.78 : 0, fog: secFog,
         form: e.item.formId, aux, yaw: yawOf(e), quiet: true, focus: false,
+        station: false, wordMood: isBad ? 'stuck' : 'done', wordDepth: isBad ? 0.76 : 0.8,
         first: 0, n: stepN, sub: e.item.lane, late: isBad, top: s * 1.42, zoom: zoomDist,
         ...sf,
       }
@@ -1919,9 +2161,11 @@ export function periodStory(input: PeriodInput): Story {
     if (e.kind === 'case') {
       const hasBlocker = Boolean(e.item.blocker && !NONE_RE.test(e.item.blocker))
       const curPart = selected ? (entrySteps[i]![clamp(c.at, 0, stepN - 1)]?.part ?? 1) : 0
+      const stuckStep = hasBlocker && (!selected || curPart === 2)
       return {
-        x: sp.x, y: sp.y, z: sp.z, s, lit: (hasBlocker ? 0.86 : 1.06) * secLitMul, ember: (hasBlocker && (!selected || curPart === 2)) ? 0.48 : 0, fog: secFog,
+        x: sp.x, y: sp.y, z: sp.z, s, lit: (hasBlocker ? 0.86 : 1.06) * secLitMul, ember: stuckStep ? 0.48 : 0, fog: secFog,
         form: e.item.formId, aux: hasBlocker ? -1 : 0.85, yaw: yawOf(e), quiet: true, focus: false,
+        station: false, wordMood: stuckStep ? 'stuck' : 'done', wordDepth: stuckStep ? 0.65 : 0.78,
         first: 0, n: stepN, sub: hasBlocker ? '案件・拖錨卡關' : '案件・推進中', late: hasBlocker, top: s * 1.38, zoom: zoomDist,
         ...sf,
       }
@@ -1931,6 +2175,7 @@ export function periodStory(input: PeriodInput): Story {
       return {
         x: sp.x, y: sp.y, z: sp.z, s, lit: (over ? 1.08 : 0.86) * secLitMul, ember: over ? 0.95 : 0, fog: secFog,
         tilt: over ? 0.22 : 0.04, form: DAY_FORM.taskbuoy, aux: over ? 1 : 0, yaw: yawOf(e), quiet: true, focus: false,
+        station: false, wordMood: over ? 'stuck' : 'normal', wordDepth: over ? 0.88 : 0.3,
         first: 0, n: stepN, sub: over ? '逾期浮標' : e.item.date ? `到期 ${md(e.item.date)}` : '近岸任務', late: over, top: s * 1.35, zoom: zoomDist,
         ...sf,
       }
@@ -2085,17 +2330,17 @@ export function periodStory(input: PeriodInput): Story {
   }
 
   const overviewTitle = p.title || periodName
-  const overviewSub = extractPeriodSubtitle(
-    p.overview,
-    overviewTitle,
-    [p.turns[0]?.text ?? '', p.nextLead, p.lanes[0]?.text ?? ''],
-  )
+  const overviewSub = p.overviewHints[0]?.oneLine
+    ? pickOneSentence(p.overview, { hintLine: p.overviewHints[0]!.oneLine, maxChars: 36, title: overviewTitle })
+    : extractPeriodSubtitle(
+        p.overview,
+        overviewTitle,
+        [p.turns[0]?.text ?? '', p.nextLead, p.lanes[0]?.text ?? ''],
+      )
 
+  /** 左側大標題保留期別與一句主題；走到某站時不再於左側重複那一站的字（站點字已立在海面上） */
   const say = (c: Ctx): Say => {
     const fmtH = (s: string) => balanceTitle3(s, c.narrow ? 10.6 : 11.4)
-    const isOverview = c.day >= overviewStop
-    const activeIx = clamp(c.day, 0, Math.max(0, phaseCount - 1))
-    const ph = p.phases[activeIx]
 
     if (c.pull !== null) {
       const e = entries[c.pull]
@@ -2103,28 +2348,11 @@ export function periodStory(input: PeriodInput): Story {
         const h = fmtH(`${e.item.left}與${e.item.right}`)
         return {
           h,
-          p: pickOneSentence(e.item.text || e.item.matchedProse || '', { maxChars: 36, title: h }),
+          p: pickOneSentence(e.item.text || e.item.matchedProse || '', { hintLine: e.item.hintLine, maxChars: 36, title: h }),
         }
       }
     }
 
-    // 走到某一站時，主標題與說明換成那一站的事（說明 <= 36 字完整一句，放不下就不放）
-    if (!isOverview && ph) {
-      if (ph.hasData && (ph.dayTitle || ph.text)) {
-        const stTitle = ph.dayTitle || extractPeriodTitle(ph.hintTitle || ph.text, null, ph.label)
-        const stSub =
-          pickOneSentence(ph.daySummary || '', { hintLine: ph.hintLine, maxChars: 36, title: stTitle }) ||
-          pickOneSentence(ph.text, { maxChars: 36, title: stTitle }) ||
-          ''
-        return { h: fmtH(stTitle), p: stSub }
-      }
-      return {
-        h: fmtH(`${ph.label}水面空著`),
-        p: p.level === 'week' ? '這天拿不到日報，海面留空。' : '這一站沒有下級報告，海面留空。',
-      }
-    }
-
-    // 整期總覽（預設停在這裡，也是最後一站往右一格）
     return { h: fmtH(overviewTitle), p: overviewSub }
   }
 
@@ -2143,7 +2371,7 @@ export function periodStory(input: PeriodInput): Story {
     switch (e.kind) {
       case 'phase': {
         const ph = e.phase
-        const title = ph.hintTitle || ph.label
+        const title = cur.title || ph.label
         const state = ph.score !== null ? `${ph.label}・${ph.score} 分` : (ph.child?.hasReport ? `${ph.label}・有報告` : ph.label)
         return buildBriefCard({
           title,
@@ -2171,10 +2399,11 @@ export function periodStory(input: PeriodInput): Story {
         const missing = e.item.cells.map((v, k) => (v ? null : k + 1)).filter((x): x is number => x !== null)
         const unit = p.level === 'week' ? '天' : p.level === 'month' ? '月' : '期'
         return buildBriefCard({
-          title: e.item.name,
+          title: cur.title || e.item.name,
           fallbackTitle: '脈絡',
           state: `${on}/${e.item.cells.length} ${unit}${missing.length ? `・斷第${missing[0]}${unit}` : '・未中斷'}`,
           rawLine: cur.text,
+          hintLine: cur.hintLine,
           ...(cur.exactLine ? { exactLine: cur.exactLine } : {}),
           ...stepMeta,
         })
@@ -2194,6 +2423,7 @@ export function periodStory(input: PeriodInput): Story {
           fallbackTitle: '核心矛盾',
           state: `走向 ${e.item.values.join('→')}／5`,
           rawLine: cur.text,
+          hintLine: cur.hintLine,
           ...stepMeta,
         })
       case 'person':
@@ -2220,13 +2450,14 @@ export function periodStory(input: PeriodInput): Story {
           fallbackTitle: '近岸任務',
           state: cur.label,
           rawLine: cur.text,
+          hintLine: cur.hintLine,
           ...stepMeta,
         })
       case 'topic':
         return buildBriefCard({
           title: cur.title || e.item.title,
           fallbackTitle: e.item.title,
-          state: periodName,
+          state: cur.label || periodName,
           rawLine: cur.text,
           hintLine: cur.hintLine,
           ...(cur.exactLine ? { exactLine: cur.exactLine } : {}),
@@ -2234,10 +2465,11 @@ export function periodStory(input: PeriodInput): Story {
         })
       case 'next':
         return buildBriefCard({
-          title: e.title,
+          title: cur.title || e.title,
           fallbackTitle: '遠方觀察',
           state: periodName,
           rawLine: cur.text,
+          hintLine: cur.hintLine,
           ...(cur.exactLine ? { exactLine: cur.exactLine } : {}),
           ...stepMeta,
         })
@@ -2268,6 +2500,7 @@ export function periodStory(input: PeriodInput): Story {
     unit: periodName,
     wide: '看整片海',
     altitude: alt,
+    waterWords: true,
     // 只有真的拿到日報分數時才回平均分；沒有就回 null（左上改放期別本身，不放大數字）
     count: () => weather.avgScore,
     canPull: (i) => entries[i]?.kind === 'spectrum',

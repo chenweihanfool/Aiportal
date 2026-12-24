@@ -20,8 +20,8 @@ precision highp float;precision highp int;
 #define SCENE ${scene}
 #define N ${MAX_THINGS}
 out vec4 o;
-uniform vec2 R;uniform float T,F,W,SH,BP;uniform vec3 C,X,Y,Z,SD,BO,BD,ATMO2;uniform vec4 ATMO;uniform int M;
-uniform vec4 L[N],K[N],J[N],H[N],G[${MAX_RIPPLES}],ZP[8],ZQ[8];uniform int ZN;uniform sampler2D Q,D,E;uniform float DX;uniform vec4 GV;uniform highp sampler3D B;uniform vec4 PL[24];uniform int PN;
+uniform vec2 R;uniform float T,F,W,SH,BP,WW;uniform vec3 C,X,Y,Z,SD,BO,BD,ATMO2;uniform vec4 ATMO;uniform int M;
+uniform vec4 L[N],K[N],J[N],H[N],G[${MAX_RIPPLES}],ZP[8],ZQ[8];uniform int ZN;uniform sampler2D Q,D,E,WA,WB;uniform float DX;uniform vec4 GV;uniform highp sampler3D B;uniform vec4 PL[24];uniform int PN;
 float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+1.),f.x),f.y);}
 float fb(vec2 p){return n2(p)*.5+n2(p*2.1+3.)*.25+n2(p*4.3+7.)*.13+n2(p*8.6)*.07;}
@@ -541,6 +541,22 @@ void main(){vec2 u=(gl_FragCoord.xy*2.-R)/R.y;vec3 d=normalize(X*u.x*F+Y*u.y*F-Z
   vec3 seaBase=ATMO2.x>.5?mix(mix(vec3(.004,.020,.054),vec3(.026,.040,.048),ATMO.y),vec3(.004,.026,.036),ATMO.w):vec3(.004,.011,.016);
   seaBase=mix(seaBase,mix(vec3(.010,.016,.024),vec3(.008,.044,.056),zAvgQ),zBlend*.85);
   a=seaBase+sky(r,0.)*fr*mix(.95,mix(.38,1.45,ATMO2.z)*(1.-ATMO.y*.48),ATMO2.x)*mix(1.,mix(.42,1.55,zAvgQ),zBlend)*dk+glow(p,r,.34,1.6)*(.2+fr*.8);
+#if SCENE==0
+  if(WW>.5){
+   vec2 suv=gl_FragCoord.xy/R;
+   vec2 wk=nn.xz*vec2(.036,.092)/(1.+t*.10);
+   vec3 wm=vec3(0.);float wtw=0.;
+   for(int wi=-3;wi<=3;wi++){
+    float wgt=exp(-float(wi*wi)*.16);
+    wm+=textureLod(WA,suv+wk*(1.+abs(float(wi))*.18)+vec2(0.,float(wi)*.0022),.42).rgb*wgt;
+    wtw+=wgt;
+   }
+   wm=pow(max(wm/wtw,0.),vec3(2.2));
+   a+=wm*(.78+.98*fr)*(1.-ATMO.y*.52);
+   vec3 wq=textureLod(WB,suv+nn.xz*vec2(.012,.020)/(1.+t*.09),0.).rgb;
+   a+=pow(max(wq,0.),vec3(2.2))*(1.-fr*.55)*vec3(.56,.94,1.18)*1.55;
+  }
+#endif
   if(ZN>0){
    a*=1.-zDark;
    a+=zTint*(.48+.52*fr);
@@ -725,3 +741,57 @@ export const STAR_FS = `#version 300 es
 precision highp float;in vec3 v;out vec4 o;void main(){vec2 q=gl_PointCoord*2.-1.;if(v.z<0.)q.y*=.45;float r=dot(q,q),k=exp(-r*26.)*1.5+exp(-r*5.)*.32+exp(-abs(q.x)*22.)*exp(-abs(q.y)*3.4)*.16+exp(-abs(q.y)*22.)*exp(-abs(q.x)*3.4)*.16;k*=smoothstep(1.,.5,r);o=vec4(mix(vec3(1.,.80,.52),vec3(.66,.80,1.),v.y)*k*v.x,1);}`
 export const LINE_FS = `#version 300 es
 precision highp float;in vec3 v;out vec4 o;void main(){o=vec4(vec3(1.,.8,.55)*v.x,1);}`
+
+/** 立在水上的發光字（借用思想之海手法，改寫為支援圖集與獨立高解析度聚焦字卡，帶倒影與水波晃動） */
+export const WORD_VS = `#version 300 es
+precision highp float;
+layout(location=0)in vec4 p;
+layout(location=1)in vec4 c;
+layout(location=2)in vec4 k;
+uniform mat4 V;
+uniform vec3 X;
+uniform float M;
+out vec2 u;
+out vec4 v;
+flat out float id;
+void main(){
+ vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1);
+ u=vec2(q.x,1.-q.y);
+ id=k.x;
+ v=c;
+ float w0=p.w,h0=k.z,ct=cos(k.y),st=sin(k.y);
+ vec2 l=vec2((q.x-.5)*w0,(q.y-.04)*h0);
+ l=vec2(l.x*ct-l.y*st,l.x*st+l.y*ct);
+ vec3 wp=p.xyz+X*l.x+vec3(0.,l.y,0.);
+ if(M>.5)wp.y=-wp.y;
+ gl_Position=V*vec4(wp,1.);
+}`
+
+export const WORD_FS = `#version 300 es
+precision highp float;
+in vec2 u;
+in vec4 v;
+flat in float id;
+uniform sampler2D A;
+uniform vec2 G;
+uniform vec2 CS;
+uniform float L;
+out vec4 o;
+float at(float lod){
+ vec2 uv=(vec2(mod(id,G.x),floor(id/G.x))+clamp(u,.004,.996))/G;
+ return textureLod(A,uv,lod).r;
+}
+void main(){
+ vec2 dx=dFdx(u)*CS.x,dy=dFdy(u)*CS.y;
+ float lod=max(0.,log2(max(length(dx),length(dy)))-.55);
+ float k=at(lod);
+ float h=at(min(lod+2.2,3.4))*.68+at(min(lod+3.6,4.6))*.42;
+ float edge=smoothstep(0.,.04,u.x)*smoothstep(1.,.96,u.x)*smoothstep(0.,.04,u.y)*smoothstep(1.,.96,u.y);
+ h*=edge*mix(1.,.22,L);
+ vec3 ink=mix(v.rgb,vec3(1.,.98,.93),.42*(1.-L))*k+v.rgb*h*mix(.15,.26,L);
+ float al=clamp(k*.99+h*.78*(1.-L),0.,1.);
+ float outA=al*v.a;
+ if(outA<.004&&L<.5)discard;
+ if(max(ink.r,max(ink.g,ink.b))*v.a<.004&&L>=.5)discard;
+ o=vec4(ink*v.a,outA*(1.-L));
+}`

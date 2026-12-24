@@ -87,7 +87,9 @@ function normText(s: string): string {
   return s
     .replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, '$2')
     .replace(/\*\*/g, '')
-    .replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^>\s*/gm, '')
+    .replace(/^\s*(?:[-*•]|\d+[.)])\s*/gm, '')
     .replace(/\s+/g, '')
     .trim()
 }
@@ -154,14 +156,30 @@ export function matchSceneHint(hints: readonly SceneHint[], itemText: string, ex
     const nm = normText(h.match)
     if (!nm) continue
     let score = 0
-    if (normItem.startsWith(nm) || nm.startsWith(normItem)) score = nm.length + 100
-    else if (normItem.includes(nm)) score = nm.length + 50
+    if (normItem && (normItem.startsWith(nm) || nm.startsWith(normItem))) score = nm.length + 100
+    else if (normItem && normItem.includes(nm)) score = nm.length + 50
     else if (normCombined.includes(nm)) score = nm.length + 20
-    else if (nm.length >= 12 && normItem.length >= 8 && nm.includes(normItem.slice(0, 12))) score = 12
+    else if (nm.length >= 10 && normItem.length >= 8 && nm.includes(normItem)) score = normItem.length + 10
     if (score > bestScore) {
       bestScore = score
       best = h
     }
   }
   return best
+}
+
+/** 找出一段原文中出現的所有場景行（依在原文中的先後順序排列，不重複） */
+export function matchAllSceneHints(hints: readonly SceneHint[], text: string): SceneHint[] {
+  if (hints.length === 0 || !text) return []
+  const norm = normText(text)
+  if (!norm) return []
+  const hits: Array<{ idx: number; hint: SceneHint }> = []
+  for (const h of hints) {
+    const nm = normText(h.match)
+    if (!nm) continue
+    const idx = norm.indexOf(nm)
+    if (idx >= 0) hits.push({ idx, hint: h })
+  }
+  hits.sort((a, b) => a.idx - b.idx)
+  return hits.map((x) => x.hint)
 }
