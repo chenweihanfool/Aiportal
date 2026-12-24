@@ -1,0 +1,44 @@
+/* 思想之海（6.6.0）。疊層沿用場景頁：畫布 0 < 內文 1 < 跟著鏡頭走的字 2 */
+.ts-layer { font-family: "Noto Sans TC", var(--sans); }
+.ts-lanes, .ts-note { position: fixed; z-index: 2; left: 0; top: 0; color: #f4f6f3; }
+.ts-lanes { transition: opacity 0.4s; }
+.ts-lanes.is-off { opacity: 0; visibility: hidden; }
+.ts-lanes button { position: absolute; left: 0; top: 0; min-height: 44px; padding: 0 8px; border: 0; background: none; font: inherit; font-size: 15px; color: #cfd6d6; white-space: nowrap; cursor: pointer; pointer-events: auto; text-shadow: 0 0 10px #000, 0 0 3px #000; will-change: transform; }
+.ts-lanes.is-one button { color: #cfd6d673; }
+.ts-lanes button:hover, .ts-lanes [aria-pressed="true"], .ts-lanes.is-one [aria-pressed="true"] { color: var(--hsk-now); }
+.ts-layer :focus-visible { outline: 2px solid var(--hsk-now); outline-offset: 2px; }
+.ts-note { width: min(30em, 92vw); text-align: center; font-size: 17px; line-height: 1.65; opacity: 0; visibility: hidden; transition: opacity 0.6s, visibility 0.6s; text-shadow: 0 0 14px #020508, 0 0 6px #020508, 0 0 2px #020508; will-change: transform; }
+.ts-note.is-on { opacity: 1; visibility: visible; }
+.ts-note b { display: block; font-weight: 500; color: var(--hsk-now); }
+.ts-note p { margin: 2px 0 0; overflow-wrap: anywhere; }
+.ts-note .ts-end { color: var(--hsk-now); }
+.ts-note div { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 24px; }
+.ts-note button { min-height: 44px; padding: 0; border: 0; background: none; font: inherit; color: var(--hsk-now); cursor: pointer; text-shadow: inherit; }
+.ts-note.is-on button { pointer-events: auto; }
+.ts-note button:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+/* 整頁就是海，上下拖＝往過去開，不捲頁；版面不超出視窗 */
+.hsk .hsk-hero.ts-hero { touch-action: pinch-zoom; min-height: 0; }
+.hsk .ts-hero { width: auto; margin: 0; padding-inline: max(20px, calc((100% - 1320px) / 2)); }
+.hsk .ts-hero h1 { max-width: min(17em, 80vw); width: fit-content; font-size: clamp(22px, min(2.5vw, 4.7vh), 40px); line-height: 1.35; margin: 0; text-wrap: balance; pointer-events: none; text-shadow: 0 0 18px #03060a, 0 0 5px #03060a; transition: opacity 0.6s; }
+.hsk .ts-hero h1.is-off { opacity: 0; }
+.ts-foot { margin-top: auto; }
+.ts-views { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 40px; }
+.ts-views .ds-views { margin: 0; }
+.ts-hint { display: flex; justify-content: space-between; align-items: baseline; gap: 20px; min-height: 30px; margin: 6px 0; font-size: 16px; color: #cdd6d6; text-shadow: 0 0 8px #000; pointer-events: none; }
+.ts-hint output { flex: none; color: var(--hsk-now); }
+@media (max-aspect-ratio: 4/5) {
+  .hsk .ts-hero h1 { font-size: 23px; }
+  .ts-lanes button { font-size: 14px; padding: 0 4px; }
+  .ts-note { font-size: 15px; }
+  .ts-views .ds-views { width: 100%; justify-content: space-between; gap: 0 8px; }
+  .ts-views .ds-views button { font-size: 15px; }
+  .ts-hint { font-size: 14px; }
+}
+/* 矮視窗：靠近看時只留門列，高度讓給說明 */
+@media (max-height: 560px) {
+  .ts-note { width: min(46em, 92vw); font-size: 15px; line-height: 1.5; }
+  .ts-foot.is-near :is(.ts-views, .ts-hint) { display: none; }
+  .ts-hint { margin: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .ts-lanes, .ts-note, .hsk .ts-hero h1 { transition: none; } }

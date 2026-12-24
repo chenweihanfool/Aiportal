@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { DimStage } from './DimStage'
+import { ThoughtStage } from './ThoughtStage'
 import { RoomFlat, TravelFlat } from './RoomFlat'
 import { isRoom } from './rooms'
 import { FindPage, HomePage, LifeList, tagOf, titleOf } from './HorizonPages'
@@ -237,7 +238,7 @@ export function HorizonStage(p: HorizonStageProps) {
   useEffect(() => {
     if (p.covered) return
     const on = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || document.querySelector('.m-overlay-mask,.m-drawer-mask,.bd-drawer-backdrop')) return
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || document.querySelector('.m-overlay-mask,.m-drawer-mask,.bd-drawer-backdrop,.vh-backdrop')) return
       const el = e.target as HTMLElement | null
       if (picked) setPicked(null)
       else if (page === 'find' && raw) setRaw('')
@@ -264,7 +265,12 @@ export function HorizonStage(p: HorizonStageProps) {
       {page === 'home' && (
         <HomePage {...p} time={time} power={power} onPower={(v) => { setPower(v); savePower(v) }} />
       )}
-      {stage.page === 'life' && isRoom(stage.dim) && (
+      {stage.page === 'life' && stage.dim === 'thought' && (
+        <ThoughtStage k="thought" onAsk={p.onAsk} time={time} pw={pw} dashboard={p.dashboard} host={host} scenic={p.scenic} covered={p.covered} save={power === 'save'} onReady={setDimReady}>
+          <RoomFlat room="thought" want={null} pw={pw} />
+        </ThoughtStage>
+      )}
+      {stage.page === 'life' && isRoom(stage.dim) && stage.dim !== 'thought' && (
         <DimStage key={stage.dim === 'topic' || stage.dim === 'crew' ? `${stage.dim}:${stage.want}` : stage.dim} k={stage.dim} want={stage.want ?? null} onAsk={p.onAsk} time={time} pw={pw} dashboard={p.dashboard} host={host} scenic={p.scenic} covered={p.covered} save={power === 'save'} onReady={setDimReady}>
           <RoomFlat room={stage.dim} want={stage.want ?? null} pw={pw} />
         </DimStage>

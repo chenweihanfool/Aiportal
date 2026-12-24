@@ -59,9 +59,11 @@ export interface DimStageProps {
   children: ReactNode
   /** 場景起不來時才接在後面的內容 */
   whenFlat?: ReactNode
+  /** 第一種看法另外有一頁（思想之海）：按它就走過去；start＝一打開看哪一種 */
+  first?: { label: string; go: () => void; start: string }
 }
 
-export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, covered, save, onReady, onAsk, children, whenFlat }: DimStageProps) {
+export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, covered, save, onReady, onAsk, children, whenFlat, first }: DimStageProps) {
   const { todayIso, terrain } = time
   const room = typeof k === 'string' ? ROOMS[k] : null, d = typeof k === 'string' ? { key: k, label: ROOMS[k].label } : DIMENSIONS[k]!, still = useMemo(prefersReducedMotion, []), narrow = useNarrow()
   // 只認第一次指名的：之後換看別盞，天空不重蓋
@@ -75,7 +77,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   const [where, setWhere] = useState<{ name: string | null } | null>(() => { if (d.key === 'travel' && want === 'map') return { name: null }; const m = d.key === 'travel' ? /[?&]map=([^&]*)/.exec(window.location.hash) : null; if (!m) return null; try { return { name: decodeURIComponent(m[1]!) || null } } catch { return { name: null } } })
   const asked = useRef(where?.name ?? null)
   /** 同一頁的幾種看法（思想脈絡：從哪來／怎麼想／留給誰／想傳遞的） */
-  const [picked, setView] = useState<number | null>(null), view = picked ?? base?.viewAt ?? 0
+  const [picked, setView] = useState<number | null>(null), view = picked ?? (first ? Math.max(0, base?.views?.findIndex((x) => x.key === first.start) ?? 0) : base?.viewAt ?? 0)
   const story = where && base?.map && base.map.things.length > 0 ? base.map : base?.views?.[view]?.story ?? base
   // 有自己的軸（年度回顧、架構、附近）就走自己的，不動全站共用的那一天
   const axis = story?.axis, [own, setOwn] = useState<number | null>(null), home = axis?.home ?? TODAY, end = (axis?.n ?? DAYS) - 1
@@ -285,7 +287,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
         {base?.map && base.map.things.length > 0 && !flat && !card && <button type="button" className="ds-where" data-ds-text="" data-testid="ds-where" onClick={() => swap(null)}>{where ? '回到餘味' : '看在哪裡'}</button>}
         {base?.views && base.views.length > 1 && !flat && !card && (
           <div className="ds-views" role="group" aria-label="換一種看法" data-ds-text="">
-            {base.views.map((x, i) => <button key={x.key} type="button" data-testid={`ds-view-${x.key}`} aria-pressed={i === view} onClick={() => { setPull(null); setPlay(false); setChip(null); setSel(null); setAt(0); setOwn(null); setView(i) }}>{x.label}</button>)}
+            {base.views.map((x, i) => <button key={x.key} type="button" data-testid={`ds-view-${x.key}`} aria-pressed={i === view} onClick={() => { if (first && i === 0) { first.go(); return } setPull(null); setPlay(false); setChip(null); setSel(null); setAt(0); setOwn(null); setView(i) }}>{first && i === 0 ? first.label : x.label}</button>)}
           </div>
         )}
         <div className="ds-bar" data-ds-text="">

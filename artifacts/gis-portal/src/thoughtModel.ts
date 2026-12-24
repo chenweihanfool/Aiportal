@@ -8,7 +8,7 @@ export type Audience = '同行' | '同事' | '任何人' | '自己'
 
 export interface ThoughtSource { k: OriginKey; name: string; d: string }
 export interface ThoughtStat { total: number; land: number; drop: number; open: number; rate: number }
-export interface ThoughtIdea { id: string; t: string; w: string; o: OriginKey; b: Outcome; born: string; e: number | null }
+export interface ThoughtIdea { id: string; t: string; w: string; o: OriginKey; b: Outcome; born: string; e: number | null; /** 想法庫的原狀態；舊資料沒有就是空字串 */ s: string; /** 接著哪個想法 */ f: string[] }
 export interface ThoughtReturn { name: string; note: string; chain: string[] }
 export interface ThoughtMove { k: string; d: string; q: { date: string; text: string }[] }
 export interface ThoughtRepo { name: string; date: string; d: string; to: Audience }
@@ -50,7 +50,7 @@ export function parseThought(raw: unknown): ThoughtPayload | null {
   const sources = objs(raw.sources).map((o): ThoughtSource => ({ k: origin(o.k), name: s(o.name), d: s(o.d) })).filter((x) => x.name !== '')
   const ideas = objs(raw.ideas).map((o): ThoughtIdea => ({
     id: s(o.id), t: s(o.t), w: s(o.w), o: origin(o.o), b: o.b === 'land' || o.b === 'drop' ? o.b : 'open', born: s(o.born),
-    e: typeof o.e === 'number' && o.e >= 1 && o.e <= 5 ? o.e : null,
+    e: typeof o.e === 'number' && o.e >= 1 && o.e <= 5 ? o.e : null, s: s(o.s), f: Array.isArray(o.f) ? o.f.filter((x): x is string => typeof x === 'string') : [],
   })).filter((x) => x.id !== '' && x.t !== '')
   if (sources.length === 0 && ideas.length === 0) return null
   const kpi = isObj(raw.kpi) ? raw.kpi : {}
