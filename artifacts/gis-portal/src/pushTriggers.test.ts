@@ -1,47 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
-  haversineMeters, pinTargetFor, makeMeetingMatcher, meetingCards, nearestPlace, nearbyCard, orderTriggerFirst, parseCalendarFeed, pinDateValid, pinDueOptions, pinnedCards,
+  haversineMeters, makeMeetingMatcher, meetingCards, nearestPlace, nearbyCard, orderTriggerFirst, parseCalendarFeed,
   type CalendarFeed, type MeetingMatcher,
 } from './pushTriggers'
 import { cardKeyOf, type NowCard } from './nowCards'
-
-describe('pinDueOptions', () => {
-  it('週日：明天是週一，下週一也是明天', () => {
-    const o = pinDueOptions('2026-11-15') // 週日
-    expect(o[0]).toMatchObject({ id: 'tomorrow', label: '明天早上', date: '2026-11-16' })
-    expect(o[1]).toMatchObject({ id: 'monday', label: '下週一', date: '2026-11-16' })
-  })
-  it('週一：下週一是 7 天後', () => {
-    expect(pinDueOptions('2026-11-16')[1].date).toBe('2026-11-23')
-  })
-  it('週六：下週一是 2 天後', () => {
-    expect(pinDueOptions('2026-11-14')[1].date).toBe('2026-11-16')
-  })
-  it('跨月與跨年', () => {
-    expect(pinDueOptions('2026-11-30')[0].date).toBe('2026-12-01')
-    expect(pinDueOptions('2026-11-30')[1].date).toBe('2026-12-07')
-    expect(pinDueOptions('2026-12-31')[0].date).toBe('2027-01-01')
-    expect(pinDueOptions('2026-12-31')[1].date).toBe('2027-01-04')
-  })
-})
-
-describe('pinDateValid', () => {
-  it('今天～+366 天', () => {
-    expect(pinDateValid('2026-11-14', '2026-11-14')).toBe(true)
-    expect(pinDateValid('2026-11-13', '2026-11-14')).toBe(false)
-    expect(pinDateValid('2027-11-15', '2026-11-14')).toBe(true)
-    expect(pinDateValid('2027-11-16', '2026-11-14')).toBe(false)
-    expect(pinDateValid('abc', '2026-11-14')).toBe(false)
-  })
-})
-
-describe('pinnedCards', () => {
-  it('轉成 pinned 卡', () => {
-    const [c] = pinnedCards([{ id: 7, targetKind: 'case', targetId: 'x', title: '王案判決書', href: '#dossier/case/x', dueDate: '2026-11-12', createdAt: '' }], '2026-11-14')
-    expect(c).toMatchObject({ key: 'pinned:7', kind: 'pinned', title: '王案判決書', href: '#dossier/case/x', pinId: 7 })
-    expect(c.lines[0]).toBe('你在 11/12 要我提醒')
-  })
-})
 
 describe('haversine / nearestPlace', () => {
   it('台北車站到台北 101 約 5.9 公里（誤差 <1%）', () => {
@@ -124,18 +86,5 @@ describe('parseCalendarFeed / matcher / order', () => {
   it('orderTriggerFirst', () => {
     const mk = (kind: NowCard['kind'], k: string): NowCard => ({ key: cardKeyOf({ kind: 'quiet', name: k }), kind, forDate: '', at: null, why: '', title: k, lines: [], point: '', rank: 0 })
     expect(orderTriggerFirst([mk('topic', 'a'), mk('pinned', 'b'), mk('meeting', 'c')]).map((c) => c.title)).toEqual(['c', 'b', 'a'])
-  })
-})
-
-describe('pinTargetFor', () => {
-  it('有 hash 的類別才有目標', () => {
-    expect(pinTargetFor({ kind: 'topic', id: 't 1', title: 'T' })).toEqual({ targetKind: 'topic', targetId: 't 1', title: 'T', href: '#knowledge/t%201' })
-    expect(pinTargetFor({ kind: 'case', id: '王案', title: '王案' })?.href).toBe('#dossier/case/%E7%8E%8B%E6%A1%88')
-    expect(pinTargetFor({ kind: 'place', id: 'F1', title: '店' })?.href).toBe('#food')
-    expect(pinTargetFor({ kind: 'event', id: 'e 1', title: 'e' })).toEqual({ targetKind: 'event', targetId: 'e 1', title: 'e', href: '#dossier/event/e%201' })
-    expect(pinTargetFor({ kind: 'insight', id: 'I 1', title: '一句心得' })).toEqual({ targetKind: 'insight', targetId: 'I 1', title: '一句心得', href: '#insight/I%201' })
-    expect(pinTargetFor({ kind: 'idea', id: 'e', title: 'e' })).toBeNull()
-    expect(pinTargetFor({ kind: 'repo', id: 'r', title: 'r' })).toBeNull()
-    expect(pinTargetFor({ kind: 'diary', id: '2026-01-01', title: 'e' })).toBeNull()
   })
 })

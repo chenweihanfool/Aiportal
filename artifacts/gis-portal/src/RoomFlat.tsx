@@ -1,5 +1,6 @@
 // 場景起不來的裝置：照舊用文字版面，內容不會少。
 import { ArchitectureView } from './ArchitectureView'
+import { CrewFlat } from './CrewFlat'
 import { DossierView } from './DossierView'
 import { FoodMapView } from './FoodMapView'
 import { hhiTone } from './format'
@@ -27,6 +28,7 @@ export function RoomFlat({ room, want, pw }: { room: RoomKey; want: string | nul
     case 'thought': return <ThoughtPage unlockedPassword={pw} onRequestUnlock={none} />
     case 'hearts': return tab({ tense: 'past', tab: 'islands' })
     case 'reports': return tab({ tense: 'past', tab: 'reports' })
+    case 'crew': return <CrewFlat who={want} pw={pw} />
     case 'desk': return <DossierView unlockedPassword={pw} route="index" onRequestUnlock={none} />
     case 'repos': return <RepoTreePage unlockedPassword={pw} onRequestUnlock={none} />
     case 'year': return <YearReview year={Number(want ?? taipeiDate(new Date()).slice(0, 4))} unlocked unlockedPassword={pw} toneOf={hhiTone} onRequestUnlock={none} />

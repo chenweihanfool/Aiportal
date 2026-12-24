@@ -47,7 +47,7 @@ export function dossierForEvent(index: GraphIndex, eventId: string): { kind: Dos
 }
 
 // ── 事件集合（人／案／物各自的事件 id） ──
-function eventIdsOf(index: GraphIndex, kind: DossierKind, name: string): string[] {
+export function eventIdsOf(index: GraphIndex, kind: DossierKind, name: string): string[] {
   const raw = kind === 'person' ? [...(index.personEvents.get(name) ?? [])]
     : kind === 'case' ? (index.caseEvents.get(name) ?? [])
     : (index.objectEvents.get(name) ?? [])

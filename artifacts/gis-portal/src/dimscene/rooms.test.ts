@@ -14,11 +14,13 @@ import { NODES } from '../architectureData'
 import type { FoodPlace } from '../foodMap'
 import type { HermesPipelineData } from '../portalApi'
 import type { Trip } from '../tripsApi'
-import { aroundStory, guessOrigin } from './around'
+import { aroundKey, aroundStory, guessOrigin } from './around'
 import { reportsStory } from './bottles'
+import { docNames } from './papers'
 import { routeStory } from './route'
 import { yearStory } from './year'
 import { topicStory } from './chart'
+import { crewStory } from './crew'
 import { deskStory } from './fleet'
 import { rulesStory, viewsStory } from './guides'
 import { handbookStory, reposStory } from './isles'
@@ -30,16 +32,17 @@ const T = '2026-12-22', at = (n: number) => isoAt(LAST - n, T)
 const C = (o: Partial<Ctx> = {}): Ctx => ({ day: LAST, narrow: false, chip: null, sel: null, at: 0, pull: null, ...o })
 const sound = (s: Story) => {
   for (const day of s.axis ? [0, s.axis.n >> 1, s.axis.home, s.axis.n - 1] : [0, 45, LAST]) for (const narrow of [false, true]) for (const sel of [null, ...s.things.map((_, i) => i)]) {
-    const c = C({ day, narrow, sel }), sky = s.sky?.(c)
-    for (const q of sky?.stars ?? []) for (const v of [q.x, q.y, q.z, q.size, q.lit]) expect(Number.isFinite(v)).toBe(true)
-    for (const [a, b] of sky?.lines ?? []) { expect(sky!.stars[a]).toBeDefined(); expect(sky!.stars[b]).toBeDefined() }
+    const c = C({ day, narrow, sel }), sky = s.sky?.(c), said = JSON.stringify(s.say(c)) + s.note(day)
+    expect((sky?.stars ?? []).filter((q) => ![q.x, q.y, q.z, q.size, q.lit].every(Number.isFinite))).toEqual([])
+    expect((sky?.lines ?? []).filter(([a, b]) => !sky!.stars[a] || !sky!.stars[b])).toEqual([])
+    if (s.things.some((_, i) => s.put(i, c))) expect(said).not.toMatch(/undefined|NaN/)
     s.things.forEach((t, i) => {
       const p = s.put(i, c)
       if (!p) return
-      for (const v of [p.x, p.y, p.z, p.s, p.lit, p.n, p.first, p.top ?? 0, p.zoom ?? 1]) expect(Number.isFinite(v)).toBe(true)
+      expect([p.x, p.y, p.z, p.s, p.lit, p.n, p.first, p.top ?? 0, p.zoom ?? 1].every(Number.isFinite), t.name).toBe(true)
       expect(p.n).toBeGreaterThan(0); expect(p.first).toBeGreaterThanOrEqual(0); expect(p.first + p.n).toBeLessThanOrEqual(t.cells.length)
       for (let k = 0; k < p.n; k++) { const v = s.card(i, k, day); expect(v.title).toBeTruthy(); expect(JSON.stringify(v)).not.toMatch(/undefined|NaN/) }
-      expect(`${p.sub}${JSON.stringify(s.say(c))}${s.note(day)}`).not.toMatch(/undefined|NaN/)
+      expect(p.sub).not.toMatch(/undefined|NaN/)
     })
   }
 }
@@ -181,10 +184,10 @@ describe('附近美食', () => {
   const s = aroundStory(list, me)
   it('方位對、近的先、走得到的才出現', () => {
     const p = (i: number, day = 8) => s.put(i, C({ day }))
-    expect(s.things.map((t) => t.name)).toEqual(['你在這裡', '店東', '店北', '店遠'])
+    expect(s.things.map((t) => t.name).slice(0, 4)).toEqual(['你在這裡', '店東', '店北', '店遠']); expect(s.things.some((t) => t.name === '店沒座標' && t.shape === 'bottle')).toBe(true)
     expect(p(1)!.x).toBeGreaterThan(p(0)!.x); expect(p(2)!.z).toBeLessThan(p(0)!.z)
     expect(p(1, 1)).toBeNull(); expect(p(1, 2)).not.toBeNull(); expect(s.count!(3)).toBe(1); expect(s.count!(4)).toBe(2); expect(p(3, 4)).toBeNull()
-    expect(s.say(C({ day: 4 })).p).toContain('1 個沒有座標'); expect(JSON.stringify(s.card(1, 0, 4))).toContain('destination=25,121.505'); sound(s)
+    expect(JSON.stringify(s.card(1, 0, 4))).toContain('destination=25,121.505'); sound(s)
   })
   it('拿不到位置就站在記最多店的一區，並且說清楚', () => {
     const g = guessOrigin(list)!; expect(g.guess).toBe('台北 大安'); const q = aroundStory(list, g); expect(q.say(C({ day: 4 })).p).toContain('拿不到你的位置'); sound(q)
@@ -193,6 +196,79 @@ describe('附近美食', () => {
   it('二十家擠在同一條街也不疊在一起', () => {
     const q = aroundStory(Array.from({ length: 24 }, (_, i) => shop(`s${i}`, 25.001 + i * 0.00002, 121.5)), me), at2 = q.things.map((_, i) => q.put(i, C({ day: 8 }))!)
     for (let i = 0; i < at2.length; i++) for (let j = i + 1; j < at2.length; j++) expect(Math.hypot(at2[i]!.x - at2[j]!.x, at2[i]!.z - at2[j]!.z)).toBeGreaterThan(0.6)
-    expect(q.say(C({ day: 8 })).p).toContain('更遠還有 4 個')
+    expect(q.say(C({ day: 8 })).p).toContain('更遠還有 8 個')
   })
+  it('找得到二十家以外的、不再去的、沒座標的；別的地區可以站過去', () => {
+    const many = [...Array.from({ length: 30 }, (_, i) => shop(`近${i}`, 25.001 + i * 0.0001, 121.5)), shop('遠湯', 24.49, 120.678, { area: '苗栗 通霄', cuisine: '牛肉湯' }), shop('瓶湯', null, null, { cuisine: '牛肉湯' }), shop('壞湯', 24.491, 120.679, { area: '苗栗 通霄', cuisine: '牛肉湯', status: 'skip' })]
+    expect(aroundStory(many, me).things.map((t) => t.name)).not.toContain('店遠湯')
+    const q = aroundStory(many, me, '牛肉湯'), c = C({ day: q.search!.reach('牛肉湯')!, look: '牛肉湯' }), names = q.things.map((t) => t.name)
+    expect(names).toEqual(expect.arrayContaining(['店遠湯', '店瓶湯', '店壞湯'])); expect(q.things.length).toBeLessThanOrEqual(22)
+    q.things.forEach((t, i) => { if (/湯/.test(t.name)) { expect(q.put(i, c), t.name).not.toBeNull(); expect(q.search!.hit(i, '牛肉湯')).toBe(true) } })
+    expect(q.say(c).h).toContain('有 3 個'); expect(q.count!(8, '牛肉湯')).toBe(3); expect(q.search!.words).toContain('牛肉湯'); expect(JSON.stringify(q.card(names.indexOf('店壞湯'), 0, 8))).toContain('不再去')
+    expect(aroundKey(many, me, '')).toBe(aroundKey(many, me, '近')); expect(aroundKey(many, me, '')).not.toBe(aroundKey(many, me, '牛肉湯'))
+    const o = q.stand!('苗栗 通霄')!; expect(o.stand).toBe(true); const there = aroundStory(many, o); expect(there.say(C({ day: 4 })).h.replace(/\u2060/g, '')).toContain('店遠湯'); sound(q); sound(there); expect(there.say(C({ day: 4 })).p).not.toContain('拿不到')
+    expect(q.say(C({ day: 8, look: '沒這種' })).h).toContain('沒有記過')
+  })
+  it('找到幾個、哪一類、最近是誰，說的是同一批；遠方的燈跟著算', () => {
+    const l = [shop('近去過', 25, 121.501, { status: 'visited' }), shop('想去', 25, 121.505), shop('遠湯', 24.49, 120.678, { area: '苗栗 通霄', cuisine: '牛肉湯' })], q = aroundStory(l, me), a = q.things.findIndex((t) => t.id === 'area:苗栗 通霄')
+    expect(aroundKey(l, me, '')).toBe(aroundKey(l, me, '牛肉湯')); expect(q.put(a, C({ day: 8, look: '牛肉湯' }))!.sub).toContain('找到 1'); expect(q.search!.hit(a, '牛肉湯')).toBe(true)
+    const c = C({ day: 8, look: '大安', chip: 'want' }), y = q.say(c); expect(y.h).toContain('有 1 個'); expect(y.p).toContain('店想去'); expect(q.count!(8, '大安', 'want')).toBe(1); expect(q.say(C({ day: 8, look: '大安', chip: 'love' })).h).toContain('裡沒有愛店')
+  })
+  it('全都沒座標、又拿不到位置：裝在瓶子裡，照樣找得到', () => {
+    const l = Array.from({ length: 5 }, (_, i) => shop(`瓶${i}`, null, null, i === 4 ? { cuisine: '牛肉湯' } : {})), o = guessOrigin(l)!; expect(o.nowhere).toBe(true)
+    const q = aroundStory(l, o); expect(q.things.filter((t) => t.shape === 'bottle')).toHaveLength(5); expect(q.say(C({ day: 4 })).h).toContain('5 個地方都不知道在哪'); expect(q.say(C({ day: 4, look: '牛肉湯' })).h).toContain('有 1 個'); expect(q.count!(4)).toBe(5); sound(q)
+  })
+  it('瓶子放不下全部時，說實際放了幾個', () => {
+    const l = Array.from({ length: 30 }, (_, i) => shop(`瓶${i}`, null, null)), q = aroundStory(l, guessOrigin(l), '大安'); expect(q.say(C({ day: 4, look: '大安' })).p).toContain('30 個沒有座標，先放 8 個裝在瓶子裡'); expect(q.say(C({ day: 4 })).p).toContain('先放 8 個裝在瓶子裡')
+    const m = [shop('近', 25, 121.501), ...l]; expect(aroundStory(m, me, '大安').say(C({ day: 4, look: '大安' })).p).toContain('先放 2 個')
+  })
+  it('只剩「不再去」的有座標：站在那一區，不拿零經緯度算', () => { expect(guessOrigin([shop('壞', 24.49, 120.6, { status: 'skip' }), shop('瓶', null, null)])!.lat).toBeCloseTo(24.49) })
+})
+
+describe('知識圖解與範本', () => {
+  const src = ['a', 'b', 'c'].map((id, i) => ({ id, title: `紀錄${id}`, month: '2026-11', date: at(30 + i * 60) })), nd = (id: string, label: string, o = {}) => ({ id, label, src: [1, 2], ...o })
+  const flow = { type: 'flow', version: 1, lanes: ['甲', '乙'], phases: ['先', '中', '後'], nodes: [nd('n1', '開始', { lane: 0, phase: 0, shape: 'step' }), nd('n2', '選邊', { lane: 1, phase: 1, shape: 'decision', src: [1] }), nd('n3', '收尾', { lane: 0, phase: 2, shape: 'step', pitfall: true })], edges: [{ from: 'n1', to: 'n2' }, { from: 'n2', to: 'n3', label: '好' }, { from: 'n2', to: 'n1', label: '不好', back: true }] }
+  const steps = [{ id: 's1', title: '開始', claim: 'c001', node: 'n1', docs: [{ templateId: 'tpl_00000000a1', family: '同意書', docType: '表單', role: '表單', score: 1, others: 2, evidence: [] }], why: {}, cases: [] }]
+  const make = (o: object) => topicStory(T, topics([topic('a', { sources: src, ...o })]).topics[0]!)
+  it('流程：誰做、接著去哪、範本拿得走；拖到哪一段就亮哪一段', () => {
+    const s = make({ body: '## 步驟\n- 開始⟦1⟧\n- 收尾⟦2⟧\n', steps, business: '測量', diagram: flow }), v = s.views![1]!.story, end = v.axis!.home
+    expect(s.things.some((x) => x.id === 'd-s1' && x.shape === 'bottle')).toBe(true); expect(JSON.stringify(s.card(s.find!('s1')![0], 0, LAST))).toMatch(/另有 2 個舊版.*download/)
+    const c1 = JSON.stringify(v.card(0, 0, end)); expect(c1).toContain('接著'); expect(c1).toContain('選邊'); expect(c1).toContain('tpl_00000000a1'); expect(c1).toContain('#thing/source/a')
+    expect(v.put(2, C({ day: end }))!.ember).toBe(1); expect(v.put(2, C({ day: 0 }))!.lit).toBeLessThan(v.put(0, C({ day: 0 }))!.lit); expect(v.say(C({ day: 1 })).p).toContain('乙：選邊'); expect(v.say(C({ day: end, chip: 'l0' })).h).toContain('2 件'); sound(s); sound(v)
+  })
+  it('年表：八十件也放得下，推估的下一次說清楚是推的', () => {
+    const items = Array.from({ length: 80 }, (_, i) => ({ track: i % 2 ? 'x' : 'y', date: at(i * 6), label: `第${i}次`, src: [1] })), s = make({ body: null, diagram: { type: 'timeline', version: 1, tracks: [{ id: 'x', label: '洗' }, { id: 'y', label: '修' }], items, metrics: [{ label: '電費', unit: '元', points: [{ date: at(90), value: 5, src: [1] }, { date: at(10), value: 9, src: [1] }] }] } }), h = s.axis!.home
+    expect(s.things.length).toBeLessThanOrEqual(22); expect(s.count!(h)).toBe(80); expect(s.put(0, C({ day: h }))!.n).toBe(40); expect(s.count!(0)).toBeLessThan(5)
+    const next = s.things.findIndex((x) => x.id.startsWith('n:')); expect(JSON.stringify(s.card(next, 0, h))).toContain('不是真的排定'); expect(s.put(next, C({ day: 0 }))).toBeNull(); expect(s.say(C({ day: h })).p).toContain('電費'); sound(s)
+  })
+  it('想法圖：三層最多的時候也不超過場景上限，每個都找得到', () => {
+    const g = (k: string, n: number) => Array.from({ length: n }, (_, i) => nd(`${k}${i}`, `${k}字${i}`)), s = make({ body: null, diagram: { type: 'map', version: 1, core: '核心', observations: g('o', 10), frameworks: g('f', 6), judgments: g('j', 10), links: [{ from: 'o9', to: 'f0' }, { from: 'f0', to: 'j9' }] } }), all = JSON.stringify(s.things.map((x, i) => Array.from({ length: Math.max(1, x.cells.length) }, (_, k) => s.card(i, k, 2))))
+    expect(s.things.length).toBeLessThanOrEqual(22); for (const k of ['o9', 'f5', 'j9']) expect(s.find!(k), k).not.toBeNull()
+    for (const w of ['o字9', 'f字5', 'j字9']) expect(all).toContain(w); expect(s.put(s.find!('j0')![0], C({ day: 0 }))).toBeNull(); sound(s)
+  })
+  it('同開頭的範本分得出來', () => {
+    const d = (family: string, docType = '表單') => ({ templateId: family + docType, family, docType, role: '', score: 1, others: 0, evidence: [] }), n = docNames(['甲', '乙', '丙'].map((x) => d(`控制點選點現場紀錄表${x}式`)))
+    expect(new Set(n).size).toBe(3); expect(n[0]).toContain('甲式'); expect(new Set(docNames([d('控制點', '函'), d('控制點', '表')])).size).toBe(2); expect(new Set(docNames([d('同'), d('同')])).size).toBe(2)
+  })
+})
+
+describe('誰在一起', () => {
+  const ev = Array.from({ length: 60 }, (_, i) => ({ id: `E${i}`, date: at(i * 5), title: `事${i}`, status: null, tags: [], case: '大案', domain: 'work' }))
+  const g = buildIndex({ people: [{ name: '小芳', eventCount: 30 }, { name: '陳韋翰', eventCount: 60 }, { name: '阿明', eventCount: 2 }], events: ev, cases: [{ name: '大案', eventCount: 60, status: null, taskState: null }], objects: [], edges: ev.flatMap((e, i) => [{ person: '陳韋翰', eventId: e.id, role: '' }, ...(i % 2 ? [{ person: '小芳', eventId: e.id, role: '' }] : []), ...(i > 57 ? [{ person: '阿明', eventId: e.id, role: '' }] : [])]), caseEdges: ev.map((e) => ({ eventId: e.id, case: '大案' })), objectEdges: [], personRelations: [], hubNarratives: [], hubAssessments: [] } as unknown as Parameters<typeof buildIndex>[0])
+  const know = topics([topic('k', { sources: [{ id: 'x', title: 'x', month: null, case: '大案' }] })]).topics, s = crewStory(T, g, know, 'case/大案'), h = s.axis!.home
+  it('越常一起的越近；自己不算；知識走得進去', () => {
+    expect(s.things.map((x) => x.name)).toEqual(['大案', '小芳', '阿明', know[0]!.name]); const p = (i: number) => s.put(i, C({ day: h }))!, d = (i: number) => Math.hypot(p(i).x - p(0).x, p(i).z - p(0).z); expect(d(1)).toBeLessThan(d(2))
+    expect(s.say(C({ day: h })).h).toContain('小芳'); expect(JSON.stringify(s.card(3, 0, h))).toContain('#knowledge/k'); sound(s)
+  })
+  it('拖到哪一週都對：燈紙跟卡片說同一件事，還沒出現的人不在', () => {
+    for (let w = 0; w <= h; w++) for (let i = 0; i < 3; i++) { const q = s.put(i, C({ day: w })); if (!q) continue; const c = s.card(i, 0, w); expect(c.now, `${w} ${i}`).toBeTruthy(); expect(s.things[i]!.cells[q.first]!.text).toContain(c.now!); expect(c.rows.length).toBe(q.n) }
+    expect(s.put(2, C({ day: h }))).not.toBeNull(); expect(s.say(C({ day: h - 1 })).h).toMatch(/件事|沒有動靜/)
+  })
+  it('一年以上沒動靜的不編最忙的一週；件數前後一致；日期帶年份', () => {
+    const e2 = [500, 480, -5].map((n, i) => ({ id: `O${i}`, date: at(n), title: `舊事${i}`, status: null, tags: [], case: '舊案', domain: 'work' })), g2 = buildIndex({ people: [{ name: '阿明', eventCount: 3 }], events: e2, cases: [{ name: '舊案', eventCount: 3, status: null, taskState: null }], objects: [], edges: e2.map((e) => ({ person: '阿明', eventId: e.id, role: '' })), caseEdges: e2.map((e) => ({ eventId: e.id, case: '舊案' })), objectEdges: [], personRelations: [], hubNarratives: [], hubAssessments: [] } as unknown as Parameters<typeof buildIndex>[0])
+    const o = crewStory(T, g2, null, 'case/舊案'), end = o.axis!.home, p = o.say(C({ day: end })).p; sound(o)
+    expect(p).toContain('最近一年沒有動靜，上一次是 2025 年'); expect(p).not.toContain('最忙'); expect(p).toContain('一起 2 件'); expect(p).toContain('知識暫時讀不到')
+    expect(o.put(1, C({ day: end }))!.sub).toBe('一起 2 件'); expect(o.card(1, 0, end).state).toContain('一起 2 件'); expect(o.count!(end)).toBe(2); expect(o.card(1, 0, end).nowSub).toContain('2025 年')
+  })
+  it('找不到、讀不到照實說', () => { expect(crewStory(T, g, [], 'case/沒有').empty).toContain('找不到'); expect(crewStory(T, null, [], 'case/大案').empty).toContain('讀不到') })
 })

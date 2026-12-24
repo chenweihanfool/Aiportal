@@ -14,6 +14,7 @@ import { buildTree, kindLabel, recentChangeOf, stripMarks, type Bullet, type Top
 import { KnowledgeReader, ReaderSide } from './KnowledgeReader'
 import { KnowledgeDiagram, DiagramNodeDetail, diagramNodeInfo } from './KnowledgeDiagram'
 import { KnowledgeSteps } from './KnowledgeSteps'
+import { TopicDocs } from './TopicDocs'
 import { KnowledgeFork } from './KnowledgeFork'
 import { fallbackFlow, forkFromFlow, forkFromText } from './knowledgeForkModel'
 import { useTopicQuotes } from './KnowledgeTrace'
@@ -844,6 +845,7 @@ function IslandInside({ island, color, where, setWhere, analyses, bridges, aiBri
         <button type="button" className={`kis-bandbtn${band ? ' kis-on' : ''}`} aria-expanded={band} onClick={() => setBand((x) => !x)}>資訊帶</button>
       </TopicHero>
       {!seedLike && a?.parsed && <TopicDigest parsed={a.parsed} concept={a.parsed.format === 'concept'} />}
+      <TopicDocs t={topic} pw={pw} />
       {band && (
         <div className="kis-band" data-testid="kis-band">
           <ReaderSide t={topic} data={data} onOpen={onOpen} />

@@ -27,7 +27,7 @@ export function zoneOfHash(hash: string): TenseZone {
   const h = stripQuery(hash)
   if (under(h, '#future', '#goal', '#ideas', '#view', '#past/views', '#past/principles', '#past/thought', '#thought')) return 'future'
   if (under(h, '#present', '#dim', '#trips', '#food', '#year')) return 'present'
-  if (under(h, '#architecture', '#past', '#thing', '#insight', '#graph/timeline', '#dossier', '#reports', '#knowledge', '#repos')) return 'past'
+  if (under(h, '#architecture', '#past', '#thing', '#insight', '#graph/timeline', '#dossier', '#crew', '#reports', '#knowledge', '#repos')) return 'past'
   return 'home'
 }
 
@@ -65,6 +65,8 @@ function roomOf(h: string): Stage | null {
   if (h === '#repos') return life('repos')
   if (under(h, '#dossier')) { const m = /^#dossier\/(case|person|object|event)\/(.+)$/.exec(h); return m ? { page: 'thing', kind: m[1]!, id: dec(m[2]!) } : life('desk') }
   if (under(h, '#past/dossier')) return life('desk')
+  const crew = /^#crew\/(case|person|object)\/(.+)$/.exec(h)
+  if (crew) return life('crew', `${crew[1]}/${dec(crew[2]!)}`)
   if (h === '#trips' || under(h, '#present/trips')) return life('travel')
   if (h.startsWith('#trips/')) return { page: 'thing', kind: 'trip', id: rest('#trips') }
   if (h === '#food/nearby') return life('around')

@@ -8,7 +8,7 @@ import { apiFetchTemplateFile, saveBlob } from './templateApi'
 // 純邏輯在 searchAnswer.ts；樣式在 portal.css 的 om-ans-*（只用既有 --c-* token）。
 
 /** 下載範本（沿用 KnowledgeSteps 的寫法）；錯誤文字依 templateId 保存，顯示在按鈕旁 */
-function useTemplateDownload(pw: string | null) {
+export function useTemplateDownload(pw: string | null) {
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set<string>())
   const [errs, setErrs] = useState<Readonly<Record<string, string>>>({})
   const download = (id: string, fallbackName: string) => {
