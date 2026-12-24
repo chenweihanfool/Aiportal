@@ -120,7 +120,7 @@ export function ideasStory(today: string, raw: readonly IdeaItem[], map: IdeaMap
         l.forEach((q, k) => {
           const [px, py, pz] = dome((x.az + q.du) * (c.narrow ? 0.4 : 1), (x.el + q.dv) * (c.narrow ? 0.9 : 1), R), hot = on && k === c.at, fresh = 0.5 ** (Math.max(0, c.day - q.ix) / 24)
           at.set(q.it.id, stars.length)
-          stars.push({ x: px, y: py, z: pz, size: (x.kind === 'done' ? 58 + 34 * fresh : x.kind === 'far' ? 26 : 34) * (hot ? 1.5 : 1), lit: ((x.kind === 'done' ? 0.8 + 0.7 * fresh : 0.4) + (hot ? 0.9 : 0)) * dim(on) * (catOk(q.it, c.chip) ? 1 : 0.12), cool: x.kind === 'shut' ? 1 : 0 })
+          stars.push({ x: px, y: py, z: pz, size: (x.kind === 'done' ? 58 + 34 * fresh : x.kind === 'far' ? 26 : 34) * (hot ? 1.5 : 1), lit: ((x.kind === 'done' ? 0.8 + 0.7 * fresh : 0.4) + (hot ? 0.9 : 0)) * dim(on) * (catOk(q.it, c.chip) ? 1 : 0.12), cool: x.kind === 'shut' ? 1 : 0, ...(catOk(q.it, c.chip) ? { of: [i, k] as const } : {}) })
           if (on && Math.abs(k - c.at) < 9) notes.push({ id: k, text: cut(q.it.title, hot ? 22 : 12), x: px, y: py, z: pz })
         })
       })

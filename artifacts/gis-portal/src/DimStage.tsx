@@ -1,6 +1,6 @@
 // 面向頁（#dim/<key>，6.3.0）：整頁就是場景。每筆紀錄的內容都是場景裡看得到、能動手玩的東西；字只講重點，完整的數字與清單收在頁底「用清單看」。
 // 場景引擎 dimscene/scene.ts 懶載入；起不來或畫不動就直接打開清單，內容不會少。
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AuthImage, MediaAuthContext } from './AuthImage'
 import { DIMENSIONS } from './dimensions'
@@ -8,7 +8,7 @@ import { dimHash } from './dimensionPageModel'
 import { ICON_KEYS, drawIcon, type IconKey } from './dimscene/icons'
 import type { DimScene } from './dimscene/scene'
 import type { Origin } from './dimscene/around'
-import type { CardLink, Ctx } from './dimscene/types'
+import type { CardLink, Ctx, Spot } from './dimscene/types'
 import { distanceM } from './foodMap'
 import { prefersReducedMotion } from './homeHooks'
 import { DAYS, sayDay, TODAY } from './horizonModel'
@@ -138,11 +138,11 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   // 從這裡走出去，「回到 想法：…」寫標題不寫編號
   useEffect(() => { const f = story?.nameOf; if (!f) return; setNavNames(() => ({ idea: f, topic: f })); return () => setNavNames(() => ({})) }, [story])
 
-  const pick = useCallback((i: number | null) => {
+  const pick = useCallback((i: number | null, k0?: number) => {
     // 換看別的：網址不再指著原本那一個
     if (want && room && k !== 'topic' && k !== 'year' && k !== 'crew') gotoLateral(room.home)
     setSel((was) => { if (i === null && was !== null) setTimeout(() => scene?.focus(was), 0); return i })
-    setAt(i !== null && chip && story ? Math.max(0, story.inChip(i, chip, day)) : 0); setPull(null); setPlay(false)
+    setAt(k0 !== undefined ? k0 : i !== null && chip && story ? Math.max(0, story.inChip(i, chip, day)) : 0); setPull(null); setPlay(false)
   }, [chip, story, day, scene, want, room, k])
   /** 上一個、下一個看得到的東西 */
   const step = useCallback((dir: 1 | -1) => {
@@ -166,7 +166,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
     import('./dimscene/scene').then((m) => {
       if (dead) return
       made = m.createDimScene(box, stage, { kind: story.scene, things: story.things, ...(story.ridges ? { ridges: story.ridges } : {}), still, save: saveRef.current }, {
-        onPick: (i) => act.current.pick(i), onTurn: (n) => act.current.turn(n), onStep: (x) => act.current.step(x), onPull: (i) => act.current.pull(i), onNote: (n) => act.current.turn(n), onFail: fail,
+        onPick: (i, n) => act.current.pick(i, n), onTurn: (n) => act.current.turn(n), onStep: (x) => act.current.step(x), onPull: (i) => act.current.pull(i), onNote: (n) => act.current.turn(n), onFail: fail,
       })
       setScene(made)
     }).catch(fail)
@@ -217,6 +217,9 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   const card = story && sel !== null && puts[sel] ? story.card(sel, at, day) : null
   const say = story && !empty ? story.say(ctx) : null
   const note = story && !empty ? story.note(day) : ''
+  const noteTo = note && !flat ? story?.noteTo?.(day) ?? null : null
+  /** 說到哪一個，點那句話就靠過去看它 */
+  const point = (text: string, to: Spot | null | undefined) => (to && !flat && !card ? <button type="button" className="ds-point" data-testid="ds-point" onClick={() => pick(to[0], to[1])}>{text}</button> : text)
   const things = story?.turn === 'things'
   const [msg, setMsg] = useState('')
   // 下載要時間：回來時人已經走到別張卡，就把是哪一份講清楚
@@ -240,8 +243,8 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
             <p className="ds-name">{room ? story?.unit ?? '' : d.label}{day === home ? '' : `，${label}`}</p>
           </div>
           <div className="ds-words" {...(card ? {} : { 'data-ds-text': '' })} aria-live={play ? 'off' : 'polite'}>
-            <h1 data-testid="life-title">{say?.h ?? (story === null ? (k === 'around' && origin === null ? '正在看你在哪裡…' : '正在點燈…') : empty ? '這裡還是空的' : d.label)}</h1>
-            <p data-testid="ds-more">{say?.p ?? (empty ? story.empty : '')}</p>
+            <h1 data-testid="life-title">{say ? point(say.h, say.hTo) : (story === null ? (k === 'around' && origin === null ? '正在看你在哪裡…' : '正在點燈…') : empty ? '這裡還是空的' : d.label)}</h1>
+            <p data-testid="ds-more">{say ? say.links?.map((x) => <Fragment key={x.text}>{point(x.text, x.to)}</Fragment>) ?? say.p : (empty ? story.empty : '')}</p>
           </div>
         </div>
         {card && story && (
@@ -291,7 +294,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
           </div>
         )}
         <div className="ds-bar" data-ds-text="">
-          <output htmlFor="hsk-day" data-testid="hsk-out">{label}{note ? `　${note}` : ''}{!flat && !empty && !note && (sel !== null || day === home) && <span>　{sel !== null ? story?.turnHint : story?.hint}</span>}{day !== home && !play && <button type="button" className="hsk-link" data-testid="hsk-today" onClick={() => setDay(home)}>{axis?.back ?? '回到今天'}</button>}</output>
+          <output htmlFor="hsk-day" data-testid="hsk-out">{label}{note && <>　{point(note, noteTo)}</>}{!flat && !empty && !note && (sel !== null || day === home) && <span>　{sel !== null ? story?.turnHint : story?.hint}</span>}{day !== home && !play && <button type="button" className="hsk-link" data-testid="hsk-today" onClick={() => setDay(home)}>{axis?.back ?? '回到今天'}</button>}</output>
           {!flat && !still && !empty && <button type="button" className="ds-play" data-testid="ds-play" onClick={replay}>{play ? '停' : axis?.play ?? '重播九十天'}</button>}
           <div className="ds-track">
             <input id="hsk-day" data-testid="hsk-day" type="range" min={0} max={end} value={day} aria-label={axis?.aria ?? '拖動時間，看那一天'} aria-valuetext={`${label}${note ? `，${note}` : ''}`} onChange={(e) => { setPlay(false); setPull(null); setDay(Number(e.target.value)) }} />
