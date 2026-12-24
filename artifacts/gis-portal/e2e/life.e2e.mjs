@@ -264,7 +264,7 @@ async function taps(k, mouse) {
       if (!t) continue
       n++; const x = t.x + t.w / 2, y = t.y + t.h / 2
       if (mouse) await page.mouse.click(x, y); else await page.touchscreen.tap(x, y)
-      await page.waitForTimeout(450)
+      await T(page, 'ds-card').waitFor({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(450) // 開了還要留得住
       const got = (await T(page, 'ds-card').locator('h2').allInnerTexts())[0] ?? '沒有卡片', on = await page.locator('.ds-tag').nth(i).getAttribute('aria-pressed')
       if (on !== 'true' || (await page.evaluate(() => location.hash)) !== `#dim/${k}`) bad.push(`${t.name}→${got}`)
       await page.keyboard.press('Escape'); await page.waitForTimeout(700)
