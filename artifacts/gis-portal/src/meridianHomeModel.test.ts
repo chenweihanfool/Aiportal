@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { parseGoal, parseGoalAiFeed } from './goalsModel'
 import {
   activeBeamGoalCode, enterBeamHover, goalAnchorSets, INITIAL_BEAM_FOCUS, leaveBeamHover, MAX_TODAY_SIGNALS,
-  pickTodaySignals, toggleBeamLock,
+  nowCardToPushSummary, pickTodaySignals, toggleBeamLock,
 } from './meridianHomeModel'
 import type { LifeViewsPayload } from './lifeViewModel'
+import { buildCards } from './nowCards'
+import { boostCard } from './hhiBoost'
+import { parseStage } from './timeRulerModel'
 
 const mkGoal = (code: string, angle: number, band: 'aligned' | 'drift' | 'off', status = 'active') =>
   parseGoal({
@@ -133,5 +136,45 @@ describe('跨時態光束狀態機（解除抑止 hover、離開後恢復、觸�
 
     s = toggleBeamLock(s, 'G-01')
     expect(activeBeamGoalCode(s)).toBeNull()
+  })
+})
+
+describe('今天那幾行點下去的去處', () => {
+  const today = '2026-12-24'
+  const match = (o: object) => ({ forDate: today, topicId: 'T1', name: '題目', path: [], published: true, point: '', triggers: [], score: 9, ...o })
+  const cards = buildCards({
+    day: 'today', todayIso: today, personActions: [], brief: null,
+    nudges: {
+      computedAt: '', date: today, recall: [],
+      matches: [match({}), match({ topicId: 'T2', published: false, caseName: '案子乙' }), match({ topicId: 'T3', published: false })],
+      resumes: [{ forDate: today, at: null, caseName: '案子甲', quietDays: 3, why: '停了 3 天', events: [] }],
+    },
+    companion: { computedAt: '', date: today, onThisDay: [{ date: '2025-12-24', title: '去年的事' }], quietPeople: [{ name: '阿明', lastDate: '2026-10-01', daysQuiet: 84, events: 3, lastEvent: '吃拉麵' }], socialDays: [] } as never,
+  }).map(nowCardToPushSummary)
+  const at = (id: string) => cards.find((c) => c.id.startsWith(id))!
+
+  it('案件、人、知識各去自己那一頁；還沒寫成頁面的知識不去空頁', () => {
+    expect(parseStage(at('resume:').href)).toEqual({ page: 'thing', kind: 'case', id: '案子甲' })
+    expect(parseStage(at('quiet:').href)).toEqual({ page: 'thing', kind: 'person', id: '阿明' })
+    expect(parseStage(at('topic:T1').href)).toEqual({ page: 'life', dim: 'topic', want: 'T1' })
+    expect(parseStage(at('topic:T2').href)).toEqual({ page: 'thing', kind: 'case', id: '案子乙' })
+    expect(parseStage(at('topic:T3').href)).toEqual({ page: 'thing', kind: 'topic', id: 'T3' })
+  })
+
+  it('歷年今天與月精華開抽屜，一路帶到首頁那一行', () => {
+    expect(at('onthisday:').drawer).toEqual({ day: '2025-12-24' })
+    const month = nowCardToPushSummary({ key: 'm', kind: 'recipe', forDate: today, at: null, why: '', title: '11 月精華', lines: [], point: '', rank: 1, digestYm: '2026-11' })
+    const [s] = pickTodaySignals({ goals: [], goalAi: null, judgedGoalProposals: new Set(), lifeViews: null, judgedViewProposals: new Set(), nowPushes: [month] })
+    expect(s!.drawer).toEqual({ month: '2026-11' })
+  })
+
+  it('除了開抽屜的，沒有一張落到 #present', () => {
+    expect(cards.filter((c) => !c.drawer && c.href === '#present')).toEqual([])
+  })
+
+  it('最弱的一面去那一面；玩樂直接看還沒去的地方', () => {
+    const go = (key: string) => boostCard({ rows: [{ key, label: key, value: 40 }] as never, history: [], insights: null, companion: null, personActions: null, today })!.href!
+    for (const k of ['fitness', 'calm', 'mind', 'social', 'travel']) expect(parseStage(go(k))).toEqual({ page: 'life', dim: k })
+    expect(go('travel')).toBe('#dim/travel?map=&chip=want')
   })
 })

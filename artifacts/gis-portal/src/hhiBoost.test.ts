@@ -105,7 +105,7 @@ describe('boostCard', () => {
     expect(c.forDate).toBe(TODAY)
     expect(c.at).toBeNull()
     expect(c.rank).toBe(0.5)
-    expect(c.href).toBeUndefined()
+    expect(c.href).toBe(`#thing/person/${encodeURIComponent(c.person!)}`)
   })
   it('社交最弱但沒人可點名：用一般建議句', () => {
     expect(boostCard(input({ rows: rows({ social: 50 }), companion: companion([]), personActions: [] }))!.title).toBe(MOVES.social)
@@ -128,11 +128,11 @@ describe('boostCard', () => {
     expect(boostCard(input({ rows: rows({ mind: 50 }), insights: [] }))!.title).toBe(MOVES.mind)
     expect(boostCard(input({ rows: rows({ mind: 50 }), insights: null }))!.title).toBe(MOVES.mind)
   })
-  it('身體、從容、旅遊：用陪伴區塊的建議句，沒有 CTA', () => {
+  it('身體、從容、旅遊：用陪伴區塊的建議句，連到那一面', () => {
     for (const key of ['fitness', 'calm', 'travel'] as const) {
       const c = boostCard(input({ rows: rows({ [key]: 55 }) }))!
       expect(c.title).toBe(MOVES[key])
-      expect(c.href).toBeUndefined()
+      expect(c.href).toMatch(new RegExp(`^#dim/${key}`))
       expect(c.person).toBeUndefined()
       expect(c.point).toBe('')
     }

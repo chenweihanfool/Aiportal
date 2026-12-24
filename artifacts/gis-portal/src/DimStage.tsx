@@ -84,7 +84,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   const [flat, setFlat] = useState(!scenic || broken)
   const [sel, setSel] = useState<number | null>(null)
   const [at, setAt] = useState(0)
-  const [chip, setChip] = useState<string | null>(null)
+  const [chip, setChip] = useState<string | null>(null), askedChip = useRef(/[?&]chip=(\w+)/.exec(window.location.hash)?.[1] ?? null)
   const [pull, setPull] = useState<number | null>(null)
   const [play, setPlay] = useState(false)
   const [open, setOpen] = useState(flat)
@@ -99,6 +99,13 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
     setPull(null); setPlay(false); setChip(null); setSel(null); setAt(0); setWhere(where ? null : { name })
     if (hit) setTimeout(() => { setSel(hit[0]); setAt(hit[1]) }, 700)
   }
+
+  // 從別頁指名只看哪一類（玩樂：還沒去的）；沒有這一類就照平常看全部
+  useEffect(() => {
+    if (!story || !askedChip.current) return
+    const c = askedChip.current; askedChip.current = null
+    if (story.chips.some((x) => x.key === c)) setChip(c)
+  }, [story])
 
   // 從別頁指名要看哪一家：地圖好了就靠過去
   useEffect(() => {

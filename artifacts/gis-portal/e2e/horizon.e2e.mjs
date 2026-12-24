@@ -283,6 +283,34 @@ await part('search', async () => {
   await ctx.close()
 })
 
+// 今天那幾行：手機上點下去，要到它標題說的那件事（6.5.2）
+await part('signals', async () => {
+  const topic = (id, name, o) => ({ forDate: TODAY, topicId: id, name, path: ['測試領域', '測試枝'], published: true, point: '', triggers: [{ kind: 'task', title: '測試任務', due: null }], score: 9, why: '任務', at: null, matchedBy: 'terms', caseName: null, ...o })
+  const over = {
+    '/api/dashboard': { summaries: [{ ...HHI, data: { ...HHI.data, travelScore: 55 } }], unlocked: true }, '/api/goals': { goals: [] }, '/api/feed/goal-ai': { available: false },
+    '/api/feed/insight-views': { available: false },
+    '/api/feed/topics': { available: true, payload: { computedAt: `${TODAY}T00:00:00Z`, total: 1, published: 1, topics: [{ id: 'T20261101-01', name: '虛構題目甲', kind: 'method', revision: 1, docs: 2, newDocs: 0, monthsSpan: 1, firstSeen: '2026-11-01', lastSeen: '2026-12-01', updated: '2026-12-01', why: '', body: '## 摘要\n這是摘要。\n\n## 步驟\n- 先看圖\n- 再到現場\n', growth: [], sources: [], related: [] }] } },
+    '/api/hermes-places': { available: true, receivedAt: null, places: [{ tags: [], mustTry: [], days: [], id: 'p1', name: '虛構拉麵', kind: 'food', status: 'want', area: '台中市', lat: 24.15, lng: 120.67, addedAt: '2026-12-01' }, { tags: [], mustTry: [], days: [], id: 'p2', name: '虛構茶館', kind: 'food', status: 'visited', area: '台南市', lat: 23, lng: 120.2, addedAt: '2026-11-01', visitedAt: '2026-11-02' }] },
+    '/api/feed/topic-nudges': { available: true, payload: { computedAt: `${TODAY}T00:58:00Z`, date: TODAY, recall: [], matches: [topic('T20261101-01', '虛構題目甲')], resumes: [{ forDate: TODAY, at: null, caseName: '圖資系統更新', quietDays: 6, why: '停了 6 天', events: [{ date: '2026-12-16', title: '定版會議' }] }] } },
+  }
+  const { ctx, page, errors } = await open({ width: 412, height: 800 }, { over })
+  await ready(page)
+  const rows = page.locator('[data-testid="today-signal-item"] button')
+  for (const [name, hash, id, see] of [['小旅行', '#dim/travel?map=&chip=want', 'life', /還想去 1 個地方/], ['圖資系統更新', '#thing/case/圖資系統更新', 'thing', /圖資系統更新/], ['虛構題目甲', '#knowledge/T20261101-01', 'life', /虛構題目甲/]]) {
+    await rows.filter({ hasText: name }).click(); await page.waitForSelector(AT(id), { timeout: 20000 })
+    await page.waitForFunction((r) => new RegExp(r).test(document.querySelector('#meridian-scroll').innerText), see.source, { timeout: 8000 }).catch(() => {})
+    await page.screenshot({ path: path.join(SHOTS, `signal-${id}-${name}.png`) })
+    const at = decodeURIComponent(await page.evaluate(() => location.hash)), txt = await page.locator('#meridian-scroll').innerText()
+    check(`點「${name}」到對的地方`, at === hash && see.test(txt), `${at}｜${txt.replace(/\s+/g, ' ').slice(0, 60)}`)
+    await page.goBack(); await ready(page)
+  }
+  await page.locator('[data-testid="home-brief-open"]').click()
+  await page.waitForSelector('.bd-drawer', { timeout: 5000 })
+  check('點「明日報告」開報告', ((await page.locator('.bd-drawer').textContent()) ?? '').includes('整理欄位對照'))
+  check('無 JS 錯誤', errors.length === 0, errors.join(' | '))
+  await ctx.close()
+})
+
 // 目標頁：由知識庫判斷，不用打勾
 await part('way', async () => {
   const { ctx, page, errors, posts } = await open({ width: 1440, height: 900 }, { hash: '#future' })

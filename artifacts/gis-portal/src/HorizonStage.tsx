@@ -58,6 +58,7 @@ export interface HorizonStageProps {
   onOpenHhi: () => void
   onOpenBrief: () => void
   onOpenDay: (date: string) => void
+  onOpenSignal: (s: TodaySignal) => void
   onAsk: (prompt: string) => void
   onClassic: () => void
   onFail: () => void
@@ -255,7 +256,7 @@ export function HorizonStage(p: HorizonStageProps) {
           <p className="hsk-src">{tagOf(picked)}</p>
           <h2>{titleOf(picked)}</h2><p>{picked.body}</p>
           <div className="hsk-kin">
-            <button type="button" onClick={() => goto(picked.href)}>打開來看</button>
+            <button type="button" onClick={() => { setPicked(null); p.onOpenSignal(picked) }}>打開來看</button>
             {picked.hermesPrompt && <button type="button" onClick={() => p.onAsk(picked.hermesPrompt!)}>問 HERMES</button>}
           </div>
         </CardBox>, host, 'hsk-card')}

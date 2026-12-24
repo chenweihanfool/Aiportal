@@ -42,7 +42,7 @@ import { apiFetchLifeViews } from './lifeViewApi'
 import { revisions, viewHash } from './lifeViewModel'
 import {
   activeBeamGoalCode, enterBeamHover, goalAnchorSets, INITIAL_BEAM_FOCUS, leaveBeamHover, pickTodaySignals,
-  toggleBeamLock, type NowPushSummary,
+  nowCardToPushSummary, toggleBeamLock, type NowPushSummary, type TodaySignal,
 } from './meridianHomeModel'
 import { apiFetchDailyLife } from './milestones'
 import { buildDigest, digestCard } from './monthlyDigest'
@@ -53,7 +53,7 @@ import type { DashboardSummary, SiteData } from './portalApi'
 import { apiFetchPrinciples } from './principleApi'
 import { parseRelation } from './relationView'
 import { apiFetchGantt } from './taskGanttModel'
-import { apiFetchTopicNudges, knowledgeHref } from './topicNudges'
+import { apiFetchTopicNudges } from './topicNudges'
 import { apiFetchTrips } from './tripsApi'
 import { yearAgoCard, yearAgoFetcher } from './yearAgo'
 import { apiFetchReports, crowdOf, parseBrief, pickBrief } from './briefView'
@@ -114,18 +114,6 @@ class HorizonBoundary extends Component<{ home: boolean; onFail: () => void; chi
   }
 }
 
-function nowCardToPushSummary(c: NowCard): NowPushSummary {
-  const href = c.href ?? (c.topicId ? knowledgeHref(c.topicId) : '#present')
-  return {
-    id: c.key,
-    tag: c.why || '此刻',
-    title: c.title,
-    body: c.lines[0] || c.point || c.why,
-    href,
-    ctaLabel: '前往查看 →',
-  }
-}
-
 export function MeridianHome({
   stage,
   unlocked,
@@ -170,6 +158,12 @@ export function MeridianHome({
     setMemArg({ ym })
     setDrawer('month')
   }, [setMemArg, setDrawer])
+  /** 今天那幾行：有抽屜的開抽屜，其他去它自己那一頁 */
+  const openSignal = useCallback((s: TodaySignal) => {
+    if (!s.drawer) goto(s.href)
+    else if ('day' in s.drawer) openDay(s.drawer.day)
+    else openMonth(s.drawer.month)
+  }, [openDay, openMonth])
 
   // 跨時態光束目標：hover 即時預覽、點「⟡ 檢視跨時態關聯」鎖定／解除（解除後抑止同卡 hover 直到滑鼠離開）
   const [beamFocus, setBeamFocus] = useState(INITIAL_BEAM_FOCUS)
@@ -614,6 +608,7 @@ export function MeridianHome({
             onOpenHhi={openHhi}
             onOpenBrief={openBrief}
             onOpenDay={openDay}
+            onOpenSignal={openSignal}
             onAsk={prefillHermesChat}
             onClassic={() => pickStyle('classic')}
             onFail={failHorizon}
@@ -916,7 +911,7 @@ export function MeridianHome({
                   <button
                     type="button"
                     className={`hair-btn sm ${sig.kind === 'drift' ? 'gold' : sig.kind === 'proposal' ? 'violet' : 'accent'}`}
-                    onClick={() => goto(sig.href)}
+                    onClick={() => openSignal(sig)}
                   >
                     {sig.ctaLabel}
                   </button>
