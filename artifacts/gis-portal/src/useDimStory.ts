@@ -80,11 +80,12 @@ const LOAD: Record<string, (pw: string) => Promise<unknown[]>> = {
   // 架構本身寫在程式裡，讀不到的只是即時狀態
   route: (pw) => Promise.all([box(Promise.resolve(true)), soft(apiFetchHermesPipeline(pw)), soft(apiFetchArchStats(pw))]),
   around: (pw) => Promise.all([box(Promise.resolve(true)), soft(apiFetchFood(pw))]),
+  day: async () => [],
 }
 type Of<F extends (...a: never[]) => Promise<unknown>> = Awaited<ReturnType<F>> | null
 
 export function useDimStory(key: string, pw: string, todayIso: string, terrain: Terrain, dashboard: readonly DashboardSummary[], want: string | null = null, origin: Origin | 'guess' | null = null): Story | null {
-  const res = useAsync(pw, LOAD[key]!), k = DIMENSIONS.findIndex((d) => d.key === key)
+  const res = useAsync(key === 'day' ? null : pw, LOAD[key]!), k = DIMENSIONS.findIndex((d) => d.key === key)
   // 儀表板定時重抓會換物件：內容沒變就不重蓋場景
   const dataKey = JSON.stringify(dashboard.find((d) => d.subsystemId === DIMENSIONS[k]?.subsystemId)?.data ?? null), rowKey = JSON.stringify(terrain.V[k] ?? [])
   return useMemo(() => {

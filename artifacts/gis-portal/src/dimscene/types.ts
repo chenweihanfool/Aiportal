@@ -23,6 +23,14 @@ export interface Put {
   sub: string; late?: boolean
   /** 標籤離中心多高、靠近看時鏡頭多遠 */
   top?: number; zoom?: number
+  /** 日報立體形體編號（1～24；未設＝沿用 shape） */
+  form?: number
+  /** 形體附加值（拉扯偏向、懸浮深度、倒影當年形體、12 週遮罩等） */
+  aux?: number
+  /** 形體面朝旋轉角（弧度） */
+  yaw?: number
+  /** 平時收起標籤、滑過／碰到／此刻才顯示；focus＝此刻這件預設顯示 */
+  quiet?: boolean; focus?: boolean
 }
 export interface Ctx { day: number; narrow: boolean; chip: string | null; sel: number | null; at: number; pull: number | null }
 export interface Say { h: string; p: string }
@@ -79,6 +87,10 @@ export interface Story {
   count?: (day: number) => number | null
   /** 編號 → 標題，給返回鈕用 */
   nameOf?: (id: string) => string | undefined
+  /** 單日場景的天氣、時刻與水面翻轉 */
+  atmo?: (c: Ctx) => { time: number; fog: number; aura: number; flip: number; flow: number; clarity: number }
+  /** 走到深夜海面靜下時單獨出現的一句 */
+  soul?: (c: Ctx) => string | null
   /** 沒有東西可畫時說的話 */
   empty: string
 }

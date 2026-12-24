@@ -1,0 +1,1145 @@
+// 日報場景：一天就是一趟從天亮到天黑的海。純函式（不碰網路、不碰 DOM），沿用 reportSections.ts 與 diaryDigest.ts 的解析。
+// 每件事都是自己的 3D 立體形體（無圖示木桶／貼紙瓶柱）：車、三腳架測量儀、會議桌與人影、書桌燈與螢幕、立著的鷹架、房子、碗、書、樹、醫療匣、手把、帆船與通用稜面浮標；
+// 拉扯＝偏向一端的船＋兩岸＋繩；懸浮＝半沉浮木；行動＝航標燈；評分五項＝風帆、霧、光環、水流、水的清澈度；倒影＝水線上下相對的雙形體＋十二週斷口錨鏈。
+import { digestDiary } from '../diaryDigest'
+import { agoLabel, DAY_SLOTS, parseEcho, parseReportSections, parseScoreSection, parseViz, type ScorePart } from '../reportSections'
+import { sortDayItems } from '../ReportViz'
+import type { TimelineDetail, TimelineEventChip } from '../timelineApi'
+import { thingHash } from '../timeRulerModel'
+import { iconFor, type IconKey } from './icons'
+import { clamp, cut, md, mix, room, sayMd, seaX, spread, type CardLink, type CardRow, type Ctx, type Put, type Say, type Star, type Story, type Thing } from './types'
+
+export const TIME_SLOTS = ['清晨', '早上', '上午', '中午', '下午', '傍晚', '晚上', '深夜'] as const
+export type TimeSlot = (typeof TIME_SLOTS)[number]
+export const DEEP_NIGHT = TIME_SLOTS.length - 1
+/** 打開某一天時預設停在晚上（白天的事都浮出來了，往右一步到深夜看靈魂一問） */
+const DEFAULT_STOP = 6
+
+/** 3D 立體形體編號（對齊 glsl.ts 的 dayObj） */
+export const DAY_FORM = {
+  car: 1,
+  survey: 2,
+  meeting: 3,
+  desk: 4,
+  scaffold: 5,
+  house: 6,
+  bowl: 7,
+  book: 8,
+  tree: 9,
+  care: 10,
+  gamepad: 11,
+  sail: 12,
+  buoy: 13,
+  tugboat: 14,
+  windsail: 15,
+  driftwood: 16,
+  beacon: 17,
+  paperboat: 18,
+  mirrorpair: 19,
+  chain12: 20,
+  envFog: 21,
+  envCorona: 22,
+  envCurrent: 23,
+  envClarity: 24,
+} as const
+export type DayFormKey = keyof typeof DAY_FORM
+
+export interface DayPhoto { url: string; caption?: string | null }
+export interface DayInput {
+  date: string
+  today: string
+  detail: TimelineDetail | null
+  diaryBody: string | null
+  photos?: readonly DayPhoto[]
+  loadError?: boolean
+}
+
+export interface DaySlotItem {
+  slot: string
+  slotIx: number
+  fullDay: boolean
+  tag: string
+  text: string
+  matchedSummary: string | null
+  icon: IconKey | null
+  form: DayFormKey
+  formId: number
+  short: string
+}
+export interface DaySpectrumItem { left: string; right: string; values: number[]; text: string }
+export interface DayStuckItem { days: number | null; text: string }
+export interface DayActionItem { date: string | null; text: string }
+export interface DayEchoItem { date: string; thenText: string; todayText: string; rawText: string; ago: string }
+export interface DayThreadItem { name: string; cells: boolean[]; text: string }
+export interface ParsedDay {
+  date: string
+  title: string
+  summaryLead: string
+  slots: DaySlotItem[]
+  spectrums: DaySpectrumItem[]
+  decisionLead: string
+  stucks: DayStuckItem[]
+  blindLead: string
+  actions: DayActionItem[]
+  actionLead: string
+  echoDays: DayEchoItem[]
+  echoThreads: DayThreadItem[]
+  echoLead: string
+  question: string | null
+  joke: string | null
+  score: { total: number | null; parts: ScorePart[] }
+  events: TimelineEventChip[]
+  extraSections: Array<{ title: string; body: string }>
+  fromDiaryOnly: boolean
+  hasContent: boolean
+}
+
+/** 12 種具體立體形體規則（前面優先），認不出就用通用稜面浮標 buoy，絕不誤導 */
+const FORM_RULES: ReadonlyArray<[RegExp, DayFormKey, IconKey | null, string]> = [
+  [/保修|定保|保養|修車|汽車|開車|派車|煞車|輪胎|機油|車位|載老婆|載爸爸|載媽媽|代載|接送/, 'car', 'car', '車'],
+  [/圖根|外業|測量|埋樁|選點|觀測|超限|導線|點位|標桿|儀器|校正|RTK|GNSS|坐標|座標|附合/i, 'survey', 'survey', '測量儀'],
+  [/會議|開會|定版|會勘|協調|訪談|來訪|同場|討論|確認.*欄位|定\s*\d+/, 'meeting', 'desk', '會議'],
+  [/改版|上線|部署|重做|重構|合併|留檔自動|自動留檔|施工|發布|發佈|架設|建置|PR#|hook/i, 'scaffold', 'code', '施工改版'],
+  [/遊戲|Steam|立繪|玩法|Switch|PS5|手遊|電玩|戰場/i, 'gamepad', 'pad', '遊戲'],
+  [/聚餐|石鍋|火鍋|牛排|餐廳|晚餐|午餐|早餐|吃飯|拉麵|牛肉麵|咖啡|吃[^驚力虧藥苦]/, 'bowl', 'meal', '吃飯'],
+  [/散步|公園|森林|出遊|逛|市集|旅遊|步道|爬山|陽台|澆花|羅勒|種下|盆栽/, 'tree', 'tree', '散步出遊'],
+  [/牙醫|洗牙|醫療|病假|回診|看診|醫院|抽血|按摩|師傅|睡過頭|休息|復健/, 'care', 'care', '休養醫療'],
+  [/洗廁所|家事|打掃|回家|老家|家裡|屋內|住家/, 'house', 'home', '家事'],
+  [/抄經|公文|請款|報告|值勤表|班表|差勤|報差|手簿|卷宗|草稿|簡報|清單|讀書|念書|圖資/, 'book', 'doc', '卷冊公文'],
+  [/視窗|大螢幕|螢幕|同步|NAS|雲端|筆電|查詢頁|批次|分批|內業|檢討|模型|記憶|額度|誤報|熱點|腳本|系統|代理|3D/i, 'desk', 'code', '書桌系統'],
+  [/航行|搭船|出海|遠行|渡輪|小船/, 'sail', 'wave', '航行'],
+]
+
+export function dayFormFor(text: string, tag = ''): { form: DayFormKey; formId: number; icon: IconKey | null; short: string } {
+  const clean = stripNoise(text)
+  for (const [re, form, icon, fallback] of FORM_RULES) {
+    if (re.test(clean)) return { form, formId: DAY_FORM[form], icon, short: cut(clean || fallback, 8) }
+  }
+  if (tag) {
+    for (const [re, form, icon, fallback] of FORM_RULES) {
+      if (re.test(tag)) return { form, formId: DAY_FORM[form], icon, short: cut(clean || fallback, 8) }
+    }
+    if (/家庭/.test(tag)) return { form: 'house', formId: DAY_FORM.house, icon: 'home', short: cut(clean || '家裡', 8) }
+    if (/內業|行政|公務|交辦/.test(tag)) return { form: 'book', formId: DAY_FORM.book, icon: 'doc', short: cut(clean || '公務', 8) }
+  }
+  const got = iconFor(clean, true)
+  if (got.icon === 'car') return { form: 'car', formId: DAY_FORM.car, icon: 'car', short: cut(clean, 8) }
+  if (got.icon === 'meal' || got.icon === 'pot' || got.icon === 'coffee') return { form: 'bowl', formId: DAY_FORM.bowl, icon: got.icon, short: cut(clean, 8) }
+  if (got.icon === 'home') return { form: 'house', formId: DAY_FORM.house, icon: 'home', short: cut(clean, 8) }
+  if (got.icon === 'book' || got.icon === 'doc') return { form: 'book', formId: DAY_FORM.book, icon: got.icon, short: cut(clean, 8) }
+  if (got.icon === 'tree' || got.icon === 'hill') return { form: 'tree', formId: DAY_FORM.tree, icon: got.icon, short: cut(clean, 8) }
+  if (got.icon === 'care') return { form: 'care', formId: DAY_FORM.care, icon: 'care', short: cut(clean, 8) }
+  if (got.icon === 'pad') return { form: 'gamepad', formId: DAY_FORM.gamepad, icon: 'pad', short: cut(clean, 8) }
+  return { form: 'buoy', formId: DAY_FORM.buoy, icon: null, short: cut(clean, 10) }
+}
+
+/** 保留相容介面：回傳對應圖示與短標題（場景本身全部用 3D 立體形體，不畫桶子圖示） */
+export function dayIconFor(text: string, tag = ''): { icon: IconKey | null; short: string } {
+  const f = dayFormFor(text, tag)
+  return { icon: f.icon, short: f.short }
+}
+
+function stripNoise(s: string): string {
+  return s.replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, '$2').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim()
+}
+
+// ── 依詞語平衡斷行：絕不在詞中間（「欄位不／一致」「保修／場」）或英數符號中間切開 ──
+const NO_SPLIT_PAIRS = new Set([
+  '一致', '欄位', '圖資', '圖層', '協調', '會議', '保修', '修場', '定保', '圖根', '外業', '內業', '系統', '改版', '上線',
+  '自動', '留檔', '專案', '交付', '重做', '漏洞', '補測', '超限', '分級', '導線', '三條', '簡報', '立繪', '玩法', '收尾',
+  '散步', '運動', '公園', '聚餐', '請款', '公文', '報差', '派車', '儀器', '校正', '批次', '分批', '腳本', '重構', '部署',
+  '合併', '落差', '按摩', '出遊', '餐廳', '晚餐', '午餐', '早餐', '轉帳', '提醒', '班表', '值勤', '草稿', '附合', '問題',
+  '清單', '資料', '確認', '檢討', '驗收', '完成', '成果', '通知', '功能', '目標', '同步', '雲端', '家庭', '生活', '公務',
+  '醫療', '行政', '水庫', '代理', '入口', '幸福', '指數', '森林', '客家', '牙醫', '洗牙', '廁所', '視窗', '螢幕', '規劃',
+  '誤報', '查修', '排程', '規則', '埋樁', '選點', '測量', '觀測', '案件', '卷宗', '地號', '熱點', '斷線', '手機', '筆電',
+  '結論', '照片', '日曆', '病假', '時間', '自主', '進取', '減法', '倒影', '共鳴', '安靜', '爸媽', '老婆', '老媽', '媽媽',
+  '爸爸', '陽台', '澆花', '羅勒', '點位', '備份', '還原', '演練', '範圍', '主線', '救火', '定案', '送件', '縣府', '關帳',
+  '全站', '刻進', '勾完', '未測', '待補', '小時', '師傅', '管家', '連環', '回報', '預約', '過頭',
+  '囑託', '抄經', '經本', '落地', '直掛', '額度', '分工', '檢核', '南郊', '煞車', '車皮', '對調', '輪胎',
+])
+const STICK_TO_NEXT = new Set(['不', '未', '沒', '無', '已', '再', '最', '每', '第', '小', '大', '老', '新', '舊', '非', '全', '雙', '單', '半', '多', '少', '可', '待', '已', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'])
+const STICK_TO_PREV = new Set(['的', '了', '著', '過', '中', '後', '前', '時', '日', '天', '點', '次', '元', '分', '頁', '版', '場', '表', '圖', '單', '件', '案', '線', '化', '致', '成', '完', '區', '所', '局', '室', '館', '店', '路', '段', '號', '筆', '條', '批', '組', '款', '項', '檔', '網', '站', '本'])
+const GOOD_BREAK_BEFORE = new Set(['與', '跟', '並', '及', '把', '去', '到', '改', '補', '重', '換', '做', '建', '定', '開', '勾', '發', '收', '查', '送', '陪', '載', '看', '吃', '逛', '辦', '讓', '在', '為', '協', '整', '核', '清'])
+const AFTER_PUNCT = new Set(['、', '，', '；', '：', '／', '—', '–', '＋', ' ', '）', '」', '』'])
+const ASCII_TOK = /[A-Za-z0-9#._-]/
+
+function visualWidth(s: string): number {
+  let w = 0
+  for (const ch of s) w += /[\x00-\x7f]/.test(ch) ? 0.56 : 1
+  return w
+}
+
+function cutVisual(s: string, maxW: number): string {
+  const chars = [...s.trim()]
+  if (visualWidth(s.trim()) <= maxW) return s.trim()
+  let w = 0, out = ''
+  for (const ch of chars) {
+    const cw = /[\x00-\x7f]/.test(ch) ? 0.56 : 1
+    if (w + cw > maxW - 0.8) break
+    out += ch; w += cw
+  }
+  return `${out.replace(/[、，；：—\s]+$/, '')}…`
+}
+
+/** 將主標題依詞語平衡切成最多兩行，不切詞、不切英數編號 */
+export function balanceTitle(raw: string, maxOneLine = 9.5): string {
+  const text = raw.replace(/\s+/g, ' ').trim()
+  const chars = [...text]
+  const totalW = visualWidth(text)
+  if (totalW <= maxOneLine || chars.length <= 6) return text
+
+  let bestIdx = -1
+  let bestScore = -1e9
+  const half = totalW / 2
+
+  for (let i = 2; i <= chars.length - 2; i++) {
+    const prev = chars[i - 1]!
+    const next = chars[i]!
+    // 絕不切在英數 token 中間，也不切在「V #123」編號中間
+    if (ASCII_TOK.test(prev) && ASCII_TOK.test(next)) continue
+    if ((prev === 'V' || prev === 'v') && next === ' ' && chars[i + 1] === '#') continue
+    if (next === ' ' && chars[i + 1] === '#') continue
+    if (AFTER_PUNCT.has(next) && next !== ' ') continue // 標點留在行尾，不落到第二行頭
+
+    const left = chars.slice(0, i).join('').trim()
+    const right = chars.slice(i).join('').trim()
+    if (!left || !right) continue
+    const lw = visualWidth(left), rw = visualWidth(right)
+    if (lw < 2.2 || rw < 2.2) continue
+
+    // 平衡分數（越接近一半越好；略偏好上行 >= 下行或接近對等）
+    let score = -Math.abs(lw - half) * 4.2 - Math.abs(lw - rw) * 1.4
+    if (lw > maxOneLine + 2.5 || rw > maxOneLine + 2.5) score -= 18
+
+    // 標點與空格後切：最佳斷點
+    if (AFTER_PUNCT.has(prev)) score += 26
+    else if (GOOD_BREAK_BEFORE.has(next)) score += 9
+
+    // 詞語保護：不拆雙字詞、不拆否定/前綴字、不留單字後綴在行首
+    const pair = prev + next
+    if (NO_SPLIT_PAIRS.has(pair)) score -= 42
+    if (STICK_TO_NEXT.has(prev)) score -= 34
+    if (STICK_TO_PREV.has(next)) score -= 28
+    // 檢查 3 字詞如「不一致」「自動化」「保修場」：prev2+prev+next
+    const triPrev = i >= 2 ? chars[i - 2]! + prev + next : ''
+    const triNext = i + 1 < chars.length ? prev + next + chars[i + 1]! : ''
+    if (/^(?:不一致|自動化|保修場|協調會|運動公|圖根外|非都二|高槓桿|歷史共|靈魂一|當日段)$/.test(triPrev) || /^(?:不一致|自動化|保修場|協調會)$/.test(triNext)) score -= 50
+
+    if (score > bestScore) { bestScore = score; bestIdx = i }
+  }
+
+  if (bestIdx <= 0) return text
+  const left = chars.slice(0, bestIdx).join('').trim()
+  const right = chars.slice(bestIdx).join('').trim()
+  return `${left}\n${right}`
+}
+
+const SLOT_INDEX: Record<string, number> = { 清晨: 0, 早上: 1, 上午: 2, 中午: 3, 下午: 4, 傍晚: 5, 晚上: 6, 深夜: 7, 全天: 1 }
+const SLOT_SYNONYMS: Record<string, readonly string[]> = {
+  清晨: ['清晨', '天亮', '一早'],
+  早上: ['早上', '一早', '早起', '清晨'],
+  上午: ['上午', '早上', '白天'],
+  中午: ['中午', '午間', '午餐', '午飯', '午休', '午睡'],
+  下午: ['下午', '午後', '日間', '白天'],
+  傍晚: ['傍晚', '黃昏', '收尾', '下班'],
+  晚上: ['晚上', '晚間', '夜晚', '晚餐', '今晚'],
+  深夜: ['深夜', '半夜', '睡前', '夜裡'],
+  全天: ['全天', '整天', '日間', '白天'],
+}
+const STOP_BIGRAMS = new Set(['今天', '這天', '一個', '一件', '時候', '一下', '完成', '進行', '處理', '相關', '可以', '因為', '所以', '已經', '繼續', '開始', '部分', '問題', '東西', '事情', '還有', '之後', '之前', '然後', '就是', '沒有', '但是', '不過', '其實', '主要'])
+
+function keywordsOf(text: string): string[] {
+  const clean = stripNoise(text)
+  const out = new Set<string>()
+  for (const m of clean.matchAll(/[A-Za-z0-9#._-]{2,}/g)) out.add(m[0].toLowerCase())
+  for (const m of clean.matchAll(/[\u4e00-\u9fff]{2,}/g)) {
+    const w = m[0]
+    for (let i = 0; i <= w.length - 2; i++) {
+      const bi = w.slice(i, i + 2)
+      if (!STOP_BIGRAMS.has(bi)) out.add(bi)
+    }
+  }
+  return [...out]
+}
+
+/** 從當日總結裡找出講到這個時段項的那一兩句；對不出來就回 null，絕不硬猜 */
+export function matchSummarySentences(summaryLead: string, slot: { slot: string; tag: string; text: string }): string | null {
+  const cleanLead = stripNoise(summaryLead)
+  if (!cleanLead) return null
+  const sents = cleanLead.split(/[。！？!?\n；;]+/).map((s) => s.trim()).filter((s) => s.length >= 3)
+  if (sents.length === 0) return null
+  const kws = keywordsOf(slot.text)
+  const tagKw = stripNoise(slot.tag)
+  const timeWords = SLOT_SYNONYMS[slot.slot] ?? [slot.slot]
+  const scored = sents.map((sent, idx) => {
+    const low = sent.toLowerCase()
+    const contentHits = kws.filter((k) => low.includes(k)).length
+    const tagHit = tagKw.length >= 2 && sent.includes(tagKw)
+    const timeHit = timeWords.some((w) => sent.includes(w))
+    const ok = contentHits >= 1 || (tagHit && timeHit)
+    return { sent, idx, score: ok ? contentHits * 3 + (tagHit ? 2 : 0) + (timeHit ? 1 : 0) : 0 }
+  }).filter((x) => x.score > 0)
+  if (scored.length === 0) return null
+  const picked = scored.sort((a, b) => b.score - a.score || a.idx - b.idx).slice(0, 2).sort((a, b) => a.idx - b.idx)
+  return picked.map((x) => x.sent).join('。') + '。'
+}
+
+function detectSlotInText(s: string): { slot: string; slotIx: number; fullDay: boolean } {
+  for (const name of TIME_SLOTS) {
+    if ((SLOT_SYNONYMS[name] ?? [name]).some((w) => s.includes(w))) return { slot: name, slotIx: SLOT_INDEX[name]!, fullDay: false }
+  }
+  return { slot: '全天', slotIx: 1, fullDay: true }
+}
+
+function extractPlainBullets(text: string): { bullets: string[]; prose: string } {
+  const bullets: string[] = [], prose: string[] = []
+  for (const raw of text.split('\n')) {
+    const m = /^\s*[-*•]\s+(.+?)\s*$/.exec(raw)
+    if (m) bullets.push(stripNoise(m[1]!))
+    else if (raw.trim()) prose.push(raw.trim())
+  }
+  return { bullets, prose: prose.join('\n').trim() }
+}
+
+const NONE_RE = /^(?:無|沒有|暫無|無明顯[^。]{0,6})[。.]?$/
+
+function splitEchoPair(raw: string): { thenText: string; todayText: string } {
+  const clean = stripNoise(raw)
+  const parts = clean.split(/\s*(?:→|->)\s*/)
+  if (parts.length >= 2) return { thenText: parts[0]!.trim(), todayText: parts.slice(1).join(' → ').trim() }
+  return { thenText: clean, todayText: '' }
+}
+
+function normalizeScoreTotal(total: number | null, parts: readonly ScorePart[]): number | null {
+  if (typeof total === 'number' && Number.isFinite(total)) return total <= 20 ? Math.round(total * 5) : Math.round(total)
+  if (parts.length >= 3) return Math.round(parts.reduce((s, p) => s + p.value, 0) * 5)
+  return null
+}
+
+/** 12 週布林陣列 → 12-bit 整數遮罩（供著色器畫出斷口） */
+function packWeekMask(cells: readonly boolean[]): number {
+  let mask = 0
+  const n = Math.min(12, cells.length)
+  for (let i = 0; i < n; i++) if (cells[i]) mask |= (1 << i)
+  return mask
+}
+
+/** 日報 Detail ＋ 日記 fallback → 結構化單日資料（保證不漏任何一段、任何子項，缺什麼就不編什麼） */
+export function parseDay(input: DayInput): ParsedDay {
+  const { date, detail, diaryBody } = input
+  const bodyMd = detail?.bodyMd?.trim() ?? ''
+  const parsed = bodyMd ? parseReportSections(bodyMd) : { title: null, intro: '', sections: [] }
+  let summaryLead = ''
+  const slots: DaySlotItem[] = []
+  const spectrums: DaySpectrumItem[] = []
+  let decisionLead = ''
+  const stucks: DayStuckItem[] = []
+  let blindLead = ''
+  const actions: DayActionItem[] = []
+  let actionLead = ''
+  const echoDays: DayEchoItem[] = []
+  const echoThreads: DayThreadItem[] = []
+  let echoLead = ''
+  let question: string | null = null
+  let joke: string | null = null
+  let scoreTotal: number | null = null
+  let scoreParts: ScorePart[] = []
+  const extraSections: Array<{ title: string; body: string }> = []
+
+  const pushSlot = (slotName: string, tag: string, text: string, fullDay = slotName === '全天') => {
+    const clean = stripNoise(text)
+    if (!clean) return
+    const slotIx = SLOT_INDEX[slotName] ?? 2
+    const fm = dayFormFor(clean, tag)
+    slots.push({ slot: slotName, slotIx, fullDay, tag: stripNoise(tag), text: clean, matchedSummary: null, icon: fm.icon, form: fm.form, formId: fm.formId, short: fm.short })
+  }
+
+  for (const s of parsed.sections) {
+    if (s.kind === 'hero') {
+      const v = parseViz(s.body)
+      summaryLead = [summaryLead, stripNoise(v.lead)].filter(Boolean).join('\n')
+      for (const it of v.items) {
+        if (it.kind === 'slot') pushSlot(it.slot, it.tag, it.text)
+      }
+    } else if (/狀態|決策/.test(s.title)) {
+      const v = parseViz(s.body)
+      decisionLead = [decisionLead, stripNoise(v.lead)].filter(Boolean).join('\n')
+      for (const it of v.items) {
+        if (it.kind === 'spectrum') spectrums.push({ left: it.left, right: it.right, values: it.values, text: stripNoise(it.text) })
+      }
+    } else if (s.kind === 'warn') {
+      const v = parseViz(s.body)
+      for (const it of v.items) {
+        if (it.kind === 'stuck') stucks.push({ days: it.days, text: stripNoise(it.text) })
+      }
+      const { bullets, prose } = extractPlainBullets(v.lead)
+      for (const b of bullets) { if (!NONE_RE.test(b)) stucks.push({ days: null, text: b }) }
+      const p = stripNoise(prose)
+      if (p && !NONE_RE.test(p)) blindLead = [blindLead, p].filter(Boolean).join('\n')
+    } else if (s.kind === 'action') {
+      const v = parseViz(s.body)
+      for (const it of v.items) {
+        if (it.kind === 'day') actions.push({ date: it.date, text: stripNoise(it.text) })
+      }
+      const { bullets, prose } = extractPlainBullets(v.lead)
+      for (const b of bullets) { if (!NONE_RE.test(b)) actions.push({ date: null, text: b }) }
+      const p = stripNoise(prose)
+      if (p && !NONE_RE.test(p)) actionLead = [actionLead, p].filter(Boolean).join('\n')
+    } else if (s.kind === 'echo') {
+      const e = parseEcho(s.body)
+      for (const it of e.items) {
+        if (it.kind === 'day') {
+          const pair = splitEchoPair(it.text)
+          echoDays.push({ date: it.date, ...pair, rawText: stripNoise(it.text), ago: agoLabel(it.date, date) })
+        } else if (it.kind === 'thread') {
+          echoThreads.push({ name: it.name, cells: it.cells, text: stripNoise(it.text) })
+        }
+      }
+      const leadClean = stripNoise(e.lead)
+      if (leadClean && !NONE_RE.test(leadClean)) {
+        echoLead = [echoLead, leadClean].filter(Boolean).join('\n')
+        if (echoDays.length === 0) {
+          for (const m of e.lead.matchAll(/\[\[(\d{4}-\d{2}-\d{2})\]\]/g)) {
+            const d = m[1]!
+            if (!echoDays.some((x) => x.date === d)) {
+              const pair = splitEchoPair(leadClean)
+              echoDays.push({ date: d, ...pair, rawText: leadClean, ago: agoLabel(d, date) })
+            }
+          }
+        }
+      }
+    } else if (s.kind === 'question') {
+      const q = stripNoise(s.body)
+      if (q && !NONE_RE.test(q)) question = q
+    } else if (s.kind === 'joke') {
+      const j = stripNoise(s.body)
+      if (j && !NONE_RE.test(j)) joke = j
+    } else if (s.kind === 'score') {
+      const sc = parseScoreSection(s.body)
+      if (sc) {
+        scoreParts = sc.parts
+        scoreTotal = normalizeScoreTotal(sc.total, sc.parts)
+      } else {
+        const m = /(\d{1,3})/.exec(s.body)
+        if (m) scoreTotal = normalizeScoreTotal(Number(m[1]), [])
+      }
+    } else {
+      const clean = stripNoise(s.body)
+      if (clean) extraSections.push({ title: s.title, body: s.body })
+    }
+  }
+
+  if (detail?.reportScore) {
+    if (scoreParts.length === 0 && detail.reportScore.parts.length > 0) {
+      scoreParts = detail.reportScore.parts.map((p) => ({ label: p.label, value: p.value, note: p.note }))
+    }
+    if (scoreTotal === null) scoreTotal = normalizeScoreTotal(detail.reportScore.total, scoreParts)
+  }
+
+  let fromDiaryOnly = false
+  if (slots.length === 0) {
+    const rawProse = summaryLead || extraSections.map((x) => x.body).join('\n\n') || parsed.intro
+    if (rawProse) {
+      const { bullets, prose } = extractPlainBullets(rawProse)
+      const paras = prose.split(/\n+/).map((x) => stripNoise(x)).filter((x) => x.length >= 4 && !/^\*\*.*\*\*$/.test(x))
+      const pieces = [...paras, ...bullets]
+      if (!summaryLead && paras[0]) summaryLead = paras[0]
+      pieces.slice(0, 6).forEach((piece, idx) => {
+        const det = detectSlotInText(piece)
+        const slotIx = det.fullDay ? Math.min(6, 1 + idx) : det.slotIx
+        const slotName = det.fullDay ? TIME_SLOTS[slotIx]! : det.slot
+        pushSlot(slotName, '', piece, det.fullDay)
+      })
+    } else if (diaryBody?.trim()) {
+      fromDiaryOnly = true
+      const dig = digestDiary(diaryBody)
+      const items = dig.items.length > 0
+        ? dig.items
+        : diaryBody.split(/\n+/).map(stripNoise).filter((l) => l.length >= 4 && !/^#{1,4}\s/.test(l))
+      if (dig.highlight) summaryLead = dig.highlight
+      items.slice(0, 6).forEach((piece, idx) => {
+        const det = detectSlotInText(piece)
+        const slotIx = det.fullDay ? Math.min(6, 1 + idx) : det.slotIx
+        pushSlot(det.fullDay ? TIME_SLOTS[slotIx]! : det.slot, '日記', piece, det.fullDay)
+      })
+    }
+  }
+
+  const slotOrder = (s: string) => (DAY_SLOTS as readonly string[]).indexOf(s)
+  slots.sort((a, b) => {
+    const oa = a.fullDay ? 1.5 : slotOrder(a.slot)
+    const ob = b.fullDay ? 1.5 : slotOrder(b.slot)
+    return oa - ob
+  })
+  for (const sl of slots) sl.matchedSummary = matchSummarySentences(summaryLead, sl)
+
+  const datedActions = sortDayItems(actions.filter((a): a is { date: string; text: string } => a.date !== null))
+  const undatedActions = actions.filter((a) => a.date === null)
+  const orderedActions: DayActionItem[] = [...datedActions, ...undatedActions]
+  const events = (detail?.events ?? []).filter((e) => !slots.some((sl) => sl.text.includes(e.title)))
+
+  const title = stripNoise(detail?.title && detail.title !== date ? detail.title : summaryLead.split(/[。！？]/)[0] || slots[0]?.text || '')
+  const hasContent = slots.length > 0 || spectrums.length > 0 || Boolean(decisionLead) || stucks.length > 0 || Boolean(blindLead) || orderedActions.length > 0 || Boolean(actionLead) || echoDays.length > 0 || echoThreads.length > 0 || Boolean(echoLead) || Boolean(question) || Boolean(joke) || scoreTotal !== null || events.length > 0
+
+  return {
+    date, title, summaryLead, slots, spectrums, decisionLead, stucks, blindLead,
+    actions: orderedActions, actionLead, echoDays, echoThreads, echoLead,
+    question, joke, score: { total: scoreTotal, parts: scoreParts }, events, extraSections,
+    fromDiaryOnly, hasContent,
+  }
+}
+
+/** 分數與五項 → 明顯拉開的海況與天氣參數（80 分澄金晴海 vs 60 分灰霧急浪一眼不同） */
+function weatherOf(score: ParsedDay['score']) {
+  const part = (name: string): number | null => {
+    const hit = score.parts.find((p) => p.label.includes(name))
+    return hit ? clamp(hit.value / 4, 0, 1) : null
+  }
+  const has = score.total !== null || score.parts.length > 0
+  const norm = score.total !== null ? clamp((score.total - 50) / 38, 0, 1) : 0.5
+  if (!has) return { aura: 0.52, fog: 0.16, flow: 0.5, clarity: 0.62, rough: 0.24, beam: 0.45 }
+  const energy = part('能量') ?? norm
+  const blocker = part('卡點') ?? norm
+  const progress = part('推進') ?? norm
+  const decision = part('決策') ?? norm
+  const aware = part('覺察') ?? norm
+  return {
+    aura: clamp(norm * 0.72 + energy * 0.28, 0.08, 1.0),
+    fog: clamp((1 - blocker) * 0.58 + (1 - norm) * 0.42, 0.02, 0.96),
+    flow: clamp(progress * 0.55 + decision * 0.45, 0.12, 1.0),
+    clarity: clamp(aware * 0.48 + norm * 0.52, 0.12, 1.0),
+    rough: clamp(0.06 + (1 - blocker) * 0.42 + (1 - decision) * 0.30 + (1 - norm) * 0.22, 0.06, 0.96),
+    beam: clamp(0.18 + decision * 0.75, 0.18, 0.95),
+  }
+}
+
+type ScoreEnvKind = 'sail' | 'fog' | 'corona' | 'current' | 'clarity'
+function envKindFor(part: ScorePart, idx: number): ScoreEnvKind {
+  if (/推進/.test(part.label)) return 'sail'
+  if (/卡點/.test(part.label)) return 'fog'
+  if (/能量/.test(part.label)) return 'corona'
+  if (/決策/.test(part.label)) return 'current'
+  if (/覺察/.test(part.label)) return 'clarity'
+  const fallback: ScoreEnvKind[] = ['sail', 'current', 'fog', 'clarity', 'corona']
+  return fallback[idx % 5]!
+}
+const ENV_LABEL: Record<ScoreEnvKind, string> = {
+  sail: '風帆',
+  fog: '海霧',
+  corona: '日蝕光環',
+  current: '海面水流',
+  clarity: '水的清澈度',
+}
+const ENV_FORM: Record<ScoreEnvKind, number> = {
+  sail: DAY_FORM.windsail,
+  fog: DAY_FORM.envFog,
+  corona: DAY_FORM.envCorona,
+  current: DAY_FORM.envCurrent,
+  clarity: DAY_FORM.envClarity,
+}
+
+type DayEntry =
+  | { kind: 'slot'; item: DaySlotItem; photo?: string }
+  | { kind: 'event'; item: TimelineEventChip; photo?: string }
+  | { kind: 'spectrum'; item: DaySpectrumItem; lead: string }
+  | { kind: 'stuck'; item: DayStuckItem; lead: string }
+  | { kind: 'action'; item: DayActionItem; lead: string; order: number }
+  | { kind: 'scoreEnv'; part: ScorePart; env: ScoreEnvKind; total: number | null; allParts: readonly ScorePart[] }
+  | { kind: 'joke'; text: string }
+
+function buildMainStory(day: ParsedDay, input: DayInput): Story {
+  const weather = weatherOf(day.score)
+  const photos = input.photos ?? []
+  const entries: DayEntry[] = []
+  const push = (e: DayEntry) => { if (entries.length < 22) entries.push(e) }
+
+  // 確保每個段落都完整放進海面（最多 22 個物件，12 天真實資料最多 18 個）
+  const reserve =
+    Math.min(2, day.spectrums.length || (day.decisionLead ? 1 : 0)) +
+    Math.min(3, day.stucks.length || (day.blindLead ? 1 : 0)) +
+    Math.min(3, day.actions.length || (day.actionLead ? 1 : 0)) +
+    Math.min(5, day.score.parts.length) +
+    (day.joke ? 1 : 0)
+  const slotCap = Math.max(4, Math.min(8, 22 - reserve))
+  day.slots.slice(0, slotCap).forEach((item, idx) => push({ kind: 'slot', item, ...(photos[idx]?.url ? { photo: photos[idx]!.url } : {}) }))
+
+  // 2. 狀態與決策（偏向一端的船＋兩岸＋張力繩）
+  if (day.spectrums.length > 0) {
+    day.spectrums.slice(0, 3).forEach((item) => push({ kind: 'spectrum', item, lead: day.decisionLead }))
+  } else if (day.decisionLead) {
+    push({ kind: 'spectrum', item: { left: '', right: '', values: [3], text: day.decisionLead }, lead: day.decisionLead })
+  }
+
+  // 3. 盲點與懸浮（沒繫住的半沉浮木）
+  if (day.stucks.length > 0) {
+    day.stucks.slice(0, 4).forEach((item) => push({ kind: 'stuck', item, lead: day.blindLead }))
+  } else if (day.blindLead) {
+    push({ kind: 'stuck', item: { days: null, text: day.blindLead }, lead: day.blindLead })
+  }
+
+  // 4. 高槓桿行動（遠方航線的立體航標燈）
+  if (day.actions.length > 0) {
+    day.actions.slice(0, 4).forEach((item, order) => push({ kind: 'action', item, lead: day.actionLead, order }))
+  } else if (day.actionLead) {
+    push({ kind: 'action', item: { date: null, text: day.actionLead }, lead: day.actionLead, order: 0 })
+  }
+
+  // 5. 評分五項直接化為場景現象：風帆、霧、光環、水流、水的清澈度（可碰、碰到才出字）
+  day.score.parts.slice(0, 5).forEach((part, idx) => {
+    push({ kind: 'scoreEnv', part, env: envKindFor(part, idx), total: day.score.total, allParts: day.score.parts })
+  })
+
+  // 6. 當天事件（尚未涵蓋的）
+  const usedPhotos = day.slots.length
+  day.events.slice(0, Math.max(0, 21 - entries.length)).forEach((item, idx) => {
+    const p = photos[usedPhotos + idx]
+    push({ kind: 'event', item, ...(p?.url ? { photo: p.url } : {}) })
+  })
+
+  // 7. 段子（水面經過的折紙小船，碰到才講）
+  if (day.joke) push({ kind: 'joke', text: day.joke })
+
+  const things: Thing[] = entries.map((e, idx): Thing => {
+    switch (e.kind) {
+      case 'slot':
+        return { id: `slot:${idx}`, name: cut(e.item.text, 12), shape: 'lantern', cells: [{ icon: null, text: e.item.slot, strong: true }] }
+      case 'event':
+        return { id: `ev:${e.item.id}`, name: cut(e.item.title, 12), shape: 'lantern', cells: [{ icon: null, text: '事件', strong: true }] }
+      case 'spectrum': {
+        const hasPoles = Boolean(e.item.left && e.item.right)
+        return { id: `spec:${idx}`, name: hasPoles ? cut(`${e.item.left}↔${e.item.right}`, 12) : cut(e.item.text, 10), shape: 'boat', cells: [{ icon: null, text: '拉扯', strong: true }] }
+      }
+      case 'stuck':
+        return { id: `stuck:${idx}`, name: cut(e.item.text, 12), shape: 'bottle', cells: [{ icon: null, text: '懸浮', strong: false }] }
+      case 'action':
+        return { id: `act:${idx}`, name: cut(e.item.text, 12), shape: 'tower', cells: [{ icon: null, text: '航標', strong: true }] }
+      case 'scoreEnv':
+        return { id: `score:${e.env}`, name: `${ENV_LABEL[e.env]}・${e.part.label} ${e.part.value} 分`, shape: 'star', cells: [{ icon: null, text: e.part.label, strong: e.part.value >= 3 }] }
+      case 'joke':
+        return { id: 'joke', name: '漂過的小船', shape: 'boat', cells: [{ icon: null, text: '小意外', strong: true }] }
+    }
+  })
+
+  const slotEntries = entries.map((e, i) => ({ e, i })).filter((x) => x.e.kind === 'slot' || x.e.kind === 'event')
+  const specEntries = entries.map((e, i) => ({ e, i })).filter((x) => x.e.kind === 'spectrum')
+  const stuckEntries = entries.map((e, i) => ({ e, i })).filter((x) => x.e.kind === 'stuck')
+  const actEntries = entries.map((e, i) => ({ e, i })).filter((x) => x.e.kind === 'action')
+
+  // 六個海域分區拉開深度與左右，立體形體大小飽滿、互不擠疊
+  const spotOf = (i: number, c: Ctx): { x: number; y: number; z: number; s: number } => {
+    const e = entries[i]!
+    if (e.kind === 'slot' || e.kind === 'event') {
+      const k = slotEntries.findIndex((x) => x.i === i), n = slotEntries.length
+      const a = n <= 1 ? 0.04 : (k / (n - 1)) * (c.narrow ? 1.15 : 1.05) - (c.narrow ? 0.56 : 0.44)
+      const D = (c.narrow ? 7.8 : 7.0) + (k % 2) * (c.narrow ? 2.5 : 2.3)
+      return { x: seaX(a, D, c.narrow), y: 0.06, z: 3 - D, s: c.narrow ? 0.62 : 0.78 }
+    }
+    if (e.kind === 'spectrum') {
+      const k = specEntries.findIndex((x) => x.i === i)
+      const D = (c.narrow ? 12.6 : 12.2) + k * 2.9
+      const a = (c.narrow ? -0.05 : -0.10) + k * 0.32
+      return { x: seaX(a, D, c.narrow), y: 0.06, z: 3 - D, s: c.narrow ? 0.56 : 0.72 }
+    }
+    if (e.kind === 'stuck') {
+      const k = stuckEntries.findIndex((x) => x.i === i)
+      const days = e.item.days ?? 3
+      const depth = clamp(days / 21, 0, 1) // 懸越久沉越深、越暗
+      const D = (c.narrow ? 5.9 : 5.6) + k * (c.narrow ? 2.4 : 2.2) + depth * 1.1
+      const side = c.narrow ? (k % 2 === 0 ? -0.74 : -0.26) : -0.68 + k * 0.20
+      return { x: seaX(side, D, c.narrow), y: mix(0.14, -0.16, depth), z: 3 - D, s: c.narrow ? 0.52 : 0.64 }
+    }
+    if (e.kind === 'action') {
+      const k = actEntries.findIndex((x) => x.i === i)
+      const D = (c.narrow ? 15.8 : 15.4) + k * 3.4
+      const a = (c.narrow ? 0.56 : 0.52) - k * 0.28
+      return { x: seaX(a, D, c.narrow), y: 0.04, z: 3 - D, s: c.narrow ? 0.80 : 1.02 }
+    }
+    if (e.kind === 'scoreEnv') {
+      if (e.env === 'sail') {
+        const D = c.narrow ? 9.6 : 8.8
+        return { x: seaX(c.narrow ? 0.76 : 0.84, D, c.narrow), y: 0.06, z: 3 - D, s: c.narrow ? 0.60 : 0.82 }
+      }
+      if (e.env === 'fog') {
+        const D = c.narrow ? 13.5 : 13.0
+        return { x: seaX(c.narrow ? 0.62 : 0.74, D, c.narrow), y: 0.95, z: 3 - D, s: 1.0 }
+      }
+      if (e.env === 'corona') {
+        return { x: 0, y: 4, z: -20, s: 1.0 } // 實際由 scene.ts 對齊日蝕方向 SD
+      }
+      if (e.env === 'current') {
+        const D = c.narrow ? 6.6 : 6.2
+        return { x: seaX(c.narrow ? 0.34 : 0.42, D, c.narrow), y: 0.08, z: 3 - D, s: 0.85 }
+      }
+      // clarity
+      const D = c.narrow ? 4.8 : 4.5
+      return { x: seaX(c.narrow ? -0.18 : -0.14, D, c.narrow), y: 0.06, z: 3 - D, s: 0.80 }
+    }
+    // joke：前景右側漂過的折紙小船
+    const D = c.narrow ? 5.1 : 4.8
+    return { x: seaX(c.narrow ? 0.64 : 0.72, D, c.narrow), y: 0.08, z: 3 - D, s: c.narrow ? 0.46 : 0.56 }
+  }
+
+  const slotActiveAt = (e: DaySlotItem, t: number) => (e.fullDay ? t >= 1 : t >= e.slotIx)
+
+  /** 決定「此刻這一件」要預設顯示標籤（全場平時只顯示這一張，其餘滑過／碰到才出字） */
+  const focusIndexAt = (c: Ctx): number => {
+    if (c.day === DEEP_NIGHT && day.question) return -1
+    const exact = slotEntries.find((x) => x.e.kind === 'slot' && !x.e.item.fullDay && x.e.item.slotIx === c.day)
+    if (exact) return exact.i
+    const surfaced = slotEntries.filter((x) => x.e.kind === 'slot' && slotActiveAt(x.e.item, c.day))
+    if (surfaced.length > 0) return surfaced[surfaced.length - 1]!.i
+    return -1
+  }
+
+  const put = (i: number, c: Ctx): Put | null => {
+    const e = entries[i]!
+    const sp = spotOf(i, c)
+    const foc = focusIndexAt(c) === i
+    if (e.kind === 'slot') {
+      const surfaced = slotActiveAt(e.item, c.day)
+      const current = e.item.fullDay ? c.day >= 1 && c.day <= 5 : e.item.slotIx === c.day
+      const y = surfaced ? sp.y + (current ? 0.14 : 0) : -1.85
+      const lit = surfaced ? (current ? 1.2 : 0.78) : 0.04
+      // 給每個形體略微不同的 3/4 轉角，立體輪廓最清楚
+      const baseYaw = e.item.form === 'car' ? -0.34 : e.item.form === 'survey' ? 0.28 : e.item.form === 'house' ? -0.30 : (i % 2 === 0 ? -0.26 : 0.24)
+      return {
+        x: sp.x, y, z: sp.z, s: sp.s, lit, fog: surfaced ? 0 : 0.90,
+        form: e.item.formId, yaw: baseYaw, quiet: true, focus: foc,
+        first: 0, n: 1, sub: surfaced ? `${e.item.slot}${e.item.tag ? `・${e.item.tag}` : ''}` : '', top: sp.s * 1.48, zoom: 3.4,
+      }
+    }
+    if (e.kind === 'event') {
+      const surfaced = c.day >= 2
+      const fm = dayFormFor(e.item.title)
+      return {
+        x: sp.x, y: surfaced ? sp.y : -1.85, z: sp.z, s: sp.s, lit: surfaced ? 0.85 : 0.04, fog: surfaced ? 0 : 0.90,
+        form: fm.formId, yaw: 0.26, quiet: true, focus: false,
+        first: 0, n: 1, sub: surfaced ? '當天事件' : '', top: sp.s * 1.48, zoom: 3.4,
+      }
+    }
+    if (e.kind === 'spectrum') {
+      const v = e.item.values[e.item.values.length - 1] ?? 3
+      const bias = (v - 3) / 2 // -1 偏左甲，+1 偏右乙
+      const pulled = c.pull === i
+      const effBias = pulled ? -bias : bias
+      const sub = e.item.left && e.item.right ? (v <= 2 ? `偏${e.item.left}` : v >= 4 ? `偏${e.item.right}` : '兩端拉扯') : '決策傾向'
+      return {
+        x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: pulled ? 1.2 : 0.92,
+        form: DAY_FORM.tugboat, aux: effBias, yaw: 0.04, quiet: true, focus: false,
+        tilt: effBias * 0.14, first: 0, n: 1, sub, top: sp.s * 1.15, zoom: 4.6,
+      }
+    }
+    if (e.kind === 'stuck') {
+      const days = e.item.days
+      const depth = days === null ? 0.35 : clamp(days / 21, 0.1, 1)
+      return {
+        x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: mix(0.72, 0.28, depth),
+        ember: mix(0.45, 1.0, depth), fog: mix(0.14, 0.58, depth), tilt: mix(0.18, 0.42, depth) * (i % 2 ? 1 : -1),
+        form: DAY_FORM.driftwood, aux: depth, yaw: -0.32 + i * 0.2, quiet: true, focus: false,
+        first: 0, n: 1, sub: days !== null ? `懸 ${days} 天` : '懸著', late: days !== null && days >= 7, top: sp.s * 0.92, zoom: 3.6,
+      }
+    }
+    if (e.kind === 'action') {
+      const selEntry = c.sel !== null ? entries[c.sel] : null
+      const unlocked = selEntry?.kind === 'action' && e.order === selEntry.order + 1
+      return {
+        x: sp.x, y: sp.y, z: sp.z, s: sp.s,
+        lit: unlocked ? 1.25 : c.sel === i ? 1.2 : mix(0.96, 0.56, clamp(e.order / 3, 0, 1)),
+        form: DAY_FORM.beacon, yaw: 0.15, quiet: true, focus: false,
+        first: 0, n: 1, sub: e.item.date ? agoLabel(e.item.date, day.date) || md(e.item.date) : '下一步', top: sp.s * 1.92, zoom: 4.8,
+      }
+    }
+    if (e.kind === 'scoreEnv') {
+      const lv = clamp(e.part.value / 4, 0.08, 1)
+      return {
+        x: sp.x, y: sp.y, z: sp.z, s: sp.s,
+        lit: e.env === 'sail' ? mix(0.55, 1.15, lv) : 0.75,
+        form: ENV_FORM[e.env], aux: lv, yaw: -0.35, quiet: true, focus: false,
+        first: 0, n: 1, sub: `${e.part.label} ${e.part.value} 分`, top: e.env === 'sail' ? sp.s * 1.75 : 0.45, zoom: 4.4,
+      }
+    }
+    // joke（折紙小船）
+    return {
+      x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: 0.88, tilt: -0.10,
+      form: DAY_FORM.paperboat, yaw: -0.45, quiet: true, focus: false,
+      first: 0, n: 1, sub: '小意外', top: sp.s * 1.05, zoom: 3.4,
+    }
+  }
+
+  /** 碰第一盞高槓桿燈時，光沿航線照亮它解鎖的下一盞 */
+  const mates = (i: number): Array<[number, number]> => {
+    const e = entries[i]
+    if (!e || e.kind !== 'action') return []
+    const next = entries.findIndex((x) => x.kind === 'action' && x.order === e.order + 1)
+    return next >= 0 ? [[next, 0]] : []
+  }
+
+  /** 航線光束（連接高槓桿航標燈的燈冠） */
+  const sky = (c: Ctx): { stars: Star[]; lines: Array<[number, number]>; notes: [] } => {
+    const stars: Star[] = [], lines: Array<[number, number]> = []
+    const actPts = actEntries.map(({ i }) => {
+      const sp = spotOf(i, c)
+      return { i, x: sp.x, y: sp.y + sp.s * 1.48, z: sp.z }
+    })
+    const actIdx: number[] = []
+    for (let k = 0; k < actPts.length; k++) {
+      const a = actPts[k]!
+      const hot = c.sel === a.i || (c.sel !== null && k > 0 && actPts[k - 1]!.i === c.sel)
+      actIdx.push(stars.length)
+      stars.push({ x: a.x, y: a.y, z: a.z, size: hot ? 56 : 30, lit: hot ? 1.3 : 0.72, cool: 0 })
+      if (k > 0) {
+        const linkHot = c.sel === actPts[k - 1]!.i || c.sel === a.i
+        if (linkHot || c.sel === null) lines.push([actIdx[k - 1]!, actIdx[k]!])
+      }
+    }
+    return { stars, lines, notes: [] }
+  }
+
+  /** 主標題：依詞語平衡斷行，永遠說「此刻這一段」的內容 */
+  const say = (c: Ctx): Say => {
+    const fmtH = (s: string) => balanceTitle(cutVisual(s, c.narrow ? 19 : 19), c.narrow ? 10.5 : 9.8)
+    if (c.pull !== null) {
+      const e = entries[c.pull]
+      if (e?.kind === 'spectrum') {
+        const v = e.item.values[e.item.values.length - 1] ?? 3
+        const dir = e.item.left && e.item.right ? (v <= 2 ? `目前偏向${e.item.left}` : v >= 4 ? `目前偏向${e.item.right}` : `${e.item.left}與${e.item.right}之間`) : '這一天的傾向'
+        return { h: fmtH(dir), p: cut(e.item.text || e.lead, 48) }
+      }
+    }
+    if (c.day === DEEP_NIGHT) {
+      if (day.question) return { h: '海面靜下來了', p: '' }
+      const last = day.slots[day.slots.length - 1]
+      return { h: fmtH(last ? last.text : day.title || `${sayMd(day.date)}夜深了`), p: '' }
+    }
+    const exact = day.slots.filter((s) => !s.fullDay && s.slotIx === c.day)
+    if (exact.length > 0) {
+      const first = exact[0]!
+      const extra = exact.length > 1 ? `另外還有${cut(exact[1]!.text, 16)}。` : first.matchedSummary ? cut(first.matchedSummary, 42) : ''
+      return { h: fmtH(first.text), p: extra }
+    }
+    const surfaced = day.slots.filter((s) => slotActiveAt(s, c.day))
+    if (surfaced.length > 0) {
+      const latest = surfaced[surfaced.length - 1]!
+      const next = day.slots.find((s) => !slotActiveAt(s, c.day))
+      return {
+        h: fmtH(latest.text),
+        p: next ? `${next.slot}還有「${cut(next.text, 14)}」還沒浮出水面。` : day.fromDiaryOnly ? '這天沒有日報，這是日記裡記下的事。' : '',
+      }
+    }
+    const upcoming = day.slots[0]
+    if (upcoming) return { h: fmtH(`${TIME_SLOTS[c.day]}還沒開始`), p: `${upcoming.slot}會浮出「${cut(upcoming.text, 16)}」。` }
+    return { h: fmtH(day.title || sayMd(day.date)), p: day.fromDiaryOnly ? '這天沒有日報，這是日記裡的紀錄。' : '' }
+  }
+
+  const card = (i: number): ReturnType<Story['card']> => {
+    const e = entries[i]!
+    switch (e.kind) {
+      case 'slot': {
+        const rows: CardRow[] = []
+        if (e.item.matchedSummary && e.item.matchedSummary !== e.item.text) rows.push({ text: e.item.matchedSummary })
+        return {
+          title: cut(e.item.short || e.item.text, 16),
+          state: `${e.item.slot}${e.item.tag ? `・${e.item.tag}` : ''}`,
+          now: e.item.text,
+          ...(e.photo ? { photo: e.photo } : {}),
+          rows,
+          turn: false,
+        }
+      }
+      case 'event':
+        return {
+          title: e.item.title,
+          state: `${sayMd(day.date)}的事件`,
+          now: e.item.title,
+          ...(e.photo ? { photo: e.photo } : {}),
+          rows: [],
+          turn: false,
+          link: { label: '看這件事的來龍去脈', hash: thingHash('event', e.item.id) },
+        }
+      case 'spectrum': {
+        const v = e.item.values[e.item.values.length - 1] ?? 3
+        const hasPoles = Boolean(e.item.left && e.item.right)
+        const track = hasPoles ? `${e.item.left}  ${[1, 2, 3, 4, 5].map((n) => (n === v ? '●' : '○')).join(' ')}  ${e.item.right}` : ''
+        return {
+          title: hasPoles ? `${e.item.left} ↔ ${e.item.right}` : '這一天的取捨',
+          state: hasPoles ? `${e.item.values.join(' → ')}／5` : sayMd(day.date),
+          now: e.item.text || e.lead,
+          ...(track ? { nowSub: track } : {}),
+          ...(e.lead && e.item.text && e.lead !== e.item.text ? { say: e.lead } : {}),
+          rows: [],
+          turn: false,
+        }
+      }
+      case 'stuck':
+        return {
+          title: e.item.days !== null ? `懸浮 ${e.item.days} 天` : '還沒落地的卡點',
+          state: e.item.days !== null ? (e.item.days >= 14 ? '沉得最深，拖超過兩週' : e.item.days >= 7 ? '漂超過一週了' : '浮在水面沒繫住') : '還沒寫上天數',
+          now: e.item.text,
+          ...(e.lead && e.lead !== e.item.text ? { say: e.lead } : {}),
+          rows: [],
+          turn: false,
+        }
+      case 'action': {
+        const nextAct = entries.find((x): x is Extract<DayEntry, { kind: 'action' }> => x.kind === 'action' && x.order === e.order + 1)
+        return {
+          title: e.item.date ? `${sayMd(e.item.date)}的航標` : '遠方的航標',
+          state: e.item.date ? agoLabel(e.item.date, day.date) || e.item.date : '航線上的下一步',
+          now: e.item.text,
+          ...(nextAct ? { say: `光沿航線照到下一盞：${nextAct.item.text}` } : e.lead && e.lead !== e.item.text ? { say: e.lead } : {}),
+          rows: [],
+          turn: false,
+        }
+      }
+      case 'scoreEnv': {
+        const p = e.part
+        const why = p.note ? `${p.value} 分，因為${p.note}` : `${p.value} 分（滿分 4）`
+        return {
+          title: `${ENV_LABEL[e.env]}・${p.label} ${p.value} 分`,
+          state: e.total !== null ? `這天 ${e.total} 分，五項直接決定海況與天氣` : '五項直接決定海況與天氣',
+          now: why,
+          rows: e.allParts.map((x) => ({ text: `${x.label} ${x.value} 分`, ...(x.note ? { foot: cut(x.note, 22) } : {}), dim: x.value < 2 })),
+          turn: false,
+        }
+      }
+      case 'joke':
+        return {
+          title: '漂過的小船',
+          state: `${sayMd(day.date)}的小意外`,
+          now: e.text,
+          rows: [],
+          turn: false,
+        }
+    }
+  }
+
+  return room({
+    things,
+    put,
+    say,
+    card,
+    mates,
+    sky,
+    turn: 'cells',
+    unit: day.score.total !== null ? `分・${sayMd(day.date)}` : sayMd(day.date),
+    wide: '看整片海',
+    count: () => day.score.total,
+    canPull: (i) => entries[i]?.kind === 'spectrum',
+    rough: (c) => (c.day === DEEP_NIGHT ? weather.rough * 0.28 : weather.rough),
+    beam: () => (actEntries.length > 0 ? weather.beam : 0),
+    atmo: (c) => ({
+      time: c.day / DEEP_NIGHT,
+      fog: weather.fog,
+      aura: weather.aura,
+      flip: 0,
+      flow: weather.flow,
+      clarity: weather.clarity,
+    }),
+    soul: (c) => (c.day === DEEP_NIGHT && c.sel === null && day.question ? day.question : null),
+    axis: {
+      n: TIME_SLOTS.length,
+      home: DEFAULT_STOP,
+      label: (i) => TIME_SLOTS[i] ?? '深夜',
+      end: '深夜',
+      back: '回到晚上',
+      play: '重播這一天',
+      aria: '拖動時刻，從清晨走到深夜',
+    },
+    note: (t) => {
+      const hit = day.slots.filter((s) => !s.fullDay && s.slotIx === t)
+      return hit.length > 0 ? cut(hit.map((x) => x.text).join('；'), 32) : ''
+    },
+    hint: '',
+    turnHint: '左右拖動，看下一項',
+    empty: input.loadError ? '這天暫時讀不到，等一下再試。' : '那天沒寫到。',
+  })
+}
+
+/** 翻過水面：同一片水的上下兩面（上方是今天這件事的形體，水面下是當年那天的倒立形體，中間是水線）＋ 十二週斷口錨鏈 */
+function buildMirrorStory(day: ParsedDay): Story {
+  const weather = weatherOf(day.score)
+  type MirrorEntry =
+    | { kind: 'echo'; item: DayEchoItem; todayFormId: number; pastFormId: number }
+    | { kind: 'thread'; item: DayThreadItem; mask: number }
+    | { kind: 'lead'; text: string; formId: number }
+
+  const fallbackTodayForm = day.slots[0]?.formId ?? DAY_FORM.buoy
+  const entries: MirrorEntry[] = [
+    ...day.echoDays.slice(0, 10).map((item): MirrorEntry => {
+      const pastFormId = dayFormFor(item.thenText).formId
+      const todayFormId = item.todayText ? dayFormFor(item.todayText).formId : fallbackTodayForm
+      return { kind: 'echo', item, todayFormId, pastFormId }
+    }),
+    ...day.echoThreads.slice(0, 6).map((item): MirrorEntry => ({ kind: 'thread', item, mask: packWeekMask(item.cells) })),
+  ]
+  if (entries.length === 0 && day.echoLead) {
+    entries.push({ kind: 'lead', text: day.echoLead, formId: fallbackTodayForm })
+  }
+
+  const things: Thing[] = entries.map((e, idx): Thing => {
+    if (e.kind === 'echo') {
+      return { id: `echo:${e.item.date}:${idx}`, name: `${sayMd(e.item.date)}`, shape: 'lantern', cells: [{ icon: null, text: e.item.ago || e.item.date, strong: true }] }
+    }
+    if (e.kind === 'thread') {
+      return { id: `thread:${idx}`, name: `${cut(e.item.name, 10)} 錨鏈`, shape: 'stone', cells: [{ icon: null, text: cut(e.item.name, 8), strong: true }] }
+    }
+    return { id: 'echo-lead', name: '水面倒影', shape: 'lantern', cells: [{ icon: null, text: '倒影', strong: true }] }
+  })
+
+  const echoList = entries.map((e, i) => ({ e, i })).filter((x) => x.e.kind === 'echo' || x.e.kind === 'lead')
+  const threadList = entries.map((e, i) => ({ e, i })).filter((x) => x.e.kind === 'thread')
+
+  const spotOf = (i: number, c: Ctx): { x: number; y: number; z: number; s: number } => {
+    const e = entries[i]!
+    if (e.kind === 'thread') {
+      const k = threadList.findIndex((x) => x.i === i)
+      const D = (c.narrow ? 3.55 : 3.45) + k * (c.narrow ? 0.95 : 1.05)
+      return { x: seaX(c.narrow ? 0.0 : 0.14, D, c.narrow), y: 0.02, z: 3 - D, s: c.narrow ? 0.30 : 0.48 }
+    }
+    const k = echoList.findIndex((x) => x.i === i), n = echoList.length
+    const D = (c.narrow ? 11.2 : 10.6) + (k % 2) * 1.4
+    const a = n <= 1 ? (c.narrow ? 0.04 : 0.14) : spread(k, n) * (c.narrow ? 0.52 : 0.44) + (c.narrow ? 0 : 0.12)
+    return { x: seaX(a, D, c.narrow), y: 0.0, z: 3 - D, s: c.narrow ? 0.80 : 1.06 }
+  }
+
+  return room({
+    things,
+    turn: 'things',
+    unit: `倒影・${sayMd(day.date)}`,
+    wide: '看整片倒影',
+    count: () => day.echoDays.length + day.echoThreads.length || null,
+    rough: () => 0.04,
+    atmo: (c) => ({
+      time: c.day / DEEP_NIGHT,
+      fog: weather.fog * 0.22,
+      aura: Math.max(0.55, weather.aura),
+      flip: 1,
+      flow: 0.15,
+      clarity: 1.0,
+    }),
+    put: (i, c): Put => {
+      const e = entries[i]!, sp = spotOf(i, c)
+      if (e.kind === 'thread') {
+        const on = e.item.cells.filter(Boolean).length
+        const missing = e.item.cells.map((v, idx) => (v ? null : idx + 1)).filter((x): x is number => x !== null)
+        const gapNote = missing.length > 0 ? `第 ${missing.join('、')} 週斷開` : '12 週未斷'
+        return {
+          x: sp.x, y: sp.y, z: sp.z, s: sp.s,
+          form: DAY_FORM.chain12, aux: e.mask, tall: e.item.cells.length, yaw: 0,
+          lit: 0.95, quiet: true, focus: echoList.length === 0 && i === 0,
+          first: 0, n: 1, sub: `${on}／${e.item.cells.length} 週・${gapNote}`, top: sp.s * 0.78, zoom: 4.8,
+        }
+      }
+      if (e.kind === 'echo') {
+        return {
+          x: sp.x, y: 0.0, z: sp.z, s: sp.s,
+          form: DAY_FORM.mirrorpair, aux: e.pastFormId, tall: e.todayFormId, yaw: -0.28 + (i % 2) * 0.5,
+          lit: 1.02, quiet: true, focus: i === 0,
+          first: 0, n: 1, sub: e.item.ago || e.item.date, top: sp.s * 1.56, zoom: 4.2,
+        }
+      }
+      return {
+        x: sp.x, y: 0.0, z: sp.z, s: sp.s,
+        form: DAY_FORM.mirrorpair, aux: e.formId, tall: e.formId, yaw: -0.25,
+        lit: 0.95, quiet: true, focus: i === 0,
+        first: 0, n: 1, sub: '共鳴', top: sp.s * 1.56, zoom: 4.2,
+      }
+    },
+    sky: (c) => {
+      const stars: Star[] = [], lines: Array<[number, number]> = []
+      // 每個共鳴點：貫穿水面上下（今天形體 ↔ 水線 ↔ 當年倒影）的細光軸
+      for (const { i } of echoList) {
+        const sp = spotOf(i, c), a = stars.length
+        stars.push({ x: sp.x, y: sp.s * 1.32, z: sp.z, size: 18, lit: 0.85, cool: 0 })
+        stars.push({ x: sp.x, y: 0.02, z: sp.z, size: 14, lit: 0.78, cool: 0.85 })
+        lines.push([a, a + 1])
+      }
+      // 12 週錨鏈的相鄰連節微光（斷口處無連線，加強辨識斷在哪一週）
+      threadList.forEach(({ e, i }) => {
+        if (e.kind !== 'thread' || e.item.cells.length < 2) return
+        const sp = spotOf(i, c), n = Math.min(12, e.item.cells.length), base = stars.length
+        for (let w = 0; w < n; w++) {
+          const on = e.item.cells[w]!
+          const wx = sp.x + (w - 5.5) * 0.44 * sp.s
+          const sag = (0.24 - 0.08 * (1 - ((w - 5.5) / 5.5) ** 2)) * sp.s
+          stars.push({ x: wx, y: sp.y + sag, z: sp.z, size: on ? 14 : 5, lit: on ? 0.82 : 0.05, cool: on ? 0 : 1 })
+          if (w > 0 && on && e.item.cells[w - 1]) lines.push([base + w - 1, base + w])
+        }
+      })
+      return { stars, lines, notes: [] }
+    },
+    say: (c) => {
+      const fmtH = (s: string) => balanceTitle(cutVisual(s, c.narrow ? 16 : 15.5), c.narrow ? 8.5 : 8.5)
+      const first = day.echoDays[0]
+      const cleanToday = (t: string) => t.replace(/^今天[：:]?\s*/, '')
+      if (first) {
+        return {
+          h: fmtH(`${first.ago ? `${first.ago}，` : ''}${first.thenText}`),
+          p: first.todayText ? `今天：${cut(cleanToday(first.todayText), 40)}` : cut(day.echoLead, 44),
+        }
+      }
+      const th = day.echoThreads[0]
+      if (th) {
+        const on = th.cells.filter(Boolean).length
+        return { h: fmtH(`${th.name}，${th.cells.length} 週裡亮了 ${on} 週`), p: cut(th.text || day.echoLead, 44) }
+      }
+      return { h: fmtH(day.echoLead || '水面之下很安靜'), p: '' }
+    },
+    card: (i) => {
+      const e = entries[i]!
+      if (e.kind === 'echo') {
+        const link: CardLink = { label: `走進 ${sayMd(e.item.date)}`, hash: `#past/timeline/day/${e.item.date}` }
+        return {
+          title: `${e.item.date}`,
+          state: e.item.ago ? `${e.item.ago}的倒影（上今下昔）` : '歷史倒影',
+          now: e.item.todayText ? `當年：${e.item.thenText}\n今天：${e.item.todayText}` : e.item.thenText,
+          ...(day.echoLead && day.echoLead !== e.item.rawText ? { say: day.echoLead } : {}),
+          rows: [],
+          turn: entries.length > 1 ? ['下一個倒影', '上一個倒影'] : false,
+          link,
+        }
+      }
+      if (e.kind === 'thread') {
+        const on = e.item.cells.filter(Boolean).length
+        const missing = e.item.cells.map((v, idx) => (v ? null : idx + 1)).filter((x): x is number => x !== null)
+        const strip = e.item.cells.map((v) => (v ? '■' : '□')).join('')
+        return {
+          title: e.item.name,
+          state: `近 ${e.item.cells.length} 週出現 ${on} 週${missing.length ? `（第 ${missing.join('、')} 週斷開）` : '（未中斷）'}`,
+          now: strip,
+          ...(e.item.text ? { nowSub: e.item.text } : {}),
+          rows: [],
+          turn: entries.length > 1 ? ['下一個倒影', '上一個倒影'] : false,
+        }
+      }
+      return { title: '水面倒影', state: sayMd(day.date), now: e.text, rows: [], turn: false }
+    },
+    axis: {
+      n: TIME_SLOTS.length,
+      home: DEFAULT_STOP,
+      label: (i) => TIME_SLOTS[i] ?? '深夜',
+      end: '深夜',
+      back: '回到晚上',
+      play: '重播這一天',
+      aria: '拖動時刻，看水面上下變化',
+    },
+    hint: '',
+    turnHint: '左右拖動，換下一個倒影',
+    empty: '這天沒有寫到歷史共鳴。',
+  })
+}
+
+export function dayStory(input: DayInput): Story {
+  const day = parseDay(input)
+  const main = buildMainStory(day, input)
+  const hasMirror = day.echoDays.length > 0 || day.echoThreads.length > 0 || Boolean(day.echoLead)
+  if (!hasMirror) return main
+  const mirror = buildMirrorStory(day)
+  return {
+    ...main,
+    views: [
+      { key: 'above', label: '水面之上', story: main },
+      { key: 'mirror', label: '水面倒影', story: mirror },
+    ],
+    viewAt: 0,
+  }
+}

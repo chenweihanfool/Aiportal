@@ -1,0 +1,222 @@
+// 日報場景（dimscene/day.ts）純函式測試：全虛構資料，覆蓋 3D 立體形體、評分五項環境化、平時靜音標籤、水面倒影與 12 週斷鏈、詞語平衡斷行與舊格式相容。
+import { describe, expect, it } from 'vitest'
+import type { TimelineDetail } from '../timelineApi'
+import { balanceTitle, DAY_FORM, dayFormFor, dayIconFor, dayStory, DEEP_NIGHT, matchSummarySentences, parseDay } from './day'
+import type { Ctx, Story } from './types'
+
+const C = (o: Partial<Ctx> = {}): Ctx => ({ day: 6, narrow: false, chip: null, sel: null, at: 0, pull: null, ...o })
+
+const makeDetail = (date: string, bodyMd: string, o: Partial<TimelineDetail> = {}): TimelineDetail => ({
+  level: 'day', periodKey: date, startDate: date, endDate: date, title: date, summary: '',
+  hasReport: true, rangeInferred: false, periodNote: null, generation: 2,
+  eventCount: 0, events: [], reportScore: null, children: [], bodyMd, ...o,
+})
+
+const FULL_DAY = `🌙 每日精煉洞察 2026-12-20
+
+📝 當日總結：清晨先開車去保修場換煞車皮，上午到南郊做圖根外業補測 18 個點，下午開定版會議把圖層欄位敲定，晚上順手把檢核腳本部署上線。
+  - 清晨｜生活｜保修場換煞車皮與輪胎對調
+  - 上午｜外業｜南郊圖根外業補測 18 點
+  - 下午｜會議｜圖層欄位定版會議
+  - 晚上｜系統｜檢核腳本部署上線
+
+⚡ 狀態與決策：今天敢在會議上直接拍板。
+  - 一次到位↔分批驗證｜4｜先上線小批次再逐步擴充
+
+🔦 盲點與懸浮：舊點位照片還沒整理完。
+  - 3 天｜外業手簿匯出格式待補
+  - 16 天｜舊主機備份排程未驗證
+
+🎯 高槓桿行動：先把明天會卡住的兩件清掉。
+  - 2026-12-24｜補齊備份還原測試
+  - 2026-12-21｜寄出定版欄位規格書
+
+🕰️ 歷史共鳴：去年的今天也在趕外業，但今年先把流程定住了。
+  - [[2025-12-20]]（365 天前）去年去餐廳吃牛排慶祝收工 → 今天提早出門做圖根外業
+  - [[2026-11-10]]（40 天前）上次開欄位會議沒結論 → 今天直接定版上線
+  - 〔圖根補測〕■□■■□□■□■■□■（近 12 週出現 7 週）每隔一週推進一次
+
+💭 靈魂一問：如果明天完全不用補救舊洞，你最想把時間花在哪？
+
+😄 當日段子：保修場師傅說你的煞車皮比你的排程表還準時見底。
+
+📊 今日評分：80
+- 推進 4：外業補測與腳本上線都完成
+- 決策 4：會議上果斷拍板欄位
+- 卡點 4：流程順暢沒有卡關
+- 覺察 2：晚間略忙少停下來反思
+- 能量 2：普通水準`
+
+const LOW_DAY = `🌙 每日精煉洞察 2026-12-23
+
+📝 當日總結：上午整理報差拖太久，下午修錯欄位重跑兩次，晚上只把陽台澆了花。
+  - 上午｜公務｜核對報差與補件清單
+  - 下午｜系統｜修正欄位重跑匯入腳本
+
+⚡ 狀態與決策：一直被臨時插單拉著走。
+  - 守住主線↔救火回應｜2｜上午一接電話就偏離原計畫
+
+🔦 盲點與懸浮：
+  - 沒寫天數的卡點事項
+
+🎯 高槓桿行動：
+  - 2026-12-25｜重寫欄位驗證腳本
+
+📊 今日評分：60
+- 推進 4：兩件插單都有收尾
+- 決策 2：被插單分散注意力
+- 卡點 2：欄位格式反覆出錯卡整下午
+- 覺察 2：察覺自己在救火
+- 能量 2：普通水準`
+
+const sound = (s: Story) => {
+  for (const day of [0, 3, 6, DEEP_NIGHT]) for (const narrow of [false, true]) for (const sel of [null, ...s.things.map((_, i) => i)]) {
+    const c = C({ day, narrow, sel })
+    const sky = s.sky?.(c)
+    for (const st of sky?.stars ?? []) for (const v of [st.x, st.y, st.z, st.size, st.lit]) expect(Number.isFinite(v)).toBe(true)
+    for (const [a, b] of sky?.lines ?? []) { expect(sky!.stars[a]).toBeDefined(); expect(sky!.stars[b]).toBeDefined() }
+    s.things.forEach((t, i) => {
+      const p = s.put(i, c)
+      if (!p) return
+      for (const v of [p.x, p.y, p.z, p.s, p.lit, p.n, p.first]) expect(Number.isFinite(v)).toBe(true)
+      expect(p.form).toBeGreaterThanOrEqual(1) // 日報場景一律用 3D 立體形體，不留圖示木桶
+      expect(p.first + p.n).toBeLessThanOrEqual(t.cells.length)
+      for (let k = 0; k < p.n; k++) {
+        const cv = s.card(i, k, day)
+        expect(cv.title).toBeTruthy()
+        expect(JSON.stringify(cv)).not.toMatch(/undefined|NaN/)
+      }
+    })
+    expect(JSON.stringify(s.say(c))).not.toMatch(/undefined|NaN/)
+  }
+}
+
+describe('日報解析與立體場景映射', () => {
+  it('至少 12 種立體形體加上通用浮標，涵蓋生活、外業、會議、改版、飲食、醫療等內容', () => {
+    const samples: Array<[string, string]> = [
+      ['陪家人去保修場定保', 'car'],
+      ['南郊圖根外業補測 18 點', 'survey'],
+      ['圖層欄位定版會議', 'meeting'],
+      ['檢核腳本部署上線', 'scaffold'],
+      ['書桌大螢幕整理內業系統', 'desk'],
+      ['回家整理家事洗廁所', 'house'],
+      ['中午全家吃石鍋聚餐', 'bowl'],
+      ['核對報差公文清單', 'book'],
+      ['清晨去小公園散步', 'tree'],
+      ['牙醫洗牙與下午病假回診', 'care'],
+      ['晚間試玩電玩與遊戲玩法', 'gamepad'],
+      ['搭船出海遠行', 'sail'],
+      ['完全抽象辨識不出的冷門詞', 'buoy'],
+    ]
+    for (const [txt, want] of samples) expect(dayFormFor(txt).form).toBe(want)
+    expect(new Set(samples.map(([, w]) => w)).size).toBeGreaterThanOrEqual(13)
+  })
+
+  it('標題依詞語平衡斷行，不會斷在「不一致」「保修場」等詞中間', () => {
+    const t1 = balanceTitle('圖資欄位不一致協調會議')
+    expect(t1).toContain('\n')
+    expect(t1).not.toMatch(/不\n一致/)
+    expect(t1).not.toMatch(/協\n調|會\n議/)
+
+    const t2 = balanceTitle('陪家人去保修場定保，T #102 勾完成')
+    expect(t2).not.toMatch(/保修\n場|保\n修場|T\n#102/)
+  })
+
+  it('完整日報：每段子項不漏，全部使用立體形體且評分五項直接化為風帆／霧／光環／水流／水清澈度', () => {
+    const p = parseDay({ date: '2026-12-20', today: '2026-12-24', detail: makeDetail('2026-12-20', FULL_DAY), diaryBody: null })
+    expect(p.slots.map((s) => s.form)).toEqual(['car', 'survey', 'meeting', 'scaffold'])
+    expect(p.stucks.map((s) => s.days)).toEqual([3, 16])
+    expect(p.actions.map((a) => a.date)).toEqual(['2026-12-21', '2026-12-24'])
+    expect(p.echoDays).toHaveLength(2)
+    expect(p.score.total).toBe(80)
+    expect(p.score.parts).toHaveLength(5)
+
+    const s = dayStory({ date: '2026-12-20', today: '2026-12-24', detail: makeDetail('2026-12-20', FULL_DAY), diaryBody: null })
+    const envIds = s.things.filter((t) => t.id.startsWith('score:')).map((t) => t.id)
+    expect(envIds).toEqual(['score:sail', 'score:current', 'score:fog', 'score:clarity', 'score:corona'])
+    const sailIdx = s.things.findIndex((t) => t.id === 'score:sail')
+    expect(s.put(sailIdx, C())!.form).toBe(DAY_FORM.windsail)
+    expect(s.card(sailIdx, 0, 6).now).toContain('4 分，因為外業補測')
+    sound(s)
+  })
+
+  it('平時只顯示此刻這一件的標籤，其餘 quiet 收起；時刻演進與深夜靈魂一問成立', () => {
+    const s = dayStory({ date: '2026-12-20', today: '2026-12-24', detail: makeDetail('2026-12-20', FULL_DAY), diaryBody: null })
+    for (const t of [0, 2, 4, 6]) {
+      const puts = s.things.map((_, i) => s.put(i, C({ day: t }))!)
+      expect(puts.every((p) => p.quiet === true)).toBe(true)
+      expect(puts.filter((p) => p.focus).length).toBeLessThanOrEqual(1)
+    }
+    expect(s.things.map((_, i) => s.put(i, C({ day: DEEP_NIGHT }))!).filter((p) => p.focus).length).toBe(0)
+    expect(s.soul!(C({ day: 4 }))).toBeNull()
+    expect(s.soul!(C({ day: DEEP_NIGHT }))).toContain('補救舊洞')
+  })
+
+  it('總結句匹配：對得到的回那一兩句，對不到的回 null 不亂猜', () => {
+    const lead = '清晨先開車去保修場換煞車皮，上午到南郊做圖根外業補測 18 個點。晚上順手把檢核腳本部署上線。'
+    expect(matchSummarySentences(lead, { slot: '上午', tag: '外業', text: '南郊圖根外業補測 18 點' })).toContain('圖根外業')
+    expect(matchSummarySentences(lead, { slot: '中午', tag: '其他', text: '完全沒寫進總結的一件事' })).toBeNull()
+  })
+
+  it('懸浮浮木天數越久沉越深、越暗；沒天數就不編天數', () => {
+    const s = dayStory({ date: '2026-12-20', today: '2026-12-24', detail: makeDetail('2026-12-20', FULL_DAY), diaryBody: null })
+    const s3 = s.things.findIndex((t) => t.id === 'stuck:5')
+    const s16 = s.things.findIndex((t) => t.id === 'stuck:6')
+    const p3 = s.put(s3, C())!, p16 = s.put(s16, C())!
+    expect(p3.form).toBe(DAY_FORM.driftwood)
+    expect(p16.y).toBeLessThan(p3.y)
+    expect(p16.lit).toBeLessThan(p3.lit)
+
+    const low = dayStory({ date: '2026-12-23', today: '2026-12-24', detail: makeDetail('2026-12-23', LOW_DAY), diaryBody: null })
+    const noDayIdx = low.things.findIndex((t) => t.id.startsWith('stuck:'))
+    expect(low.put(noDayIdx, C())!.sub).toBe('懸著')
+    expect(low.card(noDayIdx, 0, 6).title).not.toMatch(/\d+\s*天/)
+  })
+
+  it('80 分日與 60 分日（即使能量同為 2 分）的浪、霧、光環大小與清澈度一眼拉開', () => {
+    const hi = dayStory({ date: '2026-12-20', today: '2026-12-24', detail: makeDetail('2026-12-20', FULL_DAY), diaryBody: null })
+    const lo = dayStory({ date: '2026-12-23', today: '2026-12-24', detail: makeDetail('2026-12-23', LOW_DAY), diaryBody: null })
+    const aHi = hi.atmo!(C({ day: 4 })), aLo = lo.atmo!(C({ day: 4 }))
+    expect(aHi.aura).toBeGreaterThan(aLo.aura + 0.30)
+    expect(aLo.fog).toBeGreaterThan(aHi.fog + 0.40)
+    expect(lo.rough!(C({ day: 4 }))).toBeGreaterThan(hi.rough!(C({ day: 4 })) + 0.35)
+    expect(aHi.clarity).toBeGreaterThan(aLo.clarity + 0.20)
+  })
+
+  it('歷史共鳴翻面：上下相對雙形體（上今下昔）＋ 12 週錨鏈帶出正確斷口遮罩', () => {
+    const s = dayStory({ date: '2026-12-20', today: '2026-12-24', detail: makeDetail('2026-12-20', FULL_DAY), diaryBody: null })
+    const mirror = s.views![1]!.story
+    const p0 = mirror.put(0, C())!
+    expect(p0.form).toBe(DAY_FORM.mirrorpair)
+    expect(p0.tall).toBe(DAY_FORM.survey) // 今天：圖根外業
+    expect(p0.aux).toBe(DAY_FORM.bowl) // 當年：吃牛排
+    const c0 = mirror.card(0, 0, 6)
+    expect(c0.now).toContain('當年：')
+    expect(c0.now).toContain('今天：')
+    expect(c0.link!.hash).toBe('#past/timeline/day/2025-12-20')
+
+    const chIdx = mirror.things.findIndex((t) => t.id.startsWith('thread:'))
+    const pch = mirror.put(chIdx, C())!
+    expect(pch.form).toBe(DAY_FORM.chain12)
+    expect(pch.sub).toContain('斷開')
+    // ■□■■□□■□■■□■ → bits 0,2,3,6,8,9,11 = 1 + 4 + 8 + 64 + 256 + 512 + 2048 = 2893
+    expect(pch.aux).toBe(2893)
+    sound(mirror)
+  })
+
+  it('舊格式、缺段落、只有日記、完全沒寫、讀不到都成立不拋錯', () => {
+    const oldFmt = dayStory({ date: '2026-12-12', today: '2026-12-24', detail: makeDetail('2026-12-12', '## 這一天\n\n早上整理文件，下午開會。'), diaryBody: null })
+    expect(oldFmt.things.length).toBeGreaterThan(0); sound(oldFmt)
+
+    const diaryOnly = dayStory({ date: '2026-12-11', today: '2026-12-24', detail: null, diaryBody: '### 09:00 📥 去公園散步\n### 15:00 📥 整理工具箱' })
+    expect(diaryOnly.things.length).toBe(2); sound(diaryOnly)
+
+    const empty = dayStory({ date: '2026-12-10', today: '2026-12-24', detail: null, diaryBody: null })
+    expect(empty.things).toEqual([]); expect(empty.empty).toBe('那天沒寫到。')
+
+    const err = dayStory({ date: '2026-12-10', today: '2026-12-24', detail: null, diaryBody: null, loadError: true })
+    expect(err.empty).toContain('讀不到')
+
+    expect(dayIconFor('完全辨識不出的冷門詞').icon).toBeNull()
+  })
+})

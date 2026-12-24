@@ -26,6 +26,8 @@ export interface SceneState {
   sky: { stars: readonly Star[]; lines: ReadonlyArray<[number, number]>; notes: readonly SkyNote[] } | null
   /** 石像轉到哪個角度 */
   face: number
+  /** 單日場景的天氣與時刻（非單日為 null） */
+  atmo?: { time: number; fog: number; aura: number; flip: number; flow: number; clarity: number } | null
 }
 export interface SceneHooks {
   onPick: (i: number | null) => void
@@ -34,6 +36,7 @@ export interface SceneHooks {
   onPull: (i: number | null) => void
   onNote: (id: number) => void
   onFail: (why: 'gl' | 'slow' | 'lost') => void
+  onSwipeDay?: (dir: -1 | 1) => void
 }
 export interface DimScene { set: (s: SceneState) => void; setPaused: (on: boolean) => void; focus: (i: number) => void; destroy: () => void; /** 測試用：東西在畫面上的位置 */ at: (i: number) => [number, number] | null }
 export interface SceneSetup { kind: SceneKind; things: readonly Thing[]; ridges?: NonNullable<Story['ridges']>; still: boolean; save: boolean }
@@ -179,10 +182,13 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   let st: SceneState = { puts: [], sel: null, at: 0, turn: 'cells', mates: [], chipAt: null, pullable: [], pulled: null, rough: 0.4, beam: null, day: 89, playing: false, sky: null, face: 0 }
   let W = 1, H = 1, q = setup.save ? 0.6 : 1, last = 0, slow = 0, crawl = 0, now = still ? 8 : 0, born = 0, dead = false, paused = false, raf = 0, dirty = 3
   let cam: V3 = [0, 3, 9], tar: V3 = [0, 1, -6], fov = 0.4, rough = 0.4, beamA = 2.4, dx = RIDGE_X, yaw = 0, tilt = 0, first = true
+  let atmo = { on: 0, time: 0.7, fog: 0, aura: 0.5, flip: 0, flow: 0.5, clarity: 0.6 }
   let ax = { X: [1, 0, 0] as V3, Y: [0, 1, 0] as V3, Z: [0, 0, 1] as V3 }
   let rip: Array<{ x: number; z: number; t: number; a: number }> = []
   let pull: { i: number; w: V3 | null } | null = null
-  let drag: { id: number; x: number; y: number; yaw: number; tilt: number; far: number; i: number | null; spin: number; step: number } | null = null
+  let hovered: number | null = null
+  let sdUnit: V3 = unit([0.4, 0.1, -1])
+  let drag: { id: number; x: number; y: number; yaw: number; tilt: number; far: number; i: number | null; spin: number; step: number; t0: number; touch: boolean } | null = null
   let avoid: DOMRect[] = []
   const narrow = () => W / H < 0.8
   const wake = () => { dirty = 3; if (!raf && !dead && !paused) raf = requestAnimationFrame(frame) }
@@ -207,16 +213,30 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   }
 
   // ── 手勢：東西＝拖它，空白＝轉視角，點海＝水波 ──
-  /** 石柱與燈塔很高、大半在水下：看的是頂端刻字的地方 */
-  const aimOf = (i: number): V3 => { const it = items[i]!, k = things[i]!.shape; return k === 'stone' || k === 'tower' ? [it.w[0], it.w[1] + it.tall - it.s * 0.8, it.w[2]] : k === 'carve' ? [it.w[0], it.w[1] - it.s * 0.75, it.w[2]] : it.w }
+  /** 石柱與燈塔很高、大半在水下：看的是頂端刻字的地方；日報 3D 形體看形體中心 */
+  const aimOf = (i: number): V3 => {
+    const it = items[i]!, p = st.puts[i], k = things[i]!.shape
+    if (p?.form) {
+      if (p.form === 19) return [it.w[0], 0.0, it.w[2]]
+      if (p.form === 17) return [it.w[0], it.w[1] + it.s * 0.95, it.w[2]]
+      if (p.form >= 21) return it.w
+      return [it.w[0], it.w[1] + it.s * 0.55, it.w[2]]
+    }
+    return k === 'stone' || k === 'tower' ? [it.w[0], it.w[1] + it.tall - it.s * 0.8, it.w[2]] : k === 'carve' ? [it.w[0], it.w[1] - it.s * 0.75, it.w[2]] : it.w
+  }
   const project = (p: V3): [number, number, number] | null => { const v = sub(p, cam), z = -dot(v, ax.Z); return z < 0.3 ? null : [W / 2 + dot(v, ax.X) / z / fov * H / 2, H / 2 - dot(v, ax.Y) / z / fov * H / 2, z] }
   const ray = (x: number, y: number): V3 => { const u = (x * 2 - W) / H * fov, v = (H - y * 2) / H * fov; return unit([0, 1, 2].map((k) => ax.X[k]! * u + ax.Y[k]! * v - ax.Z[k]!) as V3) }
   const sea = (x: number, y: number): [number, number] | null => { const d = ray(x, y); if (d[1] > -0.012) return null; const t = -cam[1] / d[1]; return [cam[0] + d[0] * t, cam[2] + d[2] * t] }
   const hit = (x: number, y: number): number | null => {
     let best: number | null = null, bd = 1
     items.forEach((it, i) => {
-      if (!it.scr || !st.puts[i] || (st.sel !== null && i !== st.sel && !st.mates.some(([m]) => m === i))) return
-      const d = Math.hypot((it.scr[0] - x) / Math.max(24, it.scr[2]), (it.scr[1] - y) / Math.max(28, it.scr[2] * 1.4))
+      const p = st.puts[i]
+      if (!it.scr || !p || (st.sel !== null && i !== st.sel && !st.mates.some(([m]) => m === i))) return
+      if (p.y < -0.25 && p.form !== 19) return
+      const wide = p.form === 14 || p.form === 20 ? 2.2 : p.form === 22 ? 1.5 : 1
+      const rx = Math.max(p.form && p.form >= 21 ? 42 : 28, it.scr[2] * wide)
+      const ry = Math.max(p.form && p.form >= 21 ? 42 : 30, it.scr[2] * (p.form === 19 ? 1.65 : 1.35))
+      const d = Math.hypot((it.scr[0] - x) / rx, (it.scr[1] - y) / ry)
       if (d < bd) { bd = d; best = i }
     })
     return best
@@ -230,12 +250,19 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     tap = null; held = false
     if (e.button !== 0 || (e.target as HTMLElement).closest('button,a,input,summary,[data-ds-text]')) return
     const i = hit(e.clientX, e.clientY)
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw, tilt, far: 0, i, spin: kind === 'body' ? GI.drag : st.sel === null ? 0 : items[st.sel]!.spin, step: 0 }
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw, tilt, far: 0, i, spin: kind === 'body' ? GI.drag : st.sel === null ? 0 : items[st.sel]!.spin, step: 0, t0: performance.now(), touch: e.pointerType === 'touch' }
     if (st.sel === null && i !== null && st.pullable[i] && !st.playing) pull = { i, w: null }
     stage.setPointerCapture(e.pointerId)
   }
   const onMove = (e: PointerEvent) => {
-    if (!drag || e.pointerId !== drag.id) { if (e.pointerType === 'mouse') stage.style.cursor = hit(e.clientX, e.clientY) !== null ? 'pointer' : ''; return }
+    if (!drag || e.pointerId !== drag.id) {
+      if (e.pointerType === 'mouse') {
+        const h = (e.target as HTMLElement).closest('button,a,input,summary,[data-ds-text]') ? null : hit(e.clientX, e.clientY)
+        stage.style.cursor = h !== null ? 'pointer' : ''
+        if (h !== hovered) { hovered = h; wake() }
+      }
+      return
+    }
     const mx = e.clientX - drag.x, my = e.clientY - drag.y
     drag.far = Math.max(drag.far, Math.hypot(mx, my))
     if (drag.far < 7) return
@@ -272,6 +299,10 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   const onUp = (e: PointerEvent) => {
     if (!drag || e.pointerId !== drag.id) return
     if (e.type === 'pointerup' && drag.far < 7) tap = { x: e.clientX, y: e.clientY, i: drag.i }
+    else if (e.type === 'pointerup' && drag.touch && st.sel === null && !pull && hooks.onSwipeDay) {
+      const mx = e.clientX - drag.x, my = e.clientY - drag.y
+      if (Math.abs(mx) > 90 && Math.abs(my) < 55 && performance.now() - drag.t0 < 420) hooks.onSwipeDay(mx > 0 ? -1 : 1)
+    }
     drag = null; pull = null; wake()
     if (held) onClick()
   }
@@ -288,6 +319,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   }
   // 手指壓在東西上＝要拖它，不讓頁面跟著捲；壓在空白處照樣上下捲頁
   const onTouch = (e: TouchEvent) => { const t = e.touches[0]; if (e.touches.length === 1 && t && !(e.target as HTMLElement).closest('button,a,input,summary,[data-ds-text]')) { const i = st.sel === null ? hit(t.clientX, t.clientY) : null; if (i !== null && st.pullable[i]) { held = true; e.preventDefault() } } }
+  const onLeave = () => { if (hovered !== null) { hovered = null; wake() } }
   const onLost = (e: Event) => { e.preventDefault(); fail('lost') }
 
   /** 島不會讓路：靠近看一座時，擋在鏡頭跟它中間的先不畫 */
@@ -295,21 +327,22 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
 
   function targetOf(i: number, p: Put, t: number): V3 {
     if (pull && pull.i === i && pull.w) return pull.w
+    if (p.form === 22) return [cam[0] + sdUnit[0] * 32, cam[1] + sdUnit[1] * 32, cam[2] + sdUnit[2] * 32]
     if (kind === 'body') return onBody(i)
     if (kind === 'ridge' || kind === 'map') return [p.x, p.y, p.z]
     // 靠近看一個東西時，其他的都退到它後面，不擋鏡頭
-    const front = things[i]!.shape !== 'isle' && st.sel !== null && i !== st.sel && kind === 'sea' && !['stone', 'tower'].includes(things[i]!.shape) && !st.mates.some(([m]) => m === i) ? st.puts[st.sel] : null
+    const front = things[i]!.shape !== 'isle' && p.form !== 19 && p.form !== 20 && (!p.form || p.form < 21) && st.sel !== null && i !== st.sel && kind === 'sea' && !['stone', 'tower'].includes(things[i]!.shape) && !st.mates.some(([m]) => m === i) ? st.puts[st.sel] : null
     if (front) p = { ...p, z: Math.min(p.z, front.z - 7 - (i % 4) * 2.4), x: p.x + (Math.abs(p.x - front.x) < 2.2 ? (p.x < front.x ? -2 : 2) : 0) }
     // 石柱與燈塔不會走開：擋在鏡頭前的先沉進水裡，退回全景再浮上來
     const at = st.sel !== null && i !== st.sel && kind === 'sea' && ['stone', 'tower'].includes(things[i]!.shape) && !st.mates.some(([m]) => m === i) ? st.puts[st.sel] : null
     if (at && p.z > at.z + 0.3 && Math.abs(p.x - at.x) < 2.4) p = { ...p, y: p.y - 6 }
-    const floats = ['lantern', 'boat', 'bottle'].includes(things[i]!.shape)
+    const floats = p.form ? (p.form >= 1 && p.form <= 16) || p.form === 18 : ['lantern', 'boat', 'bottle'].includes(things[i]!.shape)
     let y = p.y
     if (floats && !still) {
-      y += Math.sin(t * 0.8 + i * 1.7) * (0.03 + rough * 0.09)
+      y += Math.sin(t * 0.8 + i * 1.7) * (0.03 + rough * 0.11)
       if (kind === 'sea') for (const r of rip) { const l = Math.hypot(p.x - r.x, p.z - r.z) - (t - r.t) * 1.7; y += Math.sin(l * 5) * Math.exp(-l * l * 2) * r.a * 0.35 * Math.exp(-(t - r.t) * 0.7) }
     }
-    return [p.x + (floats && !still ? Math.sin(t * 0.11 + i * 2) * 0.12 : 0), y, p.z]
+    return [p.x + (floats && !still ? Math.sin(t * 0.11 + i * 2) * 0.10 : 0), y, p.z]
   }
 
   function frame(ms: number) {
@@ -333,6 +366,10 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     const nw = narrow(), M = things.length
     const L = new Float32Array(MAX_THINGS * 4), K = new Float32Array(MAX_THINGS * 4), J = new Float32Array(MAX_THINGS * 4), HH = new Float32Array(MAX_THINGS * 4)
     rough = mix(rough, st.rough, ease(1.6)); dx = mix(dx, dayX(st.day), ease(6))
+    if (st.atmo) {
+      const a = st.atmo, ka = ease(3.2)
+      atmo = { on: 1, time: mix(atmo.time, a.time, ka), fog: mix(atmo.fog, a.fog, ka), aura: mix(atmo.aura, a.aura, ka), flip: mix(atmo.flip, a.flip, ease(2.8)), flow: mix(atmo.flow, a.flow, ka), clarity: mix(atmo.clarity, a.clarity, ka) }
+    } else { atmo.on = 0 }
     if (kind === 'body') { GI.x = nw ? 0 : 1.35; GI.s = nw ? 1.35 : 1.62; GI.to = st.face + GI.drag; GI.r = mix(GI.r, GI.to, ease(drag ? 12 : 3)) + (still || drag || st.sel !== null ? 0 : Math.sin(t * 0.25) * 0.0012) }
     items.forEach((it, i) => {
       const p = st.puts[i], shape = things[i]!.shape
@@ -354,12 +391,19 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       it.lit = mix(it.lit, Math.max(i === st.sel && shape !== 'star' ? 0.75 : 0, lit) * dim, ease(5)); it.ember = mix(it.ember, st.pulled === i ? 0 : p.ember ?? 0, ease(4)); it.fog = mix(it.fog, st.pulled === i ? 0 : p.fog ?? 0, ease(3))
       it.s = mix(it.s, (kind === 'ridge' && st.sel !== null && i !== st.sel) || inWay(i) ? 0.001 : nw && M > 9 && st.sel === null ? p.s * 0.8 : p.s, ease(4)); it.tall = mix(it.tall, p.tall ?? 0, ease(3)); it.tilt = mix(it.tilt, st.pulled === i ? 0 : p.tilt ?? 0, ease(3))
       const flick = still ? 1 : 1 + 0.05 * Math.sin(t * 5 + i * 9) * Math.sin(t * 2.3 + i)
-      const weak = shape === 'stone' ? 0.35 : shape === 'tower' ? 0.5 : 1
+      const weak = p.form ? 1 : shape === 'stone' ? 0.35 : shape === 'tower' ? 0.5 : 1
       L.set([...it.w, it.s], i * 4)
       K.set([1, mix(0.56, 0.24, it.ember), mix(0.25, 0.11, it.ember), (it.lit + Math.exp(-(t - it.hot) * 1.6) * 0.5) * flick * weak * (1 - it.fog * 0.75)], i * 4)
-      J.set([it.off + p.first, Math.min(p.n, MAX_CELLS - it.off - p.first), it.spin - p.first, SHAPE[shape]], i * 4)
-      HH.set([it.tilt + ((shape === 'boat' || shape === 'bottle') && !still ? Math.sin(t * 0.9 + i * 2.1) * (0.03 + rough * 0.13) : 0), it.tall, it.fog, shape === 'boat' ? -it.s * 0.7 : shape === 'stone' ? it.tall * 0.6 : shape === 'tower' ? it.tall : 0], i * 4)
-      if (shape === 'isle') HH[i * 4] = things[i]!.land === 'mesa' ? 0.25 : 1
+      if (p.form) {
+        const isHot = (p.focus || i === hovered || i === st.sel || st.mates.some(([m]) => m === i) || i === st.pulled) ? 1 : 0
+        const bobs = (p.form >= 1 && p.form <= 16) || p.form === 18
+        J.set([p.aux ?? 0, isHot, p.yaw ?? 0, 10 + p.form], i * 4)
+        HH.set([it.tilt + (bobs && !still ? Math.sin(t * 0.9 + i * 2.1) * (0.025 + rough * 0.11) : 0), it.tall, it.fog, p.form === 17 ? it.s * 1.48 : p.form === 19 ? 0 : it.s * 0.55], i * 4)
+      } else {
+        J.set([it.off + p.first, Math.min(p.n, MAX_CELLS - it.off - p.first), it.spin - p.first, SHAPE[shape]], i * 4)
+        HH.set([it.tilt + ((shape === 'boat' || shape === 'bottle') && !still ? Math.sin(t * 0.9 + i * 2.1) * (0.03 + rough * 0.13) : 0), it.tall, it.fog, shape === 'boat' ? -it.s * 0.7 : shape === 'stone' ? it.tall * 0.6 : shape === 'tower' ? it.tall : 0], i * 4)
+        if (shape === 'isle') HH[i * 4] = things[i]!.land === 'mesa' ? 0.25 : 1
+      }
     })
 
     // ── 鏡頭 ──
@@ -388,9 +432,10 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       const at = dx - (nw ? 1.7 : 4.3)
       cp = [at + Math.sin(yaw) * 13, 6.8 + tilt * 0.4, nw ? 13.5 : 12.2]; ct = [at + (nw ? 0 : 0.3), nw ? 4.7 : 3.75 - 0.9 * clamp((780 - H) / 180, 0, 1), -8]
     } else {
-      // 群島從高一點的地方看，前後排才分得開
-      const isles = things[0]?.shape === 'isle', R = nw ? 16.5 : isles ? 14 : 13
-      cp = [Math.sin(yaw) * R, (nw ? (isles ? 8.4 : 6.1) : isles ? 6.2 : 3.6) + tilt * 0.5, -4 + Math.cos(yaw) * R]; ct = [0, nw ? 0 : 0.72, -5]
+      // 群島從高一點的地方看，前後排才分得開；日報水面倒影貼近水線，上方看倒影雙形體、前景清楚排 12 週錨鏈
+      const isles = things[0]?.shape === 'isle', R = nw ? mix(16.5, 14.2, atmo.flip) : isles ? 14 : mix(13, 11.4, atmo.flip)
+      const baseY = nw ? (isles ? 8.4 : 6.1) : isles ? 6.2 : 3.6
+      cp = [Math.sin(yaw) * R, mix(baseY, nw ? 2.45 : 1.72, atmo.flip) + tilt * 0.5, -4 + Math.cos(yaw) * R]; ct = [0, mix(nw ? 0 : 0.72, nw ? -0.35 : -0.18, atmo.flip), mix(-5, -6.8, atmo.flip)]
     }
     const k = ease(2.6)
     cam = cam.map((v, i) => mix(v, cp[i]!, k)) as V3; tar = tar.map((v, i) => mix(v, ct[i]!, k)) as V3; fov = mix(fov, ff, k)
@@ -403,8 +448,14 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     rip = rip.filter((r) => t - r.t < 5); rip.forEach((r, i) => G.set([r.x, r.z, t - r.t, r.a], i * 4))
     gl.uniform2f(U('R'), cv.width, cv.height); gl.uniform1f(U('T'), t); gl.uniform1f(U('F'), fov)
     gl.uniform3fv(U('C'), cam); gl.uniform3fv(U('X'), X); gl.uniform3fv(U('Y'), Y); gl.uniform3fv(U('Z'), Z)
-    gl.uniform3fv(U('SD'), unit(kind === 'ridge' ? [0.62, 0.2, -1] : kind === 'sky' ? [0.66, 0.115, -1] : kind === 'body' ? [0.27, 0.235, -1] : [0.5, 0.135, -1]))
-    gl.uniform1f(U('W'), mix(2, 0.5, clamp(rough, 0, 1))); gl.uniform1f(U('SH'), kind === 'sky' || kind === 'body' || kind === 'map' ? 99 : 2.15); gl.uniform1f(U('DX'), dx)
+    const sd: V3 = atmo.on > 0.5
+      ? [mix(nw ? 0.175 : mix(0.42, -0.08, atmo.time), nw ? 0.14 : 0.34, atmo.flip), mix((nw ? 0.036 : 0.056) + (nw ? 0.022 : 0.048) * Math.sin(atmo.time * Math.PI), 0.105, atmo.flip), -1]
+      : kind === 'ridge' ? [0.62, 0.2, -1] : kind === 'sky' ? [0.66, 0.115, -1] : kind === 'body' ? [0.27, 0.235, -1] : [0.5, 0.135, -1]
+    sdUnit = unit(sd)
+    gl.uniform3fv(U('SD'), sdUnit)
+    gl.uniform4f(U('ATMO'), atmo.time, atmo.fog, atmo.aura, atmo.flip)
+    gl.uniform3f(U('ATMO2'), atmo.on, atmo.flow, atmo.clarity)
+    gl.uniform1f(U('W'), atmo.on > 0.5 ? mix(3.6, 0.18, clamp(rough, 0, 1)) : mix(2, 0.5, clamp(rough, 0, 1))); gl.uniform1f(U('SH'), kind === 'sky' || kind === 'body' || kind === 'map' || atmo.flip > 0.5 ? 99 : 2.15); gl.uniform1f(U('DX'), dx)
     gl.uniform1i(U('M'), M); gl.uniform4fv(U('L'), L); gl.uniform4fv(U('K'), K); gl.uniform4fv(U('J'), J); gl.uniform4fv(U('H'), HH); gl.uniform4fv(U('G'), G)
     gl.uniform1i(U('Q'), 0); gl.uniform1i(U('D'), 1); gl.uniform1i(U('E'), 2); gl.uniform1i(U('B'), 3)
     if (kind === 'map') {
@@ -416,7 +467,9 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     const lamp = things.flatMap((x, i) => (x.shape === 'tower' && st.puts[i] ? [i] : [])), tw = st.beam === null || lamp.length === 0 ? -1 : st.sel !== null && lamp.includes(st.sel) ? st.sel : lamp.reduce((a, b) => (st.puts[b]!.lit > st.puts[a]!.lit ? b : a)), tower = tw >= 0 && st.puts[tw] ? items[tw]! : null
     if (tower) {
       beamA += dt * (0.1 + (st.beam ?? 0) * 0.32) * (still ? 0 : 1)
-      gl.uniform3f(U('BO'), tower.w[0], tower.w[1] + tower.tall + 0.22, tower.w[2]); gl.uniform3f(U('BD'), Math.cos(beamA), -0.015, Math.sin(beamA))
+      const tp = st.puts[tw]
+      const boY = tp?.form === 17 ? tower.w[1] + tower.s * 1.48 : tower.w[1] + tower.tall + 0.22
+      gl.uniform3f(U('BO'), tower.w[0], boY, tower.w[2]); gl.uniform3f(U('BD'), Math.cos(beamA), -0.015, Math.sin(beamA))
     }
     gl.uniform1f(U('BP'), tower ? 0.35 + tower.lit * 0.6 : 0)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
@@ -450,23 +503,31 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     const used: B[] = [], hits = (a: B, b: B) => a[0] < b[0] + b[2] && a[0] + a[2] > b[0] && a[1] < b[1] + b[3] && a[1] + a[3] > b[1]
     let names = nw && things[0]?.shape !== 'carve' ? (kind === 'sky' && things[0]?.shape === 'lantern' ? 5 : 9) : 99
     const text: B[] = avoid.map((r) => [r.left - 6, r.top - 4, r.width + 12, r.height + 8])
-    const order = items.map((it, i) => ({ it, i })).sort((a, b) => (names < 99 ? b.it.lit - a.it.lit : b.it.w[2] - a.it.w[2]))
+    const order = items.map((it, i) => ({ it, i })).sort((a, b) => {
+      const pa = st.puts[a.i], pb = st.puts[b.i]
+      const pri = (idx: number, p: Put | null | undefined) => (idx === hovered || document.activeElement === items[idx]!.el ? 3 : idx === st.pulled ? 2 : p?.focus ? 1 : 0)
+      const dp = pri(b.i, pb) - pri(a.i, pa)
+      if (dp !== 0) return dp
+      return names < 99 ? b.it.lit - a.it.lit : b.it.w[2] - a.it.w[2]
+    })
     // 山壁上的刻痕：名字寫在它右邊的岩面（右邊是還沒到的日子，不會壓到舊刻痕），放不下才換左邊或上面
     const carved: Array<{ i: number; b: B }> = !['carve', 'isle'].includes(things[0]?.shape ?? '') ? [] : items.flatMap((it, i) => { const isle = things[i]!.shape === 'isle', c = st.puts[i] && project([it.w[0], it.w[1] - it.s * (isle ? 0.13 : 0.75), it.w[2]]); if (!c) return []; const r = (it.s / c[2] / fov) * H / 2 * (isle ? 0.42 : 1); return [{ i, b: [c[0] - r * 0.72, c[1] - r * 0.72, r * 1.44, r * 1.44] as B }] })
     if (kind === 'body') { bodyLabels(nw, text); return }
+    const maxY = H - (nw ? 80 : 12)
     for (const { it, i } of order) {
       const p = st.puts[i], e = it.el
       it.scr = p ? project(aimOf(i)) : null
-      if (it.scr) it.scr[2] = (it.s / it.scr[2] / fov) * H / 2
-      const shown = p && (st.sel === null || st.mates.some(([m]) => m === i))
-      const top = p ? project([it.w[0], it.w[1] + (p.top ?? it.s * 1.5), it.w[2]]) : null
-      const none = () => { e.style.opacity = '0'; e.style.pointerEvents = 'none'; e.tabIndex = shown ? 0 : -1 }
-      if (!p || !it.scr || !top || top[0] < -40 || top[0] > W + 40) { none(); continue }
+      if (it.scr) it.scr[2] = p?.form === 22 ? Math.max(48, Math.min(W, H) * 0.08) : (it.s / it.scr[2] / fov) * H / 2
+      const quietOk = !p?.quiet || i === hovered || i === st.pulled || p.focus === true || document.activeElement === e || (st.sel !== null && st.mates.some(([m]) => m === i))
+      const shown = p && (st.sel === null || st.mates.some(([m]) => m === i)) && quietOk
+      const top = p ? project(p.form === 22 ? [it.w[0], it.w[1] - 2.6, it.w[2]] : [it.w[0], it.w[1] + (p.top ?? it.s * 1.5), it.w[2]]) : null
+      const none = () => { e.style.opacity = '0'; e.style.pointerEvents = 'none'; e.tabIndex = p && (st.sel === null || st.mates.some(([m]) => m === i)) ? 0 : -1 }
+      if (!p || !it.scr || !top || top[0] < -40 || top[0] > W + 40 || (p.y < -0.25 && p.form !== 19)) { none(); continue }
       if (it.sub.textContent !== p.sub) it.sub.textContent = p.sub
       e.classList.toggle('is-late', p.late === true)
       // 手機上島一多，名字寫在島的外側、只留一行
       const pack = nw && things.length > 4 && things[i]!.shape === 'isle' && st.sel === null; e.classList.toggle('is-pack', pack)
-      const w = e.offsetWidth || 60, h = e.offsetHeight || 44, x = clamp(top[0] - w / 2, 4, W - w - 4)
+      const w = e.offsetWidth || 60, h = e.offsetHeight || 44, x = clamp(top[0] - w / 2, 6, W - w - 6)
       let y = top[1] - h
       if (!shown || names <= 0) { none(); continue }
       const mine = carved.find((c) => c.i === i)?.b
@@ -487,10 +548,10 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       }
       // 疊到字就往上讓；讓太多就先收起名字（清單與鍵盤照樣找得到）
       let lift = 0
-      for (let g = 0; g < 7; g++) { const o = used.find((b) => hits([x, y, w, h], b)); if (!o) break; lift += y - (o[1] - h); y = o[1] - h }
-      if (text.some((b) => hits([x, y, w, h], b))) { y = it.scr[1] + it.scr[2] * 1.25; lift = 0 }
-      const box: B = [x, y, w, h]
-      if (lift > (nw ? 74 : 96) || y < 56 || text.some((b) => hits(box, b)) || used.some((b) => hits(box, b))) { none(); continue }
+      for (let g = 0; g < 7; g++) { const o = used.find((b) => hits([x - 4, y - 4, w + 8, h + 8], b)); if (!o) break; lift += y - (o[1] - h - 4); y = o[1] - h - 4 }
+      if (text.some((b) => hits([x - 4, y - 4, w + 8, h + 8], b)) || y < 58) { y = it.scr[1] + Math.max(22, it.scr[2] * 1.15); lift = 0 }
+      const box: B = [x - 4, y - 4, w + 8, h + 8]
+      if (lift > (nw ? 74 : 96) || y < 58 || y + h > maxY || x < 4 || x + w > W - 4 || text.some((b) => hits(box, b)) || used.some((b) => hits(box, b))) { none(); continue }
       used.push(box); names--
       e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`
       e.style.opacity = st.chipAt && st.sel === null && st.chipAt[i]! < 0 ? '0.4' : '1'; e.style.pointerEvents = ''; e.tabIndex = 0
@@ -528,7 +589,11 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     }
   }
 
-  const measure = () => { avoid = [...stage.querySelectorAll<HTMLElement>('[data-ds-text]')].filter((e) => getComputedStyle(e).visibility !== 'hidden').map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0); wake() }
+  const measure = () => {
+    const els = [...stage.querySelectorAll<HTMLElement>('[data-ds-text]'), ...document.querySelectorAll<HTMLElement>('header, .m-top, .m-bottom-nav')]
+    avoid = els.filter((e) => getComputedStyle(e).visibility !== 'hidden' && Number(getComputedStyle(e).opacity) > 0.05).map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0)
+    wake()
+  }
   const timer = window.setInterval(measure, 400)
 
   function set(next: SceneState) {
@@ -551,10 +616,10 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   function destroy() {
     if (dead) return
     dead = true; cancelAnimationFrame(raf); clearInterval(timer)
-    removeEventListener('resize', size); stage.removeEventListener('pointerdown', onDown); stage.removeEventListener('pointermove', onMove); stage.removeEventListener('pointerup', onUp); stage.removeEventListener('pointercancel', onUp); stage.removeEventListener('click', onClick); stage.removeEventListener('touchstart', onTouch); cv.removeEventListener('webglcontextlost', onLost)
+    removeEventListener('resize', size); stage.removeEventListener('pointerdown', onDown); stage.removeEventListener('pointermove', onMove); stage.removeEventListener('pointerup', onUp); stage.removeEventListener('pointercancel', onUp); stage.removeEventListener('pointerleave', onLeave); stage.removeEventListener('click', onClick); stage.removeEventListener('touchstart', onTouch); cv.removeEventListener('webglcontextlost', onLost)
     stage.style.cursor = ''; cv.remove(); tags.remove(); drop()
   }
-  addEventListener('resize', size); stage.addEventListener('pointerdown', onDown); stage.addEventListener('pointermove', onMove); stage.addEventListener('pointerup', onUp); stage.addEventListener('pointercancel', onUp); stage.addEventListener('click', onClick); stage.addEventListener('touchstart', onTouch, { passive: false }); cv.addEventListener('webglcontextlost', onLost)
+  addEventListener('resize', size); stage.addEventListener('pointerdown', onDown); stage.addEventListener('pointermove', onMove); stage.addEventListener('pointerup', onUp); stage.addEventListener('pointercancel', onUp); stage.addEventListener('pointerleave', onLeave); stage.addEventListener('click', onClick); stage.addEventListener('touchstart', onTouch, { passive: false }); cv.addEventListener('webglcontextlost', onLost)
   paint(); size(); measure()
   document.fonts?.ready.then(() => { if (!dead) paint() }).catch(() => {})
   return { set, destroy, focus: (i) => items[i]?.el.focus({ preventScroll: true }), at: (i) => { const s = items[i]?.scr; return s ? [s[0], s[1]] : null }, setPaused: (on) => { if (paused === on) return; paused = on; last = 0; tags.style.visibility = on ? 'hidden' : ''; if (on) { cancelAnimationFrame(raf); raf = 0 } else wake() } }

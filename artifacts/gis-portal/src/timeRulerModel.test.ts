@@ -89,7 +89,7 @@ describe('parseTenseRoute 與 parseGoalCode', () => {
       ['#dossier', life('desk')], ['#past/dossier', life('desk')], ['#dossier/case/' + encodeURIComponent('甲/乙'), { page: 'thing', kind: 'case', id: '甲/乙' }],
       ['#trips', life('travel')], ['#trips/t', { page: 'thing', kind: 'trip', id: 't' }], ['#food', life('travel', 'map')], ['#present/food', life('travel', 'map')],
       ['#ideas/all', { page: 'find', kind: 'idea' }], ['#ideas/w/2026-11-16', { page: 'life', dim: 'ideas', date: '2026-11-16' }],
-      ['#graph/timeline', { page: 'thing', kind: 'days', id: 'day' }], ['#past/timeline/week', { page: 'thing', kind: 'days', id: 'week' }], ['#graph/timeline/day/2026-12-01', { page: 'thing', kind: 'days', id: 'day/2026-12-01' }],
+      ['#graph/timeline', life('day')], ['#past/timeline', life('day')], ['#past/timeline/day', life('day')], ['#past/timeline/week', { page: 'thing', kind: 'days', id: 'week' }], ['#graph/timeline/day/2026-12-01', life('day', '2026-12-01')], ['#past/timeline/day/2026-12-01', life('day', '2026-12-01')],
     ]
     for (const [h, want] of map) expect(parseStage(h), h).toEqual(want)
     for (const [h, want] of [['#year', life('year')], ['#year/2025', life('year', '2025')], ['#architecture', life('route')], ['#architecture/L2', life('route', 'L2')], ['#food/nearby', life('around')]] as const) expect(parseStage(h), h).toEqual(want)

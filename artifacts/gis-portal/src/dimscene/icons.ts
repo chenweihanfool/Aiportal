@@ -50,6 +50,17 @@ const DRAW = {
   doc: (g: G) => { poly(g, 18, 6, 62, 6, 84, 28, 84, 94, 18, 94); g.fill(); off(g, () => { g.lineWidth = 5; for (const y of [44, 58, 72]) line(g, 32, y, 70, y); line(g, 60, 8, 60, 30, 82, 30) }) },
   check: (g: G) => { box(g, 10, 12, 80, 80, 12); off(g, () => { g.lineWidth = 10; line(g, 28, 54, 44, 70, 74, 34) }) },
   star: (g: G) => { g.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 18 : 44, a = i * Math.PI / 5; g.lineTo(50 + Math.sin(a) * r, 52 - Math.cos(a) * r) } g.fill() },
+  survey: (g: G) => { box(g, 28, 16, 44, 24, 6); off(g, () => dot(g, 48, 28, 7)); dot(g, 48, 28, 3.5); g.fillRect(36, 40, 28, 6); g.lineWidth = 7; line(g, 50, 46, 20, 92); line(g, 50, 46, 50, 92); line(g, 50, 46, 80, 92); line(g, 84, 14, 84, 92); g.fillRect(79, 20, 10, 10) },
+  code: (g: G) => { box(g, 8, 16, 84, 60, 8); g.fillRect(38, 76, 24, 10); g.fillRect(24, 84, 52, 6); off(g, () => { g.lineWidth = 7; line(g, 24, 36, 38, 46, 24, 56); line(g, 46, 56, 68, 56) }) },
+  desk: (g: G) => { g.fillRect(10, 52, 80, 10); g.fillRect(18, 62, 8, 28); g.fillRect(74, 62, 8, 28); for (const x of [28, 50, 72]) { dot(g, x, 26, 9); box(g, x - 10, 37, 20, 13, [8, 8, 0, 0]) } },
+  anchor: (g: G) => { g.lineWidth = 7; ring(g, 50, 20, 9); line(g, 50, 29, 50, 82); line(g, 32, 42, 68, 42); ring(g, 50, 58, 28, 0.35, Math.PI - 0.35); poly(g, 18, 64, 26, 58, 29, 68); g.fill(); poly(g, 82, 64, 74, 58, 71, 68); g.fill() },
+  beacon: (g: G) => { poly(g, 38, 92, 44, 36, 56, 36, 62, 92); g.fill(); box(g, 38, 26, 24, 12, 3); poly(g, 34, 26, 50, 12, 66, 26); g.fill(); g.lineWidth = 5; line(g, 28, 32, 8, 22); line(g, 28, 36, 8, 40); line(g, 72, 32, 92, 22); line(g, 72, 36, 92, 40) },
+  mirror: (g: G) => { g.fillRect(8, 48, 84, 5); g.beginPath(); g.arc(50, 46, 26, Math.PI, 0); g.fill(); g.lineWidth = 6; g.beginPath(); g.arc(50, 56, 26, 0, Math.PI); g.stroke(); line(g, 28, 68, 72, 68); line(g, 36, 78, 64, 78) },
+  chain: (g: G) => { g.lineWidth = 7; for (const x of [16, 48, 80]) { g.beginPath(); g.roundRect(x - 11, 34, 22, 32, 10); g.stroke() } line(g, 27, 50, 37, 50); line(g, 59, 50, 69, 50) },
+  spark: (g: G) => { dot(g, 50, 52, 36); off(g, () => { dot(g, 37, 44, 5); dot(g, 63, 44, 5); g.lineWidth = 6; ring(g, 50, 54, 18, 0.25, Math.PI - 0.25) }); dot(g, 82, 18, 7) },
+  compass: (g: G) => { g.lineWidth = 7; line(g, 12, 50, 88, 50); poly(g, 10, 50, 26, 38, 26, 62); g.fill(); poly(g, 90, 50, 74, 38, 74, 62); g.fill(); dot(g, 50, 50, 12); off(g, () => dot(g, 50, 50, 5)) },
+  plant: (g: G) => { poly(g, 30, 58, 70, 58, 64, 92, 36, 92); g.fill(); g.fillRect(26, 52, 48, 8); g.lineWidth = 6; line(g, 50, 52, 50, 24); g.beginPath(); g.ellipse(36, 34, 14, 8, -0.5, 0, 7); g.fill(); g.beginPath(); g.ellipse(64, 30, 14, 8, 0.5, 0, 7); g.fill() },
+  weather: (g: G) => { dot(g, 50, 36, 22); off(g, () => dot(g, 54, 33, 16)); g.lineWidth = 7; for (const y of [70, 86]) { g.beginPath(); g.moveTo(10, y); for (const x of [30, 50, 70, 90]) g.quadraticCurveTo(x - 10, y - 12, x, y); g.stroke() } },
 } as const
 export type IconKey = keyof typeof DRAW
 export const ICON_KEYS = Object.keys(DRAW) as IconKey[]

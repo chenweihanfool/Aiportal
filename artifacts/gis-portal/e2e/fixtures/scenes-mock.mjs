@@ -210,9 +210,96 @@ responses['/api/github/repos'] = { status: 'ok', privateIncluded: true, fetchedA
 responses['/api/github/repo-tree'] = { available: true, generatedAt: null, receivedAt: null, overrides: [], ai: [], tree: { domains: RT.map(([id, name, problem, subs]) => ({ id, name, problem, color: '#7a9', subs: subs.map(([i, n]) => ({ id: i, name: n })) })), repos: RR.map(([name, domain, sub, why]) => ({ name, domain, sub, why })), deps: [['data-lake', 'field-notes', 'data'], ['data-lake', 'money-river', 'data'], ['home-base', 'garden-log', 'deploy'], ['home-base', 'meeting-digest', 'deploy'], ['coord-helper', 'tile-check', 'api'], ['field-notes', 'photo-pin', 'data']].map(([from, to, type]) => ({ from, to, type, label: '', sure: true })), autoCommit: ['nightly-copy'] } }
 responses['/api/github/repos/activity'] = { status: 'ok', pending: [], fetchedAt: `${TODAY}T00:00:00Z`, weeks: Object.fromEntries(RR.map(([name], i) => [name, Array.from({ length: 12 }, (_, w) => Math.max(0, Math.round(9 * Math.sin((w + i * 2.3) / 2.1) - (i % 4))))])) }
 const DAYT = ['把陽台的花都澆了，下午開會', '跑外業，回來累但踏實', '在家整理照片', '陪孩子去公園', '寫完一份報告', '早上運動，晚上看電影', '跟廠商談到很晚']
+const DAY_MOCK = (d, n) => {
+  const hi = d === '2026-12-20' || n % 4 === 3
+  const lo = d === '2026-12-23'
+  const score = hi ? 80 : lo ? 60 : [60, 75, 70, 80, 65, 85, 55][n % 7]
+  const pts = hi
+    ? [['推進', 4, '外業補測與腳本上線都在天黑前完成'], ['決策', 3, '會議上直接拍板欄位規格'], ['卡點', 4, '整天沒有反覆重工'], ['覺察', 2, '收工略忙少停下來記筆記'], ['能量', 3, '精神穩定到晚上仍清爽']]
+    : lo
+      ? [['推進', 2, '上午報差拖久，只完成一半原定工作'], ['決策', 2, '被臨時插單拉著走'], ['卡點', 1, '欄位格式對不齊卡了一整個下午'], ['覺察', 3, '察覺自己在救火並記下來'], ['能量', 2, '傍晚明顯覺得累']]
+      : [['推進', 3, '照計畫往前推了一段'], ['決策', 3, '有做出取捨'], ['卡點', 3, '小卡關但當天解掉'], ['覺察', 2, '晚上有回頭看一眼'], ['能量', 3, '體力維持在水準上']]
+  const slots = hi
+    ? [
+        '清晨｜生活｜保修場換煞車皮與輪胎檢查',
+        '上午｜外業｜南郊圖根外業補測 18 個控制點',
+        '下午｜會議｜圖層欄位定版會議與廠商確認',
+        '晚上｜系統｜檢核腳本部署上線並跑完驗收',
+      ]
+    : lo
+      ? [
+          '早上｜生活｜陽台澆花與修剪羅勒',
+          '上午｜公務｜核對報差與補件進度表',
+          '下午｜會議｜圖資欄位不一致協調會議',
+          '晚上｜系統｜修正欄位轉換腳本重跑匯入',
+        ]
+      : [
+          '上午｜外業｜河堤控制點複測與拍照存檔',
+          '下午｜公務｜整理外業手簿與送審報告',
+          '晚上｜家庭｜陪家人散步順便買晚餐',
+        ]
+  const summary = hi
+    ? '清晨先開車去保修場換煞車皮，上午到南郊做圖根外業補測 18 個控制點。下午開定版會議把圖層欄位敲定，晚上順手把檢核腳本部署上線。'
+    : lo
+      ? '早上出門前先把陽台的花澆了，上午核對報差與補件表花比預期久。下午開協調會議卡在欄位對不齊，晚上重跑欄位轉換腳本才收尾。'
+      : '上午去河堤複測控制點，下午把外業手簿整理成報告，晚上陪家人散步收工。'
+  const echo1 = at(n + 3), echo2 = at(n + 14)
+  const chain = hi ? '■□■■□□■■□■■■' : lo ? '■□□■□■■□□□■□' : '■■□■□■■□■□■□'
+  const bodyMd = [
+    `🌙 每日精煉洞察 ${d}`,
+    '',
+    `📝 當日總結：${summary}`,
+    ...slots.map((s) => `  - ${s}`),
+    '',
+    `⚡ 狀態與決策：${hi ? '敢在現場直接定案，不再留尾巴。' : '容易被突發電話打斷原本的節奏。'}`,
+    hi ? '  - 一次到位↔分批驗證｜4｜先上小批次跑通再擴大範圍' : '  - 守住主線↔臨時救火｜2｜上午接完兩通電話就改做別的',
+    '',
+    `🔦 盲點與懸浮：${hi ? '舊檔案整理往後挪了。' : '重複對表還沒做成自動檢查。'}`,
+    hi ? '  - 4 天｜舊點位照片還沒補拍地標' : '  - 14 天｜欄位對照表仍靠人工核對',
+    hi ? '  - 9 天｜備份還原演練待排時間' : '  - 5 天｜補件通知範本尚未統一',
+    '',
+    `🎯 高槓桿行動：${hi ? '把明天會卡住的兩關先打通。' : '先修掉會讓明天重工的那一步。'}`,
+    `  - ${at(Math.max(0, n - 1))}｜寄出定版欄位規格與檢核清單`,
+    `  - ${at(Math.max(0, n - 3))}｜補跑舊主機備份還原測試`,
+    '',
+    `🕰️ 歷史共鳴：${hi ? '同一條外業路線，今年比去年穩很多。' : '同一個欄位問題隔了兩週又冒出來。'}`,
+    `  - [[${echo1}]]（3 天前）那天清點儀器差點漏掉電池 → 今天出門前先照清單核過`,
+    `  - [[${echo2}]]（14 天前）兩週前協調欄位沒有留紀錄 → 今天改把規格寫成固定格式`,
+    `  - 〔圖資整理〕${chain}（近 12 週出現 ${[...chain].filter((c) => c === '■').length} 週）逢交件週就會密集浮現`,
+    '',
+    `💭 靈魂一問：${hi ? '如果明天完全不用補救舊洞，你最想把時間花在哪裡？' : '今天被插單吃掉的那兩小時，其實有哪件事可以不用立刻接？'}`,
+    '',
+    `😄 當日段子：${hi ? '保修場師傅說你的煞車皮比你的排程表還準時見底。' : '欄位對照表長得像迷宮，連寫它的人都要帶手電筒。'}`,
+    '',
+    `📊 今日評分：${score}`,
+    ...pts.map(([l, v, note]) => `- ${l} ${v}：${note}`),
+  ].join('\n')
+  return { score, pts, bodyMd }
+}
 const tl = (level, periodKey, a, b, title, o = {}) => ({ level, periodKey, startDate: a, endDate: b, title, summary: title, hasReport: true, rangeInferred: false, periodNote: null, generation: 1, eventCount: 0, events: [], reportScore: null, ...o })
-const TLI = { day: Array.from({ length: 60 }, (_, n) => { const evs = gg.events.filter((e) => e.date === at(n)); return tl('day', at(n), at(n), at(n), DAYT[n % 7], { eventCount: evs.length, events: evs.map((e) => ({ id: e.id, title: e.title, createdAt: null })), hasReport: n % 11 !== 5, reportScore: n % 3 ? { total: 11 + (n % 8), parts: [] } : null }) }), week: Array.from({ length: 12 }, (_, n) => tl('week', `2026-W${52 - n}`, at(n * 7 + 6), at(n * 7), ['慢下來的一週', '外業跑得最多', '家裡的事擺前面', '會議太多的一週'][n % 4])), month: ['2026-12', '2026-11', '2026-10', '2026-09'].map((m, n) => tl('month', m, `${m}-01`, `${m}-28`, ['開始留時間給自己', '工作最滿的一個月', '菜園開始', '系統搬完'][n])), quarter: [['2026-Q4', '2026-10-01', '2026-12-31', '把步調放慢的一季'], ['2026-Q3', '2026-07-01', '2026-09-30', '忙著搬系統的一季']].map(([k, a, b, t]) => tl('quarter', k, a, b, t)), year: [tl('year', '2025', '2025-01-01', '2025-12-31', '開始寫日記的一年')] }
-for (const [l, items] of Object.entries(TLI)) { responses[`/api/hermes-timeline?level=${l}&limit=100`] = { level: l, items, nextCursor: null }; for (const it of items) responses[`/api/hermes-timeline/${l}/${it.periodKey}`] = { ...it, children: [], bodyMd: `## 這${{ day: '一天', week: '一週', month: '個月', quarter: '一季', year: '一年' }[l]}\n\n${BODY(it.title, 1)}` } }
+const TLI = {
+  day: Array.from({ length: 60 }, (_, n) => {
+    const d = at(n), evs = gg.events.filter((e) => e.date === d), noRep = n === 5
+    const mk = DAY_MOCK(d, n)
+    return tl('day', d, d, d, DAYT[n % 7], {
+      eventCount: evs.length, events: evs.map((e) => ({ id: e.id, title: e.title, createdAt: null })), hasReport: !noRep,
+      reportScore: noRep ? null : { total: Math.round(mk.score / 5), parts: mk.pts.map(([label, value, note]) => ({ key: label, label, value, note })) },
+    })
+  }),
+  week: Array.from({ length: 12 }, (_, n) => tl('week', `2026-W${52 - n}`, at(n * 7 + 6), at(n * 7), ['慢下來的一週', '外業跑得最多', '家裡的事擺前面', '會議太多的一週'][n % 4])),
+  month: ['2026-12', '2026-11', '2026-10', '2026-09'].map((m, n) => tl('month', m, `${m}-01`, `${m}-28`, ['開始留時間給自己', '工作最滿的一個月', '菜園開始', '系統搬完'][n])),
+  quarter: [['2026-Q4', '2026-10-01', '2026-12-31', '把步調放慢的一季'], ['2026-Q3', '2026-07-01', '2026-09-30', '忙著搬系統的一季']].map(([k, a, b, t]) => tl('quarter', k, a, b, t)),
+  year: [tl('year', '2025', '2025-01-01', '2025-12-31', '開始寫日記的一年')],
+}
+for (const [l, items] of Object.entries(TLI)) {
+  responses[`/api/hermes-timeline?level=${l}&limit=100`] = { level: l, items, nextCursor: null }
+  items.forEach((it, n) => {
+    const bodyMd = l === 'day'
+      ? (it.hasReport ? DAY_MOCK(it.periodKey, n).bodyMd : '')
+      : `## 這${{ week: '一週', month: '個月', quarter: '一季', year: '一年' }[l]}\n\n${BODY(it.title, 1)}`
+    responses[`/api/hermes-timeline/${l}/${it.periodKey}`] = { ...it, children: [], bodyMd }
+  })
+}
 
 // ── 年度回顧、架構、附近（全虛構） ──
 {

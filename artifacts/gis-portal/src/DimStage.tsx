@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AuthImage, MediaAuthContext } from './AuthImage'
+import { DayFlat, DayRawBody } from './DayFlat'
 import { DIMENSIONS } from './dimensions'
 import { dimHash } from './dimensionPageModel'
 import { ICON_KEYS, drawIcon, type IconKey } from './dimscene/icons'
 import type { DimScene } from './dimscene/scene'
 import type { Origin } from './dimscene/around'
-import type { CardLink, Ctx } from './dimscene/types'
+import { md, type CardLink, type Ctx } from './dimscene/types'
 import { distanceM } from './foodMap'
 import { prefersReducedMotion } from './homeHooks'
 import { DAYS, sayDay, TODAY } from './horizonModel'
@@ -16,6 +17,8 @@ import type { Time } from './HorizonPages'
 import { goto, gotoLateral, setNavNames } from './navBack'
 import type { DashboardSummary } from './portalApi'
 import { doorsOf, ROOMS, type RoomKey } from './rooms'
+import { LEVELS } from './timelineLogic'
+import { useDayScene } from './useDayScene'
 import { useDimStory } from './useDimStory'
 import { useGeolocation } from './useGeolocation'
 import './dimStage.css'
@@ -63,9 +66,12 @@ export interface DimStageProps {
 export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, covered, save, onReady, onAsk, children, whenFlat }: DimStageProps) {
   const { todayIso, terrain } = time
   const room = typeof k === 'string' ? ROOMS[k] : null, d = typeof k === 'string' ? { key: k, label: ROOMS[k].label } : DIMENSIONS[k]!, still = useMemo(prefersReducedMotion, []), narrow = useNarrow()
-  // 只認第一次指名的：之後換看別盞，天空不重蓋
+  // 只認第一次指名的：之後換看別盞，天空不重蓋（日報除外：切前後一天要即時換日）
   const want0 = useRef(want)
-  const { origin, locate } = useOrigin(k === 'around'), base = useDimStory(d.key, pw, todayIso, terrain, dashboard, want0.current, origin)
+  const isDay = k === 'day'
+  const dayData = useDayScene(isDay, pw, want, todayIso)
+  const { origin, locate } = useOrigin(k === 'around'), dimStory = useDimStory(d.key, pw, todayIso, terrain, dashboard, want0.current, origin)
+  const base = isDay ? dayData.story : dimStory
   /** 同一批東西換一種看法：玩樂可以改看「在哪裡」 */
   const [where, setWhere] = useState<{ name: string | null } | null>(() => { if (d.key === 'travel' && want === 'map') return { name: null }; const m = d.key === 'travel' ? /[?&]map=([^&]*)/.exec(window.location.hash) : null; if (!m) return null; try { return { name: decodeURIComponent(m[1]!) || null } } catch { return { name: null } } })
   const asked = useRef(where?.name ?? null)
@@ -83,7 +89,14 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   const [pull, setPull] = useState<number | null>(null)
   const [play, setPlay] = useState(false)
   const [open, setOpen] = useState(flat)
+  const [rawOpen, setRawOpen] = useState(false)
   const layer = useRef<HTMLDivElement>(null), hero = useRef<HTMLElement>(null)
+  // 日報換了一天：退回整片海、回到該天的預設時刻、收起原文
+  useEffect(() => {
+    if (!isDay) return
+    setSel(null); setAt(0); setPull(null); setPlay(false); setView(null); setOwn(null); setRawOpen(false)
+  }, [isDay, dayData.date])
+  const sailDay = useCallback((d: string | null) => { if (d) gotoLateral(`#past/timeline/day/${d}`) }, [])
   const empty = story !== null && story.things.length === 0
   const ctx: Ctx = useMemo(() => ({ day, narrow, chip, sel, at, pull }), [day, narrow, chip, sel, at, pull])
   const puts = useMemo(() => story?.things.map((_, i) => story.put(i, ctx)) ?? [], [story, ctx])
@@ -121,7 +134,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
 
   const pick = useCallback((i: number | null) => {
     // 換看別的：網址不再指著原本那一個
-    if (want && room && k !== 'topic' && k !== 'year') gotoLateral(room.home)
+    if (want && room && k !== 'topic' && k !== 'year' && k !== 'day') gotoLateral(room.home)
     setSel((was) => { if (i === null && was !== null) setTimeout(() => scene?.focus(was), 0); return i })
     setAt(i !== null && chip && story ? Math.max(0, story.inChip(i, chip, day)) : 0); setPull(null); setPlay(false)
   }, [chip, story, day, scene, want, room, k])
@@ -135,8 +148,9 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   const turn = useCallback((n: number) => { if (story?.flow && (n < 0 || n >= count)) { step(n < 0 ? -1 : 1); return } setAt((was) => { const to = Math.max(0, Math.min(n, count - 1)); return to === was ? was : to }) }, [count, story, step])
 
   // ── 場景 ──
-  const act = useRef({ pick, step, turn, pull: setPull })
-  act.current = { pick, step, turn, pull: setPull }
+  const swipeDay = useCallback((dir: -1 | 1) => { sailDay(dir < 0 ? dayData.prevDate : dayData.nextDate) }, [sailDay, dayData.prevDate, dayData.nextDate])
+  const act = useRef({ pick, step, turn, pull: setPull, swipeDay })
+  act.current = { pick, step, turn, pull: setPull, swipeDay }
   const saveRef = useRef(save); saveRef.current = save
   const on = !flat && story !== null && !empty && host !== null
   useEffect(() => {
@@ -148,18 +162,19 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
       if (dead) return
       made = m.createDimScene(box, stage, { kind: story.scene, things: story.things, ...(story.ridges ? { ridges: story.ridges } : {}), still, save: saveRef.current }, {
         onPick: (i) => act.current.pick(i), onTurn: (n) => act.current.turn(n), onStep: (x) => act.current.step(x), onPull: (i) => act.current.pull(i), onNote: (n) => act.current.turn(n), onFail: fail,
+        ...(isDay ? { onSwipeDay: (dir: -1 | 1) => act.current.swipeDay(dir) } : {}),
       })
       setScene(made)
     }).catch(fail)
     return () => { dead = true; made?.destroy(); setScene(null) }
-  }, [on, story, still])
+  }, [on, story, still, isDay])
   const ready = scene !== null || flat || empty
   useEffect(() => { onReady(ready); return () => onReady(false) }, [ready, onReady])
   useEffect(() => {
     if (!scene || !story) return
     scene.set({
       puts, sel, at, turn: story.turn, mates: sel !== null && story.mates ? story.mates(sel, at, day) : [], chipAt: chip ? story.things.map((_, i) => (puts[i] ? story.inChip(i, chip, day) : -1)) : null,
-      pullable: story.things.map((_, i) => puts[i] !== null && story.things[i]!.shape !== 'isle' && story.canPull?.(i, day) === true), pulled: pull, rough: story.rough?.(ctx) ?? 0.4, beam: story.beam?.(day) ?? null, day: axis ? (day / Math.max(1, end)) * TODAY : day, playing: play, sky: story.sky?.(ctx) ?? null, face: story.face?.(ctx) ?? 0,
+      pullable: story.things.map((_, i) => puts[i] !== null && story.things[i]!.shape !== 'isle' && story.canPull?.(i, day) === true), pulled: pull, rough: story.rough?.(ctx) ?? 0.4, beam: story.beam?.(day) ?? null, day: axis ? (day / Math.max(1, end)) * TODAY : day, playing: play, sky: story.sky?.(ctx) ?? null, face: story.face?.(ctx) ?? 0, atmo: story.atmo?.(ctx) ?? null,
     })
   }, [scene, story, puts, ctx, sel, at, chip, pull, day, play, axis, end])
 
@@ -188,16 +203,20 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
     const f = (e: KeyboardEvent) => {
       if (e.isComposing || document.querySelector('.m-overlay-mask,.m-drawer-mask,.bd-drawer-backdrop')) return
       const box = (e.target as HTMLElement | null)?.closest?.('input,textarea,select')
-      if (e.key === 'Escape' && (sel !== null || chip || pull !== null)) { e.preventDefault(); if (sel !== null) pick(null); else if (pull !== null) setPull(null); else setChip(null) }
-      else if (sel !== null && !box && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); const dir = e.key === 'ArrowLeft' ? 1 : -1; if (story?.turn === 'things') step(dir as 1 | -1); else turn(at + dir) }
+      if (e.key === 'Escape' && (sel !== null || chip || pull !== null || (isDay && view !== 0))) { e.preventDefault(); if (sel !== null) pick(null); else if (pull !== null) setPull(null); else if (chip) setChip(null); else setView(0) }
+      else if (!box && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.metaKey && !e.ctrlKey) {
+        if (sel !== null) { e.preventDefault(); const dir = e.key === 'ArrowLeft' ? 1 : -1; if (story?.turn === 'things') step(dir as 1 | -1); else turn(at + dir) }
+        else if (isDay) { e.preventDefault(); sailDay(e.key === 'ArrowLeft' ? dayData.prevDate : dayData.nextDate) }
+      }
     }
     window.addEventListener('keydown', f, true)
     return () => window.removeEventListener('keydown', f, true)
-  }, [covered, sel, chip, pull, pick, step, turn, at, story])
+  }, [covered, sel, chip, pull, pick, step, turn, at, story, isDay, view, sailDay, dayData.prevDate, dayData.nextDate])
 
   const card = story && sel !== null && puts[sel] ? story.card(sel, at, day) : null
   const say = story && !empty ? story.say(ctx) : null
   const note = story && !empty ? story.note(day) : ''
+  const soul = story && !empty && !flat && !card ? story.soul?.(ctx) ?? null : null
   const things = story?.turn === 'things'
   const go = (l: CardLink) => (l.href ? <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a> : <button key={l.label} type="button" onClick={() => (l.act === 'locate' ? (pick(null), locate()) : l.ask ? onAsk(l.ask) : l.hash === 'map' ? swap(card!.title) : goto(l.hash!))}>{l.label}</button>)
   const cardRef = useRef<HTMLElement>(null)
@@ -208,15 +227,21 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   return (
     <>
       {host && !flat && createPortal(<div className={`ds-layer${down ? ' is-down' : ''}`} ref={layer} data-testid="ds-layer" />, host, 'ds-layer')}
-      <section ref={hero} className={`hsk-hero ds-hero hsk-in${card ? ' ds-near' : ''}${flat ? ' ds-flat' : ''}`} aria-label={d.label}>
+      <section ref={hero} className={`hsk-hero ds-hero hsk-in${isDay ? ' ds-day' : ''}${card ? ' ds-near' : ''}${flat ? ' ds-flat' : ''}`} aria-label={d.label}>
         <div className="ds-say">
           <div data-ds-text={card && narrow ? undefined : ''} className="ds-score">
             <p className="hsk-n" data-testid="life-score">{v === null ? '—' : Math.round(v)}</p>
             <p className="ds-name">{room ? story?.unit ?? '' : d.label}{day === home ? '' : `，${label}`}</p>
           </div>
+          {isDay && !flat && !card && (
+            <div className="ds-day-nav" role="group" aria-label="切換前後一天" data-ds-text="">
+              <button type="button" disabled={!dayData.prevDate} data-testid="day-prev" onClick={() => sailDay(dayData.prevDate)}>← {dayData.prevDate ? md(dayData.prevDate) : '最早'}</button>
+              <button type="button" disabled={!dayData.nextDate} data-testid="day-next" onClick={() => sailDay(dayData.nextDate)}>{dayData.nextDate ? `${md(dayData.nextDate)} →` : '最新'}</button>
+            </div>
+          )}
           <div className="ds-words" {...(card ? {} : { 'data-ds-text': '' })} aria-live={play ? 'off' : 'polite'}>
-            <h1 data-testid="life-title">{say?.h ?? (story === null ? (k === 'around' && origin === null ? '正在看你在哪裡…' : '正在點燈…') : empty ? '這裡還是空的' : d.label)}</h1>
-            <p data-testid="ds-more">{say?.p ?? (empty ? story.empty : '')}</p>
+            <h1 data-testid="life-title">{say?.h ?? (story === null ? (k === 'around' && origin === null ? '正在看你在哪裡…' : '正在點燈…') : empty ? (isDay ? story.empty : '這裡還是空的') : d.label)}</h1>
+            <p data-testid="ds-more">{say?.p ?? (empty && !isDay ? story.empty : '')}</p>
           </div>
         </div>
         {card && story && (
@@ -255,10 +280,11 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
         {base?.map && base.map.things.length > 0 && !flat && !card && <button type="button" className="ds-where" data-ds-text="" data-testid="ds-where" onClick={() => swap(null)}>{where ? '回到餘味' : '看在哪裡'}</button>}
         {base?.views && base.views.length > 1 && !flat && !card && (
           <div className="ds-views" role="group" aria-label="換一種看法" data-ds-text="">
-            {base.views.map((x, i) => <button key={x.key} type="button" data-testid={`ds-view-${x.key}`} aria-pressed={i === view} onClick={() => { setPull(null); setPlay(false); setChip(null); setSel(null); setAt(0); setOwn(null); setView(i) }}>{x.label}</button>)}
+            {base.views.map((x, i) => <button key={x.key} type="button" data-testid={`ds-view-${x.key}`} aria-pressed={i === view} onClick={() => { setPull(null); setPlay(false); setChip(null); setSel(null); setAt(0); setOwn(isDay ? own : null); setView(i) }}>{x.label}</button>)}
           </div>
         )}
-        <div className="ds-bar" data-ds-text="">
+        {soul && <p className="ds-soul" data-testid="ds-soul" data-ds-text="">{soul}</p>}
+        {!(isDay && flat) && <div className="ds-bar" data-ds-text="">
           <output htmlFor="hsk-day" data-testid="hsk-out">{label}{note ? `　${note}` : ''}{!flat && !empty && !note && (sel !== null || day === home) && <span>　{sel !== null ? story?.turnHint : story?.hint}</span>}{day !== home && !play && <button type="button" className="hsk-link" data-testid="hsk-today" onClick={() => setDay(home)}>{axis?.back ?? '回到今天'}</button>}</output>
           {!flat && !still && !empty && <button type="button" className="ds-play" data-testid="ds-play" onClick={replay}>{play ? '停' : axis?.play ?? '重播九十天'}</button>}
           <div className="ds-track">
@@ -266,8 +292,10 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
             {marks && <div className="ds-marks" data-testid="ds-marks">{marks.map((r, i) => (r.ix! < 0 || i >= count ? null : <button key={i} type="button" className={`${r.dim ? 'dim' : ''}${i === at ? ' at' : ''}`} style={{ left: `${(r.ix! / (DAYS - 1)) * 100}%` }} aria-label={`${r.foot ?? ''} ${r.text}`} aria-current={i === at ? 'true' : undefined} onClick={() => turn(i)}><span>{r.text}</span></button>))}</div>}
           </div>
           <span>{axis?.end ?? '今天'}</span>
-        </div>
-        {room ? <nav className="hsk-six ds-six ds-doors" aria-label="接著走" data-ds-text="">
+        </div>}
+        {isDay ? !flat && <nav className="hsk-six ds-six ds-doors" aria-label="一次走多遠" data-testid="day-levels" data-ds-text="">
+          {LEVELS.map((x) => <button key={x.level} type="button" aria-current={x.level === 'day' ? 'page' : undefined} aria-pressed={x.level === 'day'} onClick={() => (x.level === 'day' ? goto('#past/timeline') : gotoLateral(`#past/timeline/${x.level}`))}>一{x.label}</button>)}
+        </nav> : room ? <nav className="hsk-six ds-six ds-doors" aria-label="接著走" data-ds-text="">
           {doorsOf(room.side).map((t) => { const own = t.label === room.label || t.hash === room.home; return <button key={t.hash} type="button" aria-current={own ? 'page' : undefined} aria-pressed={own} onClick={() => (own ? goto(room.home) : gotoLateral(t.hash))}>{t.label}</button> })}
           {k === 'ideas' && <button type="button" data-testid="ideas-all" onClick={() => goto('#ideas/all')}>逐條翻找</button>}
         </nav> : <div className="hsk-six ds-six" role="group" aria-label="六個面向" data-ds-text="">
@@ -278,7 +306,16 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
           ))}
         </div>}
       </section>
-      {room ? flat && <div className="hsk-body ds-body">{children}</div> : <div className="hsk-body ds-body">
+      {isDay ? (
+        <div className="hsk-body ds-body">
+          {flat ? <DayFlat data={dayData} pw={pw} /> : (
+            <details className="hsk-in ds-raw" open={rawOpen} onToggle={(e) => setRawOpen(e.currentTarget.open)} data-testid="day-raw">
+              <summary data-testid="day-raw-toggle">讀原文</summary>
+              {rawOpen && <DayRawBody data={dayData} pw={pw} />}
+            </details>
+          )}
+        </div>
+      ) : room ? flat && <div className="hsk-body ds-body">{children}</div> : <div className="hsk-body ds-body">
         <details className="hsk-in" open={open} onToggle={(e) => setOpen(e.currentTarget.open)} data-testid="ds-list">
           <summary data-testid="ds-list-toggle">用清單看<span>走勢、所有數字、分數怎麼來</span></summary>
           {open && children}

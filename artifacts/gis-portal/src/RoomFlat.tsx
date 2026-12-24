@@ -33,6 +33,7 @@ export function RoomFlat({ room, want, pw }: { room: RoomKey; want: string | nul
     case 'route': return <ArchitectureView unlockedPassword={pw} onBack={() => goBack('')} onRequestUnlock={none} />
     case 'around': return <FoodMapView onBack={() => goBack('')} unlockedPassword={pw} autoNearby />
     case 'handbook': case 'topic': return <KnowledgeView unlockedPassword={pw} onRequestUnlock={none} />
+    case 'day': return null
   }
 }
 

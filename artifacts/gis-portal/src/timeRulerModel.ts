@@ -72,10 +72,12 @@ function roomOf(h: string): Stage | null {
   if (year) return life('year', year[1])
   if (under(h, '#architecture')) return life('route', rest('#architecture'))
   if (h === '#food' || under(h, '#present/food')) return life('travel', 'map')
-  // 時間軸就是一條時間之河：day、week…，後面可以接從哪一期開始
-  const day = /^#graph\/timeline\/day\/(\d{4}-\d{2}-\d{2})$/.exec(h), level = /^#past\/timeline\/(day|week|month|quarter|year)$/.exec(h)
-  if (day) return { page: 'thing', kind: 'days', id: `day/${day[1]}` }
-  if (under(h, '#graph/timeline', '#past/timeline')) return { page: 'thing', kind: 'days', id: level?.[1] ?? 'day' }
+  // 日報（一日）進單日互動場景；週／月／季／年仍用時間之河
+  const dayDate = /^#(?:past|graph)\/timeline\/day\/(\d{4}-\d{2}-\d{2})$/.exec(h)
+  if (dayDate) return life('day', dayDate[1]!)
+  const level = /^#past\/timeline\/(day|week|month|quarter|year)$/.exec(h)
+  if (level && level[1] !== 'day') return { page: 'thing', kind: 'days', id: level[1]! }
+  if (under(h, '#graph/timeline', '#past/timeline')) return life('day')
   return null
 }
 
