@@ -1,7 +1,7 @@
 // 日報場景（dimscene/day.ts）純函式測試：全虛構資料，覆蓋 3D 立體形體、評分五項環境化、平時靜音標籤、水面倒影與 12 週斷鏈、詞語平衡斷行與舊格式相容。
 import { describe, expect, it } from 'vitest'
 import type { TimelineDetail } from '../timelineApi'
-import { countChars } from './brief'
+import { countChars, splitLong } from './brief'
 import { balanceTitle, DAY_FORM, dayFormFor, dayIconFor, dayStory, DEEP_NIGHT, matchSummarySentences, parseDay } from './day'
 import type { Ctx, Story } from './types'
 
@@ -131,7 +131,7 @@ describe('日報解析與立體場景映射', () => {
     expect(t2).not.toMatch(/保修\n場|保\n修場|T\n#102/)
   })
 
-  it('完整日報：每段子項不漏，全部使用立體形體且評分五項直接化為風帆／霧／光環／水流／水清澈度', () => {
+  it('完整日報：每段子項不漏，全部使用立體形體，評分五項、總分與靈魂一問收進日蝕', () => {
     const p = parseDay({ date: '2026-12-20', today: '2026-12-24', detail: makeDetail('2026-12-20', FULL_DAY), diaryBody: null })
     expect(p.slots.map((s) => s.form)).toEqual(['car', 'survey', 'meeting', 'scaffold'])
     expect(p.stucks.map((s) => s.days)).toEqual([3, 16])
@@ -141,26 +141,39 @@ describe('日報解析與立體場景映射', () => {
     expect(p.score.parts).toHaveLength(5)
 
     const s = dayStory({ date: '2026-12-20', today: '2026-12-24', detail: makeDetail('2026-12-20', FULL_DAY), diaryBody: null })
-    const envIds = s.things.filter((t) => t.id.startsWith('score:')).map((t) => t.id)
-    expect(envIds).toEqual(['score:sail', 'score:current', 'score:fog', 'score:clarity', 'score:corona'])
-    const sailIdx = s.things.findIndex((t) => t.id === 'score:sail')
-    expect(s.put(sailIdx, C())!.form).toBe(DAY_FORM.windsail)
-    expect(s.card(sailIdx, 0, 6).now).toContain('4／4 分，因為外業補測')
+    expect(s.things.some((t) => t.id.startsWith('score:'))).toBe(false)
+    const sun = s.things.findIndex((t) => t.id === 'eclipse')
+    const n = s.put(sun, C())!.n, cards = Array.from({ length: n }, (_, i) => s.card(sun, i, DEEP_NIGHT))
+    expect(s.put(sun, C())!.form).toBe(DAY_FORM.envCorona)
+    expect(s.put(sun, C())!.rays).toEqual(p.score.parts.map((x) => x.value / 4))
+    expect(cards[0]!.title).toBe('這一天 80 分')
+    for (const x of p.score.parts) {
+      const at = cards.findIndex((c) => c.title === `${x.label} ${x.value}／4`)
+      expect(cards[at]!.now).toBe(x.note || '日報沒寫理由。')
+      expect(s.put(sun, C({ sel: sun, at }))!.rayAt).toBe(p.score.parts.indexOf(x))
+    }
+    expect(cards.filter((c) => c.title === '靈魂一問').map((c) => c.now).join('')).toContain('補救舊洞')
+    expect(s.chapters!.at(-1)).toMatchObject({ label: '總結', items: [sun] })
     expect(s.say(C({ day: 4 })).h).not.toContain('…')
     expect(s.things.every((t) => !t.name.includes('…'))).toBe(true)
     sound(s)
   })
 
-  it('平時只顯示此刻這一件的標籤，其餘 quiet 收起；時刻演進與深夜靈魂一問成立', () => {
+  it('平時只顯示此刻這一件的標籤，其餘 quiet 收起；整片海打開就看得到每個時段', () => {
     const s = dayStory({ date: '2026-12-20', today: '2026-12-24', detail: makeDetail('2026-12-20', FULL_DAY), diaryBody: null })
     for (const t of [0, 2, 4, 6]) {
       const puts = s.things.map((_, i) => s.put(i, C({ day: t }))!)
       expect(puts.every((p) => p.quiet === true)).toBe(true)
       expect(puts.filter((p) => p.focus).length).toBeLessThanOrEqual(1)
     }
-    expect(s.things.map((_, i) => s.put(i, C({ day: DEEP_NIGHT }))!).filter((p) => p.focus).length).toBe(0)
-    expect(s.soul!(C({ day: 4 }))).toBeNull()
-    expect(s.soul!(C({ day: DEEP_NIGHT }))).toContain('補救舊洞')
+    const home = s.things.map((_, i) => s.put(i, C({ day: s.axis!.home }))!)
+    expect(home.filter((p) => p.station).length).toBe(4)
+  })
+
+  it('長問句只照標點拆段，不刪字、不改字', () => {
+    const q = '今天花圃、書架都有人接著弄，但有幾件事是「畫完草圖就沒人排」——你放下筆的時候，其實是放到下一張清單上？'
+    expect(splitLong(q).join('')).toBe(q)
+    expect(splitLong(q).every((x) => [...x].length <= 36)).toBe(true)
   })
 
   it('總結句匹配：對得到的回那一兩句，對不到的回 null 不亂猜', () => {

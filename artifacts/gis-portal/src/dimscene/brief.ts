@@ -437,3 +437,14 @@ export function stepSatelliteOffsets(total: number, s: number): Array<readonly [
     ] as const
   })
 }
+
+/** 長句子照標點拆成幾段，每段一次讀得完；不刪字、不改字 */
+export function splitLong(text: string, max = 32): string[] {
+  const clean = text.replace(/\s+/g, ' ').trim(), out: string[] = []
+  for (const part of clean.match(/[^，。！？；：、—]+(?:[，。！？；：、]|—+)*[」』）]*/g) ?? []) {
+    const last = out[out.length - 1]
+    if (last !== undefined && [...last].length + [...part].length <= max && !/[。！？]$/.test(last)) out[out.length - 1] = last + part
+    else out.push(part)
+  }
+  return out.map((x) => x.trim()).filter(Boolean)
+}

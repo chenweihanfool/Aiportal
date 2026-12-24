@@ -34,7 +34,7 @@ vec3 hazeCol(){float on=ATMO2.x,tod=ATMO.x,fg=ATMO.y,au=ATMO.z,fl=ATMO.w;
  c=mix(c*mix(.46,1.42,au),fcol,fg*.84);
  return mix(c,vec3(.008,.030,.042),fl);}
 float fogAt(float t){float k=mix(.022,mix(.008,.115,ATMO.y),ATMO2.x);return 1.-exp(-max(t-mix(16.,mix(26.,3.0,ATMO.y),ATMO2.x),0.)*k);}
-vec3 sky(vec3 d,float disc){float y=max(d.y,0.),on=ATMO2.x,tod=ATMO.x,fg=ATMO.y,au=ATMO.z,fl=ATMO.w;
+vec3 sky(vec3 d,float disc){bool bare=disc<0.;disc=max(disc,0.);float y=max(d.y,0.),on=ATMO2.x,tod=ATMO.x,fg=ATMO.y,au=ATMO.z,fl=ATMO.w;
  vec3 a=mix(vec3(.034,.017,.017),vec3(.0045,.0105,.018),smoothstep(0.,.22,y));a=mix(a,vec3(.0012,.0028,.0055),smoothstep(.15,.7,y));
  vec3 glowC=vec3(.085,.036,.016);
  if(on>.5){
@@ -54,7 +54,7 @@ vec3 sky(vec3 d,float disc){float y=max(d.y,0.),on=ATMO2.x,tod=ATMO.x,fg=ATMO.y,
   glowC=mix(mix(vec3(.04,.025,.018),vec3(.50,.23,.052),pow(au,1.15))*(1.-moody*.78)*(1.-nt*.78),vec3(.05,.15,.18),fl);
  }
  a+=glowC*exp(-y*mix(13.,5.0,on*au))*(.35+.65*exp(-pow((d.x/max(-d.z,.05)-SD.x/-SD.z)*1.45,2.)));
- float cl=fb(vec2(d.x/(y+.12)*1.3+T*.004,1./(y+.12)));a*=mix(1.,.45+cl*1.1,smoothstep(.55,.05,y));
+ float cl=bare?0.:fb(vec2(d.x/(y+.12)*1.3+T*.004,1./(y+.12)));a*=bare?1.:mix(1.,.45+cl*1.1,smoothstep(.55,.05,y));if(bare)return a;
 #if SCENE==2
  float mw=dot(d,normalize(vec3(.45,.75,.5)));a+=vec3(.012,.014,.022)*exp(-mw*mw*26.)*(.4+fb(d.xy*7.)*1.4)*smoothstep(.02,.3,y);
 #endif
@@ -613,7 +613,8 @@ void main(){vec2 u=(gl_FragCoord.xy*2.-R)/R.y;vec3 d=normalize(X*u.x*F+Y*u.y*F-Z
   for(int i=0;i<M;i++){vec2 q=p.xz-L[i].xz;sand+=vec3(.9,.7,.5)*K[i].rgb*K[i].a*.13*(.5+gr)/(.35+dot(q,q)*1.3);}
   sand=mix(sand,sand*.45+a*.55,smoothstep(sh+1.1,sh,p.z));a=mix(a,sand,s);}
   float foam=smoothstep(.17,0.,abs(p.z-sh-.05))*smoothstep(.38,.75,fb(p.xz*5.+T*.12));a+=foam*vec3(.13,.115,.1);
-  a=mix(a,hazeCol(),fogAt(t));}
+  if(ATMO2.x>.5){float hz=max(fogAt(max(0.,t-(C.y-3.)*1.6)),smoothstep(26.+C.y*3.,180.+C.y*14.,t));if(hz>.004)a=mix(a,sky(normalize(vec3(d.x,max(d.y,0.)+.002,d.z)),-1.),hz);} // 遠處的水融進天色，海平線不是一刀切
+  else a=mix(a,hazeCol(),fogAt(t));}
 #endif
 #if SCENE==3
  {vec3 gc;float gt=giant(C,d,far,64,gc);if(gt>0.){a=gc;far=gt;lan=1.;}}

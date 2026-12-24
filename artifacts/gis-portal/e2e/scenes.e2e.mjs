@@ -74,7 +74,7 @@ const jobs = [
   }],
   ['航行', async () => {
     const p = await open('#past/timeline'), focus = () => p.evaluate(() => { const w = document.querySelector('.ds-gl').__waterWords().find((x) => x.kind === 'focus'); return w ? `${w.title}｜${w.now}` : '' }), top = () => p.evaluate(() => document.getElementById('meridian-scroll').scrollTop)
-    const total = await p.locator('.ds-chapters button i').allInnerTexts().then((a) => a.reduce((n, x) => n + Number(x), 0)); ok('底部章節列出全部的事', total >= 10, total)
+    const total = await p.locator('.ds-chapters button:not(.ds-cruise):not(.ds-raw-go)').evaluateAll((a) => a.reduce((n, x) => n + Number(x.querySelector('i')?.textContent ?? 1), 0)); ok('底部章節列出全部的事', total >= 10, total)
     await p.mouse.move(720, 420); await p.mouse.wheel(0, 100); await p.waitForTimeout(900)
     const first = await focus(); ok('滾一下字自己浮出來、頁面沒被捲走', first !== '' && await top() === 0, first)
     const b = await checkBriefCard(p); ok('航行中的字清楚、不壓到別的', b.ok, JSON.stringify(b))
@@ -87,7 +87,7 @@ const jobs = [
   ['月報', async () => {
     const p = await open('#past/timeline/month')
     ok('月報進入場景、主標題無省略號', /2026 年 12 月/.test(await p.locator('.ds-name').innerText()) && !(await T(p, 'life-title')).includes('…'))
-    await day(p, 0); ok('拖動月時間軸切換至第 1 週', /第1週/.test(await T(p, 'hsk-out')), await T(p, 'hsk-out'))
+    await p.locator('.ds-chapters button', { hasText: '總結' }).click(); await p.waitForTimeout(1500); const e = await checkBriefCard(p); ok('月報水流的盡頭是日蝕總結', e.ok && /總結/.test(await p.locator('.ds-chapters [aria-current]').innerText()), JSON.stringify(e)); await p.keyboard.press('Escape'); await p.waitForTimeout(600)
     await pick(p, '推進'); const b = await checkBriefCard(p); ok('點推進貨船看進度且字數<=60無重疊', b.ok && /第二版/.test(await card(p)), JSON.stringify(b))
   }],
   ['季報', async () => {
@@ -109,12 +109,12 @@ const jobs = [
     ok('預設進最近一天 60 分', (await T(p, 'life-score')) === '60' && !/當日總結/.test(await T(p, 'life-title')), await T(p, 'life-title'))
     ok('讀原文預設收合', await p.locator('[data-testid="day-raw"]').evaluate((e) => !e.open))
     const onSea = (q) => q.evaluate(() => document.querySelector('.ds-gl').__waterWords().filter((w) => w.kind === 'overview' && w.alpha > 0.5).length)
-    await p.waitForTimeout(1500); const hEvening = await T(p, 'life-title'), nEvening = await onSea(p)
-    await day(p, 0); const hDawn = await T(p, 'life-title')
-    ok('主標題整天固定、清晨不問靈魂一問', hDawn === hEvening && await p.locator('[data-testid="ds-soul"]').count() === 0, `${hDawn} / ${hEvening}`); await p.waitForTimeout(1500); const nDawn = await onSea(p); ok('清晨浮出的事比晚上少', nDawn < nEvening && nEvening >= 4 && nEvening <= 5, // 四件主要的事，外加輪流浮出的一件
-       `${nDawn} / ${nEvening}`)
-    await day(p, 7); ok('深夜浮現靈魂一問', /插單/.test(await T(p, 'ds-soul')), await T(p, 'ds-soul'))
-    await day(p, 6); await pick(p, '陽台澆花')
+    ok('沒有重播與時間拉桿', await p.locator('[data-testid="ds-play"],#hsk-day').count() === 0)
+    await p.waitForTimeout(1500); const nSea = await onSea(p); ok('整天的事一打開就在海上', nSea >= 4 && nSea <= 5, `${nSea}`) // 四件主要的事，外加輪流浮出的一件
+    await p.locator('.ds-chapters button', { hasText: '總結' }).click(); await p.waitForTimeout(1500)
+    const said = []; for (let i = 0; i < 12; i++) { const c = await checkBriefCard(p); said.push(await card(p)); if (!c.ok) ok(`日蝕第 ${i + 1} 句清楚`, false, JSON.stringify(c)); if (await p.locator('[data-testid="ds-older"]').isDisabled()) break; await tap(p, 'ds-older') }
+    ok('日蝕說完總分、五項與靈魂一問', /60 分/.test(said[0]) && ['推進', '決策', '卡點', '覺察', '能量'].every((k) => said.some((x) => x.includes(`${k} `))) && /靈魂一問/.test(said.at(-1)) && /插單/.test(said.join('')), said.join(' / ')); await p.keyboard.press('Escape'); await p.waitForTimeout(700)
+    await pick(p, '陽台澆花')
     const db = await checkBriefCard(p)
     ok('靠近時段只顯示一句且字數<=60無重疊', db.ok && /陽台澆花/.test(await card(p)), JSON.stringify(db))
     await p.keyboard.press('Escape'); await p.waitForTimeout(700)

@@ -135,6 +135,26 @@ void main(){
  put(p,mix(.014,.024,g)*C.w,vec4(mix(COL,vec3(1.,.97,.9),g*.5),AL*hold));
 }`
 
+const RAY_VS = `${HEAD}
+uniform vec4 C;uniform vec3 X,Y;uniform float RAY[8];uniform int NR,ON;uniform float EY,AL;
+float k_(int k){return float(k)*.618;}
+void main(){
+ float i=float(gl_VertexID),a=h(i),b=h(i+.37),e=h(i+.71),g=h(i+1.13);
+ int k=int(min(floor(a*float(NR)),float(NR-1)));float v=RAY[k];
+ float n=float(NR),mid=n<1.5?0.:mix(-1.75,1.75,float(k)/(n-1.)),near=float(k==ON);
+ // 一半的光沿著那一道往外拉成細絲，另一半是貼著邊緣的薄暈；越遠越細、越淡
+ bool halo=h(i+5.7)<.34;float life=fract(b+T*mix(.02,.07,e)),len=max(0.,v)*4.4+.25;
+ float strand=floor(e*7.)-3.,along=halo?pow(life,2.)*.9:pow(life,1.35)*len;
+ float d=C.w*(1.02+along);
+ float ang=halo?mix(-1.95,1.95,fract(a*n*3.7+k_(k))):mid+strand*.055*(1.-.72*life)+(g-.5)*.05+sin(life*3.+strand*1.7+T*.22+float(k))*.045*life;
+ vec3 p=C.xyz+(X*sin(ang)+Y*cos(ang))*d;
+ float fade=smoothstep(0.,.06,life)*pow(1.-life,.75);
+ float al=v<0.&&!halo?0.:fade*(halo?.42:ON<0?.72:mix(.30,1.3,near));
+ al*=smoothstep(EY-.1,EY+.7,p.y)*AL*(.72+.28*sin(T*(1.5+2.*g)+a*40.));
+ vec3 col=mix(vec3(1.,.42,.22),vec3(1.,.80,.46),smoothstep(.2,.8,halo?.7:v));
+ put(p,mix(.028,.095,g*g*g*g)*(C.w/1.6)*mix(1.,.55,life)*mix(1.,1.25,near),vec4(mix(col,vec3(1.,.96,.88),e*e*.55),al));
+}`
+
 const FS = `#version 300 es
 precision mediump float;
 in vec4 c;out vec4 o;
@@ -153,6 +173,7 @@ export class TimeFlow {
   private readonly spot: WebGLProgram
   private readonly stream: WebGLProgram
   private readonly gather: WebGLProgram
+  private readonly ray: WebGLProgram
   private readonly bare: WebGLVertexArrayObject
   private readonly vao: WebGLVertexArrayObject
   private readonly buf: WebGLBuffer
@@ -165,6 +186,7 @@ export class TimeFlow {
     this.spot = program(SPOT_VS, FS)
     this.stream = program(STREAM_VS, FS)
     this.gather = program(GATHER_VS, FS)
+    this.ray = program(RAY_VS, FS)
     this.bare = gl.createVertexArray()!
     this.vao = gl.createVertexArray()!
     this.buf = gl.createBuffer()!
@@ -176,7 +198,7 @@ export class TimeFlow {
   }
 
   private u(p: WebGLProgram, k: string) {
-    const key = `${p === this.spot ? 's' : p === this.stream ? 't' : 'g'}${k}`
+    const key = `${p === this.spot ? 's' : p === this.stream ? 't' : p === this.ray ? 'r' : 'g'}${k}`
     if (!this.locs.has(key)) this.locs.set(key, this.gl.getUniformLocation(p, k))
     return this.locs.get(key)!
   }
@@ -235,14 +257,29 @@ export class TimeFlow {
     gl.bindVertexArray(null)
   }
 
+  /** 日蝕的光芒：一道一個分數，越高越長；at＝正在講的那一道 */
+  drawRays(c: readonly [number, number, number], r: number, rays: readonly number[], at: number, X: readonly number[], Y: readonly number[], eyeY: number, count: number, vp: Float32Array, t: number, px: number, mir: boolean) {
+    if (rays.length === 0) return
+    const gl = this.gl, p = this.ray, v = new Float32Array(8)
+    v.set(rays.slice(0, 8))
+    this.begin(p, vp, t, px, mir)
+    gl.bindVertexArray(this.bare)
+    gl.uniform4f(this.u(p, 'C'), c[0], c[1], c[2], r)
+    gl.uniform3f(this.u(p, 'X'), X[0]!, X[1]!, X[2]!)
+    gl.uniform3f(this.u(p, 'Y'), Y[0]!, Y[1]!, Y[2]!)
+    gl.uniform1fv(this.u(p, 'RAY'), v)
+    gl.uniform1i(this.u(p, 'NR'), Math.min(8, rays.length))
+    gl.uniform1i(this.u(p, 'ON'), at < rays.length ? at : -1)
+    gl.uniform1f(this.u(p, 'EY'), eyeY)
+    gl.uniform1f(this.u(p, 'AL'), 1)
+    gl.drawArrays(gl.POINTS, 0, mir ? count >> 1 : count)
+    gl.bindVertexArray(null)
+  }
+
   /** 從寫好的字裡取點，光粒要飛去的地方 */
-  sample(src: HTMLCanvasElement) {
-    const w = 512, h = Math.round((512 * src.height) / src.width)
-    const c = document.createElement('canvas'); c.width = w; c.height = h
-    const g = c.getContext('2d', { willReadFrequently: true })!
-    g.drawImage(src, 0, 0, w, h)
-    const d = g.getImageData(0, 0, w, h).data, on: number[] = []
-    for (let i = 0; i < w * h; i++) if (d[i * 4]! > 110) on.push(i)
+  sample(src: { bytes: Uint8Array; w: number; h: number }) {
+    const w = 384, k = src.w / w, h = Math.floor(src.h / k), on: number[] = []
+    for (let y = 0; y < h; y++) { const row = Math.floor((y + 0.5) * k) * src.w; for (let x = 0; x < w; x++) if (src.bytes[row + Math.floor((x + 0.5) * k)]! > 110) on.push(y * w + x) }
     this.n = on.length === 0 ? 0 : Math.min(GATHER_N, on.length)
     const a = new Float32Array(this.n * 2)
     for (let i = 0; i < this.n; i++) {
@@ -271,7 +308,7 @@ export class TimeFlow {
 
   destroy() {
     const gl = this.gl
-    for (const p of [this.spot, this.stream, this.gather]) gl.deleteProgram(p)
+    for (const p of [this.spot, this.stream, this.gather, this.ray]) gl.deleteProgram(p)
     gl.deleteBuffer(this.buf); gl.deleteVertexArray(this.vao); gl.deleteVertexArray(this.bare)
   }
 }

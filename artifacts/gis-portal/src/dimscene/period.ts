@@ -1294,6 +1294,7 @@ type PeriodEntry =
   | { kind: 'topic'; ix: number; item: PeriodTopic; extra?: PeriodTopic[] }
   | { kind: 'next'; title: string; lead: string; bullets: string[] }
   | { kind: 'milestone'; ix: number; item: PeriodMilestoneCluster }
+  | { kind: 'eclipse' }
 
 function childHash(child: PeriodChildInfo | null): string | null {
   if (!child) return null
@@ -1533,7 +1534,7 @@ export function periodStory(input: PeriodInput): Story {
   const hasNext = Boolean(p.nextLead || p.nextBullets.length > 0)
   const reservedNext = hasNext ? 1 : 0
   const reservedMs = Math.min(3, p.milestones.length)
-  const remain = () => Math.max(0, MAX - entries.length - reservedNext - reservedMs)
+  const remain = () => Math.max(0, MAX - 1 - entries.length - reservedNext - reservedMs)
 
   // 若有概覽段落的場景行尚未被其他段落涵蓋，補進主題摘要，確保每筆場景行都能走到
   const coveredOutsideOverview = new Set<string>()
@@ -1594,9 +1595,14 @@ export function periodStory(input: PeriodInput): Story {
     entries.push({ kind: 'next', title: p.nextTitle || '遠方觀察', lead: p.nextLead, bullets: p.nextBullets })
   }
   // 11. 里程碑海面浮物（0 不畫）
-  for (let i = 0; i < Math.min(3, p.milestones.length) && entries.length < MAX; i++) {
+  for (let i = 0; i < Math.min(3, p.milestones.length) && entries.length < MAX - 1; i++) {
     entries.push({ kind: 'milestone', ix: i, item: p.milestones[i]! })
   }
+  // 12. 日蝕：水流的終點，這一期的總結（一道光芒是一站）
+  const scored = p.phases.filter((x) => x.score !== null)
+  const best = scored.length > 1 ? scored.reduce((a, b) => (b.score! > a.score! ? b : a)) : null
+  const worst = scored.length > 1 ? scored.reduce((a, b) => (b.score! < a.score! ? b : a)) : null
+  if (p.overview || scored.length > 0) entries.push({ kind: 'eclipse' })
 
   interface PeriodStep {
     title?: string
@@ -1633,6 +1639,23 @@ export function periodStory(input: PeriodInput): Story {
           const s1 = pickOneSentence(mainText, { title: ph.label })
           const s2 = pickOneSentence(ph.daySummary, { title: ph.label })
           if (s2 && s2 !== s1) steps.push({ title: ph.label, label: '當日重點', text: ph.daySummary, ...(link ? { link } : {}), rawQuery: ph.daySummary.slice(0, 24) })
+        }
+        return steps
+      }
+      case 'eclipse': {
+        const steps: PeriodStep[] = [{
+          title: weather.avgScore !== null ? `平均 ${weather.avgScore} 分` : `這${LEVEL_UNIT[p.level]}的總結`,
+          label: '總結', text: p.overview, hintLine: p.overviewHints[0]?.oneLine ?? null,
+          ...(p.overview ? {} : { exactLine: '這一期沒有留下總結。' }),
+          rawQuery: p.overview.slice(0, 24) || periodName,
+        }]
+        if (best && worst && best.score !== worst.score) for (const [ph, name] of [[best, '最亮'], [worst, '最暗']] as const) {
+          const href = childHash(ph.child), text = ph.text || ph.daySummary || ''
+          steps.push({
+            title: `${ph.shortLabel.replace(/\s+/g, '')}${name} ${ph.score} 分`, label: scored.filter((x) => x.score === ph.score).length > 1 ? `同分 ${scored.filter((x) => x.score === ph.score).length} 個` : '分數', text, hintLine: ph.hintLine ?? null,
+            ...(text ? {} : { exactLine: '這一段沒有寫到內容。' }),
+            ...(href ? { link: { label: '走進去看', hash: href } } : {}), rawQuery: text || ph.label,
+          })
         }
         return steps
       }
@@ -1867,6 +1890,8 @@ export function periodStory(input: PeriodInput): Story {
         return { id: `topic:${e.ix}`, name: shortTitle(e.item.title, 10), shape: 'lantern', cells }
       case 'next':
         return { id: 'next', name: shortTitle(e.title, 10), shape: 'tower', cells }
+      case 'eclipse':
+        return { id: 'eclipse', name: `這${LEVEL_UNIT[p.level]}總結`, shape: 'star', cells }
       case 'milestone':
         return { id: `ms:${e.item.key}`, name: `${e.item.label} ${e.item.count}${e.item.unit}`, shape: 'bottle', cells }
     }
@@ -1957,6 +1982,8 @@ export function periodStory(input: PeriodInput): Story {
       const mainFrac = p.level === 'week' ? (nw ? 0.095 : 0.122) : p.level === 'month' ? (nw ? 0.108 : 0.138) : (nw ? 0.122 : 0.154)
       return atScreen(pt.sx, pt.sy, mainFrac, 0.06)
     }
+
+    if (e.kind === 'eclipse') return { x: 0, y: 4, z: -20, s: 1, scaleUnit: 1 } // 位置由 scene.ts 對齊日蝕方向
 
     // 屬於某一站的次要物件 → 依附在該站旁邊的衛星位置（靠近右緣時往左擺，不推到畫面外）
     const own = ownerOf(e)
@@ -2065,6 +2092,17 @@ export function periodStory(input: PeriodInput): Story {
     const selected = c.sel === i
     const stepN = entrySteps[i]!.length
     const sf = stepFocusOf(i, c, sp.s)
+
+    if (e.kind === 'eclipse') {
+      const said = c.sel === i ? [null, best, worst][c.at] : null
+      return {
+        x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: 0.8,
+        form: DAY_FORM.envCorona, aux: weather.aura, quiet: true, focus: false,
+        rays: p.phases.slice(0, 8).map((x) => (x.hasData ? clamp(x.quality, 0.06, 1) : -1)), rayAt: said ? p.phases.indexOf(said) : -1,
+        station: false, wordMood: 'normal', wordDepth: 0.4,
+        first: 0, n: stepN, sub: weather.avgScore !== null ? `平均 ${weather.avgScore} 分` : '', top: 0.45, zoom: 4.4,
+      }
+    }
 
     if (e.kind === 'phase') {
       const ph = e.phase
@@ -2467,6 +2505,14 @@ export function periodStory(input: PeriodInput): Story {
           ...(cur.exactLine ? { exactLine: cur.exactLine } : {}),
           ...stepMeta,
         })
+      case 'eclipse':
+        return buildBriefCard({
+          title: cur.title || periodName, fallbackTitle: periodName, state: periodName,
+          rawLine: cur.text, hintLine: cur.hintLine,
+          ...(cur.exactLine ? { exactLine: cur.exactLine } : {}),
+          ...(cur.link ? { link: cur.link } : {}),
+          ...stepMeta,
+        })
       case 'next':
         return buildBriefCard({
           title: cur.title || e.title,
@@ -2532,7 +2578,6 @@ export function periodStory(input: PeriodInput): Story {
       },
       end: OVERVIEW_LABEL[p.level],
       back: '回到總覽',
-      play: `重播這${LEVEL_UNIT[p.level]}`,
       aria: `拖動時間，沿著這${LEVEL_UNIT[p.level]}的海面航行`,
     },
     note: (t) => {
@@ -2547,7 +2592,7 @@ export function periodStory(input: PeriodInput): Story {
     },
     hint: '',
     turnHint: '',
-    chapters: chaptersOf(entries, [[{ week: '每一天', month: '每一週', quarter: '每個月', year: '每一季' }[p.level], ['phase']], ['轉折', ['turn']], ['脈絡', ['thread']], ['取捨', ['spectrum']], ['案件', ['case']], ['人', ['person']], ['起落', ['lane']], ['任務', ['task']], ['主題', ['topic']], ['里程碑', ['milestone']], ['接下來', ['next']]]),
+    chapters: chaptersOf(entries, [[{ week: '每一天', month: '每一週', quarter: '每個月', year: '每一季' }[p.level], ['phase']], ['轉折', ['turn']], ['脈絡', ['thread']], ['取捨', ['spectrum']], ['案件', ['case']], ['人', ['person']], ['起落', ['lane']], ['任務', ['task']], ['主題', ['topic']], ['里程碑', ['milestone']], ['接下來', ['next']], ['總結', ['eclipse']]]),
     empty: input.loadError ? `這${LEVEL_UNIT[p.level]}暫時讀不到，等一下再試。` : `這${LEVEL_UNIT[p.level]}沒寫到。`,
   })
 }

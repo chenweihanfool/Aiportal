@@ -36,6 +36,8 @@ export interface SceneState {
   zones?: ReadonlyArray<{ x: number; z: number; r: number; q: number; lit: number; has: number }>
   /** 時間軸水上字：聚焦物件的標題、狀態小字與一句話 */
   focusCard?: { title: string; state: string; now: string } | null
+  /** 前後兩站的字：趁空檔先寫好 */
+  soon?: ReadonlyArray<{ title: string; state: string; now: string }>
   /** 時間軸目前航路格數（供滾輪／拖曳沿航路前進與時間軸同步） */
   axis?: { cur: number; end: number } | null
 }
@@ -157,7 +159,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   /** 光粒聚成字走到哪：0＝剛散開、1＝字已經站好 */
   let gather = 1
   let lastWaterRects: WaterWordRect[] = []
-  let wheelAcc = 0, wheelAt = 0, wheelHold = 0
+  let wheelAcc = 0, wheelAt = 0, wheelHold = 0, wheelWas = 0
   /** 沒人碰的時候，小光點輪流自己浮出名字：[第幾個, 亮度] */
   let spot: [number, number] | null = null
   /** 換站時鏡頭微微拉高再落下，像沿著水流滑過去 */
@@ -241,6 +243,18 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   let pull: { i: number; w: V3 | null } | null = null
   let hovered: number | null = null
   let sdUnit: V3 = unit([0.4, 0.1, -1])
+  /** 鏡頭是有重量的：慢慢起步、帶著速度滑到下一站，連續往前時不會一站一停 */
+  const vel = new Float64Array(7)
+  let idle = 0
+  const later = (f: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(f, { timeout: 1500 }) : setTimeout(f, 300) as unknown as number)
+  /** 一次寫一張，寫完再排下一張，不佔住畫面 */
+  const warmUp = () => {
+    idle = 0
+    if (dead || !water) return
+    for (const c of st.soon ?? []) if (water.warm(c.title, c.state, c.now, narrow())) { idle = later(warmUp); return }
+  }
+  /** 日蝕最高能掛多高：上緣不被頂端選單切掉 */
+  let sunCap = 1, sunY = 0.1
   let drag: { id: number; x: number; y: number; yaw: number; tilt: number; far: number; i: number | null; spin: number; step: number; t0: number; touch: boolean; paged?: boolean; lastY?: number } | null = null
   let avoid: DOMRect[] = []
   const narrow = () => W / H < 0.8
@@ -272,9 +286,27 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     if (water) {
       water.updateDpr(devicePixelRatio || 1)
       water.resizeFbos(cv.width, cv.height)
+      sizeBase()
     }
     wake()
   }
+
+  // ── 海天另外畫在小一點的底圖再放大；字與光粒照螢幕原尺寸，才又順又清楚 ──
+  let base: { f: WebGLFramebuffer; r: WebGLRenderbuffer; w: number; h: number } | null = null, soft = 1
+  const sizeBase = () => {
+    if (!water) return
+    const full = cv.width * cv.height, k = Math.min(1, Math.sqrt(1.2e6 / full)) * soft
+    const w = Math.max(2, Math.round(cv.width * k)), h = Math.max(2, Math.round(cv.height * k))
+    if (base && base.w === w && base.h === h) return
+    base ??= { f: gl.createFramebuffer()!, r: gl.createRenderbuffer()!, w: 0, h: 0 }
+    base.w = w; base.h = h
+    gl.bindRenderbuffer(gl.RENDERBUFFER, base.r); gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGB8, w, h)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, base.f); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, base.r)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+  }
+  /** 這台螢幕最快幾毫秒換一格（取最近看過最快的那一成） */
+  const beats: number[] = []
+  let beat = 16.7
 
   // ── 手勢：東西＝拖它，空白＝轉視角，點海＝水波 ──
   /** 石柱與燈塔很高、大半在水下：看的是頂端刻字的地方；日報 3D 形體看形體中心 */
@@ -376,7 +408,8 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       return
     }
     if (kind === 'body') { GI.drag = drag.spin + mx / Math.min(W, 1100) * 4.4; return }
-    // 時間軸水上字模式：拖曳沿航路前進，與底部時間軸同步，同時保留些微海面視角微晃
+    if (useWaterWords && drag.touch) return
+    // 水上字模式：拖曳沿航路前進，同時保留些微海面視角微晃
     if (useWaterWords && hooks.onSail && st.axis && st.sel === null && !pull) {
       if (Math.abs(my) > Math.abs(mx) || drag.touch) return
       const axisDelta = -mx
@@ -401,16 +434,16 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     if ((e.target as HTMLElement | null)?.closest?.('.ds-body')) return
     const dy = e.deltaY * (e.deltaMode === 1 ? 24 : e.deltaMode === 2 ? H : 1), now = performance.now()
     if (Math.abs(dy) < 0.5) return
-    // 觸控板放手後還會滑一陣子：同一口氣的餘勢不算下一站
-    const fresh = now - wheelAt > 160
-    wheelAt = now
+    // 觸控板放手後還會滑一陣子、越滑越小：同一口氣的餘勢不算；滑鼠滾輪一格一格照算，連滾就連著往前滑
+    const fresh = now - wheelAt > 160, notch = Math.abs(dy) >= 90, fading = !notch && !fresh && Math.abs(dy) < wheelWas * 0.97
+    wheelAt = now; wheelWas = fresh ? Math.abs(dy) : Math.max(Math.abs(dy), wheelWas * 0.9)
     if (fresh) wheelAcc = 0
-    if (now < wheelHold) { e.preventDefault(); return }
+    if (now < wheelHold || fading) { e.preventDefault(); return }
     wheelAcc += dy
-    if (Math.abs(wheelAcc) < 40) { e.preventDefault(); return }
+    if (Math.abs(wheelAcc) < (fresh || notch || wheelHold === 0 || now - wheelHold > 400 ? 40 : 220)) { e.preventDefault(); return }
     const dir = wheelAcc > 0 ? 1 : -1
     wheelAcc = 0
-    if (hooks.onVoyage(dir)) { e.preventDefault(); wheelHold = now + 620 } else if (dir < 0) e.preventDefault()
+    if (hooks.onVoyage(dir)) { e.preventDefault(); wheelHold = now + 280 } else if (dir < 0) e.preventDefault()
   }
   /** 手指往上滑＝往前一站；走完了就往下捲到原文 */
   const swipe = (dir: -1 | 1) => {
@@ -498,6 +531,15 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     if (born > 2.5 && real < 1000 && !still) {
       const limit = setup.save ? 50 : 38 // 鎖在 30 fps 的手機不算慢
       slow = real > limit ? slow + (real > 90 ? 6 : 1) : Math.max(0, slow - 1)
+      if (water && real < 200) {
+        // 跟不上這台螢幕的更新率：先把海天畫粗一點（字不動），不夠才降整張
+        beats.push(real)
+        if (beats.length >= 90) {
+          const s = [...beats].sort((a, b) => a - b), mean = s.reduce((a, b) => a + b, 0) / s.length
+          beat = Math.min(beat, Math.max(4, s[9]!)); beats.length = 0
+          if (mean > Math.max(beat * 1.22, 6.2) && mean > 7.6 && soft > 0.6) { soft *= 0.86; sizeBase() }
+        }
+      }
       if (slow > 40 && q > 0.45) { q *= 0.78; slow = 0; size() }
       crawl = real > 120 ? crawl + 1 : Math.max(0, crawl - 1)
       if (crawl > 24 && q <= 0.45) { fail('slow'); return }
@@ -512,6 +554,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     const sdNow: V3 = atmo.on > 0.5
       ? [mix(nw ? 0.175 : mix(0.42, -0.08, atmo.time), nw ? 0.14 : 0.34, atmo.flip), mix((nw ? 0.036 : 0.056) + (nw ? 0.022 : 0.048) * Math.sin(atmo.time * Math.PI), 0.105, atmo.flip), -1]
       : kind === 'ridge' ? [0.62, 0.2, -1] : kind === 'sky' ? [0.66, 0.115, -1] : kind === 'body' ? [0.27, 0.235, -1] : [0.5, 0.135, -1]
+    if (flow) sdNow[1] = sunY = mix(sunY, Math.min(sdNow[1], sunCap), first || still ? 1 : ease(2))
     sdUnit = unit(sdNow)
     if (kind === 'body') { GI.x = nw ? 0 : 1.35; GI.s = nw ? 1.35 : 1.62; GI.to = st.face + GI.drag; GI.r = mix(GI.r, GI.to, ease(drag ? 12 : 3)) + (still || drag || st.sel !== null ? 0 : Math.sin(t * 0.25) * 0.0012) }
     items.forEach((it, i) => {
@@ -552,6 +595,18 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       }
     })
 
+    // 畫成光粒的小東西，水面著色器不必逐點算它：只留主要的幾站、正在看的與日蝕
+    let lamps = M
+    if (flow) {
+      lamps = 0
+      for (let i = 0; i < M; i++) {
+        const p = st.puts[i]
+        if (p?.form && !isEnvForm(p.form) && i !== st.sel && !(p.station && st.sel === null)) continue
+        if (lamps !== i) for (const a of [L, K, J, HH]) a.copyWithin(lamps * 4, i * 4, i * 4 + 4)
+        lamps++
+      }
+    }
+
     // ── 小光點輪流報名字 ──
     spot = null
     if (useWaterWords && !still && st.sel === null && !st.playing && hovered === null && st.puts.some((p) => p?.station)) {
@@ -577,6 +632,13 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     } else if (kind === 'map') {
       if (s) { const f = st.sky?.notes.find((n) => n.id === st.at), w: V3 = f ? [mix(s.w[0], f.x, 0.6), s.w[1], mix(s.w[2], f.z, 0.6)] : s.w; cp = [w[0] + Math.sin(yaw) * z, w[1] + z * 0.72, w[2] + Math.cos(yaw) * z * (nw ? 1.2 : 0.95)]; ct = nw ? [w[0], w[1] - 0.25, w[2]] : [w[0] + z * 0.24, w[1], w[2]] }
       else { const R = nw ? 17 : 12.4; cp = [(nw ? 0 : -1.5) + Math.sin(yaw) * R, (nw ? 14.5 : 11.4) + tilt * 0.4, Z_MAP + Math.cos(yaw) * R]; ct = [nw ? 0 : -1.5, 0, Z_MAP + (nw ? 1.4 : 1.15)] }
+    } else if (s && useWaterWords && st.puts[on!]!.form === 22) {
+      // 水流的盡頭：回到水面附近，拉近看日蝕；日蝕在左、右邊的天留給字（手機上下排）
+      const asp = W / Math.max(1, H), az = Math.atan2(sdUnit[0], -sdUnit[2]), el = Math.asin(sdUnit[1])
+      ff = nw ? 0.42 : 0.27
+      const aim = az + (nw ? 0 : Math.atan(0.44 * asp * ff)), tilt2 = nw ? el - 0.19 : el - 0.035
+      cp = [0, nw ? 2.6 : 2.0, 6.5]
+      ct = [cp[0] + Math.sin(aim) * 14, cp[1] + Math.tan(tilt2) * 14, cp[2] - Math.cos(aim) * 14]
     } else if (s) {
       if (useWaterWords) {
         if (nw) {
@@ -618,13 +680,24 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
         cp = [Math.sin(yaw) * R0, baseY + tilt * 0.5, -4 + Math.cos(yaw) * R0]; ct = [0, tarY, tarZ]
       }
     }
+    if (flow && st.sel === null) {
+      const top = Math.atan2(ct[1] - cp[1], Math.hypot(ct[0] - cp[0], ct[2] - cp[2])) + Math.atan(ff * (1 - 2 * 62 / H))
+      { const r = mix(0.032, 0.072, atmo.aura); sunCap = Math.max(r * 1.04, Math.tan(top) - r * 1.35) }
+    }
+    if (flow && on !== null && st.puts[on]!.form === 22) sunCap = 1
     if (useWaterWords && !still) {
       if (st.sel !== hopSel) { hopSel = st.sel; hopT = t; hopH = Math.min(1.5, Math.hypot(cp[0] - cam[0], cp[2] - cam[2]) * 0.13) }
       const q = (t - hopT) / 1.1
       if (q < 1) cp = [cp[0], cp[1] + hopH * Math.sin(q * Math.PI), cp[2]]
     }
-    const k = ease(2.6)
-    cam = cam.map((v, i) => mix(v, cp[i]!, k)) as V3; tar = tar.map((v, i) => mix(v, ct[i]!, k)) as V3; fov = mix(fov, ff, k)
+    if (useWaterWords && !still && !first) {
+      const w = 4.1, ex = Math.exp(-w * dt)
+      const glide = (x: number, to: number, n: number) => { const d = x - to, v = vel[n]!, m = (v + w * d) * dt; vel[n] = (v - w * m) * ex; return to + (d + m) * ex }
+      cam = cam.map((v, i) => glide(v, cp[i]!, i)) as V3; tar = tar.map((v, i) => glide(v, ct[i]!, i + 3)) as V3; fov = glide(fov, ff, 6)
+    } else {
+      const k = ease(2.6)
+      cam = cam.map((v, i) => mix(v, cp[i]!, k)) as V3; tar = tar.map((v, i) => mix(v, ct[i]!, k)) as V3; fov = mix(fov, ff, k)
+    }
     if (kind === 'sea' && st.sel === null && atmo.on > 0.5) lastSeaPose = { cam: [...cam], tar: [...tar], fov, alt: st.altitude ?? setup.altitude ?? 0, at: performance.now() }
     const Z = unit(sub(cam, tar)), X = unit(cross([0, 1, 0], Z)), Y = cross(Z, X)
     ax = { X, Y, Z }
@@ -664,7 +737,8 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     gl.disable(gl.BLEND); gl.useProgram(main); gl.bindVertexArray(vao)
     const G = new Float32Array(MAX_RIPPLES * 4)
     rip = rip.filter((r) => t - r.t < 5); rip.forEach((r, i) => G.set([r.x, r.z, t - r.t, r.a], i * 4))
-    gl.uniform2f(U('R'), cv.width, cv.height); gl.uniform1f(U('T'), t); gl.uniform1f(U('F'), fov)
+    if (base) { gl.bindFramebuffer(gl.FRAMEBUFFER, base.f); gl.viewport(0, 0, base.w, base.h) }
+    gl.uniform2f(U('R'), base?.w ?? cv.width, base?.h ?? cv.height); gl.uniform1f(U('T'), t); gl.uniform1f(U('F'), fov)
     gl.uniform3fv(U('C'), cam); gl.uniform3fv(U('X'), X); gl.uniform3fv(U('Y'), Y); gl.uniform3fv(U('Z'), Z)
     gl.uniform3fv(U('SD'), sdUnit)
     gl.uniform4f(U('ATMO'), atmo.time, atmo.fog, atmo.aura, atmo.flip)
@@ -673,7 +747,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     const ZP = new Float32Array(32), ZQ = new Float32Array(32)
     const zones = (st.zones ?? []).slice(0, 8)
     zones.forEach((zn, i) => { ZP.set([zn.x, zn.z, zn.r, zn.q], i * 4); ZQ.set([zn.lit, zn.has, 0, 0], i * 4) })
-    gl.uniform1i(U('M'), M); gl.uniform4fv(U('L'), L); gl.uniform4fv(U('K'), K); gl.uniform4fv(U('J'), J); gl.uniform4fv(U('H'), HH); gl.uniform4fv(U('G'), G)
+    gl.uniform1i(U('M'), lamps); gl.uniform4fv(U('L'), L); gl.uniform4fv(U('K'), K); gl.uniform4fv(U('J'), J); gl.uniform4fv(U('H'), HH); gl.uniform4fv(U('G'), G)
     gl.uniform4fv(U('ZP'), ZP); gl.uniform4fv(U('ZQ'), ZQ); gl.uniform1i(U('ZN'), zones.length)
     gl.uniform1i(U('Q'), 0); gl.uniform1i(U('D'), 1); gl.uniform1i(U('E'), 2); gl.uniform1i(U('B'), 3)
     if (water) {
@@ -689,7 +763,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     }
     gl.uniform4f(U('GV'), GI.x, GI.z, GI.s, -GI.r)
     // 光束從正在看的那座塔出來；沒有在看就從最亮的那座
-    const lamp = things.flatMap((x, i) => (x.shape === 'tower' && st.puts[i] ? [i] : [])), tw = st.beam === null || lamp.length === 0 ? -1 : st.sel !== null && lamp.includes(st.sel) ? st.sel : lamp.reduce((a, b) => (st.puts[b]!.lit > st.puts[a]!.lit ? b : a)), tower = tw >= 0 && st.puts[tw] ? items[tw]! : null
+    const lamp = things.flatMap((x, i) => (x.shape === 'tower' && st.puts[i] ? [i] : [])), tw = flow || st.beam === null || lamp.length === 0 ? -1 : st.sel !== null && lamp.includes(st.sel) ? st.sel : lamp.reduce((a, b) => (st.puts[b]!.lit > st.puts[a]!.lit ? b : a)), tower = tw >= 0 && st.puts[tw] ? items[tw]! : null
     if (tower) {
       beamA += dt * (0.1 + (st.beam ?? 0) * 0.32) * (still ? 0 : 1)
       const tp = st.puts[tw]
@@ -698,6 +772,11 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     }
     gl.uniform1f(U('BP'), tower ? 0.35 + tower.lit * 0.6 : 0)
     gl.drawArrays(gl.TRIANGLES, 0, 3)
+    if (base) {
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, base.f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null)
+      gl.blitFramebuffer(0, 0, base.w, base.h, 0, 0, cv.width, cv.height, gl.COLOR_BUFFER_BIT, gl.LINEAR)
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height)
+    }
     if (st.sky && stars && lines && !flow) drawSky(st.sky, t, X, Y, Z)
     if (flow) drawFlow(flow, vp, t, cv.height / 2 / fov, false)
     if (water && waterPlan) {
@@ -746,6 +825,12 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     // 倒影那一面：水上是今天、水下是當年
     const twins = mirror.flatMap((i) => { const s = spots.find((x) => x.seed === i + 1); return s ? [{ ...s, y: 0, under: true, count: s.count, lit: s.lit * 0.9 }] : [] })
     f.drawSpots(mir ? spots : [...spots, ...twins], vp, t, px, mir)
+    const sun = st.puts.findIndex((p) => p?.rays)
+    if (sun >= 0) {
+      const p = st.puts[sun]!, c: V3 = [cam[0] + sdUnit[0] * 32, cam[1] + sdUnit[1] * 32, cam[2] + sdUnit[2] * 32], near = sun === st.sel
+      const X = unit(cross([0, 1, 0], sub(cam, c))), Y = cross(unit(sub(cam, c)), X)
+      f.drawRays(c, 32 * Math.tan(mix(0.032, 0.072, atmo.aura)), p.rays!, near ? p.rayAt ?? -1 : -1, X, Y, cam[1], Math.round((near ? 9000 : 3600) * (narrow() ? 0.7 : 1) * (sun === hovered ? 1.3 : 1)), vp, t, px, mir)
+    }
   }
   /** 每處光漩在螢幕上真正佔到的框（用目標大小算，縮小沉下去的也算得到原本的位置） */
   function shapeRect(i: number): [number, number, number, number] | null {
@@ -870,7 +955,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
         }
         const leftX = clamp(leftStart, 18, W - quadW - 18)
         ax = leftX + quadW * 0.5
-        const waterLine = project([items[i]!.w[0], 0, items[i]!.w[2]])
+        const waterLine = p.form === 22 ? null : project([items[i]!.w[0], 0, items[i]!.w[2]])
         const idealAy = waterLine ? Math.max(waterLine[1] + 24, topSafe + quadH + 14) : (topSafe + barTop) * 0.54 + quadH * 0.42
         ay = clamp(idealAy, topSafe + quadH + 8, barTop - 18)
       }
@@ -1191,6 +1276,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   function set(next: SceneState) {
     const old = st
     st = next
+    if (water && !idle && next.soon?.length) idle = later(warmUp)
     if (kind === 'body' && (next.sel !== old.sel || next.face !== old.face)) { GI.drag = 0; if (drag) drag.spin = 0 }
     if (next.sel !== null && next.sel !== old.sel) { const it = items[next.sel]; if (it) ripple(it.w[0], it.w[2]) }
     if (next.sky !== old.sky) {

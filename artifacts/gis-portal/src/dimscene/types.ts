@@ -78,7 +78,7 @@ export interface Story {
   /** 一開始看哪一種看法 */
   viewAt?: number
   /** 底下那條線不是近九十天時：有幾格、一開始停在哪格、每格叫什麼（年度回顧走一年、架構走八站、附近看走多遠） */
-  axis?: { n: number; home: number; label: (i: number) => string; end: string; /** 回到一開始那格的按鈕字 */ back: string; play: string; aria: string }
+  axis?: { n: number; home: number; label: (i: number) => string; end: string; /** 回到一開始那格的按鈕字 */ back?: string; play?: string; aria: string }
   /** 大數字後面的字、退回全景的按鈕字 */
   unit?: string
   wide?: string
@@ -89,8 +89,6 @@ export interface Story {
   nameOf?: (id: string) => string | undefined
   /** 單日場景的天氣、時刻與水面翻轉 */
   atmo?: (c: Ctx) => { time: number; fog: number; aura: number; flip: number; flow: number; clarity: number }
-  /** 走到深夜海面靜下時單獨出現的一句 */
-  soul?: (c: Ctx) => string | null
   /** 海面鏡頭高度級別：0 日、1 週、2 月、3 季、4 年（同一片海逐級拉遠） */
   altitude?: number
   /** 各站水域的局部海況（位置、半徑、品質 0..1、亮起與有無資料） */
@@ -182,6 +180,8 @@ export interface Put {
 export interface Put {
   /** 時間水流穿過這一處的先後（未設則照 station 的順序） */
   flow?: number
+  /** 日蝕光芒：每一道的長短 0～1（-1＝那一格沒有資料）；rayAt＝正在講哪一道 */
+  rays?: readonly number[]; rayAt?: number
 }
 /** 航程的一段：同一類的事排在一起，count＝裡面真的有幾件 */
 export interface Chapter { label: string; items: readonly number[]; count: number }

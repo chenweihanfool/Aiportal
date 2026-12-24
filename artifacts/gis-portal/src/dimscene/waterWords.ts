@@ -232,8 +232,18 @@ export class WaterWordRenderer {
     this.updateDpr(window.devicePixelRatio || 1)
   }
 
-  /** 剛寫好的那張字（光粒從這裡取點） */
-  get focusSource(): HTMLCanvasElement { return this.focusCanvas }
+  /** 寫好的字：灰階點陣與版面。前後兩站趁空檔先寫好，換站那一格就只剩上傳 */
+  private readonly ready = new Map<string, { bytes: Uint8Array; metrics: WaterWordRenderer['focusMetrics'] }>()
+  private inked: Uint8Array = new Uint8Array(0)
+  /** 現在這張字（光粒從這裡取點） */
+  get focusSource(): { bytes: Uint8Array; w: number; h: number } { return { bytes: this.inked, w: this.fw, h: this.fh } }
+  /** 先寫好一張；已經有了就不做，回傳有沒有真的寫 */
+  warm(title: string, state: string, now: string, centered: boolean): boolean {
+    const key = `${centered ? 'c' : 'l'}|${title}|${state}|${now}`
+    if (this.ready.has(key)) return false
+    this.compose(key, title, state, now, centered)
+    return true
+  }
 
   updateDpr(dpr: number) {
     const maxTex = (this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) as number) || 4096
@@ -253,6 +263,7 @@ export class WaterWordRenderer {
     this.focusCanvas.width = this.fw
     this.focusCanvas.height = this.fh
     this.focusMetrics.key = ''
+    this.ready.clear()
     for (const m of this.metrics) { m.title = ''; m.sub = '' }
   }
 
@@ -362,9 +373,28 @@ export class WaterWordRenderer {
   syncFocus(title: string, state: string, now: string, centered: boolean, force = false): boolean {
     const key = `${centered ? 'c' : 'l'}|${title}|${state}|${now}`
     if (!force && this.focusMetrics.key === key) return false
-    this.focusMetrics.key = key
+    if (force) this.ready.clear()
+    const got = this.ready.get(key) ?? this.compose(key, title, state, now, centered)
+    this.focusMetrics = got.metrics
+    this.inked = got.bytes
 
-    const g = this.focusCanvas.getContext('2d')!
+    const gl = this.gl
+    gl.activeTexture(gl.TEXTURE7)
+    gl.bindTexture(gl.TEXTURE_2D, this.focusTex)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, this.fw, this.fh, 0, gl.RED, gl.UNSIGNED_BYTE, got.bytes)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    if (this.anisoExt) gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, this.anisoMax)
+    return true
+  }
+
+  private compose(key: string, title: string, state: string, now: string, centered: boolean) {
+
+    const g = this.focusCanvas.getContext('2d', { willReadFrequently: true })! // 光粒要讀回來取點：留在記憶體，不必等顯示卡
     g.setTransform(1, 0, 0, 1, 0, 0)
     g.fillStyle = '#000'
     g.fillRect(0, 0, this.fw, this.fh)
@@ -443,7 +473,7 @@ export class WaterWordRenderer {
       nLay.lines.length > 0 ? nLay.size : tLay.size,
     )
     const usedW = clamp((maxLineW + 16) / FOCUS_W, 0.2, 1.0)
-    this.focusMetrics = {
+    const metrics = {
       key,
       leftFrac: centered ? clamp(0.5 - usedW * 0.5, 0, 0.5) : clamp((padX - 6) / FOCUS_W, 0, 0.5),
       rightFrac: centered ? clamp(0.5 + usedW * 0.5, 0.5, 1) : clamp((padX + maxLineW + 10) / FOCUS_W, 0.2, 1),
@@ -452,19 +482,12 @@ export class WaterWordRenderer {
       minFontFrac: minFont / FOCUS_H,
       titleFontFrac: tLay.size / FOCUS_H,
     }
-
-    const gl = this.gl
-    gl.activeTexture(gl.TEXTURE7)
-    gl.bindTexture(gl.TEXTURE_2D, this.focusTex)
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, this.focusCanvas)
-    gl.generateMipmap(gl.TEXTURE_2D)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    if (this.anisoExt) gl.texParameterf(gl.TEXTURE_2D, this.anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, this.anisoMax)
-    return true
+    const px = g.getImageData(0, 0, this.fw, this.fh).data, bytes = new Uint8Array(this.fw * this.fh)
+    for (let i = 0; i < bytes.length; i++) bytes[i] = px[i * 4]!
+    const made = { bytes, metrics }
+    this.ready.set(key, made)
+    if (this.ready.size > 8) this.ready.delete(this.ready.keys().next().value!)
+    return made
   }
 
   /** 畫一批立在水上的字（atlas 或單一聚焦貼圖），支援正立前景（mir=0,L=0）與倒影／水下 FBO（L=1） */

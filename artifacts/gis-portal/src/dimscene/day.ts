@@ -6,7 +6,7 @@ import { agoLabel, DAY_SLOTS, parseEcho, parseReportSections, parseScoreSection,
 import { sortDayItems } from '../ReportViz'
 import type { TimelineDetail, TimelineEventChip } from '../timelineApi'
 import { thingHash } from '../timeRulerModel'
-import { buildBriefCard, pickOneSentence, shortTitle, splitStepSentences, stepSatelliteOffsets, stripParens } from './brief'
+import { buildBriefCard, pickOneSentence, splitLong, shortTitle, splitStepSentences, stepSatelliteOffsets, stripParens } from './brief'
 import { iconFor, type IconKey } from './icons'
 import { DAY_FORM, matchAllSceneHints, matchSceneHint, parseSceneHints, stripSceneComments, type DayFormKey, type SceneHint } from './sceneHints'
 import { chaptersOf, clamp, md, mix, room, sayMd, seaX, spread, type CardLink, type Ctx, type Put, type Say, type Star, type Story, type Thing } from './types'
@@ -17,7 +17,9 @@ export const TIME_SLOTS = ['清晨', '早上', '上午', '中午', '下午', '�
 export type TimeSlot = (typeof TIME_SLOTS)[number]
 export const DEEP_NIGHT = TIME_SLOTS.length - 1
 /** 打開某一天時預設停在晚上（白天的事都浮出來了，往右一步到深夜看靈魂一問） */
-const DEFAULT_STOP = 6
+const DEFAULT_STOP = DEEP_NIGHT
+/** 整片海看過去時的天光 */
+const EVENING = 6
 
 export interface DayPhoto { url: string; caption?: string | null }
 export interface DayInput {
@@ -652,31 +654,13 @@ function weatherOf(score: ParsedDay['score']) {
   }
 }
 
-type ScoreEnvKind = 'sail' | 'fog' | 'corona' | 'current' | 'clarity'
-function envKindFor(part: ScorePart, idx: number): ScoreEnvKind {
-  if (/推進/.test(part.label)) return 'sail'
-  if (/卡點/.test(part.label)) return 'fog'
-  if (/能量/.test(part.label)) return 'corona'
-  if (/決策/.test(part.label)) return 'current'
-  if (/覺察/.test(part.label)) return 'clarity'
-  const fallback: ScoreEnvKind[] = ['sail', 'current', 'fog', 'clarity', 'corona']
-  return fallback[idx % 5]!
-}
-const ENV_FORM: Record<ScoreEnvKind, number> = {
-  sail: DAY_FORM.windsail,
-  fog: DAY_FORM.envFog,
-  corona: DAY_FORM.envCorona,
-  current: DAY_FORM.envCurrent,
-  clarity: DAY_FORM.envClarity,
-}
-
 type DayEntry =
   | { kind: 'slot'; item: DaySlotItem; photo?: string }
   | { kind: 'event'; item: TimelineEventChip; photo?: string }
   | { kind: 'spectrum'; item: DaySpectrumItem; lead: string }
   | { kind: 'stuck'; item: DayStuckItem; lead: string }
   | { kind: 'action'; item: DayActionItem; lead: string; order: number }
-  | { kind: 'scoreEnv'; part: ScorePart; env: ScoreEnvKind; total: number | null; allParts: readonly ScorePart[] }
+  | { kind: 'eclipse' }
   | { kind: 'joke'; text: string }
 
 function buildMainStory(day: ParsedDay, input: DayInput): Story {
@@ -690,7 +674,7 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
     Math.min(3, day.spectrums.length || (day.decisionLead ? 1 : 0)) +
     Math.min(4, day.stucks.length || (day.blindLead ? 1 : 0)) +
     Math.min(4, day.actions.length || (day.actionLead ? 1 : 0)) +
-    Math.min(5, day.score.parts.length) +
+    1 +
     (day.joke ? 1 : 0)
   const slotCap = Math.max(4, Math.min(8, 26 - reserve))
   day.slots.slice(0, slotCap).forEach((item, idx) => push({ kind: 'slot', item, ...(photos[idx]?.url ? { photo: photos[idx]!.url } : {}) }))
@@ -726,20 +710,18 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
     }
   }
 
-  // 5. 評分五項直接化為場景現象：風帆、霧、光環、水流、水的清澈度（可碰、碰到才出字）
-  day.score.parts.slice(0, 5).forEach((part, idx) => {
-    push({ kind: 'scoreEnv', part, env: envKindFor(part, idx), total: day.score.total, allParts: day.score.parts })
-  })
-
   // 6. 當天事件（尚未涵蓋的）
   const usedPhotos = day.slots.length
-  day.events.slice(0, Math.max(0, 25 - entries.length)).forEach((item, idx) => {
+  day.events.slice(0, Math.max(0, 24 - entries.length)).forEach((item, idx) => {
     const p = photos[usedPhotos + idx]
     push({ kind: 'event', item, ...(p?.url ? { photo: p.url } : {}) })
   })
 
   // 7. 段子（水面經過的折紙小船，碰到才講）
   if (day.joke) push({ kind: 'joke', text: day.joke })
+
+  // 8. 日蝕：水流的終點，這一天的總結（總分、為什麼、五項、最後那一問）
+  if (day.score.total !== null || day.score.parts.length > 0 || day.question) push({ kind: 'eclipse' })
 
   interface DayStep { title?: string; label: string; text: string; hintLine?: string | null; exactLine?: string; rawQuery: string }
 
@@ -820,10 +802,13 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
         }
         return steps
       }
-      case 'scoreEnv': {
-        const p = e.part
-        const line = p.note ? `${p.value}／4 分，因為${p.note}` : `${p.value}／4 分（滿分 4）`
-        return [{ label: p.label, text: line, ...(p.note ? {} : { exactLine: `${p.value}／4 分（滿分 4）。` }), rawQuery: p.note || `${p.label} ${p.value}` }]
+      case 'eclipse': {
+        const steps: DayStep[] = []
+        const { total, parts } = day.score
+        if (total !== null || day.summaryLead) steps.push({ title: total !== null ? `這一天 ${total} 分` : '這一天', label: '總結', text: day.summaryLead, ...(day.summaryLead ? { exactLine: pickOneSentence(day.summaryLead, { maxChars: 36, title: day.title }) } : { exactLine: '日報沒有留下總結。' }), rawQuery: day.summaryLead.slice(0, 24) || '評分' })
+        parts.slice(0, 5).forEach((x) => steps.push({ title: `${x.label} ${x.value}／4`, label: '評分', text: x.note, exactLine: x.note || '日報沒寫理由。', rawQuery: x.note || x.label }))
+        if (day.question) splitLong(day.question).forEach((x) => steps.push({ title: '靈魂一問', label: '留給自己', text: x, exactLine: x, rawQuery: x }))
+        return steps
       }
       case 'joke': {
         const jh = matchSceneHint(day.hints, e.text)
@@ -852,8 +837,8 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
         return { id: `stuck:${idx}`, name: shortTitle(e.item.hintTitle || e.item.text, 10), shape: 'bottle', cells: makeCells(st, false) }
       case 'action':
         return { id: `act:${idx}`, name: shortTitle(e.item.hintTitle || e.item.text, 10), shape: 'tower', cells: makeCells(st, true) }
-      case 'scoreEnv':
-        return { id: `score:${e.env}`, name: `${e.part.label} ${e.part.value}／4`, shape: 'star', cells: makeCells(st, e.part.value >= 3) }
+      case 'eclipse':
+        return { id: 'eclipse', name: '這天總結', shape: 'star', cells: makeCells(st, true) }
       case 'joke':
         return { id: 'joke', name: '小插曲', shape: 'boat', cells: makeCells(st, true) }
     }
@@ -899,26 +884,7 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
       const a = (c.narrow ? 0.56 : 0.52) - k * 0.28
       return { x: daySeaX(a, D, c), y: 0.04, z: 3 - D, s: c.narrow ? 0.80 : 1.02 }
     }
-    if (e.kind === 'scoreEnv') {
-      if (e.env === 'sail') {
-        const D = c.narrow ? 13.4 : 13.6
-        return { x: daySeaX(c.narrow ? 0.80 : 0.92, D, c), y: 0.06, z: 3 - D, s: c.narrow ? 0.74 : 1.0 }
-      }
-      if (e.env === 'fog') {
-        const D = c.narrow ? 13.5 : 13.0
-        return { x: daySeaX(c.narrow ? 0.62 : 0.74, D, c), y: 0.95, z: 3 - D, s: 1.0 }
-      }
-      if (e.env === 'corona') {
-        return { x: 0, y: 4, z: -20, s: 1.0 } // 實際由 scene.ts 對齊日蝕方向 SD
-      }
-      if (e.env === 'current') {
-        const D = c.narrow ? 6.6 : 6.2
-        return { x: daySeaX(c.narrow ? 0.34 : 0.42, D, c), y: 0.08, z: 3 - D, s: 0.85 }
-      }
-      // clarity
-      const D = c.narrow ? 4.8 : 4.5
-      return { x: daySeaX(c.narrow ? -0.18 : -0.14, D, c), y: 0.06, z: 3 - D, s: 0.80 }
-    }
+    if (e.kind === 'eclipse') return { x: 0, y: 4, z: -20, s: 1 } // 位置由 scene.ts 對齊日蝕方向
     // joke：前景右側漂過的折紙小船
     const D = c.narrow ? 5.1 : 7.4
     return { x: daySeaX(c.narrow ? 0.64 : 1.0, D, c), y: 0.08, z: 3 - D, s: c.narrow ? 0.46 : 0.56 }
@@ -928,7 +894,6 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
 
   /** 決定「此刻這一件」要預設顯示標籤（全場平時只顯示這一張，其餘滑過／碰到才出字） */
   const focusIndexAt = (c: Ctx): number => {
-    if (c.day === DEEP_NIGHT && day.question) return -1
     const exact = slotEntries.find((x) => x.e.kind === 'slot' && !x.e.item.fullDay && x.e.item.slotIx === c.day)
     if (exact) return exact.i
     const surfaced = slotEntries.filter((x) => x.e.kind === 'slot' && slotActiveAt(x.e.item, c.day))
@@ -960,8 +925,7 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
       return {
         x: sp.x, y, z: sp.z, s: sp.s, lit, fog: surfaced ? 0 : 0.90,
         form: e.item.formId, yaw: baseYaw, quiet: true, focus: foc,
-        // 深夜只留那一句問話，海上的字都收起來
-        station: surfaced && !(c.day === DEEP_NIGHT && Boolean(day.question)),
+        station: surfaced,
         wordMood: surfaced ? 'done' : 'normal',
         wordDepth: current ? 0.92 : 0.52,
         wordTitle: shortTitle(e.item.short || e.item.text, 12),
@@ -1018,14 +982,14 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
         ...sf,
       }
     }
-    if (e.kind === 'scoreEnv') {
-      const lv = clamp(e.part.value / 4, 0.08, 1)
+    if (e.kind === 'eclipse') {
+      const lead = stepN - day.score.parts.slice(0, 5).length - (day.question ? splitLong(day.question).length : 0)
       return {
-        x: sp.x, y: sp.y, z: sp.z, s: sp.s,
-        lit: e.env === 'sail' ? mix(0.55, 1.15, lv) : 0.75,
-        form: ENV_FORM[e.env], aux: lv, yaw: -0.35, quiet: true, focus: false,
-        station: false, wordMood: lv >= 0.75 ? 'done' : lv <= 0.35 ? 'stuck' : 'normal', wordDepth: lv >= 0.75 ? lv : 1 - lv,
-        first: 0, n: stepN, sub: `${e.part.label} ${e.part.value}／4`, top: e.env === 'sail' ? sp.s * 1.75 : 0.45, zoom: 4.4,
+        x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: 0.8,
+        form: DAY_FORM.envCorona, aux: weather.aura, quiet: true, focus: false,
+        rays: day.score.parts.slice(0, 5).map((x) => clamp(x.value / 4, 0, 1)), rayAt: c.sel === i ? c.at - lead : -1,
+        station: false, wordMood: 'normal', wordDepth: 0.4,
+        first: 0, n: stepN, sub: day.score.total !== null ? `${day.score.total} 分` : '', top: 0.45, zoom: 4.4,
       }
     }
     // joke（折紙小船）
@@ -1096,14 +1060,16 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
         return { h, p: briefP(e.item.text || e.lead, h, e.item.hintLine) }
       }
     }
-    if (c.day === DEEP_NIGHT && day.question) {
-      return { h: '海面靜下來了', p: '' }
-    }
     const themeTitle = fmtH(day.title || sayMd(day.date))
     const themeSub = day.summaryLead
       ? briefP(day.summaryLead, themeTitle)
       : (day.fromDiaryOnly ? '這天沒有日報，這是日記裡的紀錄。' : '')
     return { h: themeTitle, p: themeSub }
+  }
+
+  const lightAt = (c: Ctx): number => {
+    const e = c.sel === null ? null : entries[c.sel]
+    return (e?.kind === 'slot' && !e.item.fullDay ? e.item.slotIx : EVENING) / DEEP_NIGHT
   }
 
   const card = (i: number, at = 0): ReturnType<Story['card']> => {
@@ -1164,17 +1130,15 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
           hintLine: cur.hintLine,
           ...stepMeta,
         })
-      case 'scoreEnv': {
-        const p = e.part
+      case 'eclipse':
         return buildBriefCard({
-          title: p.label,
-          fallbackTitle: p.label,
-          state: `${p.value}／4 分${e.total !== null ? `・總分 ${e.total}` : ''}`,
+          title: cur.title || '這一天',
+          fallbackTitle: '這一天',
+          state: '',
           rawLine: cur.text,
           ...(cur.exactLine ? { exactLine: cur.exactLine } : {}),
           ...stepMeta,
         })
-      }
       case 'joke':
         return buildBriefCard({
           title: cur.title || '小插曲',
@@ -1200,24 +1164,22 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
     wide: '看整片海',
     count: () => day.score.total,
     canPull: (i) => entries[i]?.kind === 'spectrum',
-    rough: (c) => (c.day === DEEP_NIGHT ? weather.rough * 0.28 : weather.rough),
+    rough: () => weather.rough,
     beam: () => (actEntries.length > 0 ? weather.beam : 0),
+    // 走到哪個時段，天光就是那個時段的天光
     atmo: (c) => ({
-      time: c.day / DEEP_NIGHT,
+      time: lightAt(c),
       fog: weather.fog,
       aura: weather.aura,
       flip: 0,
       flow: weather.flow,
       clarity: weather.clarity,
     }),
-    soul: (c) => (c.day === DEEP_NIGHT && c.sel === null && day.question ? day.question : null),
     axis: {
       n: TIME_SLOTS.length,
       home: DEFAULT_STOP,
       label: (i) => TIME_SLOTS[i] ?? '深夜',
       end: '深夜',
-      back: '回到晚上',
-      play: '重播這一天',
       aria: '拖動時刻，從清晨走到深夜',
     },
     note: (t) => {
@@ -1231,7 +1193,7 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
     waterWords: true,
     hint: '',
     turnHint: '',
-    chapters: chaptersOf(entries, [['這一天', ['slot', 'event']], ['取捨', ['spectrum']], ['懸著的事', ['stuck']], ['下一步', ['action']], ['評分', ['scoreEnv']], ['小插曲', ['joke']]]),
+    chapters: chaptersOf(entries, [['這一天', ['slot', 'event']], ['取捨', ['spectrum']], ['懸著的事', ['stuck']], ['下一步', ['action']], ['小插曲', ['joke']], ['總結', ['eclipse']]]),
     empty: input.loadError ? '這天暫時讀不到，等一下再試。' : '那天沒寫到。',
   })
 }
@@ -1320,8 +1282,8 @@ function buildMirrorStory(day: ParsedDay): Story {
     wide: '看整片倒影',
     count: () => day.echoDays.length + day.echoThreads.length || null,
     rough: () => 0.04,
-    atmo: (c) => ({
-      time: c.day / DEEP_NIGHT,
+    atmo: () => ({
+      time: EVENING / DEEP_NIGHT,
       fog: weather.fog * 0.22,
       aura: Math.max(0.55, weather.aura),
       flip: 1,
@@ -1460,8 +1422,6 @@ function buildMirrorStory(day: ParsedDay): Story {
       home: DEFAULT_STOP,
       label: (i) => TIME_SLOTS[i] ?? '深夜',
       end: '深夜',
-      back: '回到晚上',
-      play: '重播這一天',
       aria: '拖動時刻，看水面上下變化',
     },
     waterWords: true,

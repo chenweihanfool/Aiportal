@@ -182,10 +182,9 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
 
   // ── 場景 ──
   const swipeDay = useCallback((dir: -1 | 1) => { sailTimeline(dir < 0 ? prevTimelineKey : nextTimelineKey) }, [sailTimeline, prevTimelineKey, nextTimelineKey])
-  const sailRoute = useCallback((nextDay: number) => { setPlay(false); setPull(null); setDay(nextDay) }, [setDay])
   const byHand = useCallback((dir: -1 | 1) => { setCruise(false); return voyage(dir) }, [voyage])
-  const act = useRef({ pick, step, turn, pull: setPull, swipeDay, sailRoute, voyage: byHand })
-  act.current = { pick, step, turn, pull: setPull, swipeDay, sailRoute, voyage: byHand }
+  const act = useRef({ pick, step, turn, pull: setPull, swipeDay, voyage: byHand })
+  act.current = { pick, step, turn, pull: setPull, swipeDay, voyage: byHand }
   const saveRef = useRef(save); saveRef.current = save
   const on = !flat && story !== null && !empty && host !== null
   useEffect(() => {
@@ -197,7 +196,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
       if (dead) return
       made = m.createDimScene(box, stage, { kind: story.scene, things: story.things, ...(story.ridges ? { ridges: story.ridges } : {}), still, save: saveRef.current, altitude: story.altitude ?? 0, waterWords: Boolean(story.waterWords) }, {
         onPick: (i) => { setCruise(false); act.current.pick(i) }, onTurn: (n) => act.current.turn(n), onStep: (x) => act.current.step(x), onPull: (i) => act.current.pull(i), onNote: (n) => act.current.turn(n), onFail: fail,
-        ...(isTimeline ? { onSwipeDay: (dir: -1 | 1) => act.current.swipeDay(dir), onSail: (n: number) => act.current.sailRoute(n), ...(story.chapters ? { onVoyage: (dir: -1 | 1) => act.current.voyage(dir) } : {}) } : {}),
+        ...(isTimeline ? { onSwipeDay: (dir: -1 | 1) => act.current.swipeDay(dir), ...(story.chapters ? { onVoyage: (dir: -1 | 1) => act.current.voyage(dir) } : {}) } : {}),
       })
       setScene(made)
     }).catch(fail)
@@ -207,15 +206,23 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   useEffect(() => { onReady(ready); return () => onReady(false) }, [ready, onReady])
   const card = story && sel !== null && puts[sel] ? story.card(sel, at, day) : null
   const useWaterWords = Boolean(story?.waterWords && !flat)
+  /** 往前與往回一站會說的那句 */
+  const soon = useMemo(() => {
+    if (!story || !useWaterWords || route.length === 0) return []
+    const ix = sel === null ? -1 : route.indexOf(sel), say = (i: number | undefined, a: number) => { if (i === undefined || !puts[i]) return []; const c = story.card(i, a, day); return [{ title: c.title, state: c.state, now: c.now ?? '' }] }
+    if (sel === null) return [...say(route[0], 0), ...chapters.slice(1).flatMap((c) => say(c.items[0], 0)).slice(0, 4)]
+    return [...(at < count - 1 ? say(sel, at + 1) : say(route[ix + 1], 0)), ...(at > 0 ? say(sel, at - 1) : ix > 0 ? say(route[ix - 1], Math.max(0, (puts[route[ix - 1]!]?.n ?? 1) - 1)) : [])]
+  }, [story, useWaterWords, route, chapters, sel, at, count, puts, day])
   useEffect(() => {
     if (!scene || !story) return
     scene.set({
       puts, sel, at, turn: story.turn, mates: sel !== null && story.mates ? story.mates(sel, at, day) : [], chipAt: chip ? story.things.map((_, i) => (puts[i] ? story.inChip(i, chip, day) : -1)) : null,
       pullable: story.things.map((_, i) => puts[i] !== null && story.things[i]!.shape !== 'isle' && story.canPull?.(i, day) === true), pulled: pull, rough: story.rough?.(ctx) ?? 0.4, beam: story.beam?.(day) ?? null, day: axis ? (day / Math.max(1, end)) * TODAY : day, playing: play, sky: story.sky?.(ctx) ?? null, face: story.face?.(ctx) ?? 0, atmo: story.atmo?.(ctx) ?? null, altitude: story.altitude ?? 0, zones: story.zones?.(ctx) ?? [],
       focusCard: useWaterWords && card ? { title: card.title, state: card.state, now: card.now ?? '' } : null,
+      soon,
       axis: axis ? { cur: day, end } : null,
     })
-  }, [scene, story, puts, ctx, sel, at, chip, pull, day, play, axis, end, useWaterWords, card])
+  }, [scene, story, puts, ctx, sel, at, chip, pull, day, play, axis, end, useWaterWords, card, soon])
 
   // 往下捲到清單：標籤先收起來，場景看不到就停
   const [down, setDown] = useState<0 | 1 | 2>(0)
@@ -301,7 +308,6 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
 
   const say = story && !empty ? story.say(ctx) : null
   const note = story && !empty ? story.note(day) : ''
-  const soul = story && !empty && !flat && !card ? story.soul?.(ctx) ?? null : null
   const things = story?.turn === 'things'
   const openRawAt = (query: string) => { setRawOpen(true); setRawTarget({ query, nonce: Date.now() }) }
   const go = (l: CardLink) => (l.href ? <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a> : <button key={l.label} type="button" data-testid={l.rawQuery !== undefined ? 'ds-read-raw' : undefined} onClick={() => (l.rawQuery !== undefined ? openRawAt(l.rawQuery) : l.act === 'locate' ? (pick(null), locate()) : l.ask ? onAsk(l.ask) : l.hash === 'map' ? swap(card!.title) : goto(l.hash!))}>{l.label}</button>)
@@ -393,7 +399,6 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
             {base.views.map((x, i) => <button key={x.key} type="button" data-testid={`ds-view-${x.key}`} aria-pressed={i === view} onClick={() => { setPull(null); setPlay(false); setChip(null); setSel(null); setAt(0); setOwn(isDay ? own : null); setView(i) }}>{x.label}</button>)}
           </div>
         )}
-        {soul && <p className="ds-soul" data-testid="ds-soul" data-ds-text="">{soul}</p>}
         {card && story && useWaterWords && (
           <div className="ds-water-actions" ref={waterBarRef} tabIndex={-1} role="toolbar" aria-label="這一項的操作" data-testid="ds-water-actions" data-ds-text="">
             <button type="button" data-testid="ds-older" disabled={lastStop} onClick={() => byHand(1)}>往前</button>
@@ -402,14 +407,15 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
             <button type="button" data-testid="ds-back" onClick={() => { setCruise(false); pick(null) }}>{story.wide ?? '看整片海'}</button>
           </div>
         )}
-        {useWaterWords && route.length > 0 && !play && !soul && (
+        {useWaterWords && route.length > 0 && !play && (
           <nav ref={chapRef} className="ds-chapters" aria-label="順著時間之流走" data-testid="ds-chapters" data-ds-text="">
             {!still && <button type="button" className="ds-cruise" data-testid="ds-cruise" aria-pressed={cruise} onClick={() => setCruise(!cruise)}>{cruise ? '停在這裡' : '順流看一遍'}</button>}
-            {chapters.map((c) => <button key={c.label} type="button" aria-current={sel !== null && c.items.includes(sel) ? 'step' : undefined} onClick={() => { setCruise(false); pick(c.items[0]!) }}>{c.label}<i>{c.count}</i></button>)}
+            {chapters.map((c) => <button key={c.label} type="button" aria-current={sel !== null && c.items.includes(sel) ? 'step' : undefined} onClick={() => { setCruise(false); pick(c.items[0]!) }}>{c.label}{c.items.length > 1 && <i>{c.count}</i>}</button>)}
+            {!card && <button type="button" className="ds-raw-go" data-testid="ds-bar-raw" onClick={() => openRawAt('')}>讀原文</button>}
           </nav>
         )}
-        {!(isTimeline && flat) && <div className="ds-bar" data-ds-text="">
-          <output htmlFor="hsk-day" data-testid="hsk-out">{label}{note ? `　${note}` : ''}{!flat && !empty && !note && (sel !== null || day === home) && <span>　{sel !== null ? story?.turnHint : story?.hint}</span>}{day !== home && !play && <button type="button" className="hsk-link" data-testid="hsk-today" onClick={() => setDay(home)}>{axis?.back ?? '回到今天'}</button>}{useWaterWords && !card && <button type="button" className="hsk-link" data-testid="ds-bar-raw" onClick={() => openRawAt('')}>讀原文</button>}</output>
+        {!isTimeline && <div className="ds-bar" data-ds-text="">
+          <output htmlFor="hsk-day" data-testid="hsk-out">{label}{note ? `　${note}` : ''}{!flat && !empty && !note && (sel !== null || day === home) && <span>　{sel !== null ? story?.turnHint : story?.hint}</span>}{day !== home && !play && <button type="button" className="hsk-link" data-testid="hsk-today" onClick={() => setDay(home)}>{axis?.back ?? '回到今天'}</button>}</output>
           {!flat && !still && !empty && <button type="button" className="ds-play" data-testid="ds-play" onClick={replay}>{play ? '停' : axis?.play ?? '重播九十天'}</button>}
           <div className="ds-track">
             <input id="hsk-day" data-testid="hsk-day" type="range" min={0} max={end} value={day} aria-label={axis?.aria ?? '拖動時間，看那一天'} aria-valuetext={`${label}${note ? `，${note}` : ''}`} onChange={(e) => { setPlay(false); setPull(null); setDay(Number(e.target.value)) }} />
