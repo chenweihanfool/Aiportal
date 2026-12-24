@@ -32,16 +32,17 @@ const T = '2026-12-22', at = (n: number) => isoAt(LAST - n, T)
 const C = (o: Partial<Ctx> = {}): Ctx => ({ day: LAST, narrow: false, chip: null, sel: null, at: 0, pull: null, ...o })
 const sound = (s: Story) => {
   for (const day of s.axis ? [0, s.axis.n >> 1, s.axis.home, s.axis.n - 1] : [0, 45, LAST]) for (const narrow of [false, true]) for (const sel of [null, ...s.things.map((_, i) => i)]) {
-    const c = C({ day, narrow, sel }), sky = s.sky?.(c)
-    for (const q of sky?.stars ?? []) for (const v of [q.x, q.y, q.z, q.size, q.lit]) expect(Number.isFinite(v)).toBe(true)
-    for (const [a, b] of sky?.lines ?? []) { expect(sky!.stars[a]).toBeDefined(); expect(sky!.stars[b]).toBeDefined() }
+    const c = C({ day, narrow, sel }), sky = s.sky?.(c), said = JSON.stringify(s.say(c)) + s.note(day)
+    expect((sky?.stars ?? []).filter((q) => ![q.x, q.y, q.z, q.size, q.lit].every(Number.isFinite))).toEqual([])
+    expect((sky?.lines ?? []).filter(([a, b]) => !sky!.stars[a] || !sky!.stars[b])).toEqual([])
+    if (s.things.some((_, i) => s.put(i, c))) expect(said).not.toMatch(/undefined|NaN/)
     s.things.forEach((t, i) => {
       const p = s.put(i, c)
       if (!p) return
-      for (const v of [p.x, p.y, p.z, p.s, p.lit, p.n, p.first, p.top ?? 0, p.zoom ?? 1]) expect(Number.isFinite(v)).toBe(true)
+      expect([p.x, p.y, p.z, p.s, p.lit, p.n, p.first, p.top ?? 0, p.zoom ?? 1].every(Number.isFinite), t.name).toBe(true)
       expect(p.n).toBeGreaterThan(0); expect(p.first).toBeGreaterThanOrEqual(0); expect(p.first + p.n).toBeLessThanOrEqual(t.cells.length)
       for (let k = 0; k < p.n; k++) { const v = s.card(i, k, day); expect(v.title).toBeTruthy(); expect(JSON.stringify(v)).not.toMatch(/undefined|NaN/) }
-      expect(`${p.sub}${JSON.stringify(s.say(c))}${s.note(day)}`).not.toMatch(/undefined|NaN/)
+      expect(p.sub).not.toMatch(/undefined|NaN/)
     })
   }
 }
