@@ -59,11 +59,13 @@
 .ds-chips [aria-pressed="true"] { border-color: var(--hsk-now); color: var(--hsk-now); }
 .ds-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 18px; align-items: center; text-shadow: 0 0 8px #000; cursor: auto; }
 .ds-hero > .ds-bar { margin-top: auto; }
-.ds-hero > .ds-chips + .ds-bar { margin-top: 0; }
+.ds-hero > .ds-chips ~ .ds-bar { margin-top: 0; }
 .ds-bar output { grid-column: 1 / -1; font-size: 16px; min-height: 30px; }
 .ds-bar output span { color: #cdd6d6; }
 .ds-bar output .hsk-link { margin-left: 14px; padding: 4px 0; }
-.ds-bar > input:nth-child(2) { grid-column: 1 / 3; }
+.ds-track { position: relative; display: grid; align-items: center; }
+.ds-track input { width: 100%; margin: 0; }
+.ds-bar > .ds-track:nth-child(2) { grid-column: 1 / 3; }
 .hsk .ds-play { color: var(--hsk-now); min-height: 44px; }
 .hsk .ds-six { margin: 0; }
 .hsk .ds-body { padding-block: 0 96px; background: #04080cf0; }
@@ -98,3 +100,45 @@
   .hsk .ds-six b { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .ds-card { animation: none; } .ds-tags > * { transition: none; } }
+
+/* 石像旁的指線、玩樂換看地圖（6.4.0） */
+.ds-tags > .ds-limb { height: 0; border-top: 1px solid #ffd2a0b0; transform-origin: 0 0; pointer-events: none; opacity: 0; transition: opacity 0.3s; }
+.ds-tags > .ds-limb.is-behind { border-top-style: dashed; }
+.ds-tags > .ds-limb.is-late { border-top-color: #ff9d8c90; }
+.hsk   .ds-where { align-self: flex-start; min-height: 44px; font-size: 17px; font-weight: 700; color: var(--hsk-now); }
+.ds-facts { margin: 6px 0 4px; font-size: 16px; }
+.ds-facts div { display: flex; gap: 12px; padding: 3px 0; }
+.ds-facts dt { color: #dfe6e5; }
+.ds-facts dd { margin: 0; color: #ffd9a8; }
+
+/* 選到的東西發生過的每一次：浮在時間軸上的光點 */
+.ds-marks { position: absolute; inset: 50% 6px auto; height: 0; pointer-events: none; }
+.ds-marks button { position: absolute; top: -22px; width: 24px; height: 44px; min-height: 0; padding: 0; margin-left: -12px; pointer-events: auto; }
+.ds-marks button::after { content: ""; position: absolute; left: 8px; top: 18px; width: 8px; height: 8px; border-radius: 50%; background: var(--hsk-now); box-shadow: 0 0 12px 2px #ffb870aa; }
+.ds-marks button.dim::after { background: #8a6d55; box-shadow: none; }
+.ds-marks button.at::after { transform: scale(1.7); }
+.ds-marks button span { display: none; position: absolute; bottom: 34px; left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 15px; pointer-events: none; }
+.ds-marks button:is(:hover, :focus-visible) { z-index: 1; }
+.ds-marks button:is(:hover, :focus-visible) span { display: block; }
+/* 想法庫：底下的門是文字，不是面向的分數 */
+.hsk .ds-doors button::before { display: none; }
+.hsk .ds-doors [aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--hsk-now); }
+@media (max-aspect-ratio: 4/5) { .hsk .ds-doors { overflow-x: auto; justify-content: flex-start; scrollbar-width: none; } }
+/* 同一頁換一種看法；點門與看法都是字，選到的底下一條光 */
+.ds-views { display: flex; flex-wrap: wrap; gap: 0 26px; margin-top: auto; width: fit-content; }
+.ds-views button { min-height: 44px; font-size: 18px; text-shadow: 0 0 8px #000; border-bottom: 2px solid transparent; }
+.ds-views [aria-pressed="true"] { color: var(--hsk-now); border-color: var(--hsk-now); font-weight: 700; }
+.ds-chips ~ .ds-views { margin-top: 0; }
+.hsk .ds-hero > .ds-views ~ .ds-bar { margin-top: 0; }
+@media (max-aspect-ratio: 4/5) { .ds-views { gap: 0 16px; } .ds-views button { font-size: 16px; } }
+.hsk .hsk-moves [aria-pressed="true"] { color: var(--hsk-now); font-weight: 700; }
+.ds-tag.is-pack { min-height: 30px; } .ds-tag.is-pack span { display: none; }
+/* 店家、旅行的相片：沒有框，邊緣融進海裡 */
+.hsk .ds-photo { width: 100%; height: clamp(110px, 19vh, 190px); object-fit: cover; margin: 10px 0 4px; mask-image: linear-gradient(#000 72%, transparent), linear-gradient(90deg, #000 80%, transparent); mask-composite: intersect; }
+.ds-card > .ds-photo { flex: 0 1 auto; min-height: 0; }
+.ds-photo[data-media-state="failed"] { display: none; }
+@media (max-height: 680px) and (min-aspect-ratio: 4/5) { .ds-photo { display: none; } .ds-card { top: 3vh; max-height: calc(100% - 3vh - 168px); } 
+  /* 還是放不下就整張卡自己捲，底下的時間軸照樣按得到 */
+  .ds-now { flex: none; max-height: none; } .ds-card { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #ffd2a055 transparent; right: -8px; padding: 0 8px; background: radial-gradient(closest-side, #04080cd0, #04080cb0 70%, #04080c00); } .ds-card::before { content: none; }
+  .ds-card ol { min-height: 40px; } .hsk .ds-hero .hsk-n { font-size: clamp(56px, 14vh, 92px); } }
+.ds-now { white-space: pre-line; }

@@ -29,7 +29,7 @@ export function routeLabel(hash: string, names: NavNames = {}): string {
     const code = dec(h.slice('#goal/'.length).split('/')[0] ?? '')
     return `目標：${names.goal?.(code) ?? code}`
   }
-  if (h === '#dossier') return '卷宗索引'
+  if (h === '#dossier') return '案件與人'
   if (h.startsWith('#dossier/')) {
     const parts = h.slice('#dossier/'.length).split('/')
     if (parts.length >= 2 && parts[1]) return `卷宗：${dec(parts.slice(1).join('/'))}`
@@ -50,9 +50,10 @@ export function routeLabel(hash: string, names: NavNames = {}): string {
   const tm = /^#graph\/timeline\/day\/([^/]+)$/.exec(h)
   if (tm) return `時間軸 ${dec(tm[1]!)}`
   if (h === '#year' || h.startsWith('#year/')) return '年度回顧'
+  if (h === '#food/nearby') return '附近美食'
   if (h === '#food' || h.startsWith('#food/')) return '美食地圖'
   if (h === '#trips' || h.startsWith('#trips/')) return '遊記'
-  if (h === '#architecture') return '知識庫架構'
+  if (h === '#architecture' || h.startsWith('#architecture/')) return '知識庫架構'
   if (h === '#repos') return '倉庫問題樹'
   if (h === '#thought') return '思想脈絡'
   if (h === '#ideas') return '想法庫'

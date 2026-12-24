@@ -5,8 +5,12 @@ export const RIDGES = 9
 /** 山稜資料的 x 範圍：-RIDGE_X～RIDGE_X 是 90 天前到今天 */
 export const RIDGE_X = 9
 export const RIDGE_SPAN = 24
+/** 山壁上一格刻痕多寬、幾格：三天一格 */
+export const SLOT = 0.6
+export const SLOTS = 30
 /** 山稜 i 的底高：越後面越高 */
-export const ridgeBase = (i: number): number => i * 0.78
+export const RIDGE_UP = 0.9
+export const ridgeBase = (i: number): number => i * RIDGE_UP
 export const ridgeZ = (i: number): number => -i * 2.1
 export const dayX = (day: number): number => (day / 89) * RIDGE_X * 2 - RIDGE_X
 /** 山形的起伏：幾層不同寬度的尖峰疊起來 */

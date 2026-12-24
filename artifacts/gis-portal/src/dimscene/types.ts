@@ -1,15 +1,17 @@
 // 面向場景（6.3.0）的共同型別。每個面向是一個 Story：有哪些東西、那一天各自在哪、點了要說什麼；引擎（scene.ts）只管畫與手勢。
 import type { IconKey } from './icons'
+import type { Land } from './land'
 
 /** 場景的時間軸跟首頁同一條：0＝89 天前、89＝今天 */
 export const LAST = 89
-export type SceneKind = 'sea' | 'ridge' | 'sky'
-/** 燈籠、船、島、石柱、燈塔；star＝只有標籤，星點另外畫 */
-export type Shape = 'lantern' | 'boat' | 'isle' | 'stone' | 'tower' | 'star'
+/** body＝站在海裡的石像、map＝海上的台灣 */
+export type SceneKind = 'sea' | 'ridge' | 'sky' | 'body' | 'map'
+/** 燈籠、船、島、石柱、燈塔；star＝只有標籤，星點另外畫；carve＝刻在山壁上的光；part＝石像的一塊肌肉；spot＝島上的一盞燈；bottle＝瓶中信 */
+export type Shape = 'lantern' | 'boat' | 'isle' | 'stone' | 'tower' | 'star' | 'carve' | 'part' | 'spot' | 'bottle'
 
 /** 燈紙、船帆、島上或石柱上的一格畫面：一件真的發生過的事 */
 export interface Cell { icon: IconKey | null; text: string; foot?: string; strong: boolean }
-export interface Thing { id: string; name: string; shape: Shape; cells: readonly Cell[] }
+export interface Thing { id: string; name: string; shape: Shape; cells: readonly Cell[]; /** 島的地形 */ land?: Land }
 
 /** 某一天某個東西的樣子 */
 export interface Put {
@@ -24,10 +26,12 @@ export interface Put {
 }
 export interface Ctx { day: number; narrow: boolean; chip: string | null; sel: number | null; at: number; pull: number | null }
 export interface Say { h: string; p: string }
-export interface CardRow { text: string; foot?: string; dim?: boolean }
-export interface CardView { title: string; state: string; now?: string; nowSub?: string; rows: readonly CardRow[]; link?: { label: string; hash?: string; href?: string } }
+export interface CardRow { text: string; foot?: string; dim?: boolean; /** 第幾天（0～89）。整排都有的時候畫成時間軸上的光點，不列清單 */ ix?: number }
+export interface CardView { title: string; state: string; now?: string; nowSub?: string; /** 這一件的一句話與細節 */ say?: string; facts?: readonly CardRow[]; /** 那個地方的相片 */ photo?: string; rows: readonly CardRow[]; /** 往前、往後翻的按鈕字 */ turn?: readonly [string, string] | false; link?: CardLink; /** 其他去處 */ links?: readonly CardLink[] }
+/** ask＝打開跟 HERMES 的對話，這句先寫好 */
+export interface CardLink { label: string; hash?: string; href?: string; ask?: string; /** 場景自己的動作：重新定位 */ act?: 'locate' }
 export interface Star { x: number; y: number; z: number; size: number; lit: number; cool: number }
-export interface SkyNote { id: number; text: string; x: number; y: number; z: number }
+export interface SkyNote { id: number; text: string; x: number; y: number; z: number; /** 還沒去：冷光 */ cold?: boolean }
 
 export interface Story {
   scene: SceneKind
@@ -44,6 +48,8 @@ export interface Story {
   turnHint: string
   /** cells＝翻同一個東西的每一格；things＝換下一個東西 */
   turn: 'cells' | 'things'
+  /** 翻完這個東西的最後一格，就走到下一個東西（航線圖） */
+  flow?: boolean
   /** 同一件事裡還有誰：[東西, 第幾格] */
   mates?: (i: number, at: number, day: number) => ReadonlyArray<[number, number]>
   canPull?: (i: number, day: number) => boolean
@@ -52,12 +58,35 @@ export interface Story {
   /** 燈塔的光轉多快 0～1；沒有＝沒有光束 */
   beam?: (day: number) => number
   /** ridge：每道山稜的高度與那天有沒有練（90 天） */
-  ridges?: ReadonlyArray<{ height: readonly number[]; ember: readonly number[] }>
+  ridges?: ReadonlyArray<{ height: readonly number[]; ember: readonly number[]; /** 刻在山壁上的每一次：第幾天、哪個東西的第幾格 */ marks?: ReadonlyArray<{ day: number; thing: number; cell: number }> }>
   /** sky：星點、連線、浮在星旁的字 */
   sky?: (c: Ctx) => { stars: readonly Star[]; lines: ReadonlyArray<[number, number]>; notes: readonly SkyNote[] }
+  /** body：石像要轉到哪個角度（弧度，0＝正面） */
+  face?: (c: Ctx) => number
+  /** 同一批東西的另一種看法（玩樂：在哪裡） */
+  map?: Story
+  /** 同一頁的幾種看法，第一個就是自己 */
+  views?: ReadonlyArray<{ key: string; label: string; story: Story }>
+  /** 一開始看哪一種看法 */
+  viewAt?: number
+  /** 底下那條線不是近九十天時：有幾格、一開始停在哪格、每格叫什麼（年度回顧走一年、架構走八站、附近看走多遠） */
+  axis?: { n: number; home: number; label: (i: number) => string; end: string; /** 回到一開始那格的按鈕字 */ back: string; play: string; aria: string }
+  /** 大數字後面的字、退回全景的按鈕字 */
+  unit?: string
+  wide?: string
+  find?: (name: string) => [number, number] | null
+  /** 左上角的大數字：不是面向分數的場景（想法庫）自己給 */
+  count?: (day: number) => number | null
+  /** 編號 → 標題，給返回鈕用 */
+  nameOf?: (id: string) => string | undefined
   /** 沒有東西可畫時說的話 */
   empty: string
 }
+
+/** 一個場景頁最少要給的；其餘用預設 */
+export const room = (s: Partial<Story> & Pick<Story, 'things' | 'put' | 'say' | 'card' | 'hint' | 'empty'>): Story => ({ scene: 'sea', chips: [], inChip: () => -1, note: () => '', turnHint: '左右拖動，換下一面', turn: 'cells', rough: () => 0.18, ...s })
+/** 編號裡帶的日期（INS-2026-11-02-…） */
+export const idDay = (id: string, today: string): number | null => { const m = /\d{4}-\d{2}-\d{2}/.exec(id); return m ? dayIx(m[0], today) : null }
 
 export const clamp = (x: number, a: number, b: number): number => Math.max(a, Math.min(b, x))
 export const mix = (a: number, b: number, k: number): number => a + (b - a) * k

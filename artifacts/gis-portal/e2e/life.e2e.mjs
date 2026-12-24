@@ -258,11 +258,13 @@ async function taps(k, mouse) {
     await page.waitForSelector(READY, { timeout: 30000 }); await page.waitForTimeout(1200)
     const names = (await seen(page)).map((x) => x.i), bad = []; let n = 0
     for (const i of names) {
-      const t = (await seen(page)).find((x) => x.i === i)
+      // 鏡頭還在飛回去時名字也在動：等它停下來再點
+      let t = null
+      for (let k = 0; k < 20; k++) { const u = (await seen(page)).find((x) => x.i === i); if (t && u && Math.hypot(u.x - t.x, u.y - t.y) < 2) { t = u; break } t = u ?? null; await page.waitForTimeout(150) }
       if (!t) continue
       n++; const x = t.x + t.w / 2, y = t.y + t.h / 2
       if (mouse) await page.mouse.click(x, y); else await page.touchscreen.tap(x, y)
-      await page.waitForTimeout(450)
+      await T(page, 'ds-card').waitFor({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(450) // 開了還要留得住
       const got = (await T(page, 'ds-card').locator('h2').allInnerTexts())[0] ?? '沒有卡片', on = await page.locator('.ds-tag').nth(i).getAttribute('aria-pressed')
       if (on !== 'true' || (await page.evaluate(() => location.hash)) !== `#dim/${k}`) bad.push(`${t.name}→${got}`)
       await page.keyboard.press('Escape'); await page.waitForTimeout(700)
@@ -284,6 +286,17 @@ async function haul(k, want, no) {
       if (want.test(said)) break
     }
     check(`拉過來 ${k}：標題說會怎樣，不改任何紀錄`, want.test(said) && whole === '', `${before} → ${said} ${whole}`)
+  })
+}
+/** 石像：按在身上任何地方拖都會轉身，前後跟著對調 */
+async function spin() {
+  await one('轉石像', WIDE, '#dim/fitness', {}, async (page) => {
+    await page.waitForSelector(READY, { timeout: 30000 }); await page.waitForTimeout(3000)
+    const behind = () => page.locator('.is-behind').count()
+    const before = await behind()
+    await page.mouse.move(930, 290); await page.mouse.down(); for (let i = 1; i <= 12; i++) { await page.mouse.move(930 - i * 60, 290); await page.waitForTimeout(30) } await page.mouse.up(); await page.waitForTimeout(1500)
+    const after = await behind()
+    check('轉石像：按在身上拖也轉得動，沒有打開卡片', after !== before && await T(page, 'ds-card').count() === 0, `在背面的從 ${before} 個變 ${after} 個`)
   })
 }
 async function look(name, viewport, k) {
@@ -336,7 +349,7 @@ async function one(title, viewport, hash, over, fn) {
 }
 try {
   if (part('look')) for (const [name, vp] of [['pc', WIDE], ['phone', PHONE]]) await Promise.all([KEYS.slice(0, 3), KEYS.slice(3)].map(async (ks) => { for (const k of ks) await look(name, vp, k) }))
-  if (!SHOTS_ONLY && part('haul')) await Promise.all([haul('social', /見一面/, ['老婆', '女兒']), haul('calm', /逾期 \d+ 件變 \d+ 件|三天內要交的 \d+ 件變 \d+ 件/, []), haul('fitness', /^今天再?練/, [])])
+  if (!SHOTS_ONLY && part('haul')) await Promise.all([spin(), haul('social', /見一面/, ['老婆', '女兒']), haul('calm', /逾期 \d+ 件變 \d+ 件|三天內要交的 \d+ 件變 \d+ 件/, [])])
   if (!SHOTS_ONLY && part('head')) { await fingers(); for (const l of [false, true]) await Promise.all([KEYS.slice(0, 3), KEYS.slice(3)].map(async (ks) => { for (const k of ks) await head(k, l) })) }
   if (!SHOTS_ONLY && part('taps')) await Promise.all([KEYS.slice(0, 3), KEYS.slice(3)].map(async (ks) => { for (const k of ks) await taps(k, false); await taps(ks[1], true) }))
   if (!SHOTS_ONLY && part('rest')) await Promise.all([

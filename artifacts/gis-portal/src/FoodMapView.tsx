@@ -197,13 +197,13 @@ function useFoodSource(pw: string | null, enabled: boolean): FoodSource {
   return { loading: false, real: got.data.available ? got.data : null, note: null }
 }
 
-type FoodMapViewProps = { onBack: () => void; data?: FoodData; now?: Date; unlockedPassword?: string | null; autoNearby?: boolean }
+type FoodMapViewProps = { /** 指名的地方 */ find?: string | null; onBack: () => void; data?: FoodData; now?: Date; unlockedPassword?: string | null; autoNearby?: boolean }
 
 export function FoodMapView(props: FoodMapViewProps) {
   return <MediaAuthContext.Provider value={props.unlockedPassword ?? ''}><FoodMapPage {...props} /></MediaAuthContext.Provider>
 }
 
-function FoodMapPage({ onBack, data: dataProp, now: nowProp, unlockedPassword = null, autoNearby = false }: FoodMapViewProps) {
+function FoodMapPage({ find = null, onBack, data: dataProp, now: nowProp, unlockedPassword = null, autoNearby = false }: FoodMapViewProps) {
   const src = useFoodSource(unlockedPassword, dataProp === undefined)
   const data = useMemo(() => dataProp ?? src.real ?? sampleFoodData(), [dataProp, src.real])
   // 既有的 data prop（測試／原型）照舊：只看它自己的 sample 旗標
@@ -241,6 +241,9 @@ function FoodMapPage({ onBack, data: dataProp, now: nowProp, unlockedPassword = 
     [data, filter, sort, nearby],
   )
   const sel = selected ? data.places.find(p => p.id === selected) ?? null : null
+
+  // 從別頁指名某個地方來：直接打開它
+  useEffect(() => { const p = find ? data.places.find((x) => x.name === find) : null; if (p) { setSelected(p.id); setFilter((f) => ({ ...f, query: p.name })) } }, [find, data])
 
   const pick = (id: string) => {
     setSelected(id)

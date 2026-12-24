@@ -25,6 +25,8 @@ export interface SceneView {
   /** 大數字；空字串＝這天沒有分數，不畫 */
   score: string
   sea: readonly SeaItem[]
+  /** 事情頁：來龍去脈浮在海上，捲頁就沿著往回走。step＝捲多少像素走一件事 */
+  river?: { step: number; items: ReadonlyArray<{ id: string; title: string; meta: string; /** 影響的面向顏色 */ tint?: string | null; /** 從這件事岔出去的人、案件 */ folk?: ReadonlyArray<{ id: string; title: string; meta: string }> }>; /** 正在讀其中一件：字先退到旁邊 */ read?: boolean } | null
   sel: string | null
   /** 目標離對準多近 0～1；null＝看不出來 */
   near: number | null
@@ -76,7 +78,7 @@ const SY = cross(S, SX)
 const SUN_R = 0.082
 /** 水波模擬涵蓋的水面：中心 x、z 與邊長 */
 const POND = [7, -2, 27]
-const ROWS = 6, ROW_H = 208, ROW_W = 1536, FONT_PX = 84
+const ROWS = 6, FOLK = 4, ALL = ROWS + FOLK, ROW_H = 208, ROW_W = 1536, FONT_PX = 84
 const SANS = '"Noto Sans TC","Noto Sans CJK TC","PingFang TC","Microsoft JhengHei",sans-serif'
 
 type Shot = [V3, V3]
@@ -292,11 +294,13 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
   // ── 知識海：文字浮在水面，深度＝多久以前 ──
   let drops: number[][] = [], bank = 0
   const drop = (x: number, z: number, k: number, rad = 0.32) => { if (drops.length < 8 && !still) drops.push([(x - POND[0]) / POND[2] + 0.5, (z - POND[1]) / POND[2] + 0.5, k, rad / POND[2]]) }
-  const page2d = document.createElement('canvas'); page2d.width = ROW_W; page2d.height = ROWS * ROW_H
+  const rgbOf = (c: string | null | undefined): number[] => { const m = c ? /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(c) : null; return m ? [1, 2, 3].map((i) => (parseInt(m[i]!, 16) / 255) ** 1.6 * 1.25) : [1, 0.58, 0.26] }
+  const page2d = document.createElement('canvas'); page2d.width = ROW_W; page2d.height = ALL * ROW_H
+  let flow = 0, stones: Array<(Word & { at: number }) | null> = [], stoneKey = '', folk: Word[] = [], folkKey = ''
   let words: Word[] = [], wordKey = '\u0000', hotWord: string | null = null
   const paintWords = () => {
     const x = page2d.getContext('2d')!
-    x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#000'; x.fillRect(0, 0, ROW_W, ROWS * ROW_H); x.fillStyle = '#fff'; x.textAlign = 'center'
+    x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = '#000'; x.fillRect(0, 0, ROW_W, ALL * ROW_H); x.fillStyle = '#fff'; x.textAlign = 'center'
     words.forEach((it, i) => {
       x.font = `700 ${FONT_PX}px ${SANS}`; it.tw = clamp(x.measureText(it.title).width, 300, 1440); x.fillText(it.title, 768, i * ROW_H + 96, 1440)
       x.font = `500 50px ${SANS}`; x.globalAlpha = 0.8; x.fillText(it.meta, 768, i * ROW_H + 172, 1440); x.globalAlpha = 1
@@ -318,6 +322,30 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     hotWord = null
     paintWords()
   }
+  // 時間之河的一排：長的標題折成兩行，照原文寫
+  const paintStone = (row: number, title: string, meta: string): number => {
+    const x = page2d.getContext('2d')!, y = row * ROW_H
+    x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.fillStyle = '#000'; x.fillRect(0, y, ROW_W, ROW_H); x.fillStyle = '#fff'; x.textAlign = 'center'
+    x.font = `700 ${FONT_PX}px ${SANS}`
+    let w = x.measureText(title).width
+    if (w <= 1240) x.fillText(title, 768, y + 88)
+    else {
+      x.font = `700 68px ${SANS}`
+      const most = clamp(x.measureText(title).width * 0.54, 700, 1440), out = ['']
+      for (const c of title) { if (x.measureText(out[out.length - 1]! + c).width > most && out.length < 2) out.push(c.trim()); else out[out.length - 1] += c }
+      if (x.measureText(out[1]!).width > 1440) { while (x.measureText(`${out[1]}…`).width > 1440) out[1] = [...out[1]!].slice(0, -1).join(''); out[1] += '…' }
+      out.forEach((l, i) => x.fillText(l, 768, y + 62 + i * 74)); w = Math.max(...out.map((l) => x.measureText(l).width))
+    }
+    x.font = `500 46px ${SANS}`; x.globalAlpha = 0.85; x.fillText(meta, 768, y + (w <= 1240 && title.length < 18 ? 160 : 192), 1440); x.globalAlpha = 1
+    return clamp(w, 300, 1440)
+  }
+  /** 離眼前第 u 件的位置：0＝眼前、越遠越靠近日蝕底下，負的從腳邊流走 */
+  const along = (u: number): [number, number, number] => {
+    const k = u >= 0 ? 1 - Math.exp(-u * 0.52) : u * 0.55, m = W < 900
+    return m ? [0.5 + 0.1 * k, 0.75 - 0.29 * k, (W < 600 ? 21 : 30) * (1 - 0.5 * Math.max(0, k))] : [0.585 + 0.155 * k, 0.79 - 0.5 * k, 37 * (1 - 0.56 * Math.max(0, k))]
+  }
+  /** 從眼前那件事岔出去的支流字 */
+  const fork = (i: number, n: number): [number, number, number] => (W < 900 ? [n === 1 ? 0.5 : 0.22 + (i / (n - 1)) * 0.56, 0.822, W < 600 ? 15 : 20] : [0.885 - i * 0.012, 0.86 - i * 0.105, 23 - i * 1.3])
   /** 每一則在基準鏡頭下的畫面位置（0～1）與字級（px） */
   const spot = (i: number, n: number): [number, number, number] => {
     if (view.page === 'home') return [Math.min(0.83, 1 - 250 / W), (view.day < N - 10 ? [0.59, 0.665, 0.74] : [0.635, 0.725, 0.825])[i] ?? 0.8, [21, 24, 27][i] ?? 24]
@@ -391,7 +419,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     const dt = Math.min(0.05, real / 1000 || 0.016), f0 = F0!
     if (!still) t += dt
     if (real < 400) {
-      const limit = save || still || now - lastInput > 20_000 ? 48 : 30
+      const limit = save || still || now - lastInput > 20_000 ? 48 : 38 // 鎖在 30 fps 的手機不算慢
       slow = real > limit ? slow + (real > 90 ? 6 : 1) : Math.max(0, slow - 1)
       if (slow > 40 && q > 0.45) { q *= 0.78; slow = 0; size(); return }
     }
@@ -414,7 +442,11 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
       const x = xOf(climb.i), h = data.heights[climb.k][climb.i], z = ridgeZ(climb.k)
       g = tall ? [[x - 1.9, h * 0.7 + 2.6, z + 8.6], [x + (asp < 0.6 ? 0.7 : 2), h * 0.4 - (asp < 0.6 ? 0.5 : 0.3), z - 0.6]] : [[x - 2.6, h * 0.55 + 2, z + 7], [x - 0.1, h * 0.5 + 1.15, z - 0.6]]
     }
-    const base = g, s = Math.min(1, scroller.scrollTop / (H * 0.9))
+    const river = page === 'thing' && view.river && view.river.items.length > 0 ? view.river : null, long = river ? (river.items.length - 1) * river.step : 0
+    const want0 = river ? clamp(scroller.scrollTop / river.step, 0, river.items.length - 1) : 0
+    flow = river ? (Math.abs(want0 - flow) > 6 ? want0 : flow + (want0 - flow) * E(7)) : 0
+    if (river) { const go = 1.8 * (1 - Math.exp(-flow * 0.18)); g = [[g[0][0] + go * 0.5, g[0][1] - go * 0.25, g[0][2] - go], [g[1][0] + go * 0.5, g[1][1] - go * 0.1, g[1][2] - go]] }
+    const base = g, s = Math.min(1, Math.max(0, scroller.scrollTop - long) / (H * 0.9))
     if (s > 0) { const e = s * s * (3 - 2 * s); g = [mix(g[0], WIDE.map[0], e), mix(g[1], WIDE.map[1], e)] }
     const pull = home && !climb ? (day - (N - 1)) / (N - 1) * 2.4 : 0, sway = still ? 0 : Math.sin(t * 0.11) * 0.3
     C = [mix(C[0], [g[0][0] + pull + sx * 0.8, Math.max(0.7, g[0][1] - sy * 0.5), g[0][2] + sway + sx * 0.4], k), mix(C[1], [g[1][0] + pull * 1.3, g[1][1], g[1][2]], k)]
@@ -498,9 +530,56 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
       gl.depthMask(true); gl.disable(gl.BLEND)
     }
 
+    if (!river && stones.length > 0) { stones.forEach((x) => x?.el.remove()); folk.forEach((x) => x.el.remove()); stones = []; folk = []; folkKey = stoneKey = ''; wordKey = '\u0000' }
+    if (river) {
+      const k2 = river.items.map((x) => x.id + x.title).join('|')
+      if (k2 !== stoneKey) { words.forEach((x) => x.el.remove()); words = []; stones.forEach((x) => x?.el.remove()); folk.forEach((x) => x.el.remove()); folk = []; folkKey = ''; stones = Array.from({ length: ROWS }, () => null); stoneKey = k2 }
+      const from = clamp(Math.floor(flow + 0.25) - 1, 0, Math.max(0, river.items.length - 1))
+      let fresh = false
+      for (let n = from; n < Math.min(river.items.length, from + ROWS); n++) {
+        const r = n % ROWS, it = river.items[n]!
+        if (stones[r]?.at === n) continue
+        stones[r]?.el.remove()
+        const el = document.createElement('button')
+        el.type = 'button'; el.className = 'hsk-word'; el.dataset.at = String(n); el.textContent = `${it.meta}，${it.title}`; el.style.visibility = 'hidden'
+        el.onclick = () => hooks.onSea(it.id); el.onpointerenter = el.onfocus = () => { hotWord = it.id }; el.onpointerleave = el.onblur = () => { if (hotWord === it.id) hotWord = null }
+        tags.append(el)
+        stones[r] = { id: it.id, title: it.title, meta: it.meta, depth: 0, el, tw: paintStone(r, it.title, it.meta), a: 0, d: 0.6, wait: 0, rung: false, c: null, at: n }
+        fresh = true
+      }
+      stones.forEach((x, r) => { if (x && (x.at < from || x.at >= from + ROWS)) { x.el.remove(); stones[r] = null } })
+      // 支流：眼前這件換了，舊的先沉下去再浮新的
+      const nowAt = clamp(Math.round(want0), 0, river.items.length - 1), fk = `${nowAt}`
+      if (fk !== folkKey) {
+        let gone = true
+        for (const w of folk) { w.a += (0 - w.a) * E(12); if (w.a > 0.04) gone = false }
+        if (gone || still) {
+          folk.forEach((x) => x.el.remove()); folkKey = fk; fresh = true
+          folk = (river.items[nowAt]!.folk ?? []).slice(0, W < 900 ? 3 : FOLK).map((it, i) => {
+            const el = document.createElement('button')
+            el.type = 'button'; el.className = 'hsk-word'; el.dataset.at = 'k'; el.textContent = `${it.title}，${it.meta}`; el.style.visibility = 'hidden'
+            el.onclick = () => hooks.onSea(it.id); el.onpointerenter = el.onfocus = () => { hotWord = it.id }; el.onpointerleave = el.onblur = () => { if (hotWord === it.id) hotWord = null }
+            tags.append(el)
+            return { id: it.id, title: it.title, meta: it.meta, depth: 0, el, tw: paintStone(ROWS + i, it.title, it.meta), a: 0, d: 0.7, wait: 0.12 + i * 0.13, rung: false, c: null }
+          })
+        }
+      } else for (const w of folk) {
+        if ((w.wait -= dt) > 0 && !still) continue
+        const hot = hotWord === w.id
+        w.a += ((expo > 0.5 ? (river.read ? 0 : hot ? 1 : 0.72) : 0) - w.a) * E(4); w.d += ((hot ? 0 : 0.12) - w.d) * E(4)
+      }
+      if (fresh) { gl.bindTexture(gl.TEXTURE_2D, seaTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, page2d); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE) }
+      for (const x of stones) {
+        if (!x) continue
+        const u = x.at - flow, hot = hotWord === x.id, lit = (u < 0 ? clamp(1 + u * (W < 900 ? 3.4 : 1.9), 0, 1) : clamp(1.1 - u * 0.24, 0, 1)) * (river.read ? 0 : 1)
+        x.a += ((expo > 0.5 ? (hot && !river.read ? 1 : lit) : 0) - x.a) * E(5); x.d += ((hot ? 0 : clamp(Math.abs(u) * 0.09, 0, 0.5)) - x.d) * E(5)
+        if (Math.abs(u) < 0.3 && !x.rung && x.c) { x.rung = true; drop(x.c[0], x.c[1], 0.07, 0.6) }
+        if (Math.abs(u) > 0.8) x.rung = false
+      }
+    }
     // 換一批文字：先沉下去，再浮新的
     const key = page + view.sea.map((x) => x.id).join('|')
-    if (key !== wordKey) {
+    if (river) { /* 海上的字由時間之河管 */ } else if (key !== wordKey) {
       let gone = true
       for (const it of words) { it.a += (0 - it.a) * E(7); it.d += (1 - it.d) * E(5); if (it.a > 0.03) gone = false }
       if (gone || still) { wordKey = key; setWords(view.sea) }
@@ -510,10 +589,13 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
       it.a += ((on ? (view.sel && !hot ? 0.4 : 1) : 0) - it.a) * E(1.8); it.d += ((hot ? 0 : it.depth) - it.d) * E(hot ? 6 : 1.6)
       if (on && !it.rung && it.c) { it.rung = true; drop(it.c[0], it.c[1], 0.05, 0.5) }
     }
-    const ic = new Float32Array(24), ia = new Float32Array(24)
+    const ic = new Float32Array(ALL * 4), ia = new Float32Array(ALL * 4), tb = new Float32Array(FOLK * 4), hc = new Float32Array(24).fill(1)
     const sb: Shot = [[base[0][0] + pull * 0.62, base[0][1], base[0][2]], [base[1][0] + pull * 0.806, base[1][1], base[1][2]]], bb = basis(sb[0], sb[1])
-    words.forEach((it, i) => {
-      const [x, y, fs] = spot(i, words.length), z = fs / FONT_PX, hh = ROW_H * z / 2 / H
+    const rv = new Float32Array(32), show: Array<Word | null> = river ? [...stones, ...folk] : words
+    show.forEach((it, i) => {
+      if (!it) return
+      const side = river !== null && i >= ROWS, u0 = river && !side ? (it as Word & { at: number }).at - flow : 0
+      const [x, y, fs] = side ? fork(i - ROWS, folk.length) : river ? along(u0) : spot(i, words.length), z = fs / FONT_PX, hh = ROW_H * z / 2 / H
       const c = onWater(sb[0], bb, x, y), u = onWater(sb[0], bb, x, Math.max(0.12, y - hh)), d = onWater(sb[0], bb, x, y + hh)
       if (!c || !u || !d) { it.el.style.visibility = 'hidden'; return }
       it.c = c
@@ -521,10 +603,18 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
       ic.set([(u[0] + d[0]) / 2, (u[1] + d[1]) / 2, 768 * z * 2 * f / H * c[2], Math.hypot(u[0] - d[0], u[1] - d[1]) / 2], i * 4)
       ia.set([r[0], r[2], it.d, it.a * (1 - Math.min(1, s * 2.4))], i * 4)
       const w = it.tw * z + 20, h = ROW_H * z * 0.92, a = proj([c[0], 0, c[1]])
+      if (river && !side) it.el.toggleAttribute('data-now', Math.abs(u0) < 0.5)
+      if (side) { const e = onWater(sb[0], bb, x - (it.tw * z) / 2 / W - 0.008, y); if (e) tb.set([e[0], e[1], it.a * (1 - Math.min(1, s * 2.4)), 0], (i - ROWS) * 4) }
       if (!a || it.a < 0.25) { it.el.style.visibility = 'hidden'; return }
       it.el.style.cssText = `width:${w.toFixed(0)}px;height:${h.toFixed(0)}px;transform:translate(${(a[0] * W - w / 2).toFixed(1)}px,${(a[1] * H - h / 2).toFixed(1)}px)`
     })
 
+    // 串起來的光路：從腳邊一路通到日蝕底下
+    if (river) for (let n = 0; n < 8; n++) {
+      const u = -0.9 + n * 0.95, a = along(u), c = onWater(sb[0], bb, a[0], Math.min(1.25, a[1])), last = river.items.length - 1 - flow
+      if (c) rv.set([c[0], c[1], clamp(last + 0.5 - u, 0, 1) * (1 - Math.min(1, s * 2.4)) * clamp(expo, 0, 1) * (river.read ? 0.35 : 1), 0], n * 4)
+      hc.set(rgbOf(river.items[clamp(Math.round(flow + u), 0, river.items.length - 1)]!.tint), n * 3)
+    }
     if (pond) {
       bank = Math.min(bank + dt, 0.05)
       for (let n = 0; bank >= 1 / 60 && n < 3; n++) {
@@ -539,7 +629,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     target(f0.ms); gl.clear(gl.DEPTH_BUFFER_BIT); world(0)
     let p = use('sea', 0)
     ;([['a', f0.rf.t], ['txt', seaTex], ['rip', pond ? pond[0].t : seaTex]] as const).forEach(([n, x], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x); gl.uniform1i(p.u(n), i) })
-    gl.activeTexture(gl.TEXTURE0); gl.uniform4fv(p.u('ic'), ic); gl.uniform4fv(p.u('ia'), ia); gl.uniform4f(p.u('rc'), POND[0], POND[1], POND[2], pond ? 1 : 0); gl.uniform1f(p.u('rough'), rough)
+    gl.activeTexture(gl.TEXTURE0); gl.uniform4fv(p.u('ic'), ic); gl.uniform4fv(p.u('ia'), ia); gl.uniform4f(p.u('rc'), POND[0], POND[1], POND[2], pond ? 1 : 0); gl.uniform1f(p.u('rough'), rough); gl.uniform4fv(p.u('rv'), rv); gl.uniform4fv(p.u('tb'), tb); gl.uniform3fv(p.u('hc'), hc)
     gl.bindVertexArray(vWater); gl.drawElements(gl.TRIANGLES, waterIx.length, gl.UNSIGNED_INT, 0); glow(0)
     gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE); gl.depthMask(false); use('pts', 0); gl.bindVertexArray(vDust); gl.drawArrays(gl.POINTS, 0, nDust)
     gl.depthMask(true); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST)
@@ -630,8 +720,11 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     if (p) drop(p[0], p[1], tap ? 0.16 : Math.min(0.075, 0.02 + v * 0.0012), tap ? 0.5 : 0.3)
   }
   const ctl = new AbortController(), on = { signal: ctl.signal }
+  // 時間之河的字不擋捲頁：點選與滑過都由捲動區自己算
+  const stoneAt = (x: number, y: number) => [...folk, ...stones].find((w) => { if (!w || w.el.style.visibility === 'hidden') return false; const b = w.el.getBoundingClientRect(); return x > b.left && x < b.right && y > b.top && y < b.bottom }) ?? null
   addEventListener('pointermove', (e) => {
     lastInput = performance.now()
+    if (stoneKey && e.pointerType === 'mouse') { const w = bare(e) ? stoneAt(e.clientX, e.clientY) : null; hotWord = w?.id ?? null; scroller.style.cursor = w ? 'pointer' : '' }
     if (grab && e.pointerId === grab.id) {
       const dx = e.clientX - grab.x, dy = e.clientY - grab.y
       if (e.pointerType === 'mouse' && !(e.buttons & 1)) letGo()
@@ -663,6 +756,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
   scroller.addEventListener('scroll', () => { lastInput = performance.now() }, { ...on, passive: true })
   scroller.addEventListener('click', (e) => {
     if (dragged) { dragged = false; return }
+    if (stoneKey) { const w = bare(e) ? stoneAt(e.clientX, e.clientY) : null; if (w) hooks.onSea(w.id); return }
     if (view.page !== 'home' || scroller.scrollTop > H * 0.25 || !bare(e)) return
     // 鏡頭會輕輕飄：滑鼠指著時以提示框寫的那座為準，看到什麼就點到什麼
     const h = hover && (e as PointerEvent).pointerType === 'mouse' ? hover : onRidge(e.clientX / W, e.clientY / H)
@@ -690,7 +784,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
   size()
   // 字型晚到就重畫一次（先用系統字，不等）
   document.fonts?.load('200 100px "Saira Condensed"', '0123456789').then(() => { numKey = '' }).catch(() => {})
-  document.fonts?.load(`700 ${FONT_PX}px "Noto Sans TC"`, '早上').then(() => { if (!dead) paintWords() }).catch(() => {})
+  document.fonts?.load(`700 ${FONT_PX}px "Noto Sans TC"`, '早上').then(() => { if (dead) return; if (stoneKey) stoneKey = '\u0001'; else paintWords() }).catch(() => {})
   wake()
   return {
     set, destroy,

@@ -59,7 +59,7 @@ export function financeStory(today: string, d: Data, values: Terrain['V'][number
     ...(pace === null ? {} : { beam: () => clamp(pace, 0, 1.6) }),
     card: (i, k, day) => {
       const r = rocks[i]!
-      if (r.id === 'weeks') { const f = wFirst(day), l = weeks.slice(f), w = l[k]; return { title: r.name, state: '一格是一週的平均分數。', ...(w ? { now: `${Math.round(w.v)} 分`, nowSub: `${sayMd(isoAt(w.i - 6, today))} 起的那一週` } : {}), rows: l.map((x) => ({ text: `${md(isoAt(x.i - 6, today))} 起`, foot: `${Math.round(x.v)} 分` })) } }
+      if (r.id === 'weeks') { const f = wFirst(day), l = weeks.slice(f), w = l[k]; return { title: r.name, state: '一格是一週的平均分數。', ...(w ? { now: `${Math.round(w.v)} 分`, nowSub: `${sayMd(isoAt(w.i - 6, today))} 起的那一週` } : {}), rows: l.map((x) => ({ text: `${md(isoAt(x.i - 6, today))} 起`, foot: `${Math.round(x.v)} 分`, ix: x.i })) } }
       return { title: r.name, state: r.group === 'tide' ? '石頭頂端就是那天的水位。' : '現在的數字，沒有過去的紀錄。', now: r.now, rows: r.how ? [{ text: cut(r.how, 60) }] : [] }
     },
     note: (day) => { const v = values[Math.round(day)]; return v === null || v === undefined ? '這天沒有分數' : `水位 ${Math.round(v)}` },

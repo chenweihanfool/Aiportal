@@ -459,7 +459,7 @@ try {
   await page.evaluate(() => { location.hash = '#past' })
   await page.waitForSelector('[data-testid="mem-report"]', { timeout: 5000 })
   await page.locator('[data-testid="mem-report"]').click()
-  await page.locator('.hsk-doors button', { hasText: '全部報告' }).click()
+  await page.evaluate(() => { location.hash = '#past/reports' })
   await page.waitForSelector('[data-testid="past-report-item"]', { timeout: 5000 })
   const rep = await page.evaluate(() => ({
     hash: location.hash,

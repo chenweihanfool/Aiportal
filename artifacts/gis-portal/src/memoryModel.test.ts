@@ -39,7 +39,7 @@ describe('記得什麼', () => {
     expect(pickMemory(m, 'insight', TODAY - 9, T).map((x) => x.title)).toEqual(['心得3', '心得2', '心得1', '心得0'])
     expect(new Set(pickMemory(m, 'all', TODAY, T).slice(0, 4).map((x) => x.kind))).toEqual(new Set(['case', 'person', 'insight']))
   })
-  it('搜尋種類對分類', () => { expect(memKindOf('event')).toBe('case'); expect(memKindOf('idea')).toBeNull() })
+  it('搜尋種類對分類', () => { expect(memKindOf('event')).toBe('case'); expect(memKindOf('idea')).toBe('idea'); expect(memKindOf('repo')).toBeNull() })
 })
 
 describe('事情頁', () => {
@@ -47,7 +47,15 @@ describe('事情頁', () => {
     const t = buildThing('case', '甲案', src())!
     expect(t.steps.map((s) => s.title)).toEqual(['收尾', '中間', '開頭'])
     expect(t.kin).toEqual([{ label: '阿明', sub: '一起做過 2 件事', href: '#thing/person/' + encodeURIComponent('阿明') }])
-    expect(t.moves).toEqual([]); expect(t.full!.hash).toBe('#dossier/case/' + encodeURIComponent('甲案'))
+    expect(t.moves).toEqual([]); expect(t.full).toBeNull()
+    expect(t.steps[0]!.folk!.map((k) => k.label)).toEqual(['阿明']); expect(t.steps[0]!.read).toEqual({ kind: 'event', id: 'e3' })
+  })
+  it('人：從他身上學到的心得跟事情排在同一條河；超過十二件也不截斷', () => {
+    const learned = insight('i1', '2026-12-15', '想通一件事', { links: { ideas: [], topics: [], people: [{ id: 'p', name: '阿明', dossier: '阿明', sameSegment: true }] } })
+    expect(buildThing('person', '阿明', src({ insights: [learned] }))!.steps.map((s) => s.title)).toEqual(['收尾', '想通一件事', '開頭'])
+    const many = structuredClone(graph) as unknown as { graph: { events: unknown[]; caseEdges: unknown[] } }
+    for (let i = 0; i < 30; i++) { many.graph.events.push(ev(`x${i}`, `2026-10-${String((i % 28) + 1).padStart(2, '0')}`, `第${i}件`)); many.graph.caseEdges.push({ case: '甲案', eventId: `x${i}` }) }
+    expect(buildThing('case', '甲案', src({ graph: many as unknown as HermesGraphData }))!.steps).toHaveLength(33)
   })
   it('事件：標出自己、不連回自己', () => {
     const t = buildThing('event', 'e2', src())!

@@ -116,7 +116,7 @@ export function relationStory(today: string, relation: RelationData | null, days
     card: (i, at, day) => {
       const p = people[i]!, l = seen(p, day), m = l[at], r = ratio(p, day), d = since(p, day)
       const state = p.home ? '天天在一起，燈一直在岸上。' : d === null ? '這段時間還沒有碰面。' : p.casual ? `${ago(d)}碰面，不在核心圈裡。` : `${ago(d)}碰面，平常約每 ${Math.round(p.gap)} 天。${r <= 1.5 ? '還在平常的節奏裡。' : r <= 2.5 ? '開始往外漂了。' : '已經漂進霧裡。'}`
-      return { title: p.name, state, ...(m ? { now: m.what, nowSub: sayMd(isoAt(m.ix, today)) + (m.mates.length > 0 ? `，還有${m.mates.join('、')}` : '') } : {}), rows: l.map((x) => ({ text: cut(x.what, 24), foot: md(isoAt(x.ix, today)), dim: !x.cell.strong })) }
+      return { title: p.name, state, ...(m ? { now: m.what, nowSub: sayMd(isoAt(m.ix, today)) + (m.mates.length > 0 ? `，還有${m.mates.join('、')}` : '') } : {}), rows: l.map((x) => ({ text: cut(x.what, 24), foot: md(isoAt(x.ix, today)), dim: !x.cell.strong, ix: x.ix })) }
     },
     note: (day) => {
       const by2 = new Map<string, string[]>()

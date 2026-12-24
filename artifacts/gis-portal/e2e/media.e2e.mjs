@@ -77,35 +77,24 @@ async function open({ unlocked = true, noThumbFor = [], cover = U('IMG_1'), hash
 const states = (page, sel) => page.locator(sel).evaluateAll((els) => els.map((e) => e.getAttribute('data-media-state')))
 const decoded = (page, sel) => page.locator(sel).evaluateAll((els) => els.map((e) => e.naturalWidth))
 
-// 1. 卡片封面：載縮圖、帶解鎖碼
+// 1. 縮圖 404 → 退回原圖
 {
-  const { ctx, page, errors, media } = await open()
-  await page.waitForSelector('[data-testid="trip-card"] img.tr-cover')
-  await page.waitForSelector('img.tr-cover[data-media-state="ready"]', { timeout: 10000 })
-  check('卡片封面：請求的是縮圖 IMG_1-t.webp 且帶解鎖碼', media.some((m) => m.name === 'IMG_1-t.webp' && m.authed) && !media.some((m) => m.name === 'IMG_1.webp'))
-  check('卡片封面：真的畫出來（naturalWidth > 0）', (await decoded(page, 'img.tr-cover'))[0] > 0)
-  check('卡片封面：沒有 pageerror', errors.length === 0, errors.join(' | '))
+  const { ctx, page, media } = await open({ noThumbFor: ['IMG_1'], hash: `trips/${encodeURIComponent(TID)}` })
+  await page.waitForSelector('.fm-thumb img[data-media-state="ready"]', { timeout: 10000 }); await page.waitForTimeout(800)
+  check('縮圖 404：退回原圖 IMG_1.webp 並畫出來', media.some((m) => m.name === 'IMG_1.webp' && m.authed) && (await decoded(page, '.fm-thumb img'))[0] > 0)
   await ctx.close()
 }
-// 2. 縮圖 404 → 退回原圖
-{
-  const { ctx, page, media } = await open({ noThumbFor: ['IMG_1'] })
-  await page.waitForSelector('img.tr-cover[data-media-state="ready"]', { timeout: 10000 })
-  check('縮圖 404：退回原圖 IMG_1.webp 並畫出來', media.some((m) => m.name === 'IMG_1.webp' && m.authed) && (await decoded(page, 'img.tr-cover'))[0] > 0)
-  await ctx.close()
-}
-// 3. 趟次頁：相片牆＋燈箱＋外部圖
+// 2. 趟次頁：相片牆＋燈箱＋外部圖
 {
   const { ctx, page, errors, media, external } = await open({ hash: `trips/${encodeURIComponent(TID)}` })
-  await page.waitForSelector('[data-testid="trip-title"]')
-  await page.locator('[data-testid="trip-expand-all"]').click()
+  await page.waitForFunction(() => document.querySelector('[data-testid="thing-title"]')?.textContent.includes('台南旅遊'))
   await page.waitForSelector('.fm-thumb img[data-media-state="ready"]', { timeout: 10000 })
   const st = await states(page, '.fm-thumb img')
   check(`相片牆：兩張入口網相片都 ready、外部圖是 plain（${st.join(',')}）`, st.filter((s) => s === 'ready').length === 2 && st.includes('plain'))
   check('相片牆：縮圖用 -t.webp、帶解鎖碼', media.filter((m) => m.name === 'IMG_1-t.webp' || m.name === 'IMG_2-t.webp').length >= 2 && media.every((m) => m.authed))
   check('相片牆：畫出來（naturalWidth > 0）', (await decoded(page, '.fm-thumb img')).every((w) => w > 0))
   check('外部 https 圖：直接由 <img> 載入，沒有走 /api/media', external.length >= 1 && !media.some((m) => m.name.includes('ext')))
-  await page.locator('.fm-thumb').first().click()
+  await page.locator('.fm-thumb:has(img[data-media-state="ready"])').first().click()
   await page.waitForSelector('.fm-lightbox img[data-media-state="ready"]', { timeout: 10000 })
   check('燈箱：載檢視圖 IMG_1.webp', media.some((m) => m.name === 'IMG_1.webp' && m.authed))
   await page.keyboard.press('ArrowRight')
@@ -115,7 +104,7 @@ const decoded = (page, sel) => page.locator(sel).evaluateAll((els) => els.map((e
   check('相片流程：沒有 pageerror', errors.length === 0, errors.join(' | '))
   await ctx.close()
 }
-// 4. 沒解鎖：403 不當掉
+// 3. 沒解鎖：403 不當掉
 {
   const { ctx, page, errors } = await open({ unlocked: false })
   await page.waitForTimeout(1500)

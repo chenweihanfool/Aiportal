@@ -10,8 +10,11 @@ import { bodyStory, moveIcon, muscleOf } from './body'
 import { calmStory } from './calm'
 import { financeStory } from './finance'
 import { iconFor } from './icons'
+import { ideasStory } from './ideas'
 import { mindStory } from './mind'
+import { mapStory } from './atlasmap'
 import { playStory } from './play'
+import { inTaiwan, toScene, twAt } from './taiwan'
 import { careOf, meetOf, parseRelationDays, relationStory } from './relation'
 import { dayIx, isoAt, LAST, type Ctx, type Story } from './types'
 
@@ -90,16 +93,16 @@ describe('身體', () => {
     for (const [n, m] of [['槓鈴臥推', '胸'], ['窄握臥推', '三頭肌'], ['臀推', '臀'], ['保加利亞分腿蹲', '腿'], ['腿彎舉', '腿'], ['啞鈴彎舉', '二頭肌'], ['引體向上', '背'], ['划船機', '有氧'], ['俯身划船', '背'], ['側平舉', '肩'], ['平板支撐', '核心'], ['伏地挺身', '胸'], ['冥想', null]] as const) expect([n, muscleOf(n)]).toEqual([n, m])
     expect(moveIcon('冥想')).toBeNull()
   })
-  it('練得多山就高；對不到肌群的放「其他」；拉到今天會少一個沒練到的', () => {
+  it('剛練過的亮、久沒練的冷；對不到肌群的不畫、那天仍寫得出來', () => {
     const s = bodyStory(T, life([[0, ['深蹲']], [3, ['深蹲', '腿推']], [30, ['槓鈴臥推']], [2, ['冥想']]]), [{ label: '腿', value: 60 }])
-    expect(s.ridges![0]!.height[LAST]!).toBeGreaterThan(s.ridges![3]!.height[LAST]!)
-    expect(s.things.at(-1)!.name).toBe('其他')
-    expect(s.say(C({ pull: 3 })).h).toBe('今天練胸，七天沒練到的從 8 個變 7 個')
+    expect(s.put(0, C())!.lit).toBeGreaterThan(s.put(3, C())!.lit); expect(s.put(3, C())!.late).toBe(true)
+    expect(s.things).toHaveLength(9); expect(s.note(LAST - 2)).toContain('冥想')
+    expect(s.card(0, 0, LAST).rows.map((r) => r.ix)).toEqual([LAST, LAST - 3])
     expect(s.card(0, 1, LAST)).toMatchObject({ now: '深蹲、腿推', title: '腿' })
     expect(s.note(LAST - 3)).toContain('深蹲')
     sound(s)
   })
-  it('沒有紀錄不編造', () => { const s = bodyStory(T, null, []); expect(s.things).toHaveLength(9); expect(s.say(C()).h).toBe('山裡還沒有火光'); sound(s) })
+  it('沒有紀錄不編造', () => { const s = bodyStory(T, null, []); expect(s.things).toHaveLength(9); expect(s.say(C()).h).toBe('石頭還是冷的'); sound(s) })
 })
 
 describe('從容', () => {
@@ -128,7 +131,7 @@ describe('心智', () => {
     const s = mindStory(T, { total: 3, thisMonth: 2, clusters: [{ id: 'c1', name: '時間', count: 3 }], insights: [ins(1, '甲'), ins(20, '乙', { relation: 'refine' }), ins(50, '丙')] }, [idea('a', 2), idea('b', 30, { status: 'done', history: [{ status: 'done', at: at(5) }] }), idea('c', 3, { backfill: true })])
     expect(s.sky!(C()).stars).toHaveLength(5); expect(s.sky!(C()).lines).toHaveLength(2)
     expect(s.sky!(C({ day: LAST - 25 })).stars).toHaveLength(2)
-    expect(s.card(0, 1, LAST)).toMatchObject({ now: '乙', link: { hash: '#insight/INS-20' } })
+    expect(s.card(0, 1, LAST)).toMatchObject({ now: '乙', link: { hash: '#thing/insight/INS-20' } })
     expect(s.inChip(0, 'refine', LAST)).toBe(1)
     expect(s.card(1, 0, LAST).state).toBe('2 個想法，做完 1 個。')
     sound(s)
@@ -146,6 +149,10 @@ describe('玩樂', () => {
     expect(s.card(i('南投兩日'), 1, LAST).now).toBe('早上去爬山')
     expect(s.put(i('新作'), C())).toMatchObject({ sub: '還有 14 天' }); expect(s.canPull!(i('新作'), LAST)).toBe(true)
     expect(s.put(i('星海旅人'), C({ day: LAST - 5 }))).toBeNull()
+    // 島不會漂：拖到哪一天、試算哪一座，位置都不變；日子近了只是霧變薄
+    const spot = (n: string, o: Partial<Ctx>) => { const p = s.put(i(n), C(o))!; return [p.x, p.y, p.z, p.s] }
+    expect(spot('南投兩日', { day: LAST - 12 })).toEqual(spot('南投兩日', {})); expect(spot('新作', { day: 5 })).toEqual(spot('新作', { pull: i('新作') }))
+    expect(s.put(i('新作'), C({ day: 5 }))!.fog).toBeGreaterThan(s.put(i('新作'), C())!.fog!)
     sound(s)
   })
   it('全空', () => { expect(playStory(T, null, [], [], []).things).toEqual([]) })
@@ -164,3 +171,47 @@ describe('財務自由', () => {
   it('缺的數字不畫、不補', () => { const s = financeStory(T, undefined, V); expect(s.things.map((x) => x.id)).toEqual(['hi', 'lo', 'weeks']); expect(s.beam).toBeUndefined(); expect(financeStory(T, undefined, V.map(() => null)).things).toEqual([]) })
 })
 it('日期換算', () => { expect(dayIx(T, T)).toBe(LAST); expect(dayIx(at(-3), T)).toBe(LAST + 3) })
+
+describe('海上的台灣', () => {
+  const food = (id: string, name: string, area: string | null, ll: [number, number] | null, status: string, o = {}) => ({ id, name, area, lng: ll?.[0] ?? null, lat: ll?.[1] ?? null, status, kind: 'food', why: null, mustTry: [], rating: null, source: null, addedAt: at(20), visitedAt: status === 'want' ? null : at(5), mapUrl: null, photos: [], days: [], ...o }) as never
+  it('陸地在海面上、海在海面下、山比平地高', () => {
+    expect(twAt(120.68, 24.16)).toBeGreaterThan(0); expect(twAt(119.6, 24.6)).toBeLessThan(0); expect(twAt(121.3, 24.2)).toBeGreaterThan(twAt(120.4, 23.6) + 0.2)
+    expect(toScene(121.5, 25)[1]).toBeLessThan(toScene(121.5, 22)[1]); expect(inTaiwan(139.7, 35.6)).toBe(false)
+  })
+  it('地點歸到縣市；沒有坐標、在國外、不去的都不出錯', () => {
+    const s = mapStory(T, [food('1', '甲店', '臺北 大安', [121.54, 25.03], 'visited'), food('2', '乙店', null, [120.2, 22.99], 'want'), food('3', '丙店', '東京', [139.7, 35.6], 'favorite'), food('4', '丁店', null, null, 'visited'), food('5', '不去', '台北', null, 'skip')], [])
+    expect(s.things.map((t) => t.name).sort()).toEqual(['台北', '台南', '島外'].sort()); expect(s.things.flatMap((t) => t.cells.map((c) => c.text))).not.toContain('不去')
+    const i = s.things.findIndex((t) => t.name === '台北')
+    expect(s.find!('甲店')).toEqual([i, 0]); expect(s.card(i, 0, LAST).link!.href).toContain('25.03,121.54'); expect(s.put(i, C({ day: 10 }))).toBeNull()
+    sound(s)
+  })
+  it('外部連結只收 https', () => { const s = mapStory(T, [food('1', '甲店', '台北', null, 'visited', { mapUrl: 'javascript:alert(1)' })], []); expect(s.card(0, 0, LAST).link).toBeUndefined() })
+})
+
+describe('想法庫：放天燈', () => {
+  const it0 = (id: string, title: string, born: number, last: number, status: IdeaItem['status'], o: Partial<IdeaItem> = {}): IdeaItem => ({ id, title, category: '生活', dimension: null, source: null, why: '因為', value: 3, effort: 2, status, bornAt: isoAt(born, T), lastMentioned: isoAt(last, T), mentions: 2, backfill: false, days: [isoAt(born, T), isoAt(last, T)], history: status === 'done' ? [{ status: 'done', at: isoAt(last, T) }] : [], score: 1, scoreWhy: [], weakBoost: false, ...o })
+  const L = [it0('IDEA-0001', '近的', 40, LAST - 1, 'new'), it0('IDEA-0002', '遠的', 20, 30, 'new'), it0('IDEA-0003', '在做的', 10, 60, 'doing'), it0('IDEA-0004', '做完的', 5, 70, 'done'), it0('IDEA-0005', '收起的', 5, 50, 'shelved')]
+  const s = ideasStory(T, L, { threads: [], places: new Map(), links: [{ id: 'R-1', a: 'IDEA-0001', b: 'IDEA-0002', kind: 'grow', text: '延伸', src: 'ai', status: 'proposed' }] }, [], new Map(), new Map())
+  const i = (n: string) => s.things.findIndex((x) => x.name === n)
+  const far = (n: string, o: Partial<Ctx> = {}) => { const p = s.put(i(n), C(o))!; return Math.hypot(p.x, p.y - 1.7, p.z - 10) }
+  it('每一天、每一盞位置都正常', () => sound(s))
+  it('越久沒提飄得越遠越暗，再提起就回來；還沒想到的那天不在天上', () => {
+    expect(far('遠的')).toBeGreaterThan(far('近的') + 5); expect(s.put(i('遠的'), C())!.lit).toBeLessThan(s.put(i('近的'), C())!.lit)
+    expect(far('近的', { day: 80 })).toBeGreaterThan(far('近的')); expect(far('在做的')).toBeLessThan(12)
+    expect(s.put(i('近的'), C({ day: 39 }))).toBeNull()
+  })
+  it('做完的變暖星、收起的變冷星，做完那天才亮', () => {
+    const star = s.things.findIndex((x) => x.id === 'done'), lamp = s.things.findIndex((x) => x.id === 'IDEA-0004')
+    expect(s.put(star, C({ day: 69 }))).toBeNull(); expect(s.put(lamp, C({ day: 69 }))).not.toBeNull(); expect(s.put(star, C({ day: 70 }))!.n).toBe(1); expect(s.put(lamp, C({ day: 70 }))).toBeNull(); expect(s.note(70)).toContain('變成星星')
+    expect(s.sky!(C()).stars.some((x) => x.cool === 1)).toBe(true); expect(s.count!(LAST)).toBe(3); expect(s.count!(45)).toBe(5)
+  })
+  it('燈紙轉到連到的想法，那一盞就靠過來；指名的找得到', () => {
+    expect(s.mates!(i('近的'), 2, LAST)).toEqual([[i('遠的'), 0]]); expect(s.card(i('近的'), 2, LAST).now).toContain('遠的')
+    expect(far('遠的', { sel: i('近的'), at: 2 })).toBeLessThan(far('遠的')); expect(s.sky!(C()).lines.length).toBe(1)
+    expect(s.find!('IDEA-0004')).toEqual([s.things.findIndex((x) => x.id === 'done'), 0]); expect(s.find!('IDEA-9999')).toBeNull()
+  })
+  it('很多想法也不超過引擎上限，指名的一定有一盞燈', () => {
+    const many = Array.from({ length: 80 }, (_, n) => it0(`IDEA-1${String(n).padStart(3, '0')}`, `第${n}個`, n, n, 'new')), b = ideasStory(T, many, null, [], new Map(), new Map(), 'IDEA-1003')
+    expect(b.things.length).toBeLessThanOrEqual(22); expect(b.find!('IDEA-1003')).toEqual([0, 0]); expect(ideasStory(T, [], null, [], new Map(), new Map()).things).toEqual([])
+  })
+})
