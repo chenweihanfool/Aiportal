@@ -16,6 +16,7 @@ import type { HermesPipelineData } from '../portalApi'
 import type { Trip } from '../tripsApi'
 import { aroundKey, aroundStory, guessOrigin } from './around'
 import { reportsStory } from './bottles'
+import { docNames } from './papers'
 import { routeStory } from './route'
 import { yearStory } from './year'
 import { topicStory } from './chart'
@@ -207,6 +208,16 @@ describe('附近美食', () => {
     const o = q.stand!('苗栗 通霄')!; expect(o.stand).toBe(true); const there = aroundStory(many, o); expect(there.say(C({ day: 4 })).h.replace(/\u2060/g, '')).toContain('店遠湯'); sound(q); sound(there); expect(there.say(C({ day: 4 })).p).not.toContain('拿不到')
     expect(q.say(C({ day: 8, look: '沒這種' })).h).toContain('沒有記過')
   })
+  it('找到幾個、哪一類、最近是誰，說的是同一批；遠方的燈跟著算', () => {
+    const l = [shop('近去過', 25, 121.501, { status: 'visited' }), shop('想去', 25, 121.505), shop('遠湯', 24.49, 120.678, { area: '苗栗 通霄', cuisine: '牛肉湯' })], q = aroundStory(l, me), a = q.things.findIndex((t) => t.id === 'area:苗栗 通霄')
+    expect(aroundKey(l, me, '')).toBe(aroundKey(l, me, '牛肉湯')); expect(q.put(a, C({ day: 8, look: '牛肉湯' }))!.sub).toContain('找到 1'); expect(q.search!.hit(a, '牛肉湯')).toBe(true)
+    const c = C({ day: 8, look: '大安', chip: 'want' }), y = q.say(c); expect(y.h).toContain('有 1 個'); expect(y.p).toContain('店想去'); expect(q.count!(8, '大安', 'want')).toBe(1); expect(q.say(C({ day: 8, look: '大安', chip: 'love' })).h).toContain('裡沒有愛店')
+  })
+  it('全都沒座標、又拿不到位置：裝在瓶子裡，照樣找得到', () => {
+    const l = Array.from({ length: 5 }, (_, i) => shop(`瓶${i}`, null, null, i === 4 ? { cuisine: '牛肉湯' } : {})), o = guessOrigin(l)!; expect(o.nowhere).toBe(true)
+    const q = aroundStory(l, o); expect(q.things.filter((t) => t.shape === 'bottle')).toHaveLength(5); expect(q.say(C({ day: 4 })).h).toContain('5 個地方都不知道在哪'); expect(q.say(C({ day: 4, look: '牛肉湯' })).h).toContain('有 1 個'); expect(q.count!(4)).toBe(5); sound(q)
+  })
+  it('只剩「不再去」的有座標：站在那一區，不拿零經緯度算', () => { expect(guessOrigin([shop('壞', 24.49, 120.6, { status: 'skip' }), shop('瓶', null, null)])!.lat).toBeCloseTo(24.49) })
 })
 
 describe('知識圖解與範本', () => {
@@ -230,6 +241,10 @@ describe('知識圖解與範本', () => {
     expect(s.things.length).toBeLessThanOrEqual(22); for (const k of ['o9', 'f5', 'j9']) expect(s.find!(k), k).not.toBeNull()
     for (const w of ['o字9', 'f字5', 'j字9']) expect(all).toContain(w); expect(s.put(s.find!('j0')![0], C({ day: 0 }))).toBeNull(); sound(s)
   })
+  it('同開頭的範本分得出來', () => {
+    const d = (family: string, docType = '表單') => ({ templateId: family + docType, family, docType, role: '', score: 1, others: 0, evidence: [] }), n = docNames(['甲', '乙', '丙'].map((x) => d(`控制點選點現場紀錄表${x}式`)))
+    expect(new Set(n).size).toBe(3); expect(n[0]).toContain('甲式'); expect(new Set(docNames([d('控制點', '函'), d('控制點', '表')])).size).toBe(2); expect(new Set(docNames([d('同'), d('同')])).size).toBe(2)
+  })
 })
 
 describe('誰在一起', () => {
@@ -243,6 +258,12 @@ describe('誰在一起', () => {
   it('拖到哪一週都對：燈紙跟卡片說同一件事，還沒出現的人不在', () => {
     for (let w = 0; w <= h; w++) for (let i = 0; i < 3; i++) { const q = s.put(i, C({ day: w })); if (!q) continue; const c = s.card(i, 0, w); expect(c.now, `${w} ${i}`).toBeTruthy(); expect(s.things[i]!.cells[q.first]!.text).toContain(c.now!); expect(c.rows.length).toBe(q.n) }
     expect(s.put(2, C({ day: h }))).not.toBeNull(); expect(s.say(C({ day: h - 1 })).h).toMatch(/件事|沒有動靜/)
+  })
+  it('一年以上沒動靜的不編最忙的一週；件數前後一致；日期帶年份', () => {
+    const e2 = [500, 480, -5].map((n, i) => ({ id: `O${i}`, date: at(n), title: `舊事${i}`, status: null, tags: [], case: '舊案', domain: 'work' })), g2 = buildIndex({ people: [{ name: '阿明', eventCount: 3 }], events: e2, cases: [{ name: '舊案', eventCount: 3, status: null, taskState: null }], objects: [], edges: e2.map((e) => ({ person: '阿明', eventId: e.id, role: '' })), caseEdges: e2.map((e) => ({ eventId: e.id, case: '舊案' })), objectEdges: [], personRelations: [], hubNarratives: [], hubAssessments: [] } as unknown as Parameters<typeof buildIndex>[0])
+    const o = crewStory(T, g2, null, 'case/舊案'), end = o.axis!.home, p = o.say(C({ day: end })).p; sound(o)
+    expect(p).toContain('最近一年沒有動靜，上一次是 2025 年'); expect(p).not.toContain('最忙'); expect(p).toContain('一起 2 件'); expect(p).toContain('知識暫時讀不到')
+    expect(o.put(1, C({ day: end }))!.sub).toBe('一起 2 件'); expect(o.card(1, 0, end).state).toContain('一起 2 件'); expect(o.count!(end)).toBe(2); expect(o.card(1, 0, end).nowSub).toContain('2025 年')
   })
   it('找不到、讀不到照實說', () => { expect(crewStory(T, g, [], 'case/沒有').empty).toContain('找不到'); expect(crewStory(T, null, [], 'case/大案').empty).toContain('讀不到') })
 })

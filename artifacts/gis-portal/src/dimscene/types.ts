@@ -81,7 +81,7 @@ export interface Story {
   wide?: string
   find?: (name: string) => [number, number] | null
   /** 左上角的大數字：不是面向分數的場景（想法庫）自己給 */
-  count?: (day: number, look?: string) => number | null
+  count?: (day: number, look?: string, chip?: string | null) => number | null
   /** 編號 → 標題，給返回鈕用 */
   nameOf?: (id: string) => string | undefined
   /** 沒有東西可畫時說的話 */
@@ -103,6 +103,9 @@ export const dayIx = (date: string, today: string): number => LAST - Math.round(
 export const isoAt = (ix: number, today: string): string => new Date(Date.parse(`${today}T00:00:00Z`) + (ix - LAST) * DAY_MS).toISOString().slice(0, 10)
 export const md = (iso: string): string => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
 export const sayMd = (iso: string): string => `${Number(iso.slice(5, 7))} 月 ${Number(iso.slice(8, 10))} 日`
+/** 不是今年的就把年份寫出來 */
+export const sayYmd = (iso: string, today: string): string => (iso.slice(0, 4) === today.slice(0, 4) ? sayMd(iso) : `${iso.slice(0, 4)} 年 ${sayMd(iso)}`)
+export const ymd = (iso: string, today: string): string => (iso.slice(0, 4) === today.slice(0, 4) ? md(iso) : `${iso.slice(0, 4)}/${md(iso)}`)
 export const ago = (d: number): string => (d < 1 ? '今天' : `${Math.round(d)} 天前`)
 export const cut = (s: string, n: number): string => { const a = [...s.trim()]; return a.length <= n ? a.join('') : `${a.slice(0, n - 1).join('')}…` }
 /** 名字不要被斷成兩行（中間夾不可斷的零寬字元） */

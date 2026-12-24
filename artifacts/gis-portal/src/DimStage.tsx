@@ -92,7 +92,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   const empty = story !== null && story.things.length === 0
   const ctx: Ctx = useMemo(() => ({ day, narrow, chip, sel, at, pull, look }), [day, narrow, chip, sel, at, pull, look])
   const puts = useMemo(() => story?.things.map((_, i) => story.put(i, ctx)) ?? [], [story, ctx])
-  const label = axis ? axis.label(day) : sayDay(day, todayIso), v = typeof k === 'string' ? (story?.count?.(day, look) ?? null) : terrain.V[k]![day]!
+  const label = axis ? axis.label(day) : sayDay(day, todayIso), v = typeof k === 'string' ? (story?.count?.(day, look, chip) ?? null) : terrain.V[k]![day]!
 
   const swap = (name: string | null) => {
     const hit = name && base?.map?.find ? base.map.find(name) : null
@@ -210,10 +210,12 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   const note = story && !empty ? story.note(day) : ''
   const things = story?.turn === 'things'
   const [msg, setMsg] = useState('')
-  useEffect(() => setMsg(''), [sel, at])
+  // 下載要時間：回來時人已經走到別張卡，就把是哪一份講清楚
+  const spot = useRef(0)
+  useEffect(() => { spot.current++; setMsg('') }, [sel, at])
   const stand = (area: string) => { const o = story?.stand?.(area); if (!o) return; pick(null); setTyped(''); setLook(''); setStood(o) }
-  const fetchDoc = (l: CardLink) => { setMsg('下載中…'); void apiFetchTemplateFile(pw, l.arg!).then((r) => { if (r.ok) saveBlob(r.blob, r.filename ?? l.name ?? '範本.docx'); setMsg(r.ok ? '下載好了。' : r.message) }) }
-  const go = (l: CardLink) => (l.href ? <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a> : <button key={l.label} type="button" onClick={() => (l.act === 'locate' ? (pick(null), locate()) : l.act === 'stand' ? stand(l.arg!) : l.act === 'download' ? fetchDoc(l) : l.ask ? onAsk(l.ask) : l.hash === 'map' ? swap(card!.title) : goto(l.hash!))}>{l.label}</button>)
+  const fetchDoc = (l: CardLink) => { const from = spot.current, tell = (t: string) => setMsg(from === spot.current ? t : `「${(l.name ?? '範本').replace(/\.docx$/, '')}」${t}`); setMsg('下載中…'); void apiFetchTemplateFile(pw, l.arg!).then((r) => { if (r.ok) saveBlob(r.blob, r.filename ?? l.name ?? '範本.docx'); tell(r.ok ? '下載好了。' : r.message) }).catch(() => tell('下載失敗，稍後再試。')) }
+  const go = (l: CardLink) => (l.href ? <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a> : <button key={`${l.label}|${l.arg ?? l.hash ?? ''}`} type="button" onClick={() => (l.act === 'locate' ? (pick(null), locate()) : l.act === 'stand' ? stand(l.arg!) : l.act === 'download' ? fetchDoc(l) : l.ask ? onAsk(l.ask) : l.hash === 'map' ? swap(card!.title) : goto(l.hash!))}>{l.label}</button>)
   const cardRef = useRef<HTMLElement>(null)
   useEffect(() => { if (sel !== null) cardRef.current?.focus({ preventScroll: true }) }, [sel])
   /** 每一筆都有日期：排在底下的時間軸上，不列清單 */

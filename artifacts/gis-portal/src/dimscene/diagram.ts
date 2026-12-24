@@ -61,7 +61,7 @@ function flowStory(t: Topic, d: FlowDiagram): Story {
       if (c.chip) { const l = Number(c.chip.slice(1)), m = own(l); return { h: `${d.lanes[l]}要做 ${m.length} 件`, p: m.map((n) => n.label).slice(0, 5).join('、') + '。' } }
       if (c.day < last) { const m = nodes.filter((n) => n.phase === c.day); return { h: d.phases[c.day]!, p: m.length > 0 ? m.map((n) => `${d.lanes[n.lane]}：${n.label}`).join('；') + '。' : '這一段沒有寫到要做什麼。' } }
       if (c.narrow) return { h: t.name, p: `${L} 邊一起完成${holes > 0 ? `，紅的 ${holes} 個踩過坑` : ''}。` }
-      return { h: t.name, p: `從「${d.phases[0]}」走到「${d.phases[last]}」，${L} 邊一起完成。${ends > 0 ? `有 ${ends} 個地方要選邊` : ''}${backs.length > 0 ? `${ends > 0 ? '，' : '有'} ${backs.length} 條路會退回來` : ''}${ends + backs.length > 0 ? '。' : ''}${holes > 0 ? `紅的 ${holes} 個踩過坑。` : ''}` }
+      return { h: t.name, p: `從「${d.phases[0]}」走到「${d.phases[last]}」，${L} 邊一起完成。${ends > 0 ? `有 ${ends} 個地方要選邊` : ''}${backs.length > 0 ? `${ends > 0 ? `，${backs.length}` : `有 ${backs.length}`} 條路會退回來` : ''}${ends + backs.length > 0 ? '。' : ''}${holes > 0 ? `紅的 ${holes} 個踩過坑。` : ''}` }
     },
     card: (i) => {
       const n = nodes[i]!, to = d.edges.filter((e) => e.from === n.id), name = (id: string) => nodes[ix.get(id)!]!.label

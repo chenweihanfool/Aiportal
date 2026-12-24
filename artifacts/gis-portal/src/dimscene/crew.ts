@@ -6,32 +6,34 @@ import type { GraphIndex } from '../graphInsights'
 import type { Topic } from '../knowledgeViewModel'
 import { thingHash } from '../timeRulerModel'
 import { iconFor } from './icons'
-import { clamp, cut, dayIx, hash, isoAt, LAST, md, mix, room, sayMd, seaX, settle, type Star, type Story, type Thing } from './types'
+import { clamp, cut, dayIx, hash, isoAt, LAST, md, mix, room, sayYmd, seaX, settle, ymd, type Star, type Story, type Thing } from './types'
 
 const SELF = '陳韋翰', CELLS = 16, BEADS = 12
 export const crewHash = (kind: string, name: string): string => `#crew/${kind}/${encodeURIComponent(name)}`
 const WORD = { case: '件案子', person: '個人', object: '樣東西' } as const
 
 /** 場景與文字版共用：這件事、連到誰、用得到什麼 */
-export function crewOf(today: string, g: GraphIndex | null, topics: readonly Topic[], who: string | null) {
+export function crewOf(today: string, g: GraphIndex | null, topics: readonly Topic[] | null, who: string | null) {
   const cutAt = who?.indexOf('/') ?? -1, kind = (who?.slice(0, cutAt) ?? 'case') as DossierKind, name = who?.slice(cutAt + 1) ?? '', known = g !== null && name !== '' && entityExists(g, kind, name)
   const evs = (k: DossierKind, n: string) => (known ? eventIdsOf(g, k, n) : []).flatMap((id) => { const e = g!.eventById.get(id)!, ix = dayIx(e.date || 'x', today); return Number.isFinite(ix) && ix <= LAST ? [{ id, title: e.title, ix }] : [] }).sort((a, b) => b.ix - a.ix)
   const all = evs(kind, name), ids = new Set(all.map((e) => e.id)), oldest = all[all.length - 1]?.ix ?? LAST
   const W = clamp(Math.ceil((LAST - oldest + 1) / 7), 12, 52), week = (ix: number) => W - 1 - Math.floor((LAST - ix) / 7), start = (w: number) => LAST - (W - 1 - w) * 7 - 6
-  const kin = (known ? relatedRanked(g, kind, name, 400) : []).filter((r) => !(r.kind === 'person' && r.name === SELF)).map((r) => ({ ...r, l: evs(r.kind, r.name).filter((e) => ids.has(e.id)) })).filter((r) => r.l.length > 0)
-  const know = !known ? [] : kind === 'case' ? topicsForCase([...topics], name, 3) : kind === 'person' ? topicsForPerson(g, [...topics], name, 3) : []
+  const kin = (known ? relatedRanked(g, kind, name, 400) : []).filter((r) => !(r.kind === 'person' && r.name === SELF)).map((r) => ({ ...r, l: evs(r.kind, r.name).filter((e) => ids.has(e.id)) })).filter((r) => r.l.length > 0).map((r) => ({ ...r, shared: r.l.length })).sort((a, b) => b.shared - a.shared || a.name.localeCompare(b.name))
+  const know = !known ? [] : kind === 'case' ? topicsForCase([...(topics ?? [])], name, 3) : kind === 'person' ? topicsForPerson(g, [...(topics ?? [])], name, 3) : []
   const beat = Array.from({ length: W }, (_, w) => all.filter((e) => week(e.ix) === w).length), span = (w: number) => `${md(isoAt(start(w), today))} 到 ${md(isoAt(Math.min(LAST, start(w) + 6), today))}`
-  return { kind, name, known, all, kin, know, W, week, beat, span }
+  // 只看得到最近五十二週：更早的不拿來比忙，也不編一個日期
+  const peak = Math.max(0, ...beat), early = all.some((e) => week(e.ix) < 0), busiest = peak === 0 ? (all[0] ? `最近一年沒有動靜，上一次是 ${sayYmd(isoAt(all[0].ix, today), today)}。` : '') : `${early ? '最近一年' : ''}最忙的是 ${span(beat.indexOf(peak))}，${peak} 件。`
+  return { kind, name, known, all, kin, know, W, week, beat, span, peak, busiest }
 }
 
-export function crewStory(today: string, g: GraphIndex | null, topics: readonly Topic[], who: string | null): Story {
-  const { kind, name, known, all, kin, know, W, week, beat, span } = crewOf(today, g, topics, who)
+export function crewStory(today: string, g: GraphIndex | null, topics: readonly Topic[] | null, who: string | null): Story {
+  const { kind, name, known, all, kin, know, W, week, beat, span, peak, busiest } = crewOf(today, g, topics, who)
   const quota: Record<DossierKind, number> = kind === 'case' ? { person: 9, case: 4, object: 3 } : { person: 6, case: 7, object: 3 }
   const mates = kin.filter((r) => quota[r.kind]-- > 0), most = Math.max(1, ...mates.map((r) => r.shared))
   const K = mates.length
   // 事情太多時放不下每一件：最近的八件，再往前平均挑，最早那件一定在；拖到哪一週都有當時的事可看
   const few = (l: typeof all) => (l.length <= CELLS ? l : [...l.slice(0, 8), ...Array.from({ length: CELLS - 8 }, (_, k) => l[8 + Math.round((k / (CELLS - 9)) * (l.length - 9))]!)])
-  const cells = (l: typeof all) => few(l).map((e) => { const k = iconFor(e.title); return { icon: k.icon, text: k.icon ? k.text : cut(e.title, 14), foot: md(isoAt(e.ix, today)), strong: true } })
+  const cells = (l: typeof all) => few(l).map((e) => { const k = iconFor(e.title); return { icon: k.icon, text: k.icon ? k.text : cut(e.title, 14), foot: ymd(isoAt(e.ix, today), today), strong: true } })
   const SHAPE = { case: 'boat', person: 'lantern', object: 'bottle' } as const
   const things: Thing[] = all.length === 0 ? [] : [
     { id: 'me', name: cut(name, 14), shape: SHAPE[kind], cells: cells(all) },
@@ -46,7 +48,7 @@ export function crewStory(today: string, g: GraphIndex | null, topics: readonly 
     return all
   }
   const wide = lay(false), slim = lay(true), upto = (l: typeof all, w: number) => l.filter((e) => week(e.ix) <= w), inWeek = (l: typeof all, w: number) => l.filter((e) => week(e.ix) === w)
-  const peak = Math.max(1, ...beat), top = beat.indexOf(peak), isMe = (i: number) => i === 0
+  const isMe = (i: number) => i === 0
   const listed = (day: number) => mates.filter((r) => inWeek(r.l, day).length > 0), call = (k: DossierKind) => kin.filter((r) => r.kind === k).length
   return room({
     things, unit: '件一起做過的事', wide: '看所有人', rough: () => 0.2, empty: g === null ? '關係暫時讀不到，晚點再來看。' : known ? '知道有它，還沒有寫到發生過的事。' : '找不到這個名字。', hint: '繩子上一顆珠，就是一起做過的一件事', turnHint: '左右拖動，看更早的事',
@@ -75,7 +77,7 @@ export function crewStory(today: string, g: GraphIndex | null, topics: readonly 
       })
       // 每週的節奏：一件事一顆光，疊起來；跟底下那條線同一個方向
       const D = c.narrow ? 4.4 : 4.6, X = (w: number) => ((w / (W - 1)) * 2 - 1) * (c.narrow ? 0.2 : 0.56) * (D + 6.2)
-const gap = Math.min(0.17, (c.narrow ? 0.7 : 0.95) / peak), soft = c.sel === null ? 1 : 0.4
+      const gap = Math.min(0.17, (c.narrow ? 0.7 : 0.95) / Math.max(1, peak)), soft = c.sel === null ? 1 : 0.4
       beat.forEach((_, w) => { stars.push({ x: X(w), y: 0.05, z: 3 - D, size: 3, lit: (w > c.day ? 0.12 : 0.5) * soft, cool: 0.6 }); if (w > 0) lines.push([stars.length - 2, stars.length - 1]) })
       beat.forEach((n, w) => { for (let k = 0; k < Math.min(n, 24); k++) stars.push({ x: X(w), y: 0.14 + k * gap, z: 3 - D, size: w === c.day ? 18 : 13, lit: (w > c.day ? 0.1 : w === c.day ? 1.4 : 0.85) * soft, cool: w > c.day ? 1 : 0.1 }) })
       return { stars, lines, notes: [] }
@@ -84,14 +86,14 @@ const gap = Math.min(0.17, (c.narrow ? 0.7 : 0.95) / peak), soft = c.sel === nul
     say: (c) => {
       if (c.day < W - 1) { const l = inWeek(all, c.day), f = listed(c.day); return l.length === 0 ? { h: '那一週沒有動靜', p: '' } : { h: `那一週有 ${l.length} 件事`, p: `${f.length > 0 ? `${f.slice(0, 4).map((r) => cut(r.name, 8)).join('、')}也在。` : ''}${cut(l[0]!.title, 26)}。` } }
       const first = mates.find((r) => r.kind === (c.chip ?? (kind === 'case' ? 'person' : 'case'))) ?? mates[0], left = (['person', 'case', 'object'] as const).filter((k) => call(k) > 0).map((k) => `${call(k)} ${WORD[k]}`).join('、')
-      return { h: first ? `最常一起的是${cut(first.name, 10)}` : '目前只有自己', p: `${first ? `一起 ${first.shared} 件。` : ''}${left ? `連到 ${left}。` : ''}最忙的是 ${span(top)}，${peak} 件。${kin.length > K ? `離得更遠的 ${kin.length - K} 個沒畫上來。` : ''}` }
+      return { h: first ? `最常一起的是${cut(first.name, 10)}` : '目前只有自己', p: `${first ? `一起 ${first.shared} 件。` : ''}${left ? `連到 ${left}。` : ''}${busiest}${topics === null ? '知識暫時讀不到。' : ''}${kin.length > K ? `離得更遠的 ${kin.length - K} 個沒畫上來。` : ''}` }
     },
     card: (i, at, day) => {
       if (i > K) { const k = know[i - K - 1]!; return { title: k.topic.name, state: `有 ${k.hits} 份紀錄來自${kind === 'case' ? '這件案子' : '一起的案子'}。`, now: cut(k.topic.why, 80), rows: [], turn: false, link: { label: '走進這一題', hash: `#knowledge/${encodeURIComponent(k.topic.id)}` } } }
       const r = mates[i - 1], src = r ? r.l : all, l = upto(few(src), day), e = l[Math.min(at, l.length - 1)], kd = r?.kind ?? kind, nm = r?.name ?? name
       return {
-        title: nm, state: r ? `一起 ${r.shared} 件事。` : cut(kd === 'case' ? caseNowSentence(g!, nm) : entityNowSentence(g!, kd, nm), 60), ...(e ? { now: e.title, nowSub: sayMd(isoAt(e.ix, today)) } : {}),
-        rows: l.map((q) => ({ text: cut(q.title, 24), foot: md(isoAt(q.ix, today)), ix: week(q.ix) })),
+        title: nm, state: r ? `一起 ${r.shared} 件事。` : cut(kd === 'case' ? caseNowSentence(g!, nm) : entityNowSentence(g!, kd, nm), 60), ...(e ? { now: e.title, nowSub: sayYmd(isoAt(e.ix, today), today) } : {}),
+        rows: l.map((q) => ({ text: cut(q.title, 24), foot: ymd(isoAt(q.ix, today), today), ix: week(q.ix) })),
         link: { label: kd === 'case' ? '沿著這件案子走' : kd === 'person' ? '沿著一起做過的事走' : '沿著它的事走', hash: thingHash(kd, nm) }, links: [...(r ? [{ label: '換它在中間', hash: crewHash(kd, nm) }] : []), ...(e ? [{ label: '看這件事', hash: thingHash('event', e.id) }] : [])],
       }
     },

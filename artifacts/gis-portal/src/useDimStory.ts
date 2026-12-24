@@ -135,7 +135,7 @@ export function useDimStory(key: string, pw: string, todayIso: string, terrain: 
       case 'route': return routeStory(got[1] as Of<typeof apiFetchHermesPipeline>, got[2] as Of<typeof apiFetchArchStats>, new Date())
       // 還在問位置就先等；拿不到才站到記最多店的那一區
       case 'around': return origin === null ? null : aroundStory(at.p, at.o, lookRef.current, new Date(`${todayIso}T12:00:00+08:00`))
-      case 'crew': return crewStory(todayIso, indexOf(got[0] as Of<typeof apiFetchHermesGraph>), (got[1] as Of<typeof apiFetchTopicsData>)?.value?.topics ?? [], want)
+      case 'crew': return crewStory(todayIso, indexOf(got[0] as Of<typeof apiFetchHermesGraph>), (got[1] as Of<typeof apiFetchTopicsData>)?.value?.topics ?? null, want)
       default: return null
     }
     }
