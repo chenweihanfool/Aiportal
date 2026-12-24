@@ -258,7 +258,9 @@ async function taps(k, mouse) {
     await page.waitForSelector(READY, { timeout: 30000 }); await page.waitForTimeout(1200)
     const names = (await seen(page)).map((x) => x.i), bad = []; let n = 0
     for (const i of names) {
-      const t = (await seen(page)).find((x) => x.i === i)
+      // 鏡頭還在飛回去時名字也在動：等它停下來再點
+      let t = null
+      for (let k = 0; k < 20; k++) { const u = (await seen(page)).find((x) => x.i === i); if (t && u && Math.hypot(u.x - t.x, u.y - t.y) < 2) { t = u; break } t = u ?? null; await page.waitForTimeout(150) }
       if (!t) continue
       n++; const x = t.x + t.w / 2, y = t.y + t.h / 2
       if (mouse) await page.mouse.click(x, y); else await page.touchscreen.tap(x, y)

@@ -324,7 +324,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     const t = now, ease = (k: number) => (still || first ? 1 : 1 - Math.exp(-dt * k))
     // 畫不動就先降解析度，降到底還是很慢才放棄
     if (born > 2.5 && real < 1000 && !still) {
-      const limit = setup.save ? 50 : 30
+      const limit = setup.save ? 50 : 38 // 鎖在 30 fps 的手機不算慢
       slow = real > limit ? slow + (real > 90 ? 6 : 1) : Math.max(0, slow - 1)
       if (slow > 40 && q > 0.45) { q *= 0.78; slow = 0; size() }
       crawl = real > 120 ? crawl + 1 : Math.max(0, crawl - 1)
@@ -423,7 +423,8 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     if (st.sky && stars && lines) drawSky(st.sky, t, X, Y, Z)
     labels(nw)
     first = false
-    if (!still || --dirty > 0) raf = requestAnimationFrame(frame)
+    // 這一格裡面可能已經排過下一格（降畫質時）：不要排兩次，不然會越畫越多
+    if (!raf && (!still || --dirty > 0)) raf = requestAnimationFrame(frame)
   }
 
   function drawSky(sky: NonNullable<SceneState['sky']>, t: number, X: V3, Y: V3, Z: V3) {
