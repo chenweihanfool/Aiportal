@@ -17,6 +17,39 @@ const open = async (h, o = {}) => { const { w = 1440, hh = 900, geo } = o, c = a
 const clean = (x) => x.replace(/\u2060/g, ''), T = (p, id) => p.locator(`[data-testid="${id}"]`).first().innerText().then(clean).catch(() => ''), card = (p) => p.locator('.ds-card').innerText({ timeout: 4000 }).then(clean).catch(() => '')
 const pick = async (p, n) => { await p.evaluate((n) => [...document.querySelectorAll('.ds-tag')].find((e) => e.textContent.replace(/\u2060/g, '').includes(n))?.click(), n); await p.waitForTimeout(1300) }
 const day = async (p, n) => { await p.locator('#hsk-day').fill(String(n)); await p.waitForTimeout(800) }, tap = async (p, id) => { await p.locator(`[data-testid="${id}"]`).first().click(); await p.waitForTimeout(900) }, word = async (p, t) => { await p.locator('.ds-card').getByText(t, { exact: false }).first().click(); await p.waitForTimeout(1800) }
+const checkBriefCard = async (p) => p.evaluate(() => {
+  const c = document.querySelector('.ds-card')
+  if (!c) return { ok: false, reason: '無卡片' }
+  const h2 = c.querySelector('h2'), st = c.querySelector('.ds-state'), nw = c.querySelector('.ds-now')
+  const len = (el) => [...(el?.textContent || '').replace(/\u2060/g, '').trim()].length
+  const total = len(h2) + len(st) + len(nw)
+  const hasList = c.querySelectorAll('ol,dl,.ds-say-note,.ds-sub').length > 0
+  const hasEllipsis = [h2, st, nw].some((el) => (el?.textContent || '').includes('…'))
+  const hasScroll = [c, ...c.querySelectorAll('*')].some((el) => {
+    const cs = getComputedStyle(el)
+    return (cs.overflowY === 'auto' || cs.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 2
+  })
+  const cr = c.getBoundingClientRect()
+  const oob = cr.left < -1 || cr.top < -1 || cr.right > innerWidth + 1 || cr.bottom > innerHeight + 1
+  const textEls = [...c.querySelectorAll('h2, .ds-state, .ds-now, .ds-turn button, .ds-turn a')].filter((el) => el.getBoundingClientRect().height > 1)
+  const rects = textEls.map((el) => {
+    const r = el.getBoundingClientRect()
+    return { t: (el.textContent || '').slice(0, 12), l: r.left, tp: r.top, r: r.right, b: r.bottom }
+  })
+  let overlap = ''
+  for (let i = 0; i < rects.length && !overlap; i++) {
+    for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i], b = rects[j]
+      if (Math.min(a.r, b.r) - Math.max(a.l, b.l) > 1.5 && Math.min(a.b, b.b) - Math.max(a.tp, b.tp) > 1.5) {
+        overlap = `${a.t}×${b.t}`; break
+      }
+    }
+  }
+  const bar = document.querySelector('.ds-bar')?.getBoundingClientRect()
+  const hitBar = bar && Math.min(cr.right, bar.right) - Math.max(cr.left, bar.left) > 1.5 && Math.min(cr.bottom, bar.bottom) - Math.max(cr.top, bar.top) > 1.5
+  const ok = len(h2) <= 14 && len(nw) <= 36 && total <= 60 && !hasList && !hasEllipsis && !hasScroll && !oob && !overlap && !hitBar
+  return { ok, total, h2: len(h2), nw: len(nw), hasList, hasEllipsis, hasScroll, oob, overlap, hitBar }
+})
 const fps = (p) => p.evaluate(() => new Promise((r) => { let n = 0; const t0 = performance.now(), f = () => { n++; performance.now() - t0 > 1500 ? r(Math.round(n / 1.5)) : requestAnimationFrame(f) }; f() }))
 const geo = { latitude: 25.033, longitude: 121.5434, accuracy: 30 }
 const jobs = [
@@ -32,10 +65,24 @@ const jobs = [
   ['週報', async () => {
     const p = await open('#past/timeline/week')
     ok('週報進入海面場景、無里程碑數字格牆', /第 52 週/.test(await p.locator('.ds-name').innerText()) && await p.locator('[data-testid="ms-card"]').count() === 0 && !(await T(p, 'life-title')).includes('…'))
-    await pick(p, '小芳'); ok('靠近人影看到協同觀察與業務指南', /協同觀察/.test(await card(p)) && /業務指南/.test(await card(p)), await card(p))
+    await pick(p, '小芳')
+    const p1 = await checkBriefCard(p)
+    ok('靠近人影第一步（協同觀察）字數<=60且無重疊', p1.ok && /協同觀察/.test(await card(p)), JSON.stringify(p1))
+    await tap(p, 'ds-older')
+    const p2 = await checkBriefCard(p)
+    ok('人影按下一句切換到業務指南', p2.ok && /業務指南/.test(await card(p)), JSON.stringify(p2))
     await p.keyboard.press('Escape'); await p.waitForTimeout(700)
     await p.evaluate(() => [...document.querySelectorAll('.ds-tag')].find((e) => e.textContent.includes('案件・'))?.click()); await p.waitForTimeout(1000)
-    ok('靠近案件貨船看到進展與卡關', /卡關點/.test(await card(p)) && /下一步/.test(await card(p)), await card(p))
+    const c1 = await checkBriefCard(p)
+    ok('靠近案件貨船第一步（進展）字數<=60且無重疊', c1.ok && /進展/.test(await card(p)), JSON.stringify(c1))
+    await p.keyboard.press('ArrowRight'); await p.waitForTimeout(700)
+    const c2 = await checkBriefCard(p)
+    ok('案件貨船右鍵走到第二步（卡關點）', c2.ok && /卡關點/.test(await card(p)), JSON.stringify(c2))
+    await tap(p, 'ds-older')
+    const c3 = await checkBriefCard(p)
+    ok('案件貨船下一句走到第三步（下一步）', c3.ok && /下一步/.test(await card(p)), JSON.stringify(c3))
+    await tap(p, 'ds-read-raw')
+    ok('卡片點讀原文展開並微亮該段', await p.locator('[data-testid="day-raw"]').evaluate((e) => e.open) && await p.locator('.ds-raw-hit').count() >= 1)
     await p.keyboard.press('Escape'); await p.waitForTimeout(700)
     await pick(p, '12 月 20 日'); await word(p, '降下去'); ok('從週點某天降進單日場景', /#past\/timeline\/day\/2026-12-20/.test(p.url()) && (await T(p, 'life-score')) === '80', p.url())
   }],
@@ -43,19 +90,19 @@ const jobs = [
     const p = await open('#past/timeline/month')
     ok('月報進入場景、主標題無省略號', /2026 年 12 月/.test(await p.locator('.ds-name').innerText()) && !(await T(p, 'life-title')).includes('…'))
     await day(p, 0); ok('拖動月時間軸切換至第 1 週', /第1週/.test(await T(p, 'hsk-out')), await T(p, 'hsk-out'))
-    await pick(p, '推進'); ok('點推進貨船看進度', /第二版/.test(await card(p)), await card(p))
+    await pick(p, '推進'); const b = await checkBriefCard(p); ok('點推進貨船看進度且字數<=60無重疊', b.ok && /第二版/.test(await card(p)), JSON.stringify(b))
   }],
   ['季報', async () => {
     const p = await open('#past/timeline/quarter')
     ok('季報進入場景', /2026 年 Q4/.test(await p.locator('.ds-name').innerText()) && !(await T(p, 'life-title')).includes('…'))
-    await pick(p, '建造工具'); ok('靠近核心矛盾看到走向', /2 → 4 → 2/.test(await card(p)), await card(p))
+    await pick(p, '建造工具'); const b1 = await checkBriefCard(p); ok('靠近核心矛盾看到走向且無重疊', b1.ok && /2→4→2/.test(await card(p)), JSON.stringify(b1))
     await p.keyboard.press('Escape'); await p.waitForTimeout(600)
-    await pick(p, '進步'); ok('點升起礁島看成長軌跡', /家庭回診/.test(await card(p)), await card(p))
+    await pick(p, '進步'); const b2 = await checkBriefCard(p); ok('點升起礁島看成長軌跡且無重疊', b2.ok && /家庭回診/.test(await card(p)), JSON.stringify(b2))
   }],
   ['年報', async () => {
     const p = await open('#past/timeline/year')
     ok('年報進入四季海環場景', /2025 年/.test(await p.locator('.ds-name').innerText()) && /定錨與留白/.test(await T(p, 'life-title')), await T(p, 'life-title'))
-    await pick(p, '開始認同'); ok('靠近身份變化升起礁島', /守住節奏/.test(await card(p)), await card(p))
+    await pick(p, '開始認同'); const b = await checkBriefCard(p); ok('靠近身份變化升起礁島且字數<=60無重疊', b.ok && /守住節奏/.test(await card(p)), JSON.stringify(b))
     await p.keyboard.press('Escape'); await p.waitForTimeout(600)
     await tap(p, 'day-raw-toggle'); ok('年報讀原文無數字格牆', /定錨與留白/.test(await T(p, 'day-raw-body')) && await p.locator('[data-testid="ms-card"]').count() === 0)
   }],
@@ -68,13 +115,15 @@ const jobs = [
     ok('清晨與晚上主標題不同', hDawn !== hEvening && await p.locator('[data-testid="ds-soul"]').count() === 0, `${hDawn} / ${hEvening}`)
     await day(p, 7); ok('深夜浮現靈魂一問', /插單/.test(await T(p, 'ds-soul')), await T(p, 'ds-soul'))
     await day(p, 6); await pick(p, '陽台澆花')
-    ok('靠近時段只顯示該段與對應總結', /陽台澆花/.test(await card(p)), await card(p))
+    const db = await checkBriefCard(p)
+    ok('靠近時段只顯示一句且字數<=60無重疊', db.ok && /陽台澆花/.test(await card(p)), JSON.stringify(db))
     await p.keyboard.press('Escape'); await p.waitForTimeout(700)
     ok('Esc 先退回整片海', await p.locator('.ds-card').count() === 0)
     await tap(p, 'ds-view-mirror')
     ok('翻到水面倒影', /倒影/.test(await p.locator('.ds-name').innerText()))
     await p.locator('.ds-tag').first().click({ force: true }); await p.waitForTimeout(900)
-    ok('點倒影先看當年與今天不跳走', /當年：/.test(await card(p)) && /#past\/timeline/.test(p.url()), await card(p))
+    const mb = await checkBriefCard(p)
+    ok('點倒影先看當年不跳走且無重疊', mb.ok && /當年：/.test(await card(p)) && /#past\/timeline/.test(p.url()), JSON.stringify(mb))
     await word(p, '走進'); ok('再按才走進那一天', /#past\/timeline\/day\/2026-12-20/.test(p.url()) && (await T(p, 'life-score')) === '80', `${p.url()} ${await T(p, 'life-score')}`)
     await p.keyboard.press('ArrowRight'); await p.waitForTimeout(1500)
     ok('鍵盤右鍵航向明天', /2026-12-21/.test(p.url()), p.url())

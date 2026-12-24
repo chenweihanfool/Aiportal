@@ -157,13 +157,18 @@
 .hsk .ds-day .ds-words h1 { font-size: clamp(21px, min(2.25vw, 3.4vh), 32px); line-height: 1.38; margin-top: 0; white-space: pre-line; word-break: keep-all; overflow-wrap: break-word; text-wrap: initial; display: block; -webkit-line-clamp: unset; overflow: visible; }
 .hsk .ds-day .ds-words h1.is-long { font-size: clamp(19px, min(1.95vw, 2.95vh), 26px); line-height: 1.38; }
 .ds-day .ds-words p { margin-top: 10px; font-size: 16px; line-height: 1.52; max-width: 22.5em; }
-.ds-day .ds-card { overflow: visible; }
-.ds-day .ds-card .ds-now { font-size: 18px; font-weight: 600; line-height: 1.52; max-height: none; overflow-y: visible; }
-.ds-day .ds-card .ds-say-note { font-size: 15px; line-height: 1.55; max-height: none; overflow-y: visible; }
-.ds-day .ds-card .ds-sub { margin-top: 6px; font-size: 15px; line-height: 1.5; }
+.ds-day .ds-card { top: clamp(132px, 21vh, 210px); width: min(360px, 37vw); max-height: none; overflow: visible; gap: 6px; padding: 8px 6px; box-sizing: border-box; }
+.ds-day .ds-card > * { flex: none; margin: 0; }
+.hsk .ds-day .ds-card h2 { font-size: 28px; line-height: 1.38; display: block; -webkit-line-clamp: unset; overflow: visible; }
+.ds-day .ds-card .ds-state { font-size: 15px; line-height: 1.4; display: block; -webkit-line-clamp: unset; overflow: visible; }
+.ds-day .ds-card .ds-now { flex: none; font-size: 18px; font-weight: 600; line-height: 1.52; min-height: 0; max-height: none; overflow: visible; }
+.ds-day .ds-card .ds-say-note { flex: none; font-size: 15px; line-height: 1.5; max-height: none; overflow: visible; }
+.ds-day .ds-card .ds-sub { font-size: 15px; line-height: 1.5; }
+.ds-day .ds-card .ds-turn { margin-top: 2px; gap: 0 18px; }
 @media (max-height: 700px) and (min-aspect-ratio: 4/5) {
-  .ds-day .ds-card { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #ffd2a055 transparent; }
+  .ds-day .ds-card { top: clamp(84px, 14vh, 140px); max-height: none; overflow: visible; }
 }
+.ds-raw-hit { background: rgba(255, 210, 160, 0.14); border-left: 3px solid var(--hsk-now); padding: 4px 10px; border-radius: 4px; transition: background 0.4s; }
 .ds-day-nav { display: flex; align-items: center; gap: 16px; width: fit-content; pointer-events: auto; margin-top: 4px; }
 .ds-day-nav button { min-height: 44px; min-width: 44px; padding: 0 4px; font-size: 16px; color: var(--hsk-now); text-shadow: 0 0 8px #000; white-space: nowrap; }
 .ds-day-nav button:disabled { opacity: 0.35; cursor: default; }
@@ -191,4 +196,8 @@
   .ds-day-nav { gap: 12px; margin-top: 0; }
   .ds-day-nav button { font-size: 15px; }
   .ds-soul { font-size: 18px; margin: 8px auto 4px; }
+  .ds-day .ds-card { position: static; top: auto; width: auto; max-height: none; gap: 5px; }
+  .hsk .ds-day .ds-card h2 { font-size: 24px; line-height: 1.25; }
+  .ds-day .ds-card .ds-state { font-size: 14px; }
+  .ds-day .ds-card .ds-now { font-size: 17px; line-height: 1.46; }
 }

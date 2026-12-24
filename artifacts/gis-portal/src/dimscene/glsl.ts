@@ -401,7 +401,7 @@ vec3 shadeDay(vec3 m,vec3 n,vec3 V,int i,float mat,float cool){
  float gr=fb(m.xy*9.+m.z*7.);
  vec3 keyL=normalize(vec3(SD.x,max(SD.y,.18),SD.z));
  float ndl=max(dot(n,keyL),0.),ndv=max(dot(n,V),0.),rim=pow(1.-ndv,2.6);
- float foc=J[i].y;
+ float rawHot=J[i].y,foc=rawHot>.5?1.:0.;
  float breathe=.92+.13*sin(T*1.85+float(i)*1.37);
  vec3 warm=mix(K[i].rgb,vec3(.45,.86,.94),cool);
  vec3 col;
@@ -413,6 +413,12 @@ vec3 shadeDay(vec3 m,vec3 n,vec3 V,int i,float mat,float cool){
   col=base*(.42+.85*gr)*(.38+.62*max(n.y*.5+.5,0.)+.85*ndl);
   col+=warm*(.12+K[i].a*(.48+foc*.35)*breathe)*rim;
   col+=vec3(.07,.08,.10)*max(dot(n,normalize(vec3(-.5,.8,.5))),0.)*(.5+gr*.5);
+ }
+ if(rawHot>1.5){
+  vec3 targetP=rawHot<2.5?vec3(-.22,.45,0.):rawHot<3.5?vec3(.36,-.10,.42):vec3(1.16,.46,0.);
+  float spot=smoothstep(.92,.14,length(m-targetP));
+  vec3 spotCol=rawHot>=2.5&&rawHot<3.5?vec3(1.,.48,.22):vec3(1.,.82,.45);
+  col=col*mix(.58,1.35,spot)+spotCol*spot*(.52+.32*rim)*breathe;
  }
  return col;
 }
@@ -553,12 +559,14 @@ void main(){vec2 u=(gl_FragCoord.xy*2.-R)/R.y;vec3 d=normalize(X*u.x*F+Y*u.y*F-Z
     float cs=pow(fb(p.xz*.7+vec2(T*.15,-T*.1)),2.2);a+=vec3(.08,.22,.26)*cs*ATMO.w*smoothstep(32.,2.5,t);
     for(int i=0;i<M;i++){if(int(J[i].w+.5)!=29)continue;float rr=length(p.xz-L[i].xz),ring=exp(-pow((rr-L[i].w*.88)/(L[i].w*.06),2.));a+=vec3(.62,.94,1.)*ring*.92*ATMO.w;}
    }else{
+#if SCENE==0
     // 真立體形體的水面倒影（沿水面反射光線追蹤，受浪與霧影響）
     float rBest=45.;vec3 rHit=vec3(0.);
     for(int i=0;i<M;i++){int shp=int(J[i].w+.5);if(!((shp>=11&&shp<=30&&shp!=29)||shp>=35)||L[i].w<.02)continue;
      vec3 rc;float rt=marchDayOne(p,r,i,shp-10,J[i].x,rBest,16,0.,0.,rc);
      if(rt>0.){rBest=rt;rHit=rc;}}
     if(rBest<44.5)a=mix(a,rHit*(.28+fr*.72),.72*mix(.42,.95,ATMO2.z)*(1.-ATMO.y*.58));
+#endif
     // 水流(33)與清澈度(34)的水面有機微光呼吸（無大圓圈瑕疵）
     for(int i=0;i<M;i++){int shp=int(J[i].w+.5);if((shp!=33&&shp!=34)||L[i].w<.02)continue;
      float rr=length(p.xz-L[i].xz)/max(L[i].w,.2),pls=.5+.5*sin(T*1.7+float(i)*1.7),hot=J[i].y>.5?1.9:.82;

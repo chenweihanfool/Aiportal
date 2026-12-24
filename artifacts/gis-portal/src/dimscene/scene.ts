@@ -225,13 +225,16 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   /** 石柱與燈塔很高、大半在水下：看的是頂端刻字的地方；日報 3D 形體看形體中心 */
   const aimOf = (i: number): V3 => {
     const it = items[i]!, p = st.puts[i], k = things[i]!.shape
+    const so = i === st.sel && p?.stepOffset ? p.stepOffset : null
     if (p?.form) {
-      if (p.form === 19) return [it.w[0], 0.0, it.w[2]]
-      if (p.form === 17) return [it.w[0], it.w[1] + it.s * 0.95, it.w[2]]
-      if (isEnvForm(p.form)) return it.w
-      if (p.form === 33) return [it.w[0], it.w[1] + it.s * 0.72, it.w[2]]
-      if (p.form === 35) return [it.w[0], it.w[1] + 0.12, it.w[2]]
-      return [it.w[0], it.w[1] + it.s * 0.55, it.w[2]]
+      let base: V3
+      if (p.form === 19) base = [it.w[0], 0.0, it.w[2]]
+      else if (p.form === 17) base = [it.w[0], it.w[1] + it.s * 0.95, it.w[2]]
+      else if (isEnvForm(p.form)) base = it.w
+      else if (p.form === 33) base = [it.w[0], it.w[1] + it.s * 0.72, it.w[2]]
+      else if (p.form === 35) base = [it.w[0], it.w[1] + 0.12, it.w[2]]
+      else base = [it.w[0], it.w[1] + it.s * 0.55, it.w[2]]
+      return so ? [base[0] + so[0], base[1] + so[1], base[2] + so[2]] : base
     }
     return k === 'stone' || k === 'tower' ? [it.w[0], it.w[1] + it.tall - it.s * 0.8, it.w[2]] : k === 'carve' ? [it.w[0], it.w[1] - it.s * 0.75, it.w[2]] : it.w
   }
@@ -413,8 +416,9 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       K.set([1, mix(0.56, 0.24, it.ember), mix(0.25, 0.11, it.ember), (it.lit + Math.exp(-(t - it.hot) * 1.6) * 0.5) * flick * weak * (1 - it.fog * 0.75)], i * 4)
       if (p.form) {
         const isHot = (p.focus || i === hovered || i === st.sel || st.mates.some(([m]) => m === i) || i === st.pulled) ? 1 : 0
+        const hotVal = i === st.sel && p.stepPart ? 1 + p.stepPart : isHot
         const bobs = (p.form >= 1 && p.form <= 16) || p.form === 18 || (p.form >= 25 && p.form <= 29) || p.form === 31 || p.form === 32 || p.form === 34
-        J.set([p.aux ?? 0, isHot, p.yaw ?? 0, 10 + p.form], i * 4)
+        J.set([p.aux ?? 0, hotVal, p.yaw ?? 0, 10 + p.form], i * 4)
         HH.set([it.tilt + (bobs && !still ? Math.sin(t * 0.9 + i * 2.1) * (0.025 + rough * 0.11) : 0), it.tall, it.fog, p.form === 17 ? it.s * 1.48 : p.form === 19 ? 0 : p.form === 33 ? it.s * 0.74 : it.s * 0.55], i * 4)
       } else {
         J.set([it.off + p.first, Math.min(p.n, MAX_CELLS - it.off - p.first), it.spin - p.first, SHAPE[shape]], i * 4)

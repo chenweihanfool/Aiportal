@@ -31,11 +31,14 @@ let broken = false
 const pics = new Map<IconKey, string>()
 const pic = (k: IconKey): string => { if (!pics.has(k) && ICON_KEYS.includes(k)) pics.set(k, drawIcon(k, 64, '#ffd2a0').toDataURL()); return pics.get(k) ?? '' }
 
-function useNarrow(): boolean {
-  const q = () => window.innerWidth / window.innerHeight < 0.8
-  const [n, setN] = useState(q)
-  useEffect(() => { const on = () => setN(q()); window.addEventListener('resize', on); return () => window.removeEventListener('resize', on) }, [])
-  return n
+function useViewport(): { narrow: boolean; aspect: number } {
+  const q = () => {
+    const w = window.innerWidth || 1440, h = window.innerHeight || 900
+    return { narrow: w / h < 0.8, aspect: w / h }
+  }
+  const [vp, setVp] = useState(q)
+  useEffect(() => { const on = () => setVp(q()); window.addEventListener('resize', on); return () => window.removeEventListener('resize', on) }, [])
+  return vp
 }
 
 /** 附近美食站在哪：先問瀏覽器，不給或等太久就用猜的。走超過 100 公尺才重排，海不會一直跳 */
@@ -68,7 +71,7 @@ export interface DimStageProps {
 
 export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, covered, save, onReady, onAsk, children, whenFlat }: DimStageProps) {
   const { todayIso, terrain } = time
-  const room = typeof k === 'string' ? ROOMS[k] : null, d = typeof k === 'string' ? { key: k, label: ROOMS[k].label } : DIMENSIONS[k]!, still = useMemo(prefersReducedMotion, []), narrow = useNarrow()
+  const room = typeof k === 'string' ? ROOMS[k] : null, d = typeof k === 'string' ? { key: k, label: ROOMS[k].label } : DIMENSIONS[k]!, still = useMemo(prefersReducedMotion, []), { narrow, aspect } = useViewport()
   // 只認第一次指名的：之後換看別盞，天空不重蓋（時間軸五層級除外：切前後期要即時切換）
   const want0 = useRef(want)
   const timelineLevel: TimelineLevel | null =
@@ -98,21 +101,22 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   const [play, setPlay] = useState(false)
   const [open, setOpen] = useState(flat)
   const [rawOpen, setRawOpen] = useState(false)
-  const layer = useRef<HTMLDivElement>(null), hero = useRef<HTMLElement>(null)
+  const [rawTarget, setRawTarget] = useState<{ query: string; nonce: number } | null>(null)
+  const layer = useRef<HTMLDivElement>(null), hero = useRef<HTMLElement>(null), rawRef = useRef<HTMLDetailsElement>(null)
   const activeTimelineKey = isDay ? dayData.date : periodData.periodKey
   const prevTimelineKey = isDay ? dayData.prevDate : periodData.prevKey
   const nextTimelineKey = isDay ? dayData.nextDate : periodData.nextKey
   // 時間軸換了一期／一天：退回整片海、回到該期的預設站點、收起原文
   useEffect(() => {
     if (!isTimeline) return
-    setSel(null); setAt(0); setPull(null); setPlay(false); setView(null); setOwn(null); setRawOpen(false)
+    setSel(null); setAt(0); setPull(null); setPlay(false); setView(null); setOwn(null); setRawOpen(false); setRawTarget(null)
   }, [isTimeline, timelineLevel, activeTimelineKey])
   const sailTimeline = useCallback((target: string | null) => {
     if (!target || !timelineLevel) return
     gotoLateral(timelineLevel === 'day' ? `#past/timeline/day/${target}` : `#past/timeline/${timelineLevel}/${encodeURIComponent(target)}`)
   }, [timelineLevel])
   const empty = story !== null && story.things.length === 0
-  const ctx: Ctx = useMemo(() => ({ day, narrow, chip, sel, at, pull }), [day, narrow, chip, sel, at, pull])
+  const ctx: Ctx = useMemo(() => ({ day, narrow, aspect, chip, sel, at, pull }), [day, narrow, aspect, chip, sel, at, pull])
   const puts = useMemo(() => story?.things.map((_, i) => story.put(i, ctx)) ?? [], [story, ctx])
   const label = axis ? axis.label(day) : sayDay(day, todayIso), v = typeof k === 'string' ? (story?.count?.(day) ?? null) : terrain.V[k]![day]!
 
@@ -219,7 +223,11 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
       const box = (e.target as HTMLElement | null)?.closest?.('input,textarea,select')
       if (e.key === 'Escape' && (sel !== null || chip || pull !== null || (isTimeline && view !== 0))) { e.preventDefault(); if (sel !== null) pick(null); else if (pull !== null) setPull(null); else if (chip) setChip(null); else setView(0) }
       else if (!box && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.metaKey && !e.ctrlKey) {
-        if (sel !== null) { e.preventDefault(); const dir = e.key === 'ArrowLeft' ? 1 : -1; if (story?.turn === 'things') step(dir as 1 | -1); else turn(at + dir) }
+        if (sel !== null) {
+          e.preventDefault()
+          const dir = isTimeline ? (e.key === 'ArrowRight' ? 1 : -1) : (e.key === 'ArrowLeft' ? 1 : -1)
+          if (story?.turn === 'things') step(dir as 1 | -1); else turn(at + dir)
+        }
         else if (isTimeline) { e.preventDefault(); sailTimeline(e.key === 'ArrowLeft' ? prevTimelineKey : nextTimelineKey) }
       }
     }
@@ -227,12 +235,41 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
     return () => window.removeEventListener('keydown', f, true)
   }, [covered, sel, chip, pull, pick, step, turn, at, story, isTimeline, view, sailTimeline, prevTimelineKey, nextTimelineKey])
 
+  // 點卡片「讀原文」：展開頁底原文、捲到對應那一段並微亮
+  useEffect(() => {
+    if (!rawOpen || !rawTarget) return
+    const timer = window.setTimeout(() => {
+      const box = rawRef.current?.querySelector<HTMLElement>('[data-testid="day-raw-body"]')
+      if (!box) { rawRef.current?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' }); return }
+      box.querySelectorAll('.ds-raw-hit').forEach((el) => el.classList.remove('ds-raw-hit'))
+      const norm = (s: string) => s.replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, '$2').replace(/[\s「」『』（）()*_`>—–-]/g, '').toLowerCase()
+      const q = norm(rawTarget.query)
+      const blocks = [...box.querySelectorAll<HTMLElement>('li, p, tr, blockquote, [role="heading"]')]
+      let hit: HTMLElement | null = null
+      if (q.length >= 2) {
+        const probes = [q.slice(0, 24), q.slice(0, 12), q.slice(0, 6)].filter((x) => x.length >= 2)
+        for (const pr of probes) {
+          hit = blocks.find((el) => norm(el.textContent ?? '').includes(pr)) ?? null
+          if (hit) break
+        }
+      }
+      if (hit) {
+        hit.classList.add('ds-raw-hit')
+        hit.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'center' })
+      } else {
+        rawRef.current?.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' })
+      }
+    }, 60)
+    return () => window.clearTimeout(timer)
+  }, [rawOpen, rawTarget, still])
+
   const card = story && sel !== null && puts[sel] ? story.card(sel, at, day) : null
   const say = story && !empty ? story.say(ctx) : null
   const note = story && !empty ? story.note(day) : ''
   const soul = story && !empty && !flat && !card ? story.soul?.(ctx) ?? null : null
   const things = story?.turn === 'things'
-  const go = (l: CardLink) => (l.href ? <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a> : <button key={l.label} type="button" onClick={() => (l.act === 'locate' ? (pick(null), locate()) : l.ask ? onAsk(l.ask) : l.hash === 'map' ? swap(card!.title) : goto(l.hash!))}>{l.label}</button>)
+  const openRawAt = (query: string) => { setRawOpen(true); setRawTarget({ query, nonce: Date.now() }) }
+  const go = (l: CardLink) => (l.href ? <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a> : <button key={l.label} type="button" data-testid={l.rawQuery !== undefined ? 'ds-read-raw' : undefined} onClick={() => (l.rawQuery !== undefined ? openRawAt(l.rawQuery) : l.act === 'locate' ? (pick(null), locate()) : l.ask ? onAsk(l.ask) : l.hash === 'map' ? swap(card!.title) : goto(l.hash!))}>{l.label}</button>)
   const cardRef = useRef<HTMLElement>(null)
   useEffect(() => { if (sel !== null) cardRef.current?.focus({ preventScroll: true }) }, [sel])
   /** 每一筆都有日期：排在底下的時間軸上，不列清單 */
@@ -336,7 +373,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
       {isTimeline ? (
         <div className="hsk-body ds-body">
           {flat ? (isDay ? <DayFlat data={dayData} pw={pw} /> : <PeriodFlat data={periodData} />) : (
-            <details className="hsk-in ds-raw" open={rawOpen} onToggle={(e) => setRawOpen(e.currentTarget.open)} data-testid="day-raw">
+            <details ref={rawRef} className="hsk-in ds-raw" open={rawOpen} onToggle={(e) => setRawOpen(e.currentTarget.open)} data-testid="day-raw">
               <summary data-testid="day-raw-toggle">讀原文</summary>
               {rawOpen && (isDay ? <DayRawBody data={dayData} pw={pw} /> : <PeriodRawBody data={periodData} />)}
             </details>

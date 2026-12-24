@@ -148,3 +148,19 @@ export const spread = (j: number, n: number): number => {
   while (gcd(step, n) !== 1) step++
   return (((j * step + (n >> 1)) % n) / (n - 1)) * 2 - 1
 }
+
+// ── 擴充欄位（僅增量宣告，不更動既有行）──
+export interface Ctx {
+  /** 目前視窗寬高比（W / H），用於依視窗比例精準配置海面站位 */
+  aspect?: number
+}
+export interface Put {
+  /** 靠近多步物件時，目前步驟在形體本地座標的聚焦偏移（供鏡頭與亮處移動） */
+  stepOffset?: readonly [number, number, number]
+  /** 案件船等形體的局部亮處編號（0 無、1 船身、2 錨、3 船頭燈） */
+  stepPart?: number
+}
+export interface CardLink {
+  /** 點擊「讀原文」時在頁底原文定位並微亮的關鍵片段 */
+  rawQuery?: string
+}

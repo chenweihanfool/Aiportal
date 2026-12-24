@@ -1,6 +1,7 @@
 // 日報場景（dimscene/day.ts）純函式測試：全虛構資料，覆蓋 3D 立體形體、評分五項環境化、平時靜音標籤、水面倒影與 12 週斷鏈、詞語平衡斷行與舊格式相容。
 import { describe, expect, it } from 'vitest'
 import type { TimelineDetail } from '../timelineApi'
+import { countChars } from './brief'
 import { balanceTitle, DAY_FORM, dayFormFor, dayIconFor, dayStory, DEEP_NIGHT, matchSummarySentences, parseDay } from './day'
 import type { Ctx, Story } from './types'
 
@@ -84,10 +85,18 @@ const sound = (s: Story) => {
       for (let k = 0; k < p.n; k++) {
         const cv = s.card(i, k, day)
         expect(cv.title).toBeTruthy()
-        expect(JSON.stringify(cv)).not.toMatch(/undefined|NaN/)
+        expect(countChars(cv.title)).toBeLessThanOrEqual(14)
+        expect(countChars(cv.now ?? '')).toBeLessThanOrEqual(36)
+        expect(countChars(cv.title) + countChars(cv.state) + countChars(cv.now ?? '')).toBeLessThanOrEqual(60)
+        expect(cv.rows).toEqual([])
+        expect(cv.say).toBeUndefined()
+        expect(cv.nowSub).toBeUndefined()
+        expect(JSON.stringify(cv)).not.toMatch(/undefined|NaN|…/)
       }
     })
-    expect(JSON.stringify(s.say(c))).not.toMatch(/undefined|NaN/)
+    const say = s.say(c)
+    expect(countChars(say.p)).toBeLessThanOrEqual(36)
+    expect(JSON.stringify(say)).not.toMatch(/undefined|NaN|…/)
   }
 }
 
@@ -193,9 +202,10 @@ describe('日報解析與立體場景映射', () => {
     expect(p0.tall).toBe(DAY_FORM.survey) // 今天：圖根外業
     expect(p0.aux).toBe(DAY_FORM.bowl) // 當年：吃牛排
     const c0 = mirror.card(0, 0, 6)
+    const c1 = mirror.card(0, 1, 6)
     expect(c0.now).toContain('當年：')
-    expect(c0.now).toContain('今天：')
-    expect(c0.link!.hash).toBe('#past/timeline/day/2025-12-20')
+    expect(c1.now).toContain('今天：')
+    expect(c0.links?.some((l) => l.hash === '#past/timeline/day/2025-12-20')).toBe(true)
 
     const chIdx = mirror.things.findIndex((t) => t.id.startsWith('thread:'))
     const pch = mirror.put(chIdx, C())!

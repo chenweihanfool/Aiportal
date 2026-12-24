@@ -6,9 +6,10 @@ import { agoLabel, DAY_SLOTS, parseEcho, parseReportSections, parseScoreSection,
 import { sortDayItems } from '../ReportViz'
 import type { TimelineDetail, TimelineEventChip } from '../timelineApi'
 import { thingHash } from '../timeRulerModel'
+import { buildBriefCard, pickOneSentence, shortTitle, splitStepSentences, stepSatelliteOffsets } from './brief'
 import { iconFor, type IconKey } from './icons'
 import { DAY_FORM, matchSceneHint, parseSceneHints, stripSceneComments, type DayFormKey, type SceneHint } from './sceneHints'
-import { clamp, md, mix, room, sayMd, seaX, spread, type CardLink, type CardRow, type Ctx, type Put, type Say, type Star, type Story, type Thing } from './types'
+import { clamp, md, mix, room, sayMd, seaX, spread, type CardLink, type Ctx, type Put, type Say, type Star, type Story, type Thing } from './types'
 
 export { DAY_FORM, type DayFormKey } from './sceneHints'
 
@@ -708,24 +709,71 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
   // 7. 段子（水面經過的折紙小船，碰到才講）
   if (day.joke) push({ kind: 'joke', text: day.joke })
 
+  interface DayStep { label: string; text: string; hintLine?: string | null; exactLine?: string; rawQuery: string }
+
+  const entrySteps: DayStep[][] = entries.map((e): DayStep[] => {
+    switch (e.kind) {
+      case 'slot': {
+        const steps: DayStep[] = [{ label: e.item.slot, text: e.item.text, hintLine: e.item.hintLine, rawQuery: e.item.text }]
+        if (e.item.matchedSummary && e.item.matchedSummary !== e.item.text) {
+          const s1 = pickOneSentence(e.item.text, { hintLine: e.item.hintLine, title: e.item.short })
+          const s2 = pickOneSentence(e.item.matchedSummary, { title: e.item.short })
+          if (s2 && s2 !== s1) steps.push({ label: '當日總結', text: e.item.matchedSummary, rawQuery: e.item.matchedSummary.slice(0, 24) })
+        }
+        return steps
+      }
+      case 'event':
+        return [{ label: '事件', text: e.item.title, rawQuery: e.item.title }]
+      case 'spectrum': {
+        const steps: DayStep[] = [{ label: '依據', text: e.item.text || e.lead, rawQuery: e.item.text || e.item.left || e.lead }]
+        if (e.lead && e.item.text && e.lead !== e.item.text) {
+          const s1 = pickOneSentence(e.item.text)
+          const s2 = pickOneSentence(e.lead)
+          if (s2 && s2 !== s1) steps.push({ label: '狀態', text: e.lead, rawQuery: e.lead.slice(0, 24) })
+        }
+        return steps
+      }
+      case 'stuck': {
+        const split = splitStepSentences(e.item.text, { maxSteps: 5 })
+        if (split.length > 1) return split.map((x) => ({ label: '懸浮', text: x.text, exactLine: x.text, rawQuery: x.rawQuery }))
+        return [{ label: '懸浮', text: e.item.text, rawQuery: e.item.text }]
+      }
+      case 'action':
+        return [{ label: '行動', text: e.item.text, rawQuery: e.item.text }]
+      case 'scoreEnv': {
+        const p = e.part
+        const line = p.note ? `${p.value}／4 分，因為${p.note}` : `${p.value}／4 分（滿分 4）`
+        return [{ label: p.label, text: line, ...(p.note ? {} : { exactLine: `${p.value}／4 分（滿分 4）。` }), rawQuery: p.note || `${p.label} ${p.value}` }]
+      }
+      case 'joke': {
+        const split = splitStepSentences(e.text, { maxSteps: 3 })
+        if (split.length > 1) return split.map((x) => ({ label: '小意外', text: x.text, exactLine: x.text, rawQuery: x.rawQuery }))
+        return [{ label: '小意外', text: e.text, rawQuery: e.text }]
+      }
+    }
+  })
+
+  const makeCells = (steps: readonly DayStep[], strong: boolean) => steps.map((st) => ({ icon: null, text: st.label, strong }))
+
   const things: Thing[] = entries.map((e, idx): Thing => {
+    const st = entrySteps[idx]!
     switch (e.kind) {
       case 'slot':
-        return { id: `slot:${idx}`, name: shortenPhrase(e.item.short || e.item.text, 9), shape: 'lantern', cells: [{ icon: null, text: e.item.slot, strong: true }] }
+        return { id: `slot:${idx}`, name: shortTitle(e.item.short || e.item.text, 9), shape: 'lantern', cells: makeCells(st, true) }
       case 'event':
-        return { id: `ev:${e.item.id}`, name: shortenPhrase(e.item.title, 9), shape: 'lantern', cells: [{ icon: null, text: '事件', strong: true }] }
+        return { id: `ev:${e.item.id}`, name: shortTitle(e.item.title, 9), shape: 'lantern', cells: makeCells(st, true) }
       case 'spectrum': {
         const hasPoles = Boolean(e.item.left && e.item.right)
-        return { id: `spec:${idx}`, name: hasPoles ? shortenPhrase(`${e.item.left}↔${e.item.right}`, 11) : shortenPhrase(e.item.text, 9), shape: 'boat', cells: [{ icon: null, text: '拉扯', strong: true }] }
+        return { id: `spec:${idx}`, name: hasPoles ? shortTitle(`${e.item.left}↔${e.item.right}`, 11) : shortTitle(e.item.text, 9), shape: 'boat', cells: makeCells(st, true) }
       }
       case 'stuck':
-        return { id: `stuck:${idx}`, name: shortenPhrase(e.item.text, 9), shape: 'bottle', cells: [{ icon: null, text: '懸浮', strong: false }] }
+        return { id: `stuck:${idx}`, name: shortTitle(e.item.text, 9), shape: 'bottle', cells: makeCells(st, false) }
       case 'action':
-        return { id: `act:${idx}`, name: shortenPhrase(e.item.text, 9), shape: 'tower', cells: [{ icon: null, text: '航標', strong: true }] }
+        return { id: `act:${idx}`, name: shortTitle(e.item.text, 9), shape: 'tower', cells: makeCells(st, true) }
       case 'scoreEnv':
-        return { id: `score:${e.env}`, name: `${ENV_LABEL[e.env]}・${e.part.label} ${e.part.value}／4`, shape: 'star', cells: [{ icon: null, text: e.part.label, strong: e.part.value >= 3 }] }
+        return { id: `score:${e.env}`, name: `${ENV_LABEL[e.env]}・${e.part.label} ${e.part.value}／4`, shape: 'star', cells: makeCells(st, e.part.value >= 3) }
       case 'joke':
-        return { id: 'joke', name: '漂過的小船', shape: 'boat', cells: [{ icon: null, text: '小意外', strong: true }] }
+        return { id: 'joke', name: '漂過的小船', shape: 'boat', cells: makeCells(st, true) }
     }
   })
 
@@ -734,20 +782,26 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
   const stuckEntries = entries.map((e, i) => ({ e, i })).filter((x) => x.e.kind === 'stuck')
   const actEntries = entries.map((e, i) => ({ e, i })).filter((x) => x.e.kind === 'action')
 
-  // 六個海域分區拉開深度與左右，立體形體大小飽滿、互不擠疊
+  // 六個海域分區拉開深度與左右，依視窗寬高比微調避免 1024×768 右緣裁切
+  const daySeaX = (a: number, D: number, c: Ctx) => {
+    const raw = seaX(a, D, c.narrow)
+    if (c.narrow) return raw
+    const asp = c.aspect && Number.isFinite(c.aspect) ? c.aspect : 1.6
+    return asp < 1.55 ? raw * clamp(asp / 1.58, 0.80, 1.0) : raw
+  }
   const spotOf = (i: number, c: Ctx): { x: number; y: number; z: number; s: number } => {
     const e = entries[i]!
     if (e.kind === 'slot' || e.kind === 'event') {
       const k = slotEntries.findIndex((x) => x.i === i), n = slotEntries.length
       const a = n <= 1 ? 0.04 : (k / (n - 1)) * (c.narrow ? 1.15 : 1.05) - (c.narrow ? 0.56 : 0.44)
       const D = (c.narrow ? 7.8 : 7.0) + (k % 2) * (c.narrow ? 2.5 : 2.3)
-      return { x: seaX(a, D, c.narrow), y: 0.06, z: 3 - D, s: c.narrow ? 0.62 : 0.78 }
+      return { x: daySeaX(a, D, c), y: 0.06, z: 3 - D, s: c.narrow ? 0.62 : 0.78 }
     }
     if (e.kind === 'spectrum') {
       const k = specEntries.findIndex((x) => x.i === i)
       const D = (c.narrow ? 12.6 : 12.2) + k * 2.9
       const a = (c.narrow ? -0.05 : -0.10) + k * 0.32
-      return { x: seaX(a, D, c.narrow), y: 0.06, z: 3 - D, s: c.narrow ? 0.56 : 0.72 }
+      return { x: daySeaX(a, D, c), y: 0.06, z: 3 - D, s: c.narrow ? 0.56 : 0.72 }
     }
     if (e.kind === 'stuck') {
       const k = stuckEntries.findIndex((x) => x.i === i)
@@ -755,37 +809,37 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
       const depth = clamp(days / 21, 0, 1) // 懸越久沉越深、越暗
       const D = (c.narrow ? 5.9 : 5.6) + k * (c.narrow ? 2.4 : 2.2) + depth * 1.1
       const side = c.narrow ? (k % 2 === 0 ? -0.74 : -0.26) : -0.68 + k * 0.20
-      return { x: seaX(side, D, c.narrow), y: mix(0.14, -0.16, depth), z: 3 - D, s: c.narrow ? 0.52 : 0.64 }
+      return { x: daySeaX(side, D, c), y: mix(0.14, -0.16, depth), z: 3 - D, s: c.narrow ? 0.52 : 0.64 }
     }
     if (e.kind === 'action') {
       const k = actEntries.findIndex((x) => x.i === i)
       const D = (c.narrow ? 15.8 : 15.4) + k * 3.4
       const a = (c.narrow ? 0.56 : 0.52) - k * 0.28
-      return { x: seaX(a, D, c.narrow), y: 0.04, z: 3 - D, s: c.narrow ? 0.80 : 1.02 }
+      return { x: daySeaX(a, D, c), y: 0.04, z: 3 - D, s: c.narrow ? 0.80 : 1.02 }
     }
     if (e.kind === 'scoreEnv') {
       if (e.env === 'sail') {
         const D = c.narrow ? 9.6 : 8.8
-        return { x: seaX(c.narrow ? 0.76 : 0.84, D, c.narrow), y: 0.06, z: 3 - D, s: c.narrow ? 0.60 : 0.82 }
+        return { x: daySeaX(c.narrow ? 0.76 : 0.84, D, c), y: 0.06, z: 3 - D, s: c.narrow ? 0.60 : 0.82 }
       }
       if (e.env === 'fog') {
         const D = c.narrow ? 13.5 : 13.0
-        return { x: seaX(c.narrow ? 0.62 : 0.74, D, c.narrow), y: 0.95, z: 3 - D, s: 1.0 }
+        return { x: daySeaX(c.narrow ? 0.62 : 0.74, D, c), y: 0.95, z: 3 - D, s: 1.0 }
       }
       if (e.env === 'corona') {
         return { x: 0, y: 4, z: -20, s: 1.0 } // 實際由 scene.ts 對齊日蝕方向 SD
       }
       if (e.env === 'current') {
         const D = c.narrow ? 6.6 : 6.2
-        return { x: seaX(c.narrow ? 0.34 : 0.42, D, c.narrow), y: 0.08, z: 3 - D, s: 0.85 }
+        return { x: daySeaX(c.narrow ? 0.34 : 0.42, D, c), y: 0.08, z: 3 - D, s: 0.85 }
       }
       // clarity
       const D = c.narrow ? 4.8 : 4.5
-      return { x: seaX(c.narrow ? -0.18 : -0.14, D, c.narrow), y: 0.06, z: 3 - D, s: 0.80 }
+      return { x: daySeaX(c.narrow ? -0.18 : -0.14, D, c), y: 0.06, z: 3 - D, s: 0.80 }
     }
     // joke：前景右側漂過的折紙小船
     const D = c.narrow ? 5.1 : 4.8
-    return { x: seaX(c.narrow ? 0.64 : 0.72, D, c.narrow), y: 0.08, z: 3 - D, s: c.narrow ? 0.46 : 0.56 }
+    return { x: daySeaX(c.narrow ? 0.64 : 0.72, D, c), y: 0.08, z: 3 - D, s: c.narrow ? 0.46 : 0.56 }
   }
 
   const slotActiveAt = (e: DaySlotItem, t: number) => (e.fullDay ? t >= 1 : t >= e.slotIx)
@@ -800,10 +854,20 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
     return -1
   }
 
+  const stepFocusOf = (i: number, c: Ctx, s: number): { stepOffset?: readonly [number, number, number] } => {
+    const steps = entrySteps[i]!
+    if (c.sel !== i || steps.length <= 1) return {}
+    const orbs = stepSatelliteOffsets(steps.length, s)
+    const orb = orbs[clamp(c.at, 0, orbs.length - 1)]!
+    return { stepOffset: [orb[0] * 0.48, (orb[1] - 0.52 * s) * 0.42, orb[2] * 0.35] }
+  }
+
   const put = (i: number, c: Ctx): Put | null => {
     const e = entries[i]!
     const sp = spotOf(i, c)
     const foc = focusIndexAt(c) === i
+    const stepN = entrySteps[i]!.length
+    const sf = stepFocusOf(i, c, sp.s)
     if (e.kind === 'slot') {
       const surfaced = slotActiveAt(e.item, c.day)
       const current = e.item.fullDay ? c.day >= 1 && c.day <= 5 : e.item.slotIx === c.day
@@ -814,7 +878,8 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
       return {
         x: sp.x, y, z: sp.z, s: sp.s, lit, fog: surfaced ? 0 : 0.90,
         form: e.item.formId, yaw: baseYaw, quiet: true, focus: foc,
-        first: 0, n: 1, sub: surfaced ? `${e.item.slot}${e.item.tag ? `・${e.item.tag}` : ''}` : '', top: sp.s * 1.48, zoom: 3.4,
+        first: 0, n: stepN, sub: surfaced ? `${e.item.slot}${e.item.tag ? `・${e.item.tag}` : ''}` : '', top: sp.s * 1.48, zoom: 3.4,
+        ...sf,
       }
     }
     if (e.kind === 'event') {
@@ -823,7 +888,8 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
       return {
         x: sp.x, y: surfaced ? sp.y : -1.85, z: sp.z, s: sp.s, lit: surfaced ? 0.85 : 0.04, fog: surfaced ? 0 : 0.90,
         form: fm.formId, yaw: 0.26, quiet: true, focus: false,
-        first: 0, n: 1, sub: surfaced ? '當天事件' : '', top: sp.s * 1.48, zoom: 3.4,
+        first: 0, n: stepN, sub: surfaced ? '當天事件' : '', top: sp.s * 1.48, zoom: 3.4,
+        ...sf,
       }
     }
     if (e.kind === 'spectrum') {
@@ -835,7 +901,8 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
       return {
         x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: pulled ? 1.2 : 0.92,
         form: DAY_FORM.tugboat, aux: effBias, yaw: 0.04, quiet: true, focus: false,
-        tilt: effBias * 0.14, first: 0, n: 1, sub, top: sp.s * 1.15, zoom: 4.6,
+        tilt: effBias * 0.14, first: 0, n: stepN, sub, top: sp.s * 1.15, zoom: 4.6,
+        ...sf,
       }
     }
     if (e.kind === 'stuck') {
@@ -845,7 +912,8 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
         x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: mix(0.72, 0.28, depth),
         ember: mix(0.45, 1.0, depth), fog: mix(0.14, 0.58, depth), tilt: mix(0.18, 0.42, depth) * (i % 2 ? 1 : -1),
         form: DAY_FORM.driftwood, aux: depth, yaw: -0.32 + i * 0.2, quiet: true, focus: false,
-        first: 0, n: 1, sub: days !== null ? `懸 ${days} 天` : '懸著', late: days !== null && days >= 7, top: sp.s * 0.92, zoom: 3.6,
+        first: 0, n: stepN, sub: days !== null ? `懸 ${days} 天` : '懸著', late: days !== null && days >= 7, top: sp.s * 0.92, zoom: 3.6,
+        ...sf,
       }
     }
     if (e.kind === 'action') {
@@ -855,7 +923,8 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
         x: sp.x, y: sp.y, z: sp.z, s: sp.s,
         lit: unlocked ? 1.25 : c.sel === i ? 1.2 : mix(0.96, 0.56, clamp(e.order / 3, 0, 1)),
         form: DAY_FORM.beacon, yaw: 0.15, quiet: true, focus: false,
-        first: 0, n: 1, sub: e.item.date ? agoLabel(e.item.date, day.date) || md(e.item.date) : '下一步', top: sp.s * 1.92, zoom: 4.8,
+        first: 0, n: stepN, sub: e.item.date ? agoLabel(e.item.date, day.date) || md(e.item.date) : '下一步', top: sp.s * 1.92, zoom: 4.8,
+        ...sf,
       }
     }
     if (e.kind === 'scoreEnv') {
@@ -864,14 +933,15 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
         x: sp.x, y: sp.y, z: sp.z, s: sp.s,
         lit: e.env === 'sail' ? mix(0.55, 1.15, lv) : 0.75,
         form: ENV_FORM[e.env], aux: lv, yaw: -0.35, quiet: true, focus: false,
-        first: 0, n: 1, sub: `${e.part.label} ${e.part.value}／4`, top: e.env === 'sail' ? sp.s * 1.75 : 0.45, zoom: 4.4,
+        first: 0, n: stepN, sub: `${e.part.label} ${e.part.value}／4`, top: e.env === 'sail' ? sp.s * 1.75 : 0.45, zoom: 4.4,
       }
     }
     // joke（折紙小船）
     return {
       x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: 0.88, tilt: -0.10,
       form: DAY_FORM.paperboat, yaw: -0.45, quiet: true, focus: false,
-      first: 0, n: 1, sub: '小意外', top: sp.s * 1.05, zoom: 3.4,
+      first: 0, n: stepN, sub: '小意外', top: sp.s * 1.05, zoom: 3.4,
+      ...sf,
     }
   }
 
@@ -883,7 +953,7 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
     return next >= 0 ? [[next, 0]] : []
   }
 
-  /** 航線光束（連接高槓桿航標燈的燈冠） */
+  /** 航線光束（高槓桿航標燈）＋ 靠近多步物件時在物體旁依序亮起的小物 */
   const sky = (c: Ctx): { stars: Star[]; lines: Array<[number, number]>; notes: [] } => {
     const stars: Star[] = [], lines: Array<[number, number]> = []
     const actPts = actEntries.map(({ i }) => {
@@ -901,18 +971,36 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
         if (linkHot || c.sel === null) lines.push([actIdx[k - 1]!, actIdx[k]!])
       }
     }
+    if (c.sel !== null && c.sel >= 0 && c.sel < entries.length) {
+      const steps = entrySteps[c.sel]!
+      if (steps.length > 1) {
+        const sp = spotOf(c.sel, c)
+        const baseIdx = stars.length
+        stars.push({ x: sp.x, y: sp.y + sp.s * 0.55, z: sp.z, size: 12, lit: 0.45, cool: 0.1 })
+        const orbs = stepSatelliteOffsets(steps.length, sp.s)
+        const curStep = clamp(c.at, 0, steps.length - 1)
+        orbs.forEach((off, idx) => {
+          const on = idx === curStep
+          const si = stars.length
+          stars.push({ x: sp.x + off[0], y: sp.y + off[1], z: sp.z + off[2], size: on ? 54 : 20, lit: on ? 1.4 : 0.42, cool: on ? 0 : 0.78 })
+          if (on) lines.push([baseIdx, si])
+        })
+      }
+    }
     return { stars, lines, notes: [] }
   }
 
-  /** 主標題：依詞語平衡斷行，絕不用「…」截斷，永遠說「此刻這一段」的內容 */
+  /** 主標題：依詞語平衡斷行，絕不用「…」截斷；左側說明 <=36 字一句，放不下完整句就不放 */
   const say = (c: Ctx): Say => {
     const fmtH = (s: string) => balanceTitle(shortenPhrase(s, c.narrow ? 18 : 18.5), c.narrow ? 10 : 9.8)
+    const briefP = (raw: string, h: string, hint?: string | null) => pickOneSentence(raw, { hintLine: hint, maxChars: 36, title: h })
     if (c.pull !== null) {
       const e = entries[c.pull]
       if (e?.kind === 'spectrum') {
         const v = e.item.values[e.item.values.length - 1] ?? 3
         const dir = e.item.left && e.item.right ? (v <= 2 ? `目前偏向${e.item.left}` : v >= 4 ? `目前偏向${e.item.right}` : `${e.item.left}與${e.item.right}之間`) : '這一天的傾向'
-        return { h: fmtH(dir), p: completeSentence(e.item.text || e.lead, 44) }
+        const h = fmtH(dir)
+        return { h, p: briefP(e.item.text || e.lead, h) }
       }
     }
     if (c.day === DEEP_NIGHT) {
@@ -923,108 +1011,108 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
     const exact = day.slots.filter((s) => !s.fullDay && s.slotIx === c.day)
     if (exact.length > 0) {
       const first = exact[0]!
-      const extra = exact.length > 1
-        ? `另外還有${shortenPhrase(exact[1]!.short || exact[1]!.text, 12)}。`
+      const h = fmtH(first.text)
+      const p = exact.length > 1
+        ? briefP(`另外還有${shortTitle(exact[1]!.short || exact[1]!.text, 12)}。`, h)
         : first.hintLine
-          ? completeSentence(first.hintLine, 42)
+          ? briefP(first.text, h, first.hintLine)
           : first.matchedSummary
-            ? completeSentence(first.matchedSummary, 42)
+            ? briefP(first.matchedSummary, h)
             : ''
-      return { h: fmtH(first.text), p: extra }
+      return { h, p }
     }
     const surfaced = day.slots.filter((s) => slotActiveAt(s, c.day))
     if (surfaced.length > 0) {
       const latest = surfaced[surfaced.length - 1]!
+      const h = fmtH(latest.text)
       const next = day.slots.find((s) => !slotActiveAt(s, c.day))
-      return {
-        h: fmtH(latest.text),
-        p: next ? `${next.slot}還有「${shortenPhrase(next.short || next.text, 12)}」還沒浮出水面。` : day.fromDiaryOnly ? '這天沒有日報，這是日記裡記下的事。' : '',
-      }
+      const rawP = next ? `${next.slot}還有「${shortTitle(next.short || next.text, 12)}」還沒浮出水面。` : day.fromDiaryOnly ? '這天沒有日報，這是日記裡記下的事。' : ''
+      return { h, p: briefP(rawP, h) }
     }
     const upcoming = day.slots[0]
-    if (upcoming) return { h: fmtH(`${TIME_SLOTS[c.day]}還沒開始`), p: `${upcoming.slot}會浮出「${shortenPhrase(upcoming.short || upcoming.text, 12)}」。` }
-    return { h: fmtH(day.title || sayMd(day.date)), p: day.fromDiaryOnly ? '這天沒有日報，這是日記裡的紀錄。' : '' }
+    if (upcoming) {
+      const h = fmtH(`${TIME_SLOTS[c.day]}還沒開始`)
+      return { h, p: briefP(`${upcoming.slot}會浮出「${shortTitle(upcoming.short || upcoming.text, 12)}」。`, h) }
+    }
+    const h = fmtH(day.title || sayMd(day.date))
+    return { h, p: day.fromDiaryOnly ? '這天沒有日報，這是日記裡的紀錄。' : '' }
   }
 
-  const card = (i: number): ReturnType<Story['card']> => {
+  const card = (i: number, at = 0): ReturnType<Story['card']> => {
     const e = entries[i]!
+    const steps = entrySteps[i]!
+    const idx = clamp(at, 0, steps.length - 1)
+    const cur = steps[idx]!
+    const stepMeta = { stepIndex: idx, stepTotal: steps.length, ...(steps.length > 1 ? { stepLabel: cur.label } : {}), rawQuery: cur.rawQuery }
+
     switch (e.kind) {
-      case 'slot': {
-        const rows: CardRow[] = []
-        if (e.item.matchedSummary && e.item.matchedSummary !== e.item.text) rows.push({ text: e.item.matchedSummary })
-        return {
-          title: shortenPhrase(e.item.short || e.item.text, 14),
-          state: `${e.item.slot}${e.item.tag ? `・${e.item.tag}` : ''}`,
-          now: e.item.text,
-          ...(e.item.hintLine && e.item.hintLine !== e.item.text ? { say: e.item.hintLine } : {}),
+      case 'slot':
+        return buildBriefCard({
+          title: e.item.short || e.item.text,
+          fallbackTitle: e.item.slot,
+          state: `${e.item.slot}${e.item.tag ? `・${shortTitle(e.item.tag, 6)}` : ''}`,
+          rawLine: cur.text,
+          hintLine: cur.hintLine,
           ...(e.photo ? { photo: e.photo } : {}),
-          rows,
-          turn: false,
-        }
-      }
+          ...stepMeta,
+        })
       case 'event':
-        return {
+        return buildBriefCard({
           title: e.item.title,
-          state: `${sayMd(day.date)}的事件`,
-          now: e.item.title,
+          fallbackTitle: '當天事件',
+          state: sayMd(day.date),
+          rawLine: cur.text,
           ...(e.photo ? { photo: e.photo } : {}),
-          rows: [],
-          turn: false,
-          link: { label: '看這件事的來龍去脈', hash: thingHash('event', e.item.id) },
-        }
+          link: { label: '看來龍去脈', hash: thingHash('event', e.item.id) },
+          ...stepMeta,
+        })
       case 'spectrum': {
-        const v = e.item.values[e.item.values.length - 1] ?? 3
         const hasPoles = Boolean(e.item.left && e.item.right)
-        const track = hasPoles ? `${e.item.left}  ${[1, 2, 3, 4, 5].map((n) => (n === v ? '●' : '○')).join(' ')}  ${e.item.right}` : ''
-        return {
-          title: hasPoles ? `${e.item.left} ↔ ${e.item.right}` : '這一天的取捨',
-          state: hasPoles ? `${e.item.values.join(' → ')}／5` : sayMd(day.date),
-          now: e.item.text || e.lead,
-          ...(track ? { nowSub: track } : {}),
-          ...(e.lead && e.item.text && e.lead !== e.item.text ? { say: e.lead } : {}),
-          rows: [],
-          turn: false,
-        }
+        return buildBriefCard({
+          title: hasPoles ? `${e.item.left}↔${e.item.right}` : '今日取捨',
+          fallbackTitle: '今日取捨',
+          state: hasPoles ? `${e.item.values.join('→')}／5` : sayMd(day.date),
+          rawLine: cur.text,
+          ...stepMeta,
+        })
       }
       case 'stuck':
-        return {
+        return buildBriefCard({
           title: e.item.days !== null ? `懸浮 ${e.item.days} 天` : '還沒落地的卡點',
-          state: e.item.days !== null ? (e.item.days >= 14 ? '沉得最深，拖超過兩週' : e.item.days >= 7 ? '漂超過一週了' : '浮在水面沒繫住') : '還沒寫上天數',
-          now: e.item.text,
-          ...(e.lead && e.lead !== e.item.text ? { say: e.lead } : {}),
-          rows: [],
-          turn: false,
-        }
-      case 'action': {
-        const nextAct = entries.find((x): x is Extract<DayEntry, { kind: 'action' }> => x.kind === 'action' && x.order === e.order + 1)
-        return {
-          title: e.item.date ? `${sayMd(e.item.date)}的航標` : '遠方的航標',
-          state: e.item.date ? agoLabel(e.item.date, day.date) || e.item.date : '航線上的下一步',
-          now: e.item.text,
-          ...(nextAct ? { say: `光沿航線照到下一盞：${nextAct.item.text}` } : e.lead && e.lead !== e.item.text ? { say: e.lead } : {}),
-          rows: [],
-          turn: false,
-        }
-      }
+          fallbackTitle: '懸浮卡點',
+          state: e.item.days !== null ? (e.item.days >= 14 ? '拖逾兩週' : e.item.days >= 7 ? '漂逾一週' : '浮在水面') : sayMd(day.date),
+          rawLine: cur.text,
+          ...(cur.exactLine ? { exactLine: cur.exactLine } : {}),
+          ...stepMeta,
+        })
+      case 'action':
+        return buildBriefCard({
+          title: e.item.date ? `${sayMd(e.item.date)}航標` : '遠方航標',
+          fallbackTitle: '遠方航標',
+          state: e.item.date ? agoLabel(e.item.date, day.date) || md(e.item.date) : '下一步',
+          rawLine: cur.text,
+          ...stepMeta,
+        })
       case 'scoreEnv': {
         const p = e.part
-        const why = p.note ? `${p.value}／4 分，因為${p.note}` : `${p.value}／4 分（滿分 4）`
-        return {
-          title: `${ENV_LABEL[e.env]}・${p.label} ${p.value}／4`,
-          state: e.total !== null ? `這天 ${e.total} 分（五項滿分各 4，合計×5）` : '五項滿分各 4，直接決定海況與天氣',
-          now: why,
-          rows: e.allParts.map((x) => ({ text: `${x.label} ${x.value}／4`, ...(x.note ? { foot: shortenPhrase(x.note, 20) } : {}), dim: x.value < 2 })),
-          turn: false,
-        }
+        return buildBriefCard({
+          title: `${ENV_LABEL[e.env]}・${p.label}`,
+          fallbackTitle: p.label,
+          state: `${p.value}／4 分${e.total !== null ? `・總分 ${e.total}` : ''}`,
+          rawLine: cur.text,
+          ...(cur.exactLine ? { exactLine: cur.exactLine } : {}),
+          ...stepMeta,
+        })
       }
       case 'joke':
-        return {
+        return buildBriefCard({
           title: '漂過的小船',
-          state: `${sayMd(day.date)}的小意外`,
-          now: e.text,
-          rows: [],
-          turn: false,
-        }
+          fallbackTitle: '小意外',
+          state: sayMd(day.date),
+          rawLine: cur.text,
+          ...(cur.exactLine ? { exactLine: cur.exactLine } : {}),
+          ...stepMeta,
+        })
     }
   }
 
@@ -1095,14 +1183,31 @@ function buildMirrorStory(day: ParsedDay): Story {
     entries.push({ kind: 'lead', text: day.echoLead, formId: fallbackTodayForm })
   }
 
-  const things: Thing[] = entries.map((e, idx): Thing => {
+  const mirrorSteps = entries.map((e) => {
     if (e.kind === 'echo') {
-      return { id: `echo:${e.item.date}:${idx}`, name: `${sayMd(e.item.date)}`, shape: 'lantern', cells: [{ icon: null, text: e.item.ago || e.item.date, strong: true }] }
+      const cleanToday = e.item.todayText.replace(/^今天[：:]?\s*/, '').trim()
+      const steps: Array<{ label: string; text: string; prefix?: string; rawQuery: string }> = [
+        { label: '當年', text: e.item.thenText, prefix: '當年：', rawQuery: e.item.thenText || e.item.date },
+      ]
+      if (cleanToday) steps.push({ label: '今天', text: cleanToday, prefix: '今天：', rawQuery: cleanToday })
+      return steps
     }
     if (e.kind === 'thread') {
-      return { id: `thread:${idx}`, name: `${shortenPhrase(e.item.name, 9)} 錨鏈`, shape: 'stone', cells: [{ icon: null, text: shortenPhrase(e.item.name, 8), strong: true }] }
+      const strip = e.item.cells.map((v) => (v ? '■' : '□')).join('')
+      return [{ label: '脈絡', text: e.item.text || strip, rawQuery: e.item.name }]
     }
-    return { id: 'echo-lead', name: '水面倒影', shape: 'lantern', cells: [{ icon: null, text: '倒影', strong: true }] }
+    return [{ label: '倒影', text: e.text, rawQuery: e.text.slice(0, 24) }]
+  })
+
+  const things: Thing[] = entries.map((e, idx): Thing => {
+    const cells = mirrorSteps[idx]!.map((st) => ({ icon: null, text: st.label, strong: true }))
+    if (e.kind === 'echo') {
+      return { id: `echo:${e.item.date}:${idx}`, name: `${sayMd(e.item.date)}`, shape: 'lantern', cells }
+    }
+    if (e.kind === 'thread') {
+      return { id: `thread:${idx}`, name: `${shortTitle(e.item.name, 9)} 錨鏈`, shape: 'stone', cells }
+    }
+    return { id: 'echo-lead', name: '水面倒影', shape: 'lantern', cells }
   })
 
   const echoList = entries.map((e, i) => ({ e, i })).filter((x) => x.e.kind === 'echo' || x.e.kind === 'lead')
@@ -1110,20 +1215,22 @@ function buildMirrorStory(day: ParsedDay): Story {
 
   const spotOf = (i: number, c: Ctx): { x: number; y: number; z: number; s: number } => {
     const e = entries[i]!
+    const asp = c.aspect && Number.isFinite(c.aspect) ? c.aspect : 1.6
+    const scaleX = (x: number) => (!c.narrow && asp < 1.55 ? x * clamp(asp / 1.58, 0.80, 1.0) : x)
     if (e.kind === 'thread') {
       const k = threadList.findIndex((x) => x.i === i)
       const D = (c.narrow ? 3.55 : 3.95) + k * (c.narrow ? 0.95 : 1.05)
-      return { x: seaX(c.narrow ? 0.0 : -0.34, D, c.narrow), y: 0.02, z: 3 - D, s: c.narrow ? 0.28 : 0.44 }
+      return { x: scaleX(seaX(c.narrow ? 0.0 : -0.34, D, c.narrow)), y: 0.02, z: 3 - D, s: c.narrow ? 0.28 : 0.44 }
     }
     const k = echoList.findIndex((x) => x.i === i), n = echoList.length
     const D = (c.narrow ? 10.2 : 9.4) + (k % 2) * 1.4
     const a = n <= 1 ? (c.narrow ? 0.04 : 0.26) : spread(k, n) * (c.narrow ? 0.50 : 0.44) + (c.narrow ? 0 : 0.20)
-    return { x: seaX(a, D, c.narrow), y: 0.0, z: 3 - D, s: c.narrow ? 0.84 : 1.12 }
+    return { x: scaleX(seaX(a, D, c.narrow)), y: 0.0, z: 3 - D, s: c.narrow ? 0.84 : 1.12 }
   }
 
   return room({
     things,
-    turn: 'things',
+    turn: 'cells',
     unit: `倒影・${sayMd(day.date)}`,
     wide: '看整片倒影',
     count: () => day.echoDays.length + day.echoThreads.length || null,
@@ -1137,7 +1244,7 @@ function buildMirrorStory(day: ParsedDay): Story {
       clarity: 1.0,
     }),
     put: (i, c): Put => {
-      const e = entries[i]!, sp = spotOf(i, c)
+      const e = entries[i]!, sp = spotOf(i, c), stepN = mirrorSteps[i]!.length
       if (e.kind === 'thread') {
         const on = e.item.cells.filter(Boolean).length
         const missing = e.item.cells.map((v, idx) => (v ? null : idx + 1)).filter((x): x is number => x !== null)
@@ -1146,31 +1253,38 @@ function buildMirrorStory(day: ParsedDay): Story {
           x: sp.x, y: sp.y, z: sp.z, s: sp.s,
           form: DAY_FORM.chain12, aux: e.mask, tall: e.item.cells.length, yaw: 0,
           lit: 0.95, quiet: true, focus: echoList.length === 0 && i === 0,
-          first: 0, n: 1, sub: `${on}／${e.item.cells.length} 週・${gapNote}`, top: sp.s * 0.78, zoom: 4.8,
+          first: 0, n: stepN, sub: `${on}／${e.item.cells.length} 週・${gapNote}`, top: sp.s * 0.78, zoom: 4.8,
         }
       }
       if (e.kind === 'echo') {
+        const stepOffset = c.sel === i && stepN > 1
+          ? ([0, c.at === 0 ? -0.42 * sp.s : 0.56 * sp.s, 0] as const)
+          : undefined
         return {
           x: sp.x, y: 0.0, z: sp.z, s: sp.s,
           form: DAY_FORM.mirrorpair, aux: e.pastFormId, tall: e.todayFormId, yaw: -0.28 + (i % 2) * 0.5,
           lit: 1.02, quiet: true, focus: i === 0,
-          first: 0, n: 1, sub: e.item.ago || e.item.date, top: sp.s * 1.56, zoom: 4.2,
+          first: 0, n: stepN, sub: e.item.ago || e.item.date, top: sp.s * 1.56, zoom: 4.2,
+          ...(stepOffset ? { stepOffset } : {}),
         }
       }
       return {
         x: sp.x, y: 0.0, z: sp.z, s: sp.s,
         form: DAY_FORM.mirrorpair, aux: e.formId, tall: e.formId, yaw: -0.25,
         lit: 0.95, quiet: true, focus: i === 0,
-        first: 0, n: 1, sub: '共鳴', top: sp.s * 1.56, zoom: 4.2,
+        first: 0, n: stepN, sub: '共鳴', top: sp.s * 1.56, zoom: 4.2,
       }
     },
     sky: (c) => {
       const stars: Star[] = [], lines: Array<[number, number]> = []
-      // 每個共鳴點：貫穿水面上下（今天形體 ↔ 水線 ↔ 當年倒影）的細光軸
+      // 每個共鳴點：貫穿水面上下（今天形體 ↔ 水線 ↔ 當年倒影）的細光軸，靠近時亮處跟著步驟切換上下
       for (const { i } of echoList) {
         const sp = spotOf(i, c), a = stars.length
-        stars.push({ x: sp.x, y: sp.s * 1.32, z: sp.z, size: 18, lit: 0.85, cool: 0 })
-        stars.push({ x: sp.x, y: 0.02, z: sp.z, size: 14, lit: 0.78, cool: 0.85 })
+        const selOn = c.sel === i
+        const topHot = selOn && c.at === 1
+        const botHot = selOn && c.at === 0
+        stars.push({ x: sp.x, y: sp.s * 1.32, z: sp.z, size: topHot ? 44 : 18, lit: topHot ? 1.35 : 0.85, cool: 0 })
+        stars.push({ x: sp.x, y: 0.02, z: sp.z, size: botHot ? 44 : 14, lit: botHot ? 1.35 : 0.78, cool: 0.85 })
         lines.push([a, a + 1])
       }
       // 12 週錨鏈的相鄰連節微光（斷口處無連線，加強辨識斷在哪一週）
@@ -1192,46 +1306,60 @@ function buildMirrorStory(day: ParsedDay): Story {
       const first = day.echoDays[0]
       const cleanToday = (t: string) => t.replace(/^今天[：:]?\s*/, '')
       if (first) {
-        return {
-          h: fmtH(`${first.ago ? `${first.ago}，` : ''}${first.thenText}`),
-          p: first.todayText ? `今天：${completeSentence(cleanToday(first.todayText), 38)}` : completeSentence(day.echoLead, 42),
-        }
+        const h = fmtH(`${first.ago ? `${first.ago}，` : ''}${first.thenText}`)
+        const rawP = first.todayText ? `今天：${cleanToday(first.todayText)}` : day.echoLead
+        return { h, p: pickOneSentence(rawP, { maxChars: 36, title: h }) }
       }
       const th = day.echoThreads[0]
       if (th) {
         const on = th.cells.filter(Boolean).length
-        return { h: fmtH(`${th.name}，${th.cells.length} 週裡亮了 ${on} 週`), p: completeSentence(th.text || day.echoLead, 42) }
+        const h = fmtH(`${th.name}，${th.cells.length} 週裡亮了 ${on} 週`)
+        return { h, p: pickOneSentence(th.text || day.echoLead, { maxChars: 36, title: h }) }
       }
       return { h: fmtH(day.echoLead || '水面之下很安靜'), p: '' }
     },
-    card: (i) => {
+    card: (i, at = 0) => {
       const e = entries[i]!
+      const steps = mirrorSteps[i]!
+      const idx = clamp(at, 0, steps.length - 1)
+      const cur = steps[idx]!
       if (e.kind === 'echo') {
         const link: CardLink = { label: `走進 ${sayMd(e.item.date)}`, hash: `#past/timeline/day/${e.item.date}` }
-        return {
-          title: `${e.item.date}`,
-          state: e.item.ago ? `${e.item.ago}的倒影（上今下昔）` : '歷史倒影',
-          now: e.item.todayText ? `當年：${e.item.thenText}\n今天：${e.item.todayText}` : e.item.thenText,
-          ...(day.echoLead && day.echoLead !== e.item.rawText ? { say: day.echoLead } : {}),
-          rows: [],
-          turn: entries.length > 1 ? ['下一個倒影', '上一個倒影'] : false,
+        const body = pickOneSentence(cur.text, { maxChars: 33 })
+        return buildBriefCard({
+          title: e.item.date,
+          fallbackTitle: '歷史倒影',
+          state: e.item.ago || '歷史倒影',
+          rawLine: cur.text,
+          ...(body && cur.prefix ? { exactLine: `${cur.prefix}${body}` } : {}),
+          stepIndex: idx,
+          stepTotal: steps.length,
+          stepLabel: cur.label,
           link,
-        }
+          rawQuery: cur.rawQuery,
+        })
       }
       if (e.kind === 'thread') {
         const on = e.item.cells.filter(Boolean).length
-        const missing = e.item.cells.map((v, idx) => (v ? null : idx + 1)).filter((x): x is number => x !== null)
+        const missing = e.item.cells.map((v, k) => (v ? null : k + 1)).filter((x): x is number => x !== null)
         const strip = e.item.cells.map((v) => (v ? '■' : '□')).join('')
-        return {
+        const line = pickOneSentence(e.item.text, { maxChars: 36, title: e.item.name })
+        return buildBriefCard({
           title: e.item.name,
-          state: `近 ${e.item.cells.length} 週出現 ${on} 週${missing.length ? `（第 ${missing.join('、')} 週斷開）` : '（未中斷）'}`,
-          now: strip,
-          ...(e.item.text ? { nowSub: e.item.text } : {}),
-          rows: [],
-          turn: entries.length > 1 ? ['下一個倒影', '上一個倒影'] : false,
-        }
+          fallbackTitle: '錨鏈脈絡',
+          state: `${on}/${e.item.cells.length} 週${missing.length ? `・斷第${missing[0]}週` : '・未中斷'}`,
+          rawLine: e.item.text,
+          ...(!line ? { exactLine: strip } : {}),
+          rawQuery: e.item.name,
+        })
       }
-      return { title: '水面倒影', state: sayMd(day.date), now: e.text, rows: [], turn: false }
+      return buildBriefCard({
+        title: '水面倒影',
+        fallbackTitle: '水面倒影',
+        state: sayMd(day.date),
+        rawLine: e.text,
+        rawQuery: e.text.slice(0, 24),
+      })
     },
     axis: {
       n: TIME_SLOTS.length,

@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildMilestones } from '../milestones'
 import type { TimelineDetail } from '../timelineApi'
+import { countChars } from './brief'
 import { DAY_FORM } from './sceneHints'
 import { extractPeriodTitle, parsePeriod, periodStory, plainPeriodLabel, type PeriodChildInfo } from './period'
 import type { Ctx, Story } from './types'
@@ -102,6 +103,8 @@ const sound = (s: Story) => {
       const say = s.say(c)
       expect(say.h).toBeTruthy()
       expect(say.h).not.toContain('…')
+      expect(countChars(say.p)).toBeLessThanOrEqual(36)
+      expect(say.p).not.toContain('…')
       const sky = s.sky?.(c)
       for (const st of sky?.stars ?? []) for (const v of [st.x, st.y, st.z, st.size, st.lit]) expect(Number.isFinite(v)).toBe(true)
       for (const [a, b] of sky?.lines ?? []) { expect(sky!.stars[a]).toBeDefined(); expect(sky!.stars[b]).toBeDefined() }
@@ -111,9 +114,18 @@ const sound = (s: Story) => {
         if (!p) return
         for (const v of [p.x, p.y, p.z, p.s, p.lit]) expect(Number.isFinite(v)).toBe(true)
         expect(p.form).toBeGreaterThanOrEqual(1)
-        const cv = s.card(i, 0, day)
-        expect(cv.title).toBeTruthy()
-        expect(JSON.stringify(cv)).not.toMatch(/undefined|NaN|scene v1/)
+        expect(p.first + p.n).toBeLessThanOrEqual(t.cells.length)
+        for (let k = 0; k < p.n; k++) {
+          const cv = s.card(i, k, day)
+          expect(cv.title).toBeTruthy()
+          expect(countChars(cv.title)).toBeLessThanOrEqual(14)
+          expect(countChars(cv.now ?? '')).toBeLessThanOrEqual(36)
+          expect(countChars(cv.title) + countChars(cv.state) + countChars(cv.now ?? '')).toBeLessThanOrEqual(60)
+          expect(cv.rows).toEqual([])
+          expect(cv.say).toBeUndefined()
+          expect(cv.nowSub).toBeUndefined()
+          expect(JSON.stringify(cv)).not.toMatch(/undefined|NaN|scene v1|…/)
+        }
       })
     }
   }
@@ -152,11 +164,17 @@ describe('週／月／季／年報場景（同一片海，愈看愈遠）', () =
 
     const s = periodStory({ level: 'week', periodKey: '2026-W52', today: '2026-12-24', detail: mkDetail('week', '2026-W52', '2026-12-15', '2026-12-21', WEEK_MD), children: [dayChild], milestones: ms })
     const d18Idx = s.things.findIndex((t) => t.id === 'phase:3')
-    expect(s.card(d18Idx, 0, 6).link?.hash).toBe('#past/timeline/day/2026-12-18')
+    expect(s.card(d18Idx, 0, 6).links?.some((l) => l.hash === '#past/timeline/day/2026-12-18')).toBe(true)
     const pIdx = s.things.findIndex((t) => t.id === 'person:0')
     expect(s.put(pIdx, C({ day: 6 }))!.form).toBe(DAY_FORM.person)
-    expect(s.card(pIdx, 0, 6).now).toContain('協同觀察')
-    expect(s.card(pIdx, 0, 6).say).toContain('業務指南')
+    expect(s.put(pIdx, C({ day: 6 }))!.n).toBe(2)
+    expect(s.card(pIdx, 0, 6).state).toContain('協同觀察')
+    expect(s.card(pIdx, 1, 6).state).toContain('業務指南')
+    const cIdx = s.things.findIndex((t) => t.id === 'case:0')
+    expect(s.put(cIdx, C({ day: 6 }))!.n).toBe(3)
+    expect(s.card(cIdx, 0, 6).state).toContain('進展')
+    expect(s.card(cIdx, 1, 6).state).toContain('卡關點')
+    expect(s.card(cIdx, 2, 6).state).toContain('下一步')
     const taskOverIdx = s.things.findIndex((t) => t.id === 'task:0')
     expect(s.put(taskOverIdx, C({ day: 6 }))!.late).toBe(true)
     const msIdx = s.things.findIndex((t) => t.id.startsWith('ms:'))
