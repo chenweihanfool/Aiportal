@@ -8,8 +8,8 @@
 - `kpi`：`ideas`、`land`、`medianDays`、`sameDay`、`within5Pct`（只算 `trackSince` 之後出生的想法；前端不重算）。
 - `byOrigin`：依來源（`k` ∈ A～F 或 `?`）的 `total`／`land`／`drop`／`open`／`rate`（0～100 整數，分母 0 時為 0）。`byEffort`：同樣統計，`e` 1～5。
 - `months`：每月新想法數，`counts` 的鍵 ∈ A～F、`?`。
-- `ideas`（≤ 600）：`id`、`t`（≤ 80）、`w`（≤ 120）、`o`（來源）、`b`（`land`／`drop`／`open`）、`born`、`e`（費力度，可為 null）。
-- `returns`（≤ 8）：反覆回來的想法，`chain` 為 2～5 個想法 id。
+- `ideas`（≤ 600）：`id`、`t`（≤ 80）、`w`（≤ 120）、`o`（來源）、`b`（`land`／`drop`／`open`）、`born`、`e`（費力度，可為 null）。選用：`s`（想法庫的原狀態，如 `new`／`doing`／`done`／`shelved`／`dropped`／`absorbed`，≤ 16）、`f`（接著哪個想法，1～3 個 id）。兩欄 2026-12-24 加入，沒有時前端照 `b` 顯示。**推送端要等 api-server 上線後才能送。**
+- `returns`（≤ 8）：反覆回來的想法，`chain` 為 2～5 個想法 id。前端把它和 `ideas[].f` 合併成「回來過的」念頭（`thoughtSeaModel.ts` 的 `threadsOf`）。
 - `moves`（≤ 8）：思考動作，`q` 1～5 句原話（`date`、`text` ≤ 120）。
 - `repos`（≤ 60）：公開作品，`to` ∈ 同行／同事／任何人／自己。
 - `claims`（≤ 5）：候選句，`id` 符合 `^c[0-9a-f]{8}$`，`link` ∈ s1～s4（對應頁面五段的錨點）。

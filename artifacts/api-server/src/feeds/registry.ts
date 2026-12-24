@@ -1356,6 +1356,9 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
               w: { type: "string", maxLength: 120 },
               o: { $ref: "#/definitions/srcOrUnknown" },
               b: { type: "string", enum: ["land", "drop", "open"] },
+              // 選用（2026-12-24）：想法庫的原狀態、接著哪個想法
+              s: { type: "string", maxLength: 16 },
+              f: { type: "array", minItems: 1, maxItems: 3, items: { $ref: "#/definitions/ideaId" } },
               born: { $ref: "#/definitions/date" },
               e: { type: ["integer", "null"], minimum: 1, maximum: 5 },
             },

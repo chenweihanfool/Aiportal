@@ -318,6 +318,18 @@
               "open"
             ]
           },
+          "s": {
+            "type": "string",
+            "maxLength": 16
+          },
+          "f": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 3,
+            "items": {
+              "$ref": "#/definitions/ideaId"
+            }
+          },
           "born": {
             "$ref": "#/definitions/date"
           },
