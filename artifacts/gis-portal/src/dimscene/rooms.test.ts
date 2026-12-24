@@ -217,6 +217,10 @@ describe('附近美食', () => {
     const l = Array.from({ length: 5 }, (_, i) => shop(`瓶${i}`, null, null, i === 4 ? { cuisine: '牛肉湯' } : {})), o = guessOrigin(l)!; expect(o.nowhere).toBe(true)
     const q = aroundStory(l, o); expect(q.things.filter((t) => t.shape === 'bottle')).toHaveLength(5); expect(q.say(C({ day: 4 })).h).toContain('5 個地方都不知道在哪'); expect(q.say(C({ day: 4, look: '牛肉湯' })).h).toContain('有 1 個'); expect(q.count!(4)).toBe(5); sound(q)
   })
+  it('瓶子放不下全部時，說實際放了幾個', () => {
+    const l = Array.from({ length: 30 }, (_, i) => shop(`瓶${i}`, null, null)), q = aroundStory(l, guessOrigin(l), '大安'); expect(q.say(C({ day: 4, look: '大安' })).p).toContain('30 個沒有座標，先放 8 個裝在瓶子裡'); expect(q.say(C({ day: 4 })).p).toContain('先放 8 個裝在瓶子裡')
+    const m = [shop('近', 25, 121.501), ...l]; expect(aroundStory(m, me, '大安').say(C({ day: 4, look: '大安' })).p).toContain('先放 2 個')
+  })
   it('只剩「不再去」的有座標：站在那一區，不拿零經緯度算', () => { expect(guessOrigin([shop('壞', 24.49, 120.6, { status: 'skip' }), shop('瓶', null, null)])!.lat).toBeCloseTo(24.49) })
 })
 

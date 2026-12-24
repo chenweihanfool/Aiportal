@@ -99,12 +99,12 @@ export function aroundStory(places: readonly FoodPlace[] | null, origin: Origin 
     say: (c) => {
       const look = c.look ?? ''
       if (look) {
-        const l = lookFor(whole, look).filter((p) => ok(p, c.chip)), on = shops.filter((s) => hitOf(look).has(s.place.id) && ok(s.place, c.chip)), none = l.filter((p) => !mapped(p)).length, first = on[0]
+        const l = lookFor(whole, look).filter((p) => ok(p, c.chip)), on = shops.filter((s) => hitOf(look).has(s.place.id) && ok(s.place, c.chip)), none = l.filter((p) => !mapped(p)).length, jars = lost.filter((p) => hitOf(look).has(p.id) && ok(p, c.chip)).length, first = on[0]
         if (l.length === 0 && c.chip && hitOf(look).size > 0) return { h: `「${cut(look, 8)}」裡沒有${c.chip === 'want' ? '還沒去的' : c.chip === 'love' ? '愛店' : '去過的'}`, p: `不分類的話有 ${hitOf(look).size} 個。` }
         if (l.length === 0) return { h: `沒有記過「${cut(look, 10)}」`, p: '換個字找，或點下面的字。' }
-        return { h: `「${cut(look, 8)}」有 ${l.length} 個`, p: `${first ? `最近的是「${cut(first.place.name, 10)}」，往${bearingLabel(first.bearing)} ${formatDistance(first.meters)}。` : ''}${none > 0 ? `${none} 個沒有座標，裝在瓶子裡。` : ''}${l.length - none > on.length ? `更遠的 ${l.length - none - on.length} 個沒放上來。` : ''}` }
+        return { h: `「${cut(look, 8)}」有 ${l.length} 個`, p: `${first ? `最近的是「${cut(first.place.name, 10)}」，往${bearingLabel(first.bearing)} ${formatDistance(first.meters)}。` : ''}${none > 0 ? `${none} 個沒有座標，${none > jars ? `先放 ${jars} 個` : ''}裝在瓶子裡。` : ''}${l.length - none > on.length ? `更遠的 ${l.length - none - on.length} 個沒放上來。` : ''}` }
       }
-      if (origin?.nowhere) return { h: `${open.length} 個地方都不知道在哪`, p: '拿不到你的位置，記過的地方也都沒有座標，先裝在瓶子裡。用店名找得到。' }
+      if (origin?.nowhere) return { h: `${open.length} 個地方都不知道在哪`, p: `拿不到你的位置，記過的地方也都沒有座標，先${open.length > lost.length ? `放 ${lost.length} 個` : ''}裝在瓶子裡。用店名找得到。` }
       const l = shops.filter((s, i) => inside(i, c.day) && ok(s.place, c.chip)), first = l[0], next = shops.find((s, i) => !inside(i, c.day) && s.place.status !== 'skip' && ok(s.place, c.chip)), where = origin?.stand ? '' : origin?.guess ? `拿不到你的位置，先站在${origin.guess}，你記最多地方的一區。` : ''
       const none = open.filter((p) => !mapped(p)).length, rest = open.length - none - S, tail = `${none > lost.length ? `還有 ${none} 個沒有座標，算不出距離。` : ''}${rest > 0 && REACH[c.day] === null ? `更遠還有 ${rest} 個沒放上來。` : ''}`
       if (!first) return { h: `${reach(c.day)}${c.chip === 'want' ? '沒有想去的' : c.chip === 'love' ? '沒有愛店' : c.chip ? '沒有去過的' : '還沒有記過的地方'}`, p: `${where}${next ? `再走遠一點，「${cut(next.place.name, 12)}」在 ${formatDistance(next.meters)} 外。` : ''}${tail}` }
