@@ -56,9 +56,11 @@ export interface DimStageProps {
   onReady: (on: boolean) => void
   onAsk: (prompt: string) => void
   children: ReactNode
+  /** 場景起不來時才接在後面的內容 */
+  whenFlat?: ReactNode
 }
 
-export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, covered, save, onReady, onAsk, children }: DimStageProps) {
+export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, covered, save, onReady, onAsk, children, whenFlat }: DimStageProps) {
   const { todayIso, terrain } = time
   const room = typeof k === 'string' ? ROOMS[k] : null, d = typeof k === 'string' ? { key: k, label: ROOMS[k].label } : DIMENSIONS[k]!, still = useMemo(prefersReducedMotion, []), narrow = useNarrow()
   // 只認第一次指名的：之後換看別盞，天空不重蓋
@@ -281,6 +283,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
           <summary data-testid="ds-list-toggle">用清單看<span>走勢、所有數字、分數怎麼來</span></summary>
           {open && children}
         </details>
+        {flat && whenFlat && <div className="hsk-in">{whenFlat}</div>}
       </div>}
     </>
   )
