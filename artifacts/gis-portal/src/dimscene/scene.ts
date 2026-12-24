@@ -28,7 +28,8 @@ export interface SceneState {
   face: number
 }
 export interface SceneHooks {
-  onPick: (i: number | null) => void
+  /** k＝指名第幾格（點到某一顆星） */
+  onPick: (i: number | null, k?: number) => void
   onTurn: (at: number) => void
   onStep: (dir: 1 | -1) => void
   onPull: (i: number | null) => void
@@ -78,6 +79,9 @@ function drawCell(g: CanvasRenderingContext2D, c: Cell, x: number, y: number) {
   if (c.foot) { g.font = `700 34px ${FONT}`; g.fillText(c.foot, x + CELL_W / 2, y + 362) }
   g.globalAlpha = 1
 }
+
+/** 手指離一顆星多近算點到它（像素） */
+const STAR_REACH = 30
 
 export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: SceneSetup, hooks: SceneHooks): DimScene {
   const { kind, still } = setup
@@ -212,9 +216,18 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   const project = (p: V3): [number, number, number] | null => { const v = sub(p, cam), z = -dot(v, ax.Z); return z < 0.3 ? null : [W / 2 + dot(v, ax.X) / z / fov * H / 2, H / 2 - dot(v, ax.Y) / z / fov * H / 2, z] }
   const ray = (x: number, y: number): V3 => { const u = (x * 2 - W) / H * fov, v = (H - y * 2) / H * fov; return unit([0, 1, 2].map((k) => ax.X[k]! * u + ax.Y[k]! * v - ax.Z[k]!) as V3) }
   const sea = (x: number, y: number): [number, number] | null => { const d = ray(x, y); if (d[1] > -0.012) return null; const t = -cam[1] / d[1]; return [cam[0] + d[0] * t, cam[2] + d[2] * t] }
+  /** 離手指最近的那顆星：點哪顆開哪顆，不是開那一群 */
+  const starAt = (x: number, y: number): readonly [number, number] | null => {
+    let best: readonly [number, number] | null = null, bd = STAR_REACH
+    for (const s of st.sky?.stars ?? []) { const p = s.of && project([s.x, s.y, s.z]); if (!p) continue; const d = Math.hypot(p[0] - x, p[1] - y); if (d < bd) { bd = d; best = s.of! } }
+    return best
+  }
   const hit = (x: number, y: number): number | null => {
     let best: number | null = null, bd = 1
+    // 星星點得到的時候，一群星的中心是空的天空，不算東西
+    const starry = st.sky?.stars.some((s) => s.of) === true
     items.forEach((it, i) => {
+      if (starry && things[i]!.shape === 'star' && i !== st.sel) return
       if (!it.scr || !st.puts[i] || (st.sel !== null && i !== st.sel && !st.mates.some(([m]) => m === i))) return
       const d = Math.hypot((it.scr[0] - x) / Math.max(24, it.scr[2]), (it.scr[1] - y) / Math.max(28, it.scr[2] * 1.4))
       if (d < bd) { bd = d; best = i }
@@ -235,7 +248,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     stage.setPointerCapture(e.pointerId)
   }
   const onMove = (e: PointerEvent) => {
-    if (!drag || e.pointerId !== drag.id) { if (e.pointerType === 'mouse') stage.style.cursor = hit(e.clientX, e.clientY) !== null ? 'pointer' : ''; return }
+    if (!drag || e.pointerId !== drag.id) { if (e.pointerType === 'mouse') stage.style.cursor = starAt(e.clientX, e.clientY) !== null || hit(e.clientX, e.clientY) !== null ? 'pointer' : ''; return }
     const mx = e.clientX - drag.x, my = e.clientY - drag.y
     drag.far = Math.max(drag.far, Math.hypot(mx, my))
     if (drag.far < 7) return
@@ -280,8 +293,9 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     const c = tap
     tap = null
     if (!c) return
-    const word = wordAt(c.x, c.y)
+    const word = wordAt(c.x, c.y), solid = c.i !== null && things[c.i]!.shape !== 'star', star = word || solid ? null : starAt(c.x, c.y)
     if (word) word.click()
+    else if (star) { if (star[0] === st.sel) hooks.onTurn(star[1]); else hooks.onPick(star[0], star[1]) }
     else if (c.i !== null) hooks.onPick(st.sel === c.i ? null : c.i)
     else { const g = kind === 'ridge' ? null : sea(c.x, c.y); if (g) ripple(g[0], g[1], 0.7); if (st.pulled !== null) hooks.onPull(null) }
     wake()

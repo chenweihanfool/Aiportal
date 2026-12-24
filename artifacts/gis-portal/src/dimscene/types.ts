@@ -26,12 +26,15 @@ export interface Put {
   top?: number; zoom?: number
 }
 export interface Ctx { day: number; narrow: boolean; chip: string | null; sel: number | null; at: number; pull: number | null; /** 正在找的字 */ look?: string }
-export interface Say { h: string; p: string }
+/** hTo、links＝那句話說的是哪個東西的第幾格，點了就靠過去看它；links 接起來就是 p */
+export interface Say { h: string; p: string; hTo?: Spot; links?: ReadonlyArray<{ text: string; to: Spot }> }
+/** [東西, 從看得到的第一格算起第幾格] */
+export type Spot = readonly [number, number]
 export interface CardRow { text: string; foot?: string; dim?: boolean; /** 第幾天（0～89）。整排都有的時候畫成時間軸上的光點，不列清單 */ ix?: number }
 export interface CardView { title: string; state: string; now?: string; nowSub?: string; /** 這一件的一句話與細節 */ say?: string; facts?: readonly CardRow[]; /** 那個地方的相片 */ photo?: string; rows: readonly CardRow[]; /** 往前、往後翻的按鈕字 */ turn?: readonly [string, string] | false; link?: CardLink; /** 其他去處 */ links?: readonly CardLink[] }
 /** ask＝打開跟 HERMES 的對話，這句先寫好 */
 export interface CardLink { label: string; hash?: string; href?: string; ask?: string; /** 場景自己的動作：重新定位、站到別的地方看、下載範本（arg＝地區或範本編號、name＝存檔名） */ act?: 'locate' | 'stand' | 'download'; arg?: string; name?: string }
-export interface Star { x: number; y: number; z: number; size: number; lit: number; cool: number }
+export interface Star { x: number; y: number; z: number; size: number; lit: number; cool: number; /** 這顆星是誰：點到它就打開它；沒有＝點不到（被篩掉的） */ of?: Spot }
 export interface SkyNote { id: number; text: string; x: number; y: number; z: number; /** 還沒去：冷光 */ cold?: boolean }
 
 export interface Story {
@@ -45,6 +48,8 @@ export interface Story {
   card: (i: number, at: number, day: number) => CardView
   /** 那天發生什麼；空字串＝沒有 */
   note: (day: number) => string
+  /** 那句話說的是誰 */
+  noteTo?: (day: number) => Spot | null
   hint: string
   turnHint: string
   /** cells＝翻同一個東西的每一格；things＝換下一個東西 */

@@ -3,7 +3,7 @@ import type { IdeaItem } from '../boardApi'
 import { RELATION_LABEL, type Insight, type InsightData, type InsightRelation } from '../insightModel'
 import { thingHash } from '../timeRulerModel'
 import type { IconKey } from './icons'
-import { ago, cut, dayIx, hash, isoAt, LAST, md, sayMd, spread, type CardRow, type Ctx, type Say, type Star, type Story, type Thing } from './types'
+import { ago, cut, dayIx, hash, isoAt, LAST, md, sayMd, spread, type CardRow, type Ctx, type Say, type Spot, type Star, type Story, type Thing } from './types'
 
 const EYE: [number, number, number] = [0, 1.7, 10], R = 30, MAX_GROUPS = 9, MAX_STARS = 60, MAX_IDEAS = 30
 const dome = (az: number, el: number, r = R): [number, number, number] => [EYE[0] + Math.sin(az) * Math.cos(el) * r, EYE[1] + Math.sin(el) * r, EYE[2] - Math.cos(az) * Math.cos(el) * r]
@@ -43,16 +43,22 @@ export function mindStory(today: string, data: InsightData | null, ideas: readon
   const seen = (g: Group, day: number) => g.list.slice(first(g, day))
   const spot = (g: Group, x: One, narrow: boolean): [number, number, number] => dome(g.az * (narrow ? 0.8 : 1) + x.du, g.el + x.dv)
   const relOk = (x: One, chip: string | null) => chip === null || x.rel === chip
+  /** 這一則在哪一群、那天看得到的第幾格 */
+  const spotOf = (x: One, day: number): Spot => { const i = groups.findIndex((g) => g.list.includes(x)); return [i, groups[i]!.list.indexOf(x) - first(groups[i]!, day)] }
   const state = (x: One, day: number) => (x.rel ? RELATION_LABEL[x.rel] : x.done !== null && x.done <= day ? '做完了' : '還在想')
+  const told = (links: NonNullable<Say['links']>) => ({ p: links.map((x) => x.text).join(''), links })
   const say = (c: Ctx): Say => {
     const own = groups.filter((g) => !g.idea), all = own.flatMap((g) => seen(g, c.day)), chip = REL.find((r) => r.key === c.chip)
     if (chip) {
       const l = all.filter((x) => x.rel === chip.key).sort((a, b) => b.ix - a.ix)
-      return { h: l.length > 0 ? `${RELATION_LABEL[chip.key]}過 ${l.length} 則心得` : `還沒有${RELATION_LABEL[chip.key]}的心得`, p: l[0] ? `最近一則：${cut(l[0].text, 34)}` : '' }
+      return { h: l.length > 0 ? `${RELATION_LABEL[chip.key]}過 ${l.length} 則心得` : `還沒有${RELATION_LABEL[chip.key]}的心得`, ...told(l[0] ? [{ text: `最近一則：${cut(l[0].text, 34)}`, to: spotOf(l[0], c.day) }] : []) }
     }
-    const month = own.map((g) => ({ g, n: seen(g, c.day).filter((x) => x.ix > c.day - 30).length })).sort((a, b) => b.n - a.n)[0], last = [...all].sort((a, b) => b.ix - a.ix)[0], idea = groups.find((g) => g.idea), born = idea ? seen(idea, c.day).filter((x) => x.ix > c.day - 7).length : 0
+    const month = own.map((g) => ({ g, n: seen(g, c.day).filter((x) => x.ix > c.day - 30).length })).sort((a, b) => b.n - a.n)[0], last = [...all].sort((a, b) => b.ix - a.ix)[0], idea = groups.find((g) => g.idea), born = idea ? seen(idea, c.day).filter((x) => x.ix > c.day - 7) : []
     if (!last) return { h: '天上還沒有星', p: '' }
-    return { h: month && month.n > 0 ? `最近想得最多的是「${cut(month.g.name, 12)}」` : '這個月的天空很安靜', p: `最新一顆：${cut(last.text, 30)}${/[。！？]$/.test(last.text) ? '' : '。'}${born > 0 ? `這七天冒出 ${born} 個新想法。` : ''}` }
+    return {
+      ...(month && month.n > 0 ? { h: `最近想得最多的是「${cut(month.g.name, 12)}」`, hTo: [groups.indexOf(month.g), 0] as const } : { h: '這個月的天空很安靜' }),
+      ...told([{ text: `最新一顆：${cut(last.text, 30)}${/[。！？]$/.test(last.text) ? '' : '。'}`, to: spotOf(last, c.day) }, ...(born[0] ? [{ text: `這七天冒出 ${born.length} 個新想法。`, to: spotOf(born[0], c.day) }] : [])]),
+    }
   }
   return {
     scene: 'sky', things, turn: 'cells', say, unit: '則心得', wide: '看整片天空',
@@ -75,7 +81,7 @@ export function mindStory(today: string, data: InsightData | null, ideas: readon
           const [px, py, pz] = spot(g, x, c.narrow), age = c.day - x.ix, hot = on && k - f === c.at, warm = x.done !== null && x.done <= c.day
           const lit = (0.5 + 1 * 0.5 ** (Math.max(0, age) / 24) + (hot ? 0.9 : 0)) * (c.sel !== null && !on ? 0.3 : 1) * (relOk(x, c.chip) ? 1 : 0.12)
           ids.set(k, stars.length)
-          stars.push({ x: px, y: py, z: pz, size: (g.idea ? 34 : 64 + 34 * 0.5 ** (Math.max(0, age) / 20)) * (hot ? 1.5 : 1), lit: g.idea ? lit * 0.75 : lit, cool: x.rel === 'refine' ? 0.8 : x.rel === 'overturn' ? 1 : g.idea ? (warm ? 0 : 0.6) : 0.1 })
+          stars.push({ x: px, y: py, z: pz, size: (g.idea ? 34 : 64 + 34 * 0.5 ** (Math.max(0, age) / 20)) * (hot ? 1.5 : 1), lit: g.idea ? lit * 0.75 : lit, cool: x.rel === 'refine' ? 0.8 : x.rel === 'overturn' ? 1 : g.idea ? (warm ? 0 : 0.6) : 0.1, ...(relOk(x, c.chip) ? { of: [i, k - f] as const } : {}) })
           if (on && Math.abs(k - f - c.at) < 9) notes.push({ id: k - f, text: cut(x.text, hot ? 22 : 12), x: px, y: py, z: pz })
         })
         g.list.forEach((x, k) => { const a = ids.get(k), b = x.up === null ? undefined : ids.get(x.up); if (a !== undefined && b !== undefined) lines.push([a, b]) })
@@ -90,11 +96,12 @@ export function mindStory(today: string, data: InsightData | null, ideas: readon
       const thread = x && !g.idea ? (x.ref as Insight).thread : ''
       return {
         title: g.name, state: g.idea ? `${more} 個想法，做完 ${l.filter((y) => y.done !== null && y.done <= day).length} 個。` : `${more} 則心得，最近一則在 ${ago(day - (l[0]?.ix ?? day))}。`,
-        ...(x ? { now: x.text, nowSub: `${sayMd(isoAt(x.ix, today))}，${state(x, day)}${thread ? `，脈絡「${thread}」` : ''}`, link: g.idea ? { label: '打開想法庫', hash: '#future/ideas' } : { label: '看它的來龍去脈', hash: thingHash('insight', (x.ref as Insight).id) } } : {}), rows,
+        ...(x ? { now: x.text, nowSub: `${sayMd(isoAt(x.ix, today))}，${state(x, day)}${thread ? `，脈絡「${thread}」` : ''}`, link: { label: '看它的來龍去脈', hash: thingHash(g.idea ? 'idea' : 'insight', x.ref.id) } } : {}), rows,
       }
     },
     note: (day) => { const l = groups.flatMap((g) => g.list.filter((x) => x.ix === day).map((x) => x.text)); return l.length > 0 ? `這天亮起：${cut(l[0]!, 26)}${l.length > 1 ? `，還有 ${l.length - 1} 顆` : ''}` : '' },
-    rough: () => 0.12, hint: '左右拖著環顧，點一座星座靠近看', turnHint: '左右拖動，換下一顆星',
+    noteTo: (day) => { const x = groups.flatMap((g) => g.list.filter((y) => y.ix === day))[0]; return x ? spotOf(x, day) : null },
+    rough: () => 0.12, hint: '左右拖著環顧，點一顆星靠近看', turnHint: '左右拖動，換下一顆星',
     empty: '還沒有心得。跟 HERMES 說你想通了什麼，天上就會多一顆星。',
   }
 }
