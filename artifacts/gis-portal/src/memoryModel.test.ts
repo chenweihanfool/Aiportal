@@ -95,3 +95,14 @@ describe('事情頁', () => {
     expect(thatDay(T, terrain, T)).toContain('72'); expect(thatDay('2026-12-21', terrain, T)).toContain('沒有'); expect(thatDay('2020-01-01', terrain, T)).toBe(''); expect(thatDay(null, terrain, T)).toBe('')
   })
 })
+
+describe('河上的每一步都點得開', () => {
+  it('想法沒有自己原文的那幾步，讀當天的日記', () => {
+    const idea = { id: 'IDEA-0001', title: '虛構想法', category: '', dimension: null, why: '', bornAt: '2026-12-01T08:00:00+08:00', history: [{ status: 'doing', at: '2026-12-03T08:00:00+08:00' }] } as unknown as ThingSources['ideas'][number]
+    expect(buildThing('idea', 'IDEA-0001', src({ ideas: [idea] }))!.steps.map((s) => s.read)).toEqual([{ kind: 'diary', id: '2026-12-03' }, { kind: 'diary', id: '2026-12-01' }])
+  })
+  it('正在看的心得讀當天日記；沒有日期就不給', () => {
+    expect(buildThing('insight', 'i1', src({ insights: [insight('i1', '2026-12-15', '心得')] }))!.steps[0]!.read).toEqual({ kind: 'diary', id: '2026-12-15' })
+    expect(buildThing('insight', 'i1', src({ insights: [insight('i1', '亂寫', '心得')] }))!.steps[0]!.read).toBeUndefined()
+  })
+})
