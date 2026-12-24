@@ -1,6 +1,7 @@
 // 日／週／月／季／年報的文字版（無 WebGL／慢機器自動退回）與頁底收合的「讀原文」。
 // 這條路徑不放圖表版／里程碑數字格牆面板，也不露出尾端 scene v1 註解行，但保留完整文字、子期導覽與非零成果敘述。
 import { MarkdownView } from './MarkdownView'
+import { plainPeriodLabel } from './dimscene/period'
 import { stripSceneComments } from './dimscene/sceneHints'
 import { md, sayMd } from './dimscene/types'
 import { PARTS, UNIT_WORD, type Milestones } from './milestones'
@@ -115,11 +116,11 @@ export function PeriodFlat({ data }: { data: PeriodSceneState }) {
       <div className="ds-day-flat-bar">
         <div className="ds-day-nav" role="group" aria-label="切換前後一期">
           <button type="button" disabled={!prevKey} data-testid="period-flat-prev" onClick={() => prevKey && gotoLateral(navHash(prevKey))}>
-            ← {prevKey ?? '沒有更早'}
+            ← {prevKey ? plainPeriodLabel(level, prevKey) : '沒有更早'}
           </button>
-          {periodKey && <span className="ds-day-flat-date">{periodKey}{detail?.startDate && detail?.endDate ? `（${md(detail.startDate)}–${md(detail.endDate)}）` : ''}</span>}
+          {periodKey && <span className="ds-day-flat-date">{plainPeriodLabel(level, periodKey)}{detail?.startDate && detail?.endDate ? `（${md(detail.startDate)}–${md(detail.endDate)}）` : ''}</span>}
           <button type="button" disabled={!nextKey} data-testid="period-flat-next" onClick={() => nextKey && gotoLateral(navHash(nextKey))}>
-            {nextKey ? `${nextKey} →` : '已是最新'}
+            {nextKey ? `${plainPeriodLabel(level, nextKey)} →` : '已是最新'}
           </button>
         </div>
         <div className="hsk-moves" role="group" aria-label="一次走多遠">

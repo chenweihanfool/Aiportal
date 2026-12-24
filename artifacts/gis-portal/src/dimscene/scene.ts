@@ -6,7 +6,7 @@ import { landMap, LAND_N } from './land'
 import { twMap, TW_N } from './taiwan'
 import { crestAt, dayX, ridgeBase, RIDGES, RIDGE_SPAN, RIDGE_X, SLOTS } from './ridge'
 import { drawIcon } from './icons'
-import { clamp, mix, type Cell, type Story, type Put, type SceneKind, type SkyNote, type Star, type Shape, type Thing } from './types'
+import { clamp, mix, periodCamPose, type Cell, type Story, type Put, type SceneKind, type SkyNote, type Star, type Shape, type Thing } from './types'
 
 type V3 = [number, number, number]
 export interface SceneState {
@@ -30,6 +30,8 @@ export interface SceneState {
   atmo?: { time: number; fog: number; aura: number; flip: number; flow: number; clarity: number } | null
   /** 海面鏡頭高度級別（0 日、1 週、2 月、3 季、4 年） */
   altitude?: number
+  /** 各站水域的局部海況（位置、半徑、品質、亮起與有無資料） */
+  zones?: ReadonlyArray<{ x: number; z: number; r: number; q: number; lit: number; has: number }>
 }
 export interface SceneHooks {
   onPick: (i: number | null) => void
@@ -400,9 +402,11 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       const w = targetOf(i, p, t), k = kind === 'body' ? 1 : ease(pull?.i === i ? 14 : 3.2)
       it.w = [mix(it.w[0], w[0], k), mix(it.w[1], w[1], k), mix(it.w[2], w[2], k)]
       const dim = st.sel !== null ? (i === st.sel || mate ? 1 : 0.3) : st.chipAt ? (st.chipAt[i]! >= 0 ? 1.15 : 0.1) : 1
-      const lit = st.pulled === i ? 1 : p.lit
-      it.lit = mix(it.lit, Math.max(i === st.sel && shape !== 'star' ? 0.75 : 0, lit) * dim, ease(5)); it.ember = mix(it.ember, st.pulled === i ? 0 : p.ember ?? 0, ease(4)); it.fog = mix(it.fog, st.pulled === i ? 0 : p.fog ?? 0, ease(3))
-      it.s = mix(it.s, (kind === 'ridge' && st.sel !== null && i !== st.sel) || inWay(i) ? 0.001 : nw && M > 9 && st.sel === null ? p.s * 0.8 : p.s, ease(4)); it.tall = mix(it.tall, p.tall ?? 0, ease(3)); it.tilt = mix(it.tilt, st.pulled === i ? 0 : p.tilt ?? 0, ease(3))
+      const lit = st.pulled === i ? 1 : i === st.sel && p.form ? Math.max(0.95, p.lit) : p.lit
+      it.lit = mix(it.lit, Math.max(i === st.sel && shape !== 'star' ? 0.75 : 0, lit) * dim, ease(5)); it.ember = mix(it.ember, st.pulled === i ? 0 : p.ember ?? 0, ease(4)); it.fog = mix(it.fog, st.pulled === i ? 0 : i === st.sel ? 0 : p.fog ?? 0, ease(3))
+      const altNow = st.altitude ?? setup.altitude ?? 0
+      const baseS = i === st.sel && altNow > 0 ? Math.max(p.s, 0.85) : nw && M > 9 && st.sel === null && altNow === 0 ? p.s * 0.8 : p.s
+      it.s = mix(it.s, (kind === 'ridge' && st.sel !== null && i !== st.sel) || inWay(i) ? 0.001 : baseS, ease(4)); it.tall = mix(it.tall, p.tall ?? 0, ease(3)); it.tilt = mix(it.tilt, st.pulled === i ? 0 : p.tilt ?? 0, ease(3))
       const flick = still ? 1 : 1 + 0.05 * Math.sin(t * 5 + i * 9) * Math.sin(t * 2.3 + i)
       const weak = p.form ? 1 : shape === 'stone' ? 0.35 : shape === 'tower' ? 0.5 : 1
       L.set([...it.w, it.s], i * 4)
@@ -448,12 +452,18 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       // 同一片海，愈看愈遠：alt 0=日、1=週、2=月、3=季、4=年 鏡頭逐級升高拉遠；日報倒影貼近水線清楚對照上下形體
       const alt = clamp(st.altitude ?? setup.altitude ?? 0, 0, 4)
       const isles = things[0]?.shape === 'isle'
-      const R0 = nw ? (alt > 0 ? 17.2 + alt * 4.1 : mix(16.5, 13.8, atmo.flip)) : isles ? 14 : (alt > 0 ? 13.5 + alt * 4.1 : mix(13, 11.0, atmo.flip))
-      const baseY = nw ? (isles ? 8.4 : alt > 0 ? 6.4 + alt * 2.6 : mix(6.1, 3.05, atmo.flip)) : isles ? 6.2 : (alt > 0 ? 3.8 + alt * 2.55 : mix(3.6, 2.35, atmo.flip))
-      const tarZ = alt > 0 ? -5.5 - alt * 2.8 : mix(-5, -6.4, atmo.flip)
-      const tarY = alt > 0 ? (nw ? -0.25 : 0.35) : mix(nw ? 0 : 0.72, nw ? -0.35 : -0.26, atmo.flip)
-      if (alt > 0) ff = nw ? 0.52 + alt * 0.02 : 0.41 + alt * 0.028
-      cp = [Math.sin(yaw) * R0, baseY + tilt * 0.5, -4 + Math.cos(yaw) * R0]; ct = [0, tarY, tarZ]
+      if (alt > 0) {
+        const pose = periodCamPose(alt, nw)
+        ff = pose.fov
+        cp = [Math.sin(yaw) * pose.R0, pose.baseY + tilt * 0.5, -4 + Math.cos(yaw) * pose.R0]
+        ct = [0, pose.tarY, pose.tarZ]
+      } else {
+        const R0 = nw ? mix(16.5, 13.8, atmo.flip) : isles ? 14 : mix(13, 11.0, atmo.flip)
+        const baseY = nw ? (isles ? 8.4 : mix(6.1, 3.05, atmo.flip)) : isles ? 6.2 : mix(3.6, 2.35, atmo.flip)
+        const tarZ = mix(-5, -6.4, atmo.flip)
+        const tarY = mix(nw ? 0 : 0.72, nw ? -0.35 : -0.26, atmo.flip)
+        cp = [Math.sin(yaw) * R0, baseY + tilt * 0.5, -4 + Math.cos(yaw) * R0]; ct = [0, tarY, tarZ]
+      }
     }
     const k = ease(2.6)
     cam = cam.map((v, i) => mix(v, cp[i]!, k)) as V3; tar = tar.map((v, i) => mix(v, ct[i]!, k)) as V3; fov = mix(fov, ff, k)
@@ -471,7 +481,11 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     gl.uniform4f(U('ATMO'), atmo.time, atmo.fog, atmo.aura, atmo.flip)
     gl.uniform3f(U('ATMO2'), atmo.on, atmo.flow, atmo.clarity)
     gl.uniform1f(U('W'), atmo.on > 0.5 ? mix(3.6, 0.18, clamp(rough, 0, 1)) : mix(2, 0.5, clamp(rough, 0, 1))); gl.uniform1f(U('SH'), kind === 'sky' || kind === 'body' || kind === 'map' || atmo.flip > 0.5 ? 99 : 2.15); gl.uniform1f(U('DX'), dx)
+    const ZP = new Float32Array(32), ZQ = new Float32Array(32)
+    const zones = (st.zones ?? []).slice(0, 8)
+    zones.forEach((zn, i) => { ZP.set([zn.x, zn.z, zn.r, zn.q], i * 4); ZQ.set([zn.lit, zn.has, 0, 0], i * 4) })
     gl.uniform1i(U('M'), M); gl.uniform4fv(U('L'), L); gl.uniform4fv(U('K'), K); gl.uniform4fv(U('J'), J); gl.uniform4fv(U('H'), HH); gl.uniform4fv(U('G'), G)
+    gl.uniform4fv(U('ZP'), ZP); gl.uniform4fv(U('ZQ'), ZQ); gl.uniform1i(U('ZN'), zones.length)
     gl.uniform1i(U('Q'), 0); gl.uniform1i(U('D'), 1); gl.uniform1i(U('E'), 2); gl.uniform1i(U('B'), 3)
     if (kind === 'map') {
       const l = st.sel === null ? [] : (st.sky?.notes ?? []).slice(0, 24), a = new Float32Array(96)
@@ -505,7 +519,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     for (let c = 0; c < 4; c++) { const x = c < 3 ? X[c]! : e[0], y = c < 3 ? Y[c]! : e[1], z = c < 3 ? Z[c]! : e[2]; v[c * 4] = (x * f) / asp; v[c * 4 + 1] = y * f; v[c * 4 + 2] = z * A + (c === 3 ? B : 0); v[c * 4 + 3] = -z }
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.bindVertexArray(starVao); gl.bindBuffer(gl.ARRAY_BUFFER, starBuf); gl.bufferData(gl.ARRAY_BUFFER, a, gl.DYNAMIC_DRAW)
     const use = (p: WebGLProgram, up: number) => { gl.useProgram(p); gl.uniformMatrix4fv(U('V', p), false, v); gl.uniform1f(U('P', p), (cv.height / 900) * Math.sqrt(0.4 / fov)); gl.uniform1f(U('T', p), t); gl.uniform1f(U('U', p), up) }
-    if (sky.lines.length > 0) { use(lines!, 1); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(sky.lines.flat()), gl.DYNAMIC_DRAW); gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 0.5); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE); gl.drawElements(gl.LINES, sky.lines.length * 2, gl.UNSIGNED_SHORT, 0); gl.blendFunc(gl.ONE, gl.ONE) }
+    if (sky.lines.length > 0) { use(lines!, 1); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(sky.lines.flat()), gl.DYNAMIC_DRAW); gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, (st.altitude ?? setup.altitude ?? 0) > 0 ? 0.74 : 0.5); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE); gl.drawElements(gl.LINES, sky.lines.length * 2, gl.UNSIGNED_SHORT, 0); gl.blendFunc(gl.ONE, gl.ONE) }
     use(stars!, 1); gl.drawArrays(gl.POINTS, 0, n)
     // 倒影只畫在地平線以下
     const hz = project([cam[0] - Z[0] * 300, 0, cam[2] - Z[2] * 300])

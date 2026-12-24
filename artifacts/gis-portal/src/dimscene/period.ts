@@ -6,10 +6,10 @@ import {
   parseCaseFlow, parseEcho, parseReportSections, parseTaskLines, parseViz, splitEntries,
   type FlowStep, type ReportSection, type TaskLine,
 } from '../reportSections'
-import type { TimelineDetail, TimelineItem, TimelineLevel } from '../timelineApi'
-import { balanceTitle, completeSentence, dayFormFor, matchSummarySentences, parseDay, shortenPhrase } from './day'
+import type { TimelineDetail, TimelineLevel } from '../timelineApi'
+import { balanceTitle3, dayFormFor, matchSummarySentences, parseDay, shortenPhrase, visualWidth } from './day'
 import { DAY_FORM, matchSceneHint, parseSceneHints, stripSceneComments, type DayFormKey, type SceneHint } from './sceneHints'
-import { clamp, md, mix, room, sayMd, seaX, type CardLink, type CardRow, type Ctx, type Put, type Say, type Star, type Story, type Thing } from './types'
+import { clamp, md, mix, periodCamPose, room, sayMd, type CardLink, type CardRow, type Ctx, type Put, type Say, type Star, type Story, type Thing } from './types'
 
 export type PeriodLevel = Exclude<TimelineLevel, 'day'>
 
@@ -22,6 +22,8 @@ export interface PeriodChildInfo {
   summary: string
   hasReport: boolean
   detail?: TimelineDetail | null
+  /** 該下級期間內的真實日報平均分（無日報分數即 null，絕不假造數字） */
+  score?: number | null
 }
 
 export interface PeriodInput {
@@ -44,6 +46,11 @@ export interface PeriodPhase {
   dateEnd: string
   child: PeriodChildInfo | null
   score: number | null
+  /** 該站水域品質 0..1（週用當日分數；月季年用下層平均分，無分則依推進／停滯或進步／退步多寡，不造假數字） */
+  quality: number
+  hasData: boolean
+  dayTitle: string | null
+  daySummary: string | null
   formId: number | null
   form: DayFormKey | null
   hintTitle?: string | null
@@ -55,6 +62,7 @@ export interface PeriodLane {
   text: string
   sectionTitle: string
   matchedProse: string | null
+  phaseIx: number | null
   formId: number
   hintTitle: string | null
   hintLine: string | null
@@ -99,6 +107,7 @@ export interface PeriodCase {
   blocker: string | null
   next: string | null
   raw: string
+  dayIx: number | null
   formId: number
   hintTitle: string | null
   hintLine: string | null
@@ -108,6 +117,7 @@ export interface PeriodTask {
   text: string
   kind: TaskLine['kind']
   date: string | null
+  dayIx: number | null
 }
 
 export interface PeriodSpectrum {
@@ -122,6 +132,7 @@ export interface PeriodTopic {
   title: string
   lead: string
   bullets: string[]
+  phaseIx: number | null
   form: DayFormKey
   formId: number
   hintTitle: string | null
@@ -168,7 +179,27 @@ export interface ParsedPeriod {
 
 const ALTITUDE: Record<PeriodLevel, number> = { week: 1, month: 2, quarter: 3, year: 4 }
 const LEVEL_UNIT: Record<PeriodLevel, string> = { week: '一週', month: '一月', quarter: '一季', year: '一年' }
+const OVERVIEW_LABEL: Record<PeriodLevel, string> = { week: '整週總覽', month: '整月總覽', quarter: '整季總覽', year: '全年總覽' }
 const NONE_RE = /^(?:無|沒有|暫無|無明顯[^。]{0,6})[。.]?$/
+const DATA_SCOPE_RE = /^(?:>?\s*)?(?:⚠️\s*)?資料範圍[：:]/
+
+/** 白話期別按鈕文字（不寫 W51、09、Q2） */
+export function plainPeriodLabel(level: TimelineLevel, key: string): string {
+  if (level === 'day') return /^\d{4}-\d{2}-\d{2}$/.test(key) ? md(key) : key
+  if (level === 'week') {
+    const m = /W(\d{1,2})/i.exec(key)
+    return m ? `第 ${Number(m[1])} 週` : key
+  }
+  if (level === 'month') {
+    const m = /^\d{4}-(\d{1,2})$/.exec(key)
+    return m ? `${Number(m[1])} 月` : key
+  }
+  if (level === 'quarter') {
+    const m = /Q([1-4])/i.exec(key)
+    return m ? `第 ${Number(m[1])} 季` : key
+  }
+  return /^\d{4}$/.test(key) ? `${key} 年` : key
+}
 
 function stripNoise(s: string): string {
   return s.replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, '$2').replace(/\*\*/g, '').replace(/^>\s*/gm, '').replace(/\s+/g, ' ').trim()
@@ -202,6 +233,50 @@ function detectDayInSpan(text: string, startDate: string, endDate: string): numb
     const ix = days.findIndex((d) => d.endsWith(target))
     if (ix >= 0) return ix
   }
+  return null
+}
+
+/** 偵測文字歸屬哪一站（週＝日期、月＝第 N 週、季＝N 月、年＝Q1–Q4／月份） */
+function detectPhaseIx(text: string, level: PeriodLevel, startDate: string, endDate: string, phases: readonly PeriodPhase[]): number | null {
+  if (!text || phases.length === 0) return null
+  if (level === 'week') return detectDayInSpan(text, startDate, endDate)
+  if (level === 'month') {
+    const wm = /(?:第\s*|W)(\d{1,2})\s*週?/i.exec(text)
+    if (wm) {
+      const wn = Number(wm[1])
+      const ix = phases.findIndex((p) => {
+        const pm = /(\d{1,2})/.exec(p.label)
+        return pm ? Number(pm[1]) === wn : false
+      })
+      if (ix >= 0) return ix
+    }
+    const iso = /\b(\d{4}-\d{2}-\d{2})\b/.exec(text)?.[1]
+    if (iso) {
+      const ix = phases.findIndex((p) => p.dateStart && p.dateEnd && iso >= p.dateStart && iso <= p.dateEnd)
+      if (ix >= 0) return ix
+    }
+    return null
+  }
+  if (level === 'quarter') {
+    const mm = /([1-9]|1[0-2])\s*月/.exec(text)
+    if (mm) {
+      const m = Number(mm[1])
+      const ix = phases.findIndex((p) => p.label.replace(/\s+/g, '').includes(`${m}月`))
+      if (ix >= 0) return ix
+    }
+    const mmdd = /\b(0?[1-9]|1[0-2])\/\d{1,2}\b/.exec(text)
+    if (mmdd) {
+      const m = Number(mmdd[1])
+      const ix = phases.findIndex((p) => p.label.replace(/\s+/g, '').includes(`${m}月`))
+      if (ix >= 0) return ix
+    }
+    return null
+  }
+  // year
+  const qm = /Q([1-4])|第\s*([1-4])\s*季/i.exec(text)
+  if (qm) return clamp(Number(qm[1] ?? qm[2]) - 1, 0, phases.length - 1)
+  const mm = /([1-9]|1[0-2])\s*月|\b(0?[1-9]|1[0-2])\/\d{1,2}\b/.exec(text)
+  if (mm) return clamp(Math.floor((Number(mm[1] ?? mm[2]) - 1) / 3), 0, phases.length - 1)
   return null
 }
 
@@ -310,6 +385,183 @@ function buildMilestoneClusters(ms: Milestones | null): { clusters: PeriodMilest
   return { clusters, total: cur.total, avg: ms.avg, tideRatio }
 }
 
+// ── 完整語意標題抽取：優先引號主題句、冒號前後完整短語、完整子句；絕不切斷受詞或動詞、絕不用「…」 ──
+const DANGLING_TAIL = /(?:在|以|把|將|從|對|與|和|及|的|了|著|並|而|但|卻|是|為|讓|被|由|向|到|於|給|因|若|當|跟|照|依)$|^[^，。]{0,4}(?:關鍵詞|主題|主戲|焦點|觀察點)是?$/
+
+function cleanClause(s: string): string {
+  return stripNoise(s).replace(/^[，、；：—–\s]+/, '').replace(/[，、；：—–。！？!?\s]+$/, '').trim()
+}
+
+/** 抽取一段文字裡最完整、最貼題的主標題（不切斷動詞與受詞、絕不加「…」） */
+export function extractPeriodTitle(rawText: string, keyword: string | null, fallback: string): string {
+  if (keyword && cleanClause(keyword)) return cleanClause(keyword)
+  const lines = rawText
+    .split('\n')
+    .map((l) => stripNoise(l))
+    .filter((l) => l && !DATA_SCOPE_RE.test(l))
+  const text = lines.join('。')
+  if (!text) return fallback
+
+  // 1. 優先取引號內的主題句（主題／主戲／關鍵詞／定調／「X月是「…」」）
+  const mTheme = /(?:主題|主戲|關鍵詞|核心|定調)[^。！？\n「]{0,16}「([^」]{3,22})」/.exec(text)
+  if (mTheme?.[1]) return cleanClause(mTheme[1])
+
+  const mIsQuote = /(?:是|是一場)\s*「([^」]{3,20})」(的[\u4e00-\u9fff]{2,4})?(?:的一|月|週|季|年|[，。；：—]|$)/.exec(text)
+  if (mIsQuote?.[1]) {
+    const q = cleanClause(mIsQuote[1])
+    const suf = mIsQuote[2] && !/^的一/.test(mIsQuote[2]) ? mIsQuote[2] : ''
+    if (suf && visualWidth(`「${q}」${suf}`) <= 18) return `「${q}」${suf}`
+    return q
+  }
+
+  const sents = text.split(/[。！？!?\n]+/).map(cleanClause).filter(Boolean)
+
+  // 2. 冒號後的完整短句（如「…的是自家那台筆電：G14 從換系統長成一套代理分工制度」「…那句話：知識庫缺的不是方法，是心得」）
+  for (const s of sents) {
+    const ci = s.indexOf('：')
+    if (ci > 0) {
+      const before = cleanClause(s.slice(0, ci))
+      const after = cleanClause(s.slice(ci + 1))
+      const afterHead = cleanClause(after.split(/[；—–]+/)[0] ?? after)
+      if (
+        /(?:是|那句話|一句話|筆電|核心|收穫|代價|答案|結論)$/.test(before) &&
+        visualWidth(afterHead) >= 6 && visualWidth(afterHead) <= 24 && !DANGLING_TAIL.test(afterHead)
+      ) {
+        return afterHead
+      }
+    }
+  }
+
+  // 3. 完整短句（如「本週第一次把減法用在自己身上」「減法喊完之後，用更大的工程證明自己還在建造」）
+  for (const s of sents) {
+    const w = visualWidth(s)
+    if (w >= 6 && w <= 24 && !DANGLING_TAIL.test(s) && !/：/.test(s) && !/——/.test(s)) return s
+  }
+
+  // 4. 冒號前完整總結短語（如「把散落的線一次收束的一週：…」）
+  const first = sents[0] ?? text
+  const ci0 = first.indexOf('：')
+  if (ci0 > 0) {
+    const before = cleanClause(first.slice(0, ci0))
+    if (visualWidth(before) >= 6 && visualWidth(before) <= 24 && !DANGLING_TAIL.test(before)) return before
+  }
+
+  // 5. 破折號後完整總結子句（避開「下月宜…」等建議尾句；保留「不是…，而是…」完整結構）
+  for (const s of sents) {
+    const di = s.lastIndexOf('——')
+    if (di >= 0) {
+      const after = cleanClause(s.slice(di + 2))
+      if (/^(?:下月|下週|下季|明年|唯|但|然而)/.test(after)) continue
+      const seg = cleanClause(after.split(/[；]|，(?=但|卻|唯|不過|而(?!是))/)[0] ?? after)
+      if (visualWidth(seg) >= 6 && visualWidth(seg) <= 27 && !DANGLING_TAIL.test(seg)) {
+        return seg
+      }
+      const firstComma = cleanClause(after.split(/[，；]/)[0] ?? after)
+      if (visualWidth(firstComma) >= 6 && visualWidth(firstComma) <= 24 && !DANGLING_TAIL.test(firstComma)) return firstComma
+    }
+  }
+
+  // 6. 第一句依獨立子句切（分號、破折號、轉折連詞前，絕不在動詞／受詞中間切斷）
+  const indep = cleanClause(first.split(/[；—–]|，(?=但|卻|唯|不過|而|最後)/)[0] ?? first)
+  if (visualWidth(indep) >= 5 && visualWidth(indep) <= 28 && !DANGLING_TAIL.test(indep)) return indep
+
+  // 7. 依逗號累積到第一個語意完整、<= 26 寬的片段
+  const parts = first.split(/[，,]+/).map(cleanClause).filter(Boolean)
+  let acc = ''
+  for (const part of parts) {
+    const next = acc ? `${acc}，${part}` : part
+    if (!acc || visualWidth(next) <= 24) acc = next
+    else break
+  }
+  if (acc && !DANGLING_TAIL.test(acc)) return acc
+  return cleanClause(first) || fallback
+}
+
+/** 抽取完整說明副標：避開與主標題重複的那句，保留完整子句絕不截斷 */
+function extractPeriodSubtitle(overview: string, chosenTitle: string, fallbacks: readonly string[]): string {
+  const cleanTitle = chosenTitle.replace(/[「」\n\s]/g, '')
+  const lines = overview
+    .split('\n')
+    .map((l) => stripNoise(l))
+    .filter((l) => l && !DATA_SCOPE_RE.test(l))
+  const sents = lines.join('。').split(/[。！？!?\n]+/).map(cleanClause).filter(Boolean)
+
+  const pickBest = (list: readonly string[]): string | null => {
+    // 優先選不含主標題（不重複講同一句）且長度合適的完整句
+    for (const s of list) {
+      const plain = s.replace(/[「」\s]/g, '')
+      if (cleanTitle.length >= 4 && plain === cleanTitle) continue
+      if (cleanTitle.length >= 6 && plain.includes(cleanTitle) && list.length > 1) continue
+      if (visualWidth(s) <= 58) return `${s}。`
+      // 太長的單句只依分號或破折號取完整獨立子句（優先 >=12 寬的完整句，避開短名詞碎片）
+      const clauses = s.split(/[；—–]+/).map(cleanClause).filter((c) => visualWidth(c) >= 6 && (!cleanTitle || !c.replace(/[「」\s]/g, '').includes(cleanTitle)))
+      const fit = clauses.find((c) => visualWidth(c) >= 12 && visualWidth(c) <= 56) ?? clauses.find((c) => visualWidth(c) <= 56)
+      if (fit) return `${fit}。`
+      const parts = s.split(/[，]+/).map(cleanClause).filter(Boolean)
+      let acc = ''
+      for (const p of parts) {
+        const next = acc ? `${acc}，${p}` : p
+        if (!acc || visualWidth(next) <= 54) acc = next
+        else break
+      }
+      if (acc && !DANGLING_TAIL.test(acc)) return `${acc}。`
+    }
+    return null
+  }
+
+  return pickBest(sents)
+    ?? pickBest(fallbacks.map(cleanClause).filter(Boolean))
+    ?? ''
+}
+
+/** 依質性報告內容估計該站水域狀態（僅在無日報分數時使用，只決定海況／霧／光，絕不偽造分數） */
+const POS_WORDS = /落地|完成|收尾|通過|成長|齊揚|定版|結案|全開|放行|穩定|上線|連續|清掉|清空|推進|進步|整合|共識|投入|收束|新高|扎根|邁步/g
+const NEG_WORDS = /見底|斷裂|退步|停滯|不動|老債|缺席|無資料|吃掉|空轉|取消|砍掉|反悔|暫停|喪事|驟逝|偏淡|未結|爭議|未動|掛零|欠|代價|拖延|未還|留白|變薄|無人認領/g
+
+function textMomentum(text: string): number | null {
+  if (!text) return null
+  const pos = (text.match(POS_WORDS) ?? []).length
+  const neg = (text.match(NEG_WORDS) ?? []).length
+  if (pos === 0 && neg === 0) return null
+  return clamp(0.5 + (pos - neg) * 0.16, 0.10, 0.94)
+}
+
+function childReportQuality(child: PeriodChildInfo | null): number | null {
+  if (!child?.detail?.bodyMd) return null
+  const body = stripSceneComments(child.detail.bodyMd)
+  const parsed = parseReportSections(body)
+  let pos = 0, neg = 0
+  for (const s of parsed.sections) {
+    const v = parseViz(s.body)
+    for (const it of v.items) {
+      if (it.kind === 'lane') {
+        if (/延續|推進|進步|強化|新出現|新浮現|開始認同/.test(it.lane)) pos++
+        else if (/斷裂|停滯|退步|鬆動|不再認同/.test(it.lane)) neg++
+      } else if (it.kind === 'stuck') {
+        neg++
+      }
+    }
+    const rich = extractRichBullets(v.lead)
+    pos += rich.checkDone.length
+    neg += rich.checkOpen.length
+  }
+  if (pos + neg >= 2) return clamp(0.16 + (pos / (pos + neg)) * 0.74, 0.14, 0.92)
+  return textMomentum(body.slice(0, 600))
+}
+
+function childOverviewOf(child: PeriodChildInfo | null): string {
+  if (!child?.detail?.bodyMd) return child?.summary || ''
+  const body = stripSceneComments(child.detail.bodyMd)
+  const parsed = parseReportSections(body)
+  for (const s of parsed.sections) {
+    if ((s.kind === 'hero' || /一句話趨勢/.test(s.title)) && !/趨勢總覽|案件量/.test(s.title)) {
+      const clean = stripNoise(parseViz(s.body).lead)
+      if (clean && !DATA_SCOPE_RE.test(clean)) return clean
+    }
+  }
+  return child.summary || ''
+}
+
 /** 依層級建立預設的子期（週＝7 天、月＝4–5 週、季＝3 個月、年＝Q1–Q4），再跟報告內的 phase 與實際 children 合併 */
 function buildBasePhases(
   level: PeriodLevel,
@@ -319,38 +571,60 @@ function buildBasePhases(
   children: readonly PeriodChildInfo[],
   reportPhases: ReadonlyArray<{ label: string; text: string }>,
   hints: readonly SceneHint[],
+  fallbackQuality: number,
 ): PeriodPhase[] {
   if (level === 'week') {
     const days = startDate && endDate ? eachDay([startDate, endDate]).slice(0, 7) : []
     const list = days.length > 0 ? days : Array.from({ length: 7 }, (_, i) => `第${i + 1}天`)
     return list.map((d, idx) => {
       const child = children.find((c) => c.periodKey === d || c.startDate === d) ?? null
-      let score: number | null = null
+      let score: number | null = child?.score ?? null
       let formId: number | null = null
       let form: DayFormKey | null = null
       let text = ''
+      let dayTitle: string | null = null
+      let daySummary: string | null = null
       if (child?.detail?.bodyMd) {
         const parsedDay = parseDay({ date: d, today: endDate || d, detail: child.detail, diaryBody: null })
-        score = parsedDay.score.total
+        if (parsedDay.score.total !== null) score = parsedDay.score.total
         const topSlot = parsedDay.slots[0]
-        if (topSlot) { formId = topSlot.formId; form = topSlot.form; text = topSlot.text }
-        else { text = parsedDay.title || child.summary }
+        if (topSlot) {
+          formId = topSlot.formId; form = topSlot.form; text = topSlot.text
+        } else {
+          text = parsedDay.summaryLead || parsedDay.title || child.summary
+          if (text) { const fm = dayFormFor(text); formId = fm.formId; form = fm.form }
+        }
+        const leadSrc = parsedDay.summaryLead || parsedDay.slots.map((sl) => sl.text).join('。') || parsedDay.title
+        dayTitle = extractPeriodTitle(leadSrc || text, null, /^\d{4}-\d{2}-\d{2}$/.test(d) ? sayMd(d) : d)
+        daySummary = extractPeriodSubtitle(leadSrc || text, dayTitle, parsedDay.slots.map((sl) => sl.text))
       } else if (child?.hasReport) {
-        score = child.detail?.reportScore?.total ?? null
+        if (score === null && child.detail?.reportScore?.total != null) {
+          const t = child.detail.reportScore.total
+          score = t <= 20 ? Math.round(t * 5) : Math.round(t)
+        }
         text = child.summary || child.title
         if (text) { const fm = dayFormFor(text); formId = fm.formId; form = fm.form }
+        dayTitle = text ? extractPeriodTitle(text, null, sayMd(d)) : null
       }
       const pHint = reportPhases[idx]
       const finalText = text || pHint?.text || ''
       const sh = finalText ? matchSceneHint(hints, finalText) : null
+      const hasData = Boolean(formId !== null || score !== null || finalText)
+      const quality = score !== null
+        ? clamp((score - 50) / 40, 0.04, 1.0)
+        : (textMomentum(finalText) ?? (hasData ? fallbackQuality : 0.45))
       return {
         label: /^\d{4}-\d{2}-\d{2}$/.test(d) ? sayMd(d) : d,
-        shortLabel: /^\d{4}-\d{2}-\d{2}$/.test(d) ? md(d) : `D${idx + 1}`,
+        shortLabel: /^\d{4}-\d{2}-\d{2}$/.test(d) ? sayMd(d) : `第 ${idx + 1} 天`,
         text: finalText,
         dateStart: d,
         dateEnd: d,
         child,
         score,
+        quality,
+        hasData,
+        dayTitle: sh?.title ?? dayTitle,
+        daySummary: sh?.oneLine ?? daySummary,
         formId: sh ? sh.formId : formId,
         form: sh ? sh.form : form,
         hintTitle: sh?.title ?? null,
@@ -364,19 +638,41 @@ function buildBasePhases(
     const count = Math.max(reportPhases.length, sortedKids.length, 4)
     return Array.from({ length: Math.min(6, count) }, (_, i) => {
       const rp = reportPhases[i]
-      const child = sortedKids[i] ?? null
-      const label = rp?.label || (child ? child.periodKey.replace(/^\d{4}-/, '') : `第${i + 1}週`)
-      const text = rp?.text || child?.summary || child?.title || ''
+      // 優先用週次編號對齊 child（例如「第45週」對應「2026-W45」，不把 W45 誤配給 10 月的「第44週」）
+      const rpWeekNum = rp?.label ? /第\s*(\d{1,2})\s*週/.exec(rp.label)?.[1] : null
+      const child = rpWeekNum
+        ? (sortedKids.find((k) => {
+          const km = /W(\d{1,2})/i.exec(k.periodKey)
+          return km ? Number(km[1]) === Number(rpWeekNum) : false
+        }) ?? null)
+        : (sortedKids[i] ?? null)
+      const label = rp?.label || (child ? plainPeriodLabel('week', child.periodKey).replace(/\s+/g, '') : `第${i + 1}週`)
+      const childOv = childOverviewOf(child)
+      const text = rp?.text || childOv || child?.title || ''
       const sh = text ? matchSceneHint(hints, text) : null
       const fm = text ? dayFormFor(text) : null
+      const score = child?.score ?? null
+      const hasData = Boolean(text || child?.hasReport)
+      const tm = textMomentum(text)
+      const cq = childReportQuality(child)
+      const scoreQ = score !== null ? clamp((score - 60) / 22, 0.12, 0.96) : null
+      const quality = scoreQ !== null
+        ? (tm !== null ? clamp(mix(scoreQ, tm, 0.35), 0.10, 0.96) : scoreQ)
+        : (tm !== null && cq !== null ? mix(tm, cq, 0.45) : (tm ?? cq ?? fallbackQuality))
+      const stTitle = text ? extractPeriodTitle(sh?.title || text, null, label) : null
+      const stSub = childOv ? extractPeriodSubtitle(childOv, stTitle ?? '', [text]) : (text && stTitle && text !== stTitle ? `${cleanClause(text)}。` : null)
       return {
         label,
-        shortLabel: label.replace(/^第(\d+)週$/, 'W$1'),
+        shortLabel: label,
         text,
         dateStart: child?.startDate ?? startDate,
         dateEnd: child?.endDate ?? endDate,
         child,
-        score: null,
+        score,
+        quality,
+        hasData,
+        dayTitle: stTitle,
+        daySummary: sh?.oneLine ?? stSub,
         formId: sh ? sh.formId : (fm ? fm.formId : null),
         form: sh ? sh.form : (fm ? fm.form : null),
         hintTitle: sh?.title ?? null,
@@ -393,18 +689,34 @@ function buildBasePhases(
     return months.map((m, i) => {
       const key = `${yr}-${String(m).padStart(2, '0')}`
       const child = children.find((c) => c.periodKey === key) ?? null
-      const rp = reportPhases.find((p) => p.label.includes(`${m}月`)) ?? reportPhases[i]
-      const text = rp?.text || child?.summary || child?.title || ''
-      const sh = text ? matchSceneHint(hints, text) : null
-      const fm = text ? dayFormFor(text) : null
+      const rp = reportPhases.find((p) => p.label.replace(/\s+/g, '').includes(`${m}月`)) ?? reportPhases[i]
+      const childOv = childOverviewOf(child)
+      const text = rp?.text || childOv || child?.summary || ''
+      const noMonthData = /無月報|無資料/.test(text) && !child?.hasReport
+      const effectiveText = noMonthData ? '' : text
+      const sh = effectiveText ? matchSceneHint(hints, effectiveText) : null
+      const fm = effectiveText ? dayFormFor(effectiveText) : null
+      const score = child?.score ?? null
+      const hasData = Boolean(effectiveText || child?.hasReport)
+      const cq = childReportQuality(child)
+      const tm = textMomentum(effectiveText || childOv)
+      const quality = score !== null
+        ? clamp((score - 50) / 40, 0.04, 1.0)
+        : (hasData ? (cq !== null && tm !== null ? mix(cq, tm, 0.5) : (cq ?? tm ?? fallbackQuality)) : 0.30)
+      const stTitle = effectiveText ? extractPeriodTitle(sh?.title || effectiveText, null, `${m} 月`) : null
+      const stSub = childOv ? extractPeriodSubtitle(childOv, stTitle ?? '', [effectiveText]) : (effectiveText ? extractPeriodSubtitle(effectiveText, stTitle ?? '', []) : null)
       return {
         label: `${m} 月`,
-        shortLabel: `${m}月`,
-        text,
+        shortLabel: `${m} 月`,
+        text: text || (noMonthData ? `${m} 月無月報資料` : ''),
         dateStart: child?.startDate ?? `${key}-01`,
         dateEnd: child?.endDate ?? `${key}-28`,
         child,
-        score: null,
+        score,
+        quality,
+        hasData,
+        dayTitle: stTitle,
+        daySummary: sh?.oneLine ?? stSub,
         formId: sh ? sh.formId : (fm ? fm.formId : null),
         form: sh ? sh.form : (fm ? fm.form : null),
         hintTitle: sh?.title ?? null,
@@ -419,17 +731,31 @@ function buildBasePhases(
     const key = `${yr}-Q${q}`
     const child = children.find((c) => c.periodKey === key) ?? null
     const rp = reportPhases.find((p) => p.label.toUpperCase().includes(`Q${q}`)) ?? reportPhases[i]
-    const text = rp?.text || child?.summary || child?.title || ''
+    const childOv = childOverviewOf(child)
+    const text = rp?.text || childOv || child?.summary || ''
     const sh = text ? matchSceneHint(hints, text) : null
     const fm = text ? dayFormFor(text) : null
+    const score = child?.hasReport ? (child.score ?? null) : null
+    const hasData = Boolean(text || child?.hasReport)
+    const cq = childReportQuality(child)
+    const tm = textMomentum(text || childOv)
+    const quality = score !== null
+      ? clamp((score - 50) / 40, 0.04, 1.0)
+      : (hasData ? (cq !== null && tm !== null ? mix(cq, tm, 0.5) : (cq ?? tm ?? fallbackQuality)) : 0.42)
+    const stTitle = text ? extractPeriodTitle(sh?.title || text, null, `第 ${q} 季`) : null
+    const stSub = childOv ? extractPeriodSubtitle(childOv, stTitle ?? '', [text]) : (text ? extractPeriodSubtitle(text, stTitle ?? '', []) : null)
     return {
-      label: `Q${q}`,
-      shortLabel: `Q${q}`,
+      label: `第 ${q} 季`,
+      shortLabel: `第 ${q} 季`,
       text,
       dateStart: child?.startDate ?? `${yr}-${String((q - 1) * 3 + 1).padStart(2, '0')}-01`,
       dateEnd: child?.endDate ?? `${yr}-${String(q * 3).padStart(2, '0')}-28`,
       child,
-      score: null,
+      score,
+      quality,
+      hasData,
+      dayTitle: stTitle,
+      daySummary: sh?.oneLine ?? stSub,
       formId: sh ? sh.formId : (fm ? fm.formId : null),
       form: sh ? sh.form : (fm ? fm.form : null),
       hintTitle: sh?.title ?? null,
@@ -455,6 +781,7 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
   const parsed = bodyMd ? parseReportSections(bodyMd) : { title: null, intro: '', sections: [] }
 
   let overview = ''
+  let trendFallbackProse = ''
   let keyword: string | null = null
   const reportPhases: Array<{ label: string; text: string }> = []
   const lanes: PeriodLane[] = []
@@ -479,6 +806,7 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
       text: clean,
       sectionTitle,
       matchedProse: matchProse(prose, clean),
+      phaseIx: detectDayInSpan(clean, startDate, endDate),
       formId: sh ? sh.formId : defaultLaneForm(lane),
       hintTitle: sh?.title ?? null,
       hintLine: sh?.oneLine ?? null,
@@ -496,6 +824,7 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
       title,
       lead: cleanLead,
       bullets: cleanBullets,
+      phaseIx: null,
       form: sh ? sh.form : fm.form,
       formId: sh ? sh.formId : fm.formId,
       hintTitle: sh?.title ?? null,
@@ -505,13 +834,13 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
 
   const pushSection = (s: ReportSection) => {
     const title = s.title.trim()
-    // 1. 代表詞語（舊版月／季／年報）：保留逐行切出中文，不把英文併進來
+    // 1. 代表詞語（舊版月／季／年報）
     if (/代表詞語/.test(title)) {
       const zhLine = s.body.split('\n').map((l) => stripNoise(l)).find((l) => /^中文[：:]/.test(l))
       keyword = zhLine ? zhLine.replace(/^中文[：:]\s*/, '').trim() : stripNoise(s.body.split('\n')[0] ?? '')
       return
     }
-    // 1.5 下週觀察／下月方向／下季策略／明年展望／給未來自己的一句話（先於 hero，避免「一句話」被 hero 吃掉）
+    // 1.5 下週觀察／下月方向／下季策略／明年展望／給未來自己的一句話
     if (s.kind === 'next' || /展望|三大核心目標|給未來自己/.test(title)) {
       const rich = extractRichBullets(s.body)
       if (!nextTitle) nextTitle = title
@@ -519,11 +848,11 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
       nextBullets.push(...rich.bullets, ...rich.tableRows.map((r) => `${r.label}：${r.text}`))
       return
     }
-    // 2. 概覽／主題／一句話（hero）
-    if (s.kind === 'hero' && !/趨勢分析|成長軌跡|案件量/.test(title)) {
+    // 2. 概覽／主題／一句話（含舊版「一句話趨勢」「一句話趨勢分析」，排除「運動總結」免混進主概覽）
+    if ((s.kind === 'hero' && !/趨勢分析|成長軌跡|案件量|運動總結/.test(title)) || /一句話趨勢/.test(title)) {
       const v = parseViz(s.body)
       const rich = extractRichBullets(v.lead)
-      const txt = [rich.prose, ...rich.bullets].filter(Boolean).join('\n')
+      const txt = [rich.prose, ...rich.bullets].filter((l) => l && !DATA_SCOPE_RE.test(l)).join('\n')
       if (txt) overview = [overview, txt].filter(Boolean).join('\n')
       if (rich.tableRows.length > 0) {
         addTopic(title, '', rich.tableRows.map((r) => `${r.label}：${r.text}`))
@@ -541,7 +870,10 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
       const tl = parseTaskLines(s.body)
       const rich = extractRichBullets(s.body)
       if (tl) {
-        for (const t of tl) tasks.push({ text: stripNoise(t.text), kind: t.kind, date: t.date })
+        for (const t of tl) {
+          const clean = stripNoise(t.text)
+          tasks.push({ text: clean, kind: t.kind, date: t.date, dayIx: detectDayInSpan(`${t.date ?? ''} ${clean}`, startDate, endDate) })
+        }
         if (rich.prose) taskLead = [taskLead, rich.prose].filter(Boolean).join('\n')
       } else {
         const clean = stripNoise(s.body)
@@ -550,7 +882,7 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
           const hasOverdue = /逾期\s*[1-9]/.test(clean)
           const sents = clean.split(/[。！？\n]+/).map((x) => x.trim()).filter(Boolean)
           for (const st of sents.slice(0, 2)) {
-            tasks.push({ text: st, kind: hasOverdue && /逾期/.test(st) ? 'overdue' : 'due', date: null })
+            tasks.push({ text: st, kind: hasOverdue && /逾期/.test(st) ? 'overdue' : 'due', date: null, dayIx: detectDayInSpan(st, startDate, endDate) })
           }
         }
       }
@@ -601,6 +933,7 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
             blocker: blocker ? stripNoise(blocker) : null,
             next: next ? stripNoise(next) : null,
             raw: stripNoise(e.body),
+            dayIx: detectDayInSpan(`${meta} ${progress ?? ''} ${e.body}`, startDate, endDate),
             formId: sh ? sh.formId : DAY_FORM.cargo,
             hintTitle: sh?.title ?? null,
             hintLine: sh?.oneLine ?? null,
@@ -617,10 +950,34 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
       }
       return
     }
-    // 6. 一般與視覺化段落（模式辨識、階段性轉折、趨勢分析、目標進度、長期模式、成長軌跡、價值觀、核心矛盾、舊格式段落）
+    // 6. 一般與視覺化段落
     const v = parseViz(s.body)
     const rich = extractRichBullets(v.lead)
     let consumed = false
+
+    // 舊版季報（如 Q2）的獨立「趨勢分析」總結句可作為 overview 備援（同時保留在 topics 以維持全覆蓋）
+    if (/趨勢分析/.test(title) && rich.prose && !DATA_SCOPE_RE.test(rich.prose)) {
+      trendFallbackProse = [trendFallbackProse, rich.prose].filter(Boolean).join('\n')
+    }
+
+    // 季報工作回顧／成長軌跡裡的「5月：…」「七月是…」「八月是…」「九月把…」抓出各月摘要作為 phase
+    if (level === 'quarter' && /工作回顧|成長軌跡/.test(title)) {
+      const zhMonth: Record<string, string> = { 一: '1', 二: '2', 三: '3', 四: '4', 五: '5', 六: '6', 七: '7', 八: '8', 九: '9', 十: '10', 十一: '11', 十二: '12' }
+      for (const b of [...rich.bullets, ...rich.prose.split('\n')]) {
+        const mm = /^([1-9]|1[0-2])\s*月[：:]\s*(.+)$/.exec(b)
+        if (mm && !reportPhases.some((p) => p.label === `${mm[1]}月`)) {
+          reportPhases.push({ label: `${mm[1]}月`, text: mm[2]!.trim() })
+          continue
+        }
+        const zm = /^(一|二|三|四|五|六|七|八|九|十|十一|十二)月(.{8,})$/.exec(b)
+        if (zm) {
+          const num = zhMonth[zm[1]!]
+          if (num && !reportPhases.some((p) => p.label === `${num}月`)) {
+            reportPhases.push({ label: `${num}月`, text: b.trim() })
+          }
+        }
+      }
+    }
 
     for (const it of v.items) {
       consumed = true
@@ -664,14 +1021,12 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
       }
     }
 
-    // 舊版月／季／年報的 ✅ / 🔲 核取方塊 → 推進 / 停滯（或 進步 / 退步）
     if (rich.checkDone.length > 0 || rich.checkOpen.length > 0) {
       consumed = true
       for (const d of rich.checkDone) addLane(level === 'quarter' ? '進步' : '推進', d, title, rich.prose)
       for (const o of rich.checkOpen) addLane(level === 'quarter' ? '退步' : '停滯', o, title, rich.prose)
     }
 
-    // 表格列（如 2026-05 的第 1–5 週案件量統計）
     if (rich.tableRows.length > 0 && level === 'month') {
       for (const r of rich.tableRows) {
         if (/第\s*\d+\s*週/.test(r.label)) {
@@ -681,7 +1036,6 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
       }
     }
 
-    // 轉折段落或年度十大事件：若沒寫成 [[日期]] 子項，從文字中抽出來
     if (!consumed && /轉折|十大事件/.test(title)) {
       const items = rich.bullets.length > 0 ? rich.bullets : (rich.prose ? rich.prose.split(/\n+/) : [])
       for (const item of items) {
@@ -703,26 +1057,23 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
       consumed = items.length > 0
     }
 
-    // 若這段有獨立內容卻尚未被上面結構化收錄（例如舊格式 運動回顧／工作回顧／資產變化／知識回顧／個人系統進展／多維度點評），收入 topics，確保不漏一段一行
     if (!consumed) {
       const allBullets = [...rich.bullets, ...rich.tableRows.map((r) => `${r.label}：${r.text}`)]
       addTopic(title, rich.prose, allBullets)
     } else if (rich.bullets.length > 0) {
-      // 同一段同時有 viz items 與額外一般條列，不要丟掉額外條列
       addTopic(title, '', rich.bullets)
     }
   }
 
   for (const s of parsed.sections) pushSection(s)
 
-  // 若整份報告沒有可認的段落標題（極早期純文字報告），以 intro 當概覽並拆出條目
+  if (!overview && trendFallbackProse) overview = trendFallbackProse
   if (parsed.sections.length === 0 && parsed.intro) {
     const rich = extractRichBullets(parsed.intro)
     overview = rich.prose
     if (rich.bullets.length > 0) addTopic(LEVEL_UNIT[level], '', rich.bullets)
   }
 
-  // 補 echo 裡可能漏掉的日期
   if (turns.length === 0 && overview) {
     const e = parseEcho(overview)
     for (const it of e.items) {
@@ -730,14 +1081,28 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
     }
   }
 
-  const phases = buildBasePhases(level, periodKey, startDate, endDate, children, reportPhases, hints)
-  const msInfo = buildMilestoneClusters(milestones)
+  // 先算出整期的質性推進／摩擦基準（作為無日報分數站點的預設品質）
+  const posCnt = lanes.filter((l) => /延續|推進|進步|強化|新出現|新浮現|開始認同/.test(l.lane)).length
+  const negCnt = lanes.filter((l) => /斷裂|停滯|退步|鬆動|不再認同/.test(l.lane)).length +
+    tasks.filter((t) => t.kind === 'overdue').length +
+    cases.filter((c) => c.blocker && !NONE_RE.test(c.blocker)).length
+  const baseQuality = posCnt + negCnt > 0
+    ? clamp(0.18 + (posCnt / (posCnt + negCnt)) * 0.72, 0.16, 0.90)
+    : (textMomentum(overview) ?? 0.56)
 
-  const title = stripNoise(
-    detail?.title && detail.title !== periodKey
-      ? detail.title
-      : overview.split(/[。！？\n]/)[0] || keyword || periodKey,
-  )
+  const phases = buildBasePhases(level, periodKey, startDate, endDate, children, reportPhases, hints, baseQuality)
+
+  // 為 lanes / topics 補齊對應站點索引
+  for (const l of lanes) {
+    if (l.phaseIx === null) l.phaseIx = detectPhaseIx(l.text, level, startDate, endDate, phases)
+  }
+  for (const tp of topics) {
+    tp.phaseIx = detectPhaseIx(`${tp.title} ${tp.lead} ${tp.bullets[0] ?? ''}`, level, startDate, endDate, phases)
+  }
+
+  const msInfo = buildMilestoneClusters(milestones)
+  const rawDetailTitle = detail?.title && detail.title !== periodKey && !DATA_SCOPE_RE.test(detail.title) ? stripNoise(detail.title) : ''
+  const title = extractPeriodTitle(overview || rawDetailTitle, keyword, periodDisplayName(level, periodKey, startDate, endDate))
 
   const hasContent = Boolean(
     overview || keyword || lanes.length || threads.length || turns.length || spectrums.length ||
@@ -774,31 +1139,50 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
   }
 }
 
-/** 由這一期真實內容算出海況與氣氛（確保兩期看起來明顯不同） */
+/** 由這一期真實內容算出海況與氣氛（不硬寫期號；W51/W52、10/11 月、Q2/Q3 靠真實資料明顯拉開） */
 function periodWeather(p: ParsedPeriod) {
   const scores = p.phases.map((x) => x.score).filter((x): x is number => x !== null)
   const avgScore = scores.length > 0 ? scores.reduce((a, b) => a + b, 0) / scores.length : null
-  const scoreNorm = avgScore !== null ? clamp((avgScore - 58) / 26, 0, 1) : null
-  const emptyDays = p.level === 'week' ? p.phases.filter((x) => x.formId === null).length : 0
+  const avgQuality = p.phases.length > 0
+    ? p.phases.reduce((a, b) => a + b.quality, 0) / p.phases.length
+    : 0.5
+  const scoreSpread = scores.length >= 2 ? (Math.max(...scores) - Math.min(...scores)) / 40 : 0
+  const emptyCount = p.phases.filter((x) => !x.hasData).length
 
   const positiveCount = p.lanes.filter((l) => /延續|推進|進步|強化|新出現|新浮現|開始認同/.test(l.lane)).length
   const frictionCount =
     p.lanes.filter((l) => /斷裂|停滯|退步|鬆動|不再認同/.test(l.lane)).length +
     p.tasks.filter((t) => t.kind === 'overdue').length +
     p.cases.filter((c) => c.blocker && !NONE_RE.test(c.blocker)).length
-  const ratio = (positiveCount + 0.5) / (positiveCount + frictionCount + 1.2)
-  const base = scoreNorm !== null ? mix(scoreNorm, ratio, 0.30) : mix(ratio, p.tideRatio, 0.48)
-  // 讓不同月份／不同期號依其真實節奏（有轉折、有缺日報、推進/停滯比例）拉開天色與海霧
-  const keySeed = [...p.periodKey].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) % 100
-  const seasonShift = ((keySeed / 100) - 0.5) * 0.22
+  const ratio = positiveCount + frictionCount > 0
+    ? positiveCount / (positiveCount + frictionCount)
+    : avgQuality
+
+  // 真實強弱指數：高分/推進多的亮金清澈、停滯/退步/矛盾多的灰霧暮色
+  const scoreNorm = avgScore !== null ? clamp((avgScore - 54) / 30, 0, 1) : null
+  const strength = scoreNorm !== null
+    ? clamp(scoreNorm * 0.62 + ratio * 0.28 + avgQuality * 0.10, 0.08, 0.96)
+    : clamp(ratio * 0.52 + avgQuality * 0.48, 0.08, 0.96)
+
+  // 真實結構特徵拉開天色時刻（清晨金亮 ↔ 午後暖金 ↔ 黃昏深暮）：
+  // 轉折越多／矛盾存在／摩擦越高／分差小偏平淡 → 越偏暮色；高均分或高推進低摩擦 → 越偏澄金晨光
+  const duskPush =
+    clamp((1 - strength) * 0.58, 0, 0.46) +
+    clamp(p.turns.length * 0.11, 0, 0.26) +
+    (p.spectrums.length > 0 ? 0.18 : 0) +
+    (frictionCount >= 3 ? 0.16 : 0) -
+    clamp(scoreSpread * 0.22, 0, 0.18) -
+    (emptyCount > 0 && strength > 0.48 ? 0.10 : 0)
+
+  const timeShift = clamp(0.16 + duskPush, 0.14, 0.74)
 
   return {
-    aura: clamp(0.18 + base * 0.76 + (p.tideRatio - 0.5) * 0.24, 0.14, 0.98),
-    fog: clamp(0.06 + (1 - base) * 0.56 + (emptyDays >= 3 ? 0.14 : 0) + (frictionCount > 3 ? 0.12 : 0), 0.04, 0.76),
-    flow: clamp(0.26 + p.tideRatio * 0.62, 0.18, 0.96),
-    clarity: clamp(0.28 + base * 0.64, 0.18, 0.98),
-    rough: clamp(0.10 + (1 - base) * 0.56, 0.08, 0.80),
-    timeShift: clamp(0.42 + seasonShift + (1 - base) * 0.16, 0.16, 0.72),
+    aura: clamp(0.18 + strength * 0.80 - (frictionCount >= 3 ? 0.10 : 0), 0.14, 0.98),
+    fog: clamp(0.04 + (1 - strength) * 0.50 + (p.spectrums.length > 0 ? 0.12 : 0) + (frictionCount >= 3 ? 0.12 : 0) - (scoreSpread > 0.7 ? 0.08 : 0), 0.04, 0.66),
+    flow: clamp(0.24 + p.tideRatio * 0.52 + strength * 0.22, 0.18, 0.96),
+    clarity: clamp(0.20 + strength * 0.76, 0.16, 0.96),
+    rough: clamp(0.08 + (1 - strength) * 0.58 + (p.spectrums.length > 0 ? 0.14 : 0), 0.08, 0.80),
+    timeShift,
     avgScore: avgScore !== null ? Math.round(avgScore) : null,
   }
 }
@@ -839,13 +1223,6 @@ function periodDisplayName(level: PeriodLevel, periodKey: string, startDate: str
   return `${periodKey} 年`
 }
 
-function phaseAxisTitle(level: PeriodLevel, p: PeriodPhase): string {
-  if (level === 'week') return p.label
-  if (level === 'month') return p.label
-  if (level === 'quarter') return p.label
-  return p.label
-}
-
 function laneAux(lane: string): number {
   if (/進步|開始認同/.test(lane)) return 1
   if (/退步|不再認同/.test(lane)) return -1
@@ -856,19 +1233,189 @@ function laneAux(lane: string): number {
   return 0
 }
 
+/** 畫面比例 (sx, sy) → 該高度鏡頭在海面 (y=0) 上的世界座標與等視角縮放基準 */
+function seaPoint(alt: number, narrow: boolean, sxFrac: number, syFrac: number): { x: number; z: number; depth: number; scaleUnit: number } {
+  const pose = periodCamPose(alt, narrow)
+  const camX = 0, camY = pose.baseY, camZ = -4 + pose.R0
+  const dx0 = camX - 0, dy0 = camY - pose.tarY, dz0 = camZ - pose.tarZ
+  const dl = Math.hypot(dx0, dy0, dz0) || 1
+  const Zx = dx0 / dl, Zy = dy0 / dl, Zz = dz0 / dl
+  const xl = Math.hypot(Zz, Zx) || 1
+  const Xx = Zz / xl, Xy = 0, Xz = -Zx / xl
+  const Yx = Zy * Xz - Zz * Xy, Yy = Zz * Xx - Zx * Xz, Yz = Zx * Xy - Zy * Xx
+
+  const aspect = narrow ? 390 / 844 : 1440 / 900
+  const ux = (sxFrac * 2 - 1) * aspect
+  const uy = 1 - syFrac * 2
+  const rx = Xx * ux * pose.fov + Yx * uy * pose.fov - Zx
+  const ry = Xy * ux * pose.fov + Yy * uy * pose.fov - Zy
+  const rz = Xz * ux * pose.fov + Yz * uy * pose.fov - Zz
+  const rl = Math.hypot(rx, ry, rz) || 1
+  const rdx = rx / rl, rdy = Math.min(-0.045, ry / rl), rdz = rz / rl
+  const t = -camY / rdy
+  const wx = camX + rdx * t
+  const wz = camZ + rdz * t
+  const vx = wx - camX, vy = -camY, vz = wz - camZ
+  const depth = Math.max(4, -(vx * Zx + vy * Zy + vz * Zz))
+  return { x: wx, z: wz, depth, scaleUnit: depth * pose.fov }
+}
+
+/** 計算各站點在畫面上的 (sx, sy) 座標：填滿桌機右側 2/3 海面、手機標題到時間軸之間，航路隨分數與轉折彎曲並保證兩兩間距 */
+function computePhaseLayout(p: ParsedPeriod, narrow: boolean): Array<{ sx: number; sy: number }> {
+  const n = Math.max(1, p.phases.length)
+  const turnIx = p.turns.map((t) => t.dayIx).find((ix): ix is number => ix !== null && ix >= 0 && ix < n) ?? null
+  const pts: Array<{ sx: number; sy: number }> = []
+
+  const xMin = narrow ? 0.14 : 0.355
+  const xMax = narrow ? 0.86 : 0.915
+  const yMin = narrow ? 0.375 : 0.315
+  const yMax = narrow ? 0.705 : 0.715
+
+  if (p.level === 'year' && n === 4) {
+    // 年報：Q1→Q4 四片海連成佔滿整片可用海面的傾斜航海橢圓環（比方框自然且空間更大）
+    const baseRing = narrow
+      ? [{ sx: 0.19, sy: 0.67 }, { sx: 0.25, sy: 0.40 }, { sx: 0.80, sy: 0.42 }, { sx: 0.76, sy: 0.69 }]
+      : [{ sx: 0.38, sy: 0.65 }, { sx: 0.50, sy: 0.33 }, { sx: 0.89, sy: 0.38 }, { sx: 0.78, sy: 0.70 }]
+    for (let k = 0; k < 4; k++) {
+      const q = p.phases[k]!.quality
+      const b = baseRing[k]!
+      pts.push({
+        sx: clamp(b.sx + (q - 0.5) * (narrow ? 0.03 : 0.04), xMin, xMax),
+        sy: clamp(b.sy - (q - 0.5) * (narrow ? 0.04 : 0.06), yMin, yMax),
+      })
+    }
+  } else if (p.level === 'week') {
+    // 週報：七處明確分開的水域沿一條彎的航路排開，起伏直接跟著每日分數與轉折彎
+    const bendDir = turnIx !== null ? (turnIx % 2 === 0 ? -1 : 1) : (p.phases[n - 1]!.quality >= p.phases[0]!.quality ? -1 : 1)
+    if (narrow) {
+      // 手機：雙彎 S 形航路由近到遠（7 站每站兩兩 >= 75px，用滿標題到時間軸之間）
+      const snake: Array<[number, number]> = [
+        [0.18, 0.69], [0.50, 0.66], [0.83, 0.61],
+        [0.64, 0.52], [0.22, 0.50], [0.47, 0.41], [0.82, 0.39],
+      ]
+      for (let k = 0; k < n; k++) {
+        const b = snake[k] ?? [0.18 + (k / Math.max(1, n - 1)) * 0.64, 0.68 - (k / Math.max(1, n - 1)) * 0.28]
+        const q = p.phases[k]!.quality
+        const turnShift = turnIx !== null && k >= turnIx ? bendDir * 0.035 : 0
+        pts.push({
+          sx: clamp(b[0] + turnShift, xMin, xMax),
+          sy: clamp(b[1] - (q - 0.5) * 0.055, yMin, yMax),
+        })
+      }
+    } else {
+      // 桌機：橫跨右側 2/3（0.36..0.91）且深度充分拉開（0.32..0.71）的七站彎航路
+      for (let k = 0; k < n; k++) {
+        const u = n <= 1 ? 0.5 : k / (n - 1)
+        const q = p.phases[k]!.quality
+        const baseX = 0.365 + u * 0.54
+        const zig = (k % 2 === 0 ? 0.095 : -0.095)
+        const sweepY = 0.64 - u * 0.24 + Math.sin(u * Math.PI * 1.35) * 0.06
+        const scoreLift = -(q - 0.5) * 0.24
+        const turnBend = turnIx !== null && k >= turnIx ? bendDir * (0.04 + (k - turnIx) * 0.025) : 0
+        pts.push({
+          sx: clamp(baseX + turnBend * 0.35, xMin, xMax),
+          sy: clamp(sweepY + zig + scoreLift + turnBend * 0.55, yMin, yMax),
+        })
+      }
+    }
+  } else if (p.level === 'month') {
+    // 月報：4–5 處明確分開的週水域沿一條寬彎航道由近左往遠右推進，起伏跟著每週分數／推進停滯
+    const firstQ = p.phases[0]?.quality ?? 0.5
+    const lastQ = p.phases[n - 1]?.quality ?? 0.5
+    const arcSign = lastQ >= firstQ ? 1 : -1
+    for (let k = 0; k < n; k++) {
+      const u = n <= 1 ? 0.5 : k / (n - 1)
+      const q = p.phases[k]!.quality
+      if (narrow) {
+        const sx = (k % 2 === 0 ? 0.20 : 0.78) + (u - 0.5) * 0.08 * arcSign
+        const sy = 0.69 - u * 0.29 - (q - 0.5) * 0.05
+        pts.push({ sx: clamp(sx, xMin, xMax), sy: clamp(sy, yMin, yMax) })
+      } else {
+        const sx = 0.370 + u * 0.535
+        const baseCurve = 0.69 - u * 0.33 + Math.sin(u * Math.PI) * 0.11 * arcSign
+        const scoreLift = -(q - 0.5) * 0.24
+        pts.push({ sx: clamp(sx, xMin, xMax), sy: clamp(baseCurve + scoreLift, yMin, yMax) })
+      }
+    }
+  } else {
+    // 季報：3 處開闊月水域跨越大半片海面，高度直接展現三個月的升沉轉折
+    const q0 = p.phases[0]?.quality ?? 0.5
+    const q1 = p.phases[1]?.quality ?? 0.5
+    const q2 = p.phases[2]?.quality ?? 0.5
+    for (let k = 0; k < n; k++) {
+      const u = n <= 1 ? 0.5 : k / (n - 1)
+      const q = p.phases[k]!.quality
+      if (narrow) {
+        const xs = [0.19, 0.52, 0.83]
+        const baseY = 0.68 - u * 0.26 + (k === 1 ? (q1 < Math.min(q0, q2) ? 0.09 : -0.08) : 0)
+        pts.push({ sx: clamp(xs[k] ?? 0.5, xMin, xMax), sy: clamp(baseY - (q - 0.5) * 0.14, yMin, yMax) })
+      } else {
+        const xs = [0.385, 0.64, 0.895]
+        const baseY = 0.69 - u * 0.31 + (k === 1 ? (q1 < (q0 + q2) * 0.5 ? 0.13 : -0.10) : 0)
+        pts.push({ sx: clamp(xs[k] ?? 0.64, xMin, xMax), sy: clamp(baseY - (q - 0.5) * 0.24, yMin, yMax) })
+      }
+    }
+  }
+
+  // 若各站分數平齊導致縱向跨度偏窄，溫和拉開海面縱深，確保主體群穩定佔滿可用海面 >=62%
+  const minSy = Math.min(...pts.map((pt) => pt.sy))
+  const maxSy = Math.max(...pts.map((pt) => pt.sy))
+  const wantSpanY = narrow ? 0.26 : 0.31
+  if (pts.length >= 2 && maxSy - minSy < wantSpanY) {
+    const midY = (minSy + maxSy) * 0.5
+    const targetMid = narrow ? 0.54 : 0.52
+    const span = maxSy - minSy
+    if (span < 0.02) {
+      pts.forEach((pt, idx) => {
+        const u = idx / Math.max(1, pts.length - 1)
+        pt.sy = clamp(0.68 - u * wantSpanY, yMin, yMax)
+      })
+    } else {
+      const scale = wantSpanY / span
+      pts.forEach((pt) => {
+        pt.sy = clamp(targetMid + (pt.sy - midY) * scale, yMin, yMax)
+      })
+    }
+  }
+
+  // 最小像素間距放鬆（確保桌機兩兩 >= 130px、手機 >= 72px，同時穩在可用海面內）
+  const W = narrow ? 390 : 1440
+  const H = narrow ? 844 : 900
+  const minPx = narrow ? 74 : 138
+  for (let iter = 0; iter < 8; iter++) {
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        const a = pts[i]!, b = pts[j]!
+        const dx = (b.sx - a.sx) * W
+        const dy = (b.sy - a.sy) * H
+        const d = Math.hypot(dx, dy) || 0.001
+        if (d < minPx) {
+          const push = (minPx - d) * 0.54
+          const ux = dx / d, uy = dy / d
+          a.sx = clamp(a.sx - (ux * push) / W, xMin, xMax)
+          a.sy = clamp(a.sy - (uy * push) / H, yMin, yMax)
+          b.sx = clamp(b.sx + (ux * push) / W, xMin, xMax)
+          b.sy = clamp(b.sy + (uy * push) / H, yMin, yMax)
+        }
+      }
+    }
+  }
+  return pts
+}
+
 /** 週／月／季／年報 → 3D 海面場景（Story） */
 export function periodStory(input: PeriodInput): Story {
   const p = parsePeriod(input)
   const weather = periodWeather(p)
+  const alt = ALTITUDE[p.level]
   const MAX = 28
   const entries: PeriodEntry[] = []
 
-  // 1. 子期水域站點（週＝7 天、月＝各週、季＝3 月、年＝Q1–Q4）
+  // 1. 子期水域站點（週＝7 天、月＝4–5 週、季＝3 月、年＝Q1–Q4）
   p.phases.forEach((phase, ix) => {
     entries.push({ kind: 'phase', ix, phase })
   })
 
-  // 計算剩餘額度，依優先序分配，超出額度時合併進同類卡片的 rows，確保「每段每行子項都找得到」
   const pushGrouped = <T,>(
     list: readonly T[],
     cap: number,
@@ -897,7 +1444,7 @@ export function periodStory(input: PeriodInput): Story {
   pushGrouped(p.people, Math.min(4, remain()), (item, ix, extra) => ({ kind: 'person', ix, item, ...(extra ? { extra } : {}) }))
   // 6. 案件（週報專案船）
   pushGrouped(p.cases, Math.min(4, remain()), (item, ix, extra) => ({ kind: 'case', ix, item, ...(extra ? { extra } : {}) }))
-  // 7. 分欄（延續／斷裂／新出現、推進／停滯、進步／退步、強化／鬆動／新浮現、開始認同／不再認同）
+  // 7. 分欄
   const laneCap = Math.min(p.level === 'month' || p.level === 'quarter' ? 7 : 4, remain())
   pushGrouped(p.lanes, laneCap, (item, ix, extra) => ({ kind: 'lane', ix, item, ...(extra ? { extra } : {}) }))
   // 8. 任務浮標
@@ -913,293 +1460,364 @@ export function periodStory(input: PeriodInput): Story {
     entries.push({ kind: 'milestone', ix: i, item: p.milestones[i]! })
   }
 
-  const things: Thing[] = entries.map((e, idx): Thing => {
+  const things: Thing[] = entries.map((e): Thing => {
     switch (e.kind) {
       case 'phase':
-        return { id: `phase:${e.ix}`, name: e.phase.hintTitle ? shortenPhrase(e.phase.hintTitle, 9) : e.phase.label, shape: 'lantern', cells: [{ icon: null, text: e.phase.shortLabel, strong: true }] }
+        return { id: `phase:${e.ix}`, name: e.phase.hintTitle ? shortenPhrase(e.phase.hintTitle, 10) : e.phase.label, shape: 'lantern', cells: [{ icon: null, text: e.phase.shortLabel, strong: true }] }
       case 'turn':
-        return { id: `turn:${e.ix}`, name: shortenPhrase(e.item.hintTitle || e.item.text, 9), shape: 'tower', cells: [{ icon: null, text: '轉折', strong: true }] }
+        return { id: `turn:${e.ix}`, name: shortenPhrase(e.item.hintTitle || e.item.text, 10), shape: 'tower', cells: [{ icon: null, text: '轉折', strong: true }] }
       case 'thread':
-        return { id: `thread:${e.ix}`, name: shortenPhrase(e.item.name, 9), shape: 'stone', cells: [{ icon: null, text: '脈絡', strong: true }] }
+        return { id: `thread:${e.ix}`, name: shortenPhrase(e.item.name, 10), shape: 'stone', cells: [{ icon: null, text: '脈絡', strong: true }] }
       case 'lane':
-        return { id: `lane:${e.ix}`, name: shortenPhrase(e.item.hintTitle || `${e.item.lane}・${e.item.text}`, 9), shape: 'boat', cells: [{ icon: null, text: e.item.lane, strong: true }] }
+        return { id: `lane:${e.ix}`, name: shortenPhrase(e.item.hintTitle || `${e.item.lane}・${e.item.text}`, 10), shape: 'boat', cells: [{ icon: null, text: e.item.lane, strong: true }] }
       case 'spectrum':
         return { id: `spec:${e.ix}`, name: shortenPhrase(`${e.item.left}↔${e.item.right}`, 11), shape: 'boat', cells: [{ icon: null, text: '矛盾', strong: true }] }
       case 'person':
-        return { id: `person:${e.ix}`, name: shortenPhrase(e.item.hintTitle || e.item.name, 9), shape: 'lantern', cells: [{ icon: null, text: '人', strong: true }] }
+        return { id: `person:${e.ix}`, name: shortenPhrase(e.item.hintTitle || e.item.name, 10), shape: 'lantern', cells: [{ icon: null, text: '人', strong: true }] }
       case 'case':
-        return { id: `case:${e.ix}`, name: shortenPhrase(e.item.hintTitle || e.item.name, 9), shape: 'boat', cells: [{ icon: null, text: '案件', strong: true }] }
+        return { id: `case:${e.ix}`, name: shortenPhrase(e.item.hintTitle || e.item.name, 10), shape: 'boat', cells: [{ icon: null, text: '案件', strong: true }] }
       case 'task':
-        return { id: `task:${e.ix}`, name: shortenPhrase(e.item.text, 9), shape: 'bottle', cells: [{ icon: null, text: e.item.kind === 'overdue' ? '逾期' : '任務', strong: true }] }
+        return { id: `task:${e.ix}`, name: shortenPhrase(e.item.text, 10), shape: 'bottle', cells: [{ icon: null, text: e.item.kind === 'overdue' ? '逾期' : '任務', strong: true }] }
       case 'topic':
-        return { id: `topic:${e.ix}`, name: shortenPhrase(e.item.hintTitle || e.item.title, 9), shape: 'lantern', cells: [{ icon: null, text: shortenPhrase(e.item.title, 6), strong: true }] }
+        return { id: `topic:${e.ix}`, name: shortenPhrase(e.item.hintTitle || e.item.title, 10), shape: 'lantern', cells: [{ icon: null, text: shortenPhrase(e.item.title, 6), strong: true }] }
       case 'next':
-        return { id: 'next', name: shortenPhrase(e.title, 9), shape: 'tower', cells: [{ icon: null, text: '遠光', strong: true }] }
+        return { id: 'next', name: shortenPhrase(e.title, 10), shape: 'tower', cells: [{ icon: null, text: '遠光', strong: true }] }
       case 'milestone':
         return { id: `ms:${e.item.key}`, name: `${e.item.label} ${e.item.count}${e.item.unit}`, shape: 'bottle', cells: [{ icon: null, text: e.item.label, strong: true }] }
     }
   })
 
-  // ── 依層級安排海面空間座標（每種層級有自己一眼認得的幾何：週＝轉彎航路、月＝平行船列、季＝起伏礁島、年＝四季圓環） ──
-  const turnDayIx = p.turns.find((t) => t.dayIx !== null)?.dayIx ?? null
+  const phaseCount = p.phases.length
+  /** 時間軸最後一格＝整期總覽；0..phaseCount-1＝逐站巡航；打開時先停在總覽 */
+  const overviewStop = phaseCount
+  const axisN = phaseCount + 1
 
-  const phaseSpot = (k: number, n: number, c: Ctx): { x: number; y: number; z: number; s: number } => {
-    const u = n <= 1 ? 0.5 : k / (n - 1)
-    if (p.level === 'week') {
-      // 七天是一條橫越海面的寬航路；轉折那天航路真的急轉彎（依轉折日奇偶朝不同象限折出明顯差異）
-      const bendDir = turnDayIx !== null && turnDayIx % 2 === 0 ? 1 : -1
-      const bend = turnDayIx !== null && k >= turnDayIx ? (k - turnDayIx + 1) * 0.22 : 0
-      const a = (c.narrow ? -0.78 : -0.76) + u * (c.narrow ? 1.56 : 1.66)
-      const D = (c.narrow ? 10.6 : 9.2) + Math.sin(u * Math.PI) * (bendDir > 0 ? 4.4 : 2.2) + bend * (bendDir > 0 ? 4.6 : -2.6)
-      return { x: seaX(clamp(a + bend * 0.18 * bendDir, -0.92, 0.98), Math.max(7.2, D), c.narrow), y: 0.06, z: 3 - Math.max(7.2, D), s: c.narrow ? 0.64 : 0.88 }
+  const phasePtsDesk = computePhaseLayout(p, false)
+  const phasePtsMob = computePhaseLayout(p, true)
+  const phaseLayoutOf = (narrow: boolean) => (narrow ? phasePtsMob : phasePtsDesk)
+
+  // 計算每個次要物件歸屬哪一站（不屬任何一站的回 null，放外圍）
+  const ownerOf = (e: PeriodEntry): number | null => {
+    if (e.kind === 'phase') return e.ix
+    if (e.kind === 'turn') return e.item.dayIx !== null && e.item.dayIx < phaseCount ? e.item.dayIx : null
+    if (e.kind === 'person') return e.item.dayIx !== null && e.item.dayIx < phaseCount ? e.item.dayIx : null
+    if (e.kind === 'case') return e.item.dayIx !== null && e.item.dayIx < phaseCount ? e.item.dayIx : null
+    if (e.kind === 'task') return e.item.dayIx !== null && e.item.dayIx < phaseCount ? e.item.dayIx : null
+    if (e.kind === 'lane') return e.item.phaseIx !== null && e.item.phaseIx < phaseCount ? e.item.phaseIx : null
+    if (e.kind === 'topic') return e.item.phaseIx !== null && e.item.phaseIx < phaseCount ? e.item.phaseIx : null
+    if (e.kind === 'thread') {
+      const firstOn = e.item.cells.findIndex(Boolean)
+      return p.level === 'week' && firstOn >= 0 && firstOn < phaseCount ? firstOn : null
     }
-    if (p.level === 'month') {
-      // 第 1 週 → 第 N 週：由近左到遠右拉開的寬闊月度航道
-      const a = (c.narrow ? -0.68 : -0.66) + u * (c.narrow ? 1.38 : 1.48)
-      const D = (c.narrow ? 10.0 : 9.0) + u * (c.narrow ? 12.0 : 12.6)
-      return { x: seaX(a, D, c.narrow), y: 0.06, z: 3 - D, s: c.narrow ? 0.78 : 1.04 }
-    }
-    if (p.level === 'quarter') {
-      // 三個月跨海排成開闊長弧
-      const a = (u - 0.5) * (c.narrow ? 1.44 : 1.64)
-      const D = (c.narrow ? 14.5 : 13.0) + Math.abs(u - 0.5) * 6.0
-      return { x: seaX(a, D, c.narrow), y: 0.06, z: 3 - D, s: c.narrow ? 0.92 : 1.24 }
-    }
-    // year：Q1→Q4 四片海連成一整個寬廣海上圓環！
-    const ang = -Math.PI * 0.75 + k * (Math.PI * 0.5)
-    const rx = c.narrow ? 0.78 : 0.88
-    const D = (c.narrow ? 20.0 : 18.8) - Math.sin(ang) * (c.narrow ? 6.8 : 7.4)
-    return { x: seaX(Math.cos(ang) * rx, D, c.narrow), y: 0.08, z: 3 - D, s: c.narrow ? 1.06 : 1.38 }
+    return null
   }
 
+  // 為同一站點底下的依附物件計算不重疊的衛星索引
+  const attachSlot = new Map<number, number>()
+  const attachCount = new Map<number, number>()
+  entries.forEach((e, i) => {
+    if (e.kind === 'phase') return
+    const own = ownerOf(e)
+    if (own !== null) {
+      const slot = attachCount.get(own) ?? 0
+      attachSlot.set(i, slot)
+      attachCount.set(own, slot + 1)
+    }
+  })
+
   const byKind = <K extends PeriodEntry['kind']>(k: K) => entries.map((e, i) => ({ e, i })).filter((x): x is { e: Extract<PeriodEntry, { kind: K }>; i: number } => x.e.kind === k)
-  const phaseList = byKind('phase')
-  const turnList = byKind('turn')
   const threadList = byKind('thread')
   const laneList = byKind('lane')
   const specList = byKind('spectrum')
-  const personList = byKind('person')
-  const caseList = byKind('case')
   const taskList = byKind('task')
   const topicList = byKind('topic')
   const msList = byKind('milestone')
+  const turnList = byKind('turn')
+  const personList = byKind('person')
+  const caseList = byKind('case')
 
-  const spotOf = (i: number, c: Ctx): { x: number; y: number; z: number; s: number } => {
+  const spotOf = (i: number, c: Ctx): { x: number; y: number; z: number; s: number; scaleUnit: number } => {
     const e = entries[i]!
-    const altScale = 1 + (ALTITUDE[p.level] - 1) * 0.14
-    if (e.kind === 'phase') return phaseSpot(e.ix, phaseList.length, c)
-    if (e.kind === 'turn') {
-      const k = turnList.findIndex((x) => x.i === i)
-      if (e.item.dayIx !== null && phaseList[e.item.dayIx]) {
-        const base = phaseSpot(e.item.dayIx, phaseList.length, c)
-        return { x: base.x + (k % 2 === 0 ? 0.8 : -0.8), y: 0.08, z: base.z - 2.2 - k * 1.4, s: (c.narrow ? 0.78 : 0.98) * altScale }
-      }
-      const D = (c.narrow ? 18.0 : 17.0) + k * 2.8 + ALTITUDE[p.level] * 1.4
-      return { x: seaX(-0.18 + k * 0.36, D, c.narrow), y: 0.08, z: 3 - D, s: (c.narrow ? 0.78 : 1.0) * altScale }
+    const nw = c.narrow
+    const pts = phaseLayoutOf(nw)
+    const xLo = nw ? 0.10 : 0.33
+    const xHi = nw ? 0.90 : 0.945
+    const yLo = nw ? 0.34 : 0.27
+    const yHi = nw ? 0.725 : 0.755
+
+    const atScreen = (sx: number, sy: number, sizeFrac: number, y = 0.06) => {
+      const pt = seaPoint(alt, nw, clamp(sx, xLo, xHi), clamp(sy, yLo, yHi))
+      // 保留適度遠近景深感（近大遠略小），但遠方仍清晰當主角
+      const persp = mix(0.88, 1.14, clamp((sy - yLo) / Math.max(0.01, yHi - yLo), 0, 1))
+      return { x: pt.x, y, z: pt.z, s: pt.scaleUnit * sizeFrac * persp, scaleUnit: pt.scaleUnit }
     }
-    if (e.kind === 'person') {
-      const k = personList.findIndex((x) => x.i === i)
-      const dayRef = e.item.dayIx ?? Math.min(phaseList.length - 1, Math.floor(((k + 0.5) / Math.max(1, personList.length)) * phaseList.length))
-      const base = phaseSpot(Math.max(0, dayRef), Math.max(1, phaseList.length), c)
-      const spreadX = ((k % 2 === 0 ? -1 : 1) * (1.2 + Math.floor(k / 2) * 0.8))
-      return { x: base.x + spreadX, y: 0.04, z: base.z + 2.4 + (k % 2) * 1.1, s: c.narrow ? 0.64 : 0.82 }
+
+    if (e.kind === 'phase') {
+      const pt = pts[e.ix] ?? { sx: 0.6, sy: 0.5 }
+      const mainFrac = p.level === 'week' ? (nw ? 0.095 : 0.125) : p.level === 'month' ? (nw ? 0.108 : 0.142) : (nw ? 0.122 : 0.158)
+      return atScreen(pt.sx, pt.sy, mainFrac, 0.06)
     }
-    if (e.kind === 'case') {
-      const k = caseList.findIndex((x) => x.i === i)
-      const D = (c.narrow ? 11.4 : 10.4) + k * 3.4
-      const a = (c.narrow ? 0.54 : 0.72) + (k % 2 === 0 ? 0.18 : -0.08)
-      return { x: seaX(a, D, c.narrow), y: 0.06, z: 3 - D, s: c.narrow ? 0.72 : 0.96 }
+
+    // 屬於某一站的次要物件 → 依附在該站旁邊的衛星位置
+    const own = ownerOf(e)
+    if (own !== null && pts[own]) {
+      const base = pts[own]!
+      const slot = attachSlot.get(i) ?? 0
+      const angles = [0.65, -2.45, 2.35, -0.75, 1.45, -1.65]
+      const ang = angles[slot % angles.length]!
+      const rx = nw ? 0.105 : 0.056
+      const ry = nw ? 0.052 : 0.072
+      const sx = base.sx + Math.cos(ang) * rx
+      const sy = base.sy + Math.sin(ang) * ry
+      const secFrac = e.kind === 'turn' ? (nw ? 0.088 : 0.105) : (nw ? 0.078 : 0.094)
+      return atScreen(sx, sy, secFrac, 0.05)
     }
-    if (e.kind === 'thread') {
-      const k = threadList.findIndex((x) => x.i === i)
-      const D = (c.narrow ? 7.6 : 7.0) + k * 2.5 + (ALTITUDE[p.level] - 1) * 1.8
-      const a = (c.narrow ? -0.44 : -0.62) + k * 0.28
-      return { x: seaX(a, D, c.narrow), y: 0.06, z: 3 - D, s: (c.narrow ? 0.44 : 0.60) * altScale }
+
+    // 不屬於任何一站的次要物件 → 放到外圍
+    if (e.kind === 'next') {
+      return atScreen(nw ? 0.52 : 0.68, nw ? 0.325 : 0.255, nw ? 0.095 : 0.118, 0.12)
     }
-    if (e.kind === 'lane') {
-      const k = laneList.findIndex((x) => x.i === i)
-      const isGood = laneAux(e.item.lane) >= 0 && laneAux(e.item.lane) !== 1
-      const D = (c.narrow ? 13.8 : 12.6) + Math.floor(k / 2) * 4.2 + (ALTITUDE[p.level] - 1) * 2.2
-      const side = isGood
-        ? (c.narrow ? 0.42 : 0.56) + (k % 2) * (c.narrow ? 0.32 : 0.38)
-        : (c.narrow ? -0.52 : -0.64) - (k % 2) * (c.narrow ? 0.24 : 0.30)
-      const y = e.item.formId === DAY_FORM.reef ? (laneAux(e.item.lane) < 0 ? -0.14 : 0.14) : 0.08
-      return { x: seaX(side, D, c.narrow), y, z: 3 - D, s: (c.narrow ? 0.74 : 1.02) * altScale }
-    }
-    if (e.kind === 'spectrum') {
-      const k = specList.findIndex((x) => x.i === i)
-      const D = (c.narrow ? 15.8 : 15.0) + k * 3.2 + (ALTITUDE[p.level] - 1) * 1.4
-      return { x: seaX(0.06, D, c.narrow), y: 0.08, z: 3 - D, s: (c.narrow ? 0.68 : 0.90) * altScale }
+    if (e.kind === 'milestone') {
+      const k = msList.findIndex((x) => x.i === i)
+      const tideY = mix(-0.06, 0.18, p.tideRatio)
+      return atScreen(nw ? 0.22 + k * 0.28 : 0.42 + k * 0.19, nw ? 0.725 : 0.755, nw ? 0.062 : 0.074, tideY)
     }
     if (e.kind === 'task') {
       const k = taskList.findIndex((x) => x.i === i)
-      const D = (c.narrow ? 5.8 : 5.4) + k * 1.8
-      return { x: seaX((c.narrow ? -0.58 : -0.62) + k * 0.24, D, c.narrow), y: 0.06, z: 3 - D, s: c.narrow ? 0.54 : 0.68 }
+      return atScreen(nw ? 0.14 + k * 0.22 : 0.355 + k * 0.09, nw ? 0.715 : 0.745, nw ? 0.066 : 0.078, 0.05)
     }
-    if (e.kind === 'topic') {
-      const k = topicList.findIndex((x) => x.i === i), n = Math.max(1, topicList.length)
-      const u = n <= 1 ? 0.5 : k / (n - 1)
-      const D = (c.narrow ? 14.5 : 13.8) + (k % 2) * 4.4 + (ALTITUDE[p.level] - 1) * 2.4
-      const a = (u - 0.5) * (c.narrow ? 1.15 : 1.32)
-      return { x: seaX(a, D, c.narrow), y: 0.06, z: 3 - D, s: (c.narrow ? 0.68 : 0.92) * altScale }
+    if (e.kind === 'thread') {
+      const k = threadList.findIndex((x) => x.i === i)
+      return atScreen(nw ? 0.26 + k * 0.24 : 0.44 + k * 0.18, nw ? 0.705 : 0.725, nw ? 0.048 : 0.062, 0.05)
     }
-    if (e.kind === 'next') {
-      const D = (c.narrow ? 24.5 : 23.5) + (ALTITUDE[p.level] - 1) * 4.0
-      return { x: seaX(c.narrow ? 0.08 : 0.14, D, c.narrow), y: 0.14, z: 3 - D, s: (c.narrow ? 0.95 : 1.28) * altScale }
+    if (e.kind === 'spectrum') {
+      const k = specList.findIndex((x) => x.i === i)
+      return atScreen(nw ? 0.50 : 0.64, nw ? 0.55 + k * 0.08 : 0.56 + k * 0.09, nw ? 0.082 : 0.105, 0.06)
     }
-    // milestone：近處海面漂浮物，潮位高低直接反映比平均多或少
-    const k = msList.findIndex((x) => x.i === i)
-    const D = (c.narrow ? 6.4 : 6.0) + k * 2.1 + (ALTITUDE[p.level] - 1) * 1.6
-    const a = (c.narrow ? 0.18 : 0.28) + k * 0.24
-    const tideY = mix(-0.08, 0.22, p.tideRatio)
-    return { x: seaX(a, D, c.narrow), y: tideY, z: 3 - D, s: (c.narrow ? 0.56 : 0.74) * altScale }
+    if (e.kind === 'lane') {
+      const k = laneList.findIndex((x) => x.i === i)
+      const isBad = /斷裂|停滯|退步|鬆動|不再認同/.test(e.item.lane)
+      const sideX = isBad
+        ? (nw ? 0.13 + (k % 2) * 0.14 : 0.345 + (k % 2) * 0.09)
+        : (nw ? 0.87 - (k % 2) * 0.14 : 0.925 - (k % 2) * 0.09)
+      const sideY = (nw ? 0.42 : 0.34) + Math.floor(k / 2) * (nw ? 0.11 : 0.14)
+      const y = e.item.formId === DAY_FORM.reef ? (laneAux(e.item.lane) < 0 ? -0.14 : 0.14) : 0.06
+      return atScreen(sideX, sideY, nw ? 0.082 : 0.102, y)
+    }
+    if (e.kind === 'turn') {
+      const k = turnList.findIndex((x) => x.i === i)
+      return atScreen(nw ? 0.50 + (k - 0.5) * 0.24 : 0.62 + (k - 0.5) * 0.18, nw ? 0.36 : 0.295, nw ? 0.086 : 0.108, 0.08)
+    }
+    if (e.kind === 'person') {
+      const k = personList.findIndex((x) => x.i === i)
+      return atScreen(nw ? 0.15 + k * 0.22 : 0.37 + k * 0.15, nw ? 0.68 : 0.72, nw ? 0.074 : 0.088, 0.04)
+    }
+    if (e.kind === 'case') {
+      const k = caseList.findIndex((x) => x.i === i)
+      return atScreen(nw ? 0.85 - k * 0.16 : 0.92 - k * 0.12, nw ? 0.62 - k * 0.07 : 0.66 - k * 0.10, nw ? 0.082 : 0.098, 0.05)
+    }
+    // topic：放外圍上下緣
+    const k = topicList.findIndex((x) => x.i === i), tn = Math.max(1, topicList.length)
+    const u = tn <= 1 ? 0.5 : k / (tn - 1)
+    const sx = (nw ? 0.15 : 0.36) + u * (nw ? 0.70 : 0.55)
+    const sy = k % 2 === 0 ? (nw ? 0.36 : 0.29) : (nw ? 0.71 : 0.735)
+    return atScreen(sx, sy, nw ? 0.076 : 0.094, 0.05)
   }
-
-  const axisN = Math.max(1, phaseList.length)
-  const defaultStop = axisN - 1
 
   const put = (i: number, c: Ctx): Put | null => {
     const e = entries[i]!
     const sp = spotOf(i, c)
-    const activePhaseIx = clamp(c.day, 0, axisN - 1)
+    const isOverview = c.day >= overviewStop
+    const activePhaseIx = clamp(c.day, 0, Math.max(0, phaseCount - 1))
+    const selected = c.sel === i
 
     if (e.kind === 'phase') {
-      const reached = e.ix <= activePhaseIx
-      const current = e.ix === activePhaseIx
-      const hasData = e.phase.formId !== null
-      const scoreLit = e.phase.score !== null ? clamp(0.42 + (e.phase.score - 45) / 55, 0.35, 1.2) : 0.92
-      const lit = reached ? (current ? 1.2 : hasData ? scoreLit : 0.55) : 0.14
-      const form = e.phase.formId ?? DAY_FORM.waterspot
+      const ph = e.phase
+      const reached = isOverview || e.ix <= activePhaseIx
+      const current = !isOverview && e.ix === activePhaseIx
+      const hasData = ph.hasData && ph.formId !== null
+      const qLit = mix(0.36, 1.24, ph.quality)
+      const lit = current ? 1.30 : isOverview ? (hasData ? qLit : 0.52) : (reached ? (hasData ? qLit * 0.82 : 0.42) : 0.16)
+      const form = ph.formId ?? DAY_FORM.waterspot
+      const scaleMul = current ? 1.14 : (hasData ? 1.0 : 0.86)
+      const s = sp.s * scaleMul
+      const localFog = !reached ? 0.68 : (ph.hasData && ph.quality < 0.38 ? mix(0.45, 0.12, ph.quality / 0.38) : 0)
       return {
-        x: sp.x, y: reached ? sp.y + (current ? 0.12 : 0) : -0.10, z: sp.z, s: hasData ? sp.s : sp.s * 0.85,
-        lit, fog: reached ? 0 : 0.65, form, yaw: -0.24 + (e.ix % 2) * 0.44, quiet: true, focus: current,
+        x: sp.x, y: reached ? sp.y + (current ? 0.16 : 0) : -0.10, z: sp.z, s,
+        lit, fog: localFog, form, yaw: -0.24 + (e.ix % 2) * 0.44,
+        quiet: true, focus: current,
         first: 0, n: 1,
-        sub: e.phase.score !== null ? `${e.phase.shortLabel}・${e.phase.score} 分` : (hasData ? e.phase.shortLabel : `${e.phase.shortLabel}・空水域`),
-        top: hasData ? sp.s * 1.48 : sp.s * 0.72, zoom: 4.0,
+        sub: ph.score !== null ? `${ph.shortLabel}・${ph.score} 分` : (hasData ? ph.shortLabel : `${ph.shortLabel}・空水域`),
+        top: s * (hasData ? 1.48 : 0.72), zoom: Math.max(4.0, s * 4.2),
       }
     }
+
+    // 次要物件：總覽時先縮小變暗不搶主角；走到所屬那一站（或點擊選中）才放大亮起！
+    const own = ownerOf(e)
+    const ownerActive = !isOverview && own !== null && own === activePhaseIx
+    const ownerReached = isOverview || own === null || own <= activePhaseIx
+    const secScale = selected ? 1.0 : ownerActive ? 0.96 : isOverview ? 0.64 : (own === null ? 0.62 : 0.50)
+    const secLitMul = selected ? 1.15 : ownerActive ? 1.18 : isOverview ? 0.52 : (own === null ? 0.48 : ownerReached ? 0.34 : 0.18)
+    const secFog = selected || ownerActive ? 0 : isOverview ? 0.16 : (ownerReached ? 0.25 : 0.58)
+    const s = sp.s * secScale
+    const zoomDist = Math.max(3.8, sp.s * 4.2)
+
     if (e.kind === 'turn') {
-      const reached = e.item.dayIx === null || e.item.dayIx <= activePhaseIx
       return {
-        x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: reached ? 1.15 : 0.22, fog: reached ? 0 : 0.55,
+        x: sp.x, y: sp.y, z: sp.z, s, lit: 1.15 * secLitMul, fog: secFog,
         form: e.item.formId, yaw: 0.18, quiet: true, focus: false,
-        first: 0, n: 1, sub: e.item.date ? `轉折・${md(e.item.date)}` : '關鍵轉折', top: sp.s * 1.82, zoom: 4.6,
+        first: 0, n: 1, sub: e.item.date ? `轉折・${md(e.item.date)}` : '關鍵轉折', top: s * 1.82, zoom: zoomDist,
       }
     }
     if (e.kind === 'thread') {
       const on = e.item.cells.filter(Boolean).length
       return {
-        x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: 0.96,
+        x: sp.x, y: sp.y, z: sp.z, s, lit: 0.96 * secLitMul, fog: secFog,
         form: DAY_FORM.chain12, aux: packThreadMask(e.item.cells), tall: e.item.cells.length, yaw: 0,
         quiet: true, focus: false, first: 0, n: 1,
         sub: `脈絡・${on}／${e.item.cells.length} ${p.level === 'week' ? '天' : p.level === 'month' ? '月' : '期'}`,
-        top: sp.s * 0.85, zoom: 4.8,
+        top: s * 0.85, zoom: Math.max(4.6, sp.s * 4.6),
       }
     }
     if (e.kind === 'lane') {
       const aux = laneAux(e.item.lane)
       const isBad = /斷裂|停滯|退步|鬆動|不再認同/.test(e.item.lane)
       return {
-        x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: isBad ? 0.72 : 1.02, ember: isBad ? 0.78 : 0,
+        x: sp.x, y: sp.y, z: sp.z, s, lit: (isBad ? 0.78 : 1.05) * secLitMul, ember: isBad ? 0.78 : 0, fog: secFog,
         form: e.item.formId, aux, yaw: isBad ? 0.28 : -0.26, quiet: true, focus: false,
-        first: 0, n: 1, sub: e.item.lane, late: isBad, top: sp.s * 1.42, zoom: 4.4,
+        first: 0, n: 1, sub: e.item.lane, late: isBad, top: s * 1.42, zoom: zoomDist,
       }
     }
     if (e.kind === 'spectrum') {
-      // 矛盾走向：隨時間軸逐月（逐格）偏向哪一岸！
-      const vIdx = clamp(Math.floor((activePhaseIx / Math.max(1, axisN - 1)) * e.item.values.length), 0, Math.max(0, e.item.values.length - 1))
+      const vIdx = isOverview
+        ? Math.max(0, e.item.values.length - 1)
+        : clamp(Math.floor((activePhaseIx / Math.max(1, phaseCount - 1)) * e.item.values.length), 0, Math.max(0, e.item.values.length - 1))
       const v = e.item.values[vIdx] ?? 3
       const bias = (v - 3) / 2
       const eff = c.pull === i ? -bias : bias
       return {
-        x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: c.pull === i ? 1.2 : 0.95,
+        x: sp.x, y: sp.y, z: sp.z, s: sp.s * (selected ? 1.0 : 0.82), lit: c.pull === i ? 1.2 : 0.88,
         form: DAY_FORM.tugboat, aux: eff, yaw: 0.05, tilt: eff * 0.14, quiet: true, focus: false,
-        first: 0, n: 1, sub: v <= 2 ? `偏${e.item.left}` : v >= 4 ? `偏${e.item.right}` : '拉扯之間', top: sp.s * 1.22, zoom: 4.8,
+        first: 0, n: 1, sub: v <= 2 ? `偏${e.item.left}` : v >= 4 ? `偏${e.item.right}` : '拉扯之間', top: sp.s * 1.12, zoom: Math.max(4.8, sp.s * 4.8),
       }
     }
     if (e.kind === 'person') {
-      const reached = e.item.dayIx === null || e.item.dayIx <= activePhaseIx
       return {
-        x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: reached ? 0.96 : 0.25, fog: reached ? 0 : 0.5,
+        x: sp.x, y: sp.y, z: sp.z, s, lit: 1.0 * secLitMul, fog: secFog,
         form: e.item.formId, yaw: -0.18 + (e.ix % 2) * 0.36, quiet: true, focus: false,
-        first: 0, n: 1, sub: e.item.meta ? shortenPhrase(e.item.meta, 8) : '協同人物', top: sp.s * 1.56, zoom: 3.8,
+        first: 0, n: 1, sub: e.item.meta ? shortenPhrase(e.item.meta, 8) : '協同人物', top: s * 1.56, zoom: zoomDist,
       }
     }
     if (e.kind === 'case') {
       const hasBlocker = Boolean(e.item.blocker && !NONE_RE.test(e.item.blocker))
       return {
-        x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: hasBlocker ? 0.82 : 1.05, ember: hasBlocker ? 0.45 : 0,
+        x: sp.x, y: sp.y, z: sp.z, s, lit: (hasBlocker ? 0.86 : 1.06) * secLitMul, ember: hasBlocker ? 0.45 : 0, fog: secFog,
         form: e.item.formId, aux: hasBlocker ? -1 : 0.85, yaw: -0.32 + (e.ix % 2) * 0.2, quiet: true, focus: false,
-        first: 0, n: 1, sub: hasBlocker ? '案件・拖錨卡關' : '案件・推進中', late: hasBlocker, top: sp.s * 1.38, zoom: 4.4,
+        first: 0, n: 1, sub: hasBlocker ? '案件・拖錨卡關' : '案件・推進中', late: hasBlocker, top: s * 1.38, zoom: zoomDist,
       }
     }
     if (e.kind === 'task') {
       const over = e.item.kind === 'overdue'
       return {
-        x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: over ? 1.08 : 0.86, ember: over ? 0.95 : 0, tilt: over ? 0.22 : 0.04,
-        form: DAY_FORM.taskbuoy, aux: over ? 1 : 0, yaw: 0.15, quiet: true, focus: false,
-        first: 0, n: 1, sub: over ? '逾期浮標' : e.item.date ? `到期 ${md(e.item.date)}` : '近岸任務', late: over, top: sp.s * 1.35, zoom: 3.8,
+        x: sp.x, y: sp.y, z: sp.z, s, lit: (over ? 1.08 : 0.86) * secLitMul, ember: over ? 0.95 : 0, fog: secFog,
+        tilt: over ? 0.22 : 0.04, form: DAY_FORM.taskbuoy, aux: over ? 1 : 0, yaw: 0.15, quiet: true, focus: false,
+        first: 0, n: 1, sub: over ? '逾期浮標' : e.item.date ? `到期 ${md(e.item.date)}` : '近岸任務', late: over, top: s * 1.35, zoom: zoomDist,
       }
     }
     if (e.kind === 'topic') {
       return {
-        x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: 0.92,
+        x: sp.x, y: sp.y, z: sp.z, s, lit: 0.94 * secLitMul, fog: secFog,
         form: e.item.formId, yaw: -0.26 + (e.ix % 2) * 0.48, quiet: true, focus: false,
-        first: 0, n: 1, sub: shortenPhrase(e.item.title, 7), top: sp.s * 1.48, zoom: 4.2,
+        first: 0, n: 1, sub: shortenPhrase(e.item.title, 7), top: s * 1.48, zoom: zoomDist,
       }
     }
     if (e.kind === 'next') {
       return {
-        x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: 1.15,
+        x: sp.x, y: sp.y, z: sp.z, s: sp.s * (selected ? 1.0 : 0.78), lit: isOverview ? 0.82 : 0.45,
         form: DAY_FORM.horizonlight, yaw: 0, quiet: true, focus: false,
-        first: 0, n: 1, sub: '地平線遠光', top: sp.s * 1.68, zoom: 5.2,
+        first: 0, n: 1, sub: '地平線遠光', top: sp.s * 1.50, zoom: Math.max(5.0, sp.s * 4.8),
       }
     }
-    // milestone cluster
+    // milestone cluster（成果件數只在碰到漂浮物時說）
     const visCnt = clamp(e.item.count, 1, 8)
     const tideNote = p.milestoneAvg !== null
       ? (p.milestoneTotal! > p.milestoneAvg ? '潮位高於平均' : p.milestoneTotal! < p.milestoneAvg ? '潮位低於平均' : '與平均持平')
       : '本期海面成果'
     return {
-      x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: 0.94,
+      x: sp.x, y: sp.y, z: sp.z, s: sp.s * (selected ? 1.0 : 0.68), lit: selected ? 1.08 : 0.56,
       form: DAY_FORM.tidebottle, aux: e.item.style * 10 + visCnt, yaw: -0.15 + e.ix * 0.2, quiet: true, focus: false,
-      first: 0, n: 1, sub: tideNote, top: sp.s * 0.92, zoom: 4.2,
+      first: 0, n: 1, sub: tideNote, top: sp.s * 0.85, zoom: zoomDist,
     }
   }
 
-  /** 航路連線（週＝七天航線與轉折點＋出現格繫繩、月＝各週航線、季＝三月弧線、年＝Q1→Q4 圓環） */
+  /** 各站水域的局部海況（讓高分亮金平靜、低分灰暗起霧急浪在同一海面並排一眼分明） */
+  const zones = (c: Ctx) => {
+    const isOverview = c.day >= overviewStop
+    const activeIx = clamp(c.day, 0, Math.max(0, phaseCount - 1))
+    const pts = phaseLayoutOf(c.narrow)
+    const radMul = p.level === 'week' ? (c.narrow ? 0.165 : 0.195) : p.level === 'month' ? (c.narrow ? 0.19 : 0.23) : (c.narrow ? 0.22 : 0.28)
+    return p.phases.slice(0, 8).map((ph, k) => {
+      const pt = pts[k] ?? { sx: 0.6, sy: 0.5 }
+      const world = seaPoint(alt, c.narrow, pt.sx, pt.sy)
+      const current = !isOverview && k === activeIx
+      const reached = isOverview || k <= activeIx
+      const lit = current ? 1.32 : isOverview ? 0.96 : (reached ? 0.72 : 0.22)
+      return {
+        x: world.x,
+        z: world.z,
+        r: world.scaleUnit * radMul,
+        q: ph.quality,
+        lit,
+        has: ph.hasData ? 1 : 0,
+      }
+    })
+  }
+
+  /** 航路連線（週＝七天彎曲航路與轉折＋出現格繫繩、月＝各週航線、季＝三月弧線、年＝Q1→Q4 圓環） */
   const sky = (c: Ctx): { stars: Star[]; lines: Array<[number, number]>; notes: [] } => {
     const stars: Star[] = [], lines: Array<[number, number]> = []
-    const activeIx = clamp(c.day, 0, axisN - 1)
+    const isOverview = c.day >= overviewStop
+    const activeIx = clamp(c.day, 0, Math.max(0, phaseCount - 1))
+    const pts = phaseLayoutOf(c.narrow)
+    const turnDayIx = p.turns.find((t) => t.dayIx !== null)?.dayIx ?? null
     const phaseStars: number[] = []
-    for (let k = 0; k < phaseList.length; k++) {
-      const sp = phaseSpot(k, phaseList.length, c)
-      const lit = k <= activeIx ? (k === activeIx ? 1.25 : 0.78) : 0.16
+
+    for (let k = 0; k < phaseCount; k++) {
+      const pt = pts[k] ?? { sx: 0.6, sy: 0.5 }
+      const sp = seaPoint(alt, c.narrow, pt.sx, pt.sy)
+      const ph = p.phases[k]!
+      const lit = isOverview ? mix(0.45, 1.15, ph.quality) : (k <= activeIx ? (k === activeIx ? 1.32 : 0.82) : 0.16)
       const isTurn = turnDayIx !== null && k === turnDayIx
       phaseStars.push(stars.length)
-      stars.push({ x: sp.x, y: sp.y + 0.18, z: sp.z, size: isTurn ? 46 : k === activeIx ? 34 : 20, lit, cool: isTurn ? 0 : 0.2 })
+      stars.push({
+        x: sp.x, y: 0.24, z: sp.z,
+        size: isTurn ? 52 : (!isOverview && k === activeIx) ? 42 : 24,
+        lit,
+        cool: ph.hasData ? (ph.quality < 0.4 ? 0.85 : 0.08) : 0.92,
+      })
       if (k > 0) lines.push([phaseStars[k - 1]!, phaseStars[k]!])
     }
-    // 年報：Q4 接回 Q1 連成一圈！
+    // 年報：Q4 接回 Q1 連成一圈
     if (p.level === 'year' && phaseStars.length === 4) {
       lines.push([phaseStars[3]!, phaseStars[0]!])
     }
-    // 週報：〔名〕■□ 出現格 → 把出現的那幾天用海上繩索繫在一起，斷的那天看得出斷！
-    if (p.level === 'week' && phaseList.length >= 2) {
+    // 週報：〔名〕■□ 出現格 → 把出現的那幾天用海上繩索繫在一起，斷的那天看得出斷（在總覽時退為淡線不搶主航路）
+    if (p.level === 'week' && phaseCount >= 2) {
       threadList.slice(0, 3).forEach(({ e }, tIdx) => {
-        const yOff = 0.52 + tIdx * 0.24
-        const cool = tIdx === 0 ? 0.1 : tIdx === 1 ? 0.65 : 0.9
+        const yOff = 0.72 + tIdx * 0.28
+        const cool = tIdx === 0 ? 0.15 : tIdx === 1 ? 0.72 : 0.95
         let prevStar = -1
-        const n = Math.min(phaseList.length, e.item.cells.length)
+        const n = Math.min(phaseCount, e.item.cells.length)
         for (let d = 0; d < n; d++) {
           if (e.item.cells[d]) {
-            const sp = phaseSpot(d, phaseList.length, c)
+            const pt = pts[d]!
+            const sp = seaPoint(alt, c.narrow, pt.sx, pt.sy)
             const cur = stars.length
-            stars.push({ x: sp.x, y: sp.y + yOff, z: sp.z, size: 14, lit: d <= activeIx ? 0.85 : 0.2, cool })
+            stars.push({ x: sp.x, y: yOff, z: sp.z, size: 11, lit: isOverview ? 0.36 : (d <= activeIx ? 0.68 : 0.14), cool })
             if (prevStar >= 0) lines.push([prevStar, cur])
             prevStar = cur
           } else {
-            prevStar = -1 // 斷的那天繩斷開！
+            prevStar = -1
           }
         }
       })
@@ -1207,31 +1825,47 @@ export function periodStory(input: PeriodInput): Story {
     return { stars, lines, notes: [] }
   }
 
+  const periodName = periodDisplayName(p.level, p.periodKey, p.startDate, p.endDate)
+  const overviewTitle = p.title || periodName
+  const overviewSub = extractPeriodSubtitle(
+    p.overview,
+    overviewTitle,
+    [p.turns[0]?.text ?? '', p.nextLead, p.lanes[0]?.text ?? ''],
+  )
+
   const say = (c: Ctx): Say => {
-    const fmtH = (s: string) => balanceTitle(shortenPhrase(s, c.narrow ? 16.5 : 17.5), c.narrow ? 9.2 : 9.6)
-    const activeIx = clamp(c.day, 0, axisN - 1)
+    const fmtH = (s: string) => balanceTitle3(s, c.narrow ? 10.6 : 11.4)
+    const isOverview = c.day >= overviewStop
+    const activeIx = clamp(c.day, 0, Math.max(0, phaseCount - 1))
     const ph = p.phases[activeIx]
+
     if (c.pull !== null) {
       const e = entries[c.pull]
       if (e?.kind === 'spectrum') {
-        return { h: fmtH(`${e.item.left}與${e.item.right}`), p: completeSentence(e.item.text || e.item.matchedProse || '', 42) }
+        return {
+          h: fmtH(`${e.item.left}與${e.item.right}`),
+          p: extractPeriodSubtitle(e.item.text || e.item.matchedProse || '', '', []),
+        }
       }
     }
-    // 走到最後一站時講整期主題；拖動到前面某一站時講那一站的內容
-    if (activeIx < defaultStop && ph) {
-      if (ph.text) return { h: fmtH(ph.hintTitle || ph.text), p: completeSentence(ph.hintLine || ph.text, 40) }
-      return { h: fmtH(`${ph.label}水面空著`), p: p.level === 'week' ? '這天拿不到日報，海面留空。' : '這一站沒有另外寫下明細。' }
+
+    // 走到某一站時，主標題與說明換成那一站的事（週＝那天日報的重點）
+    if (!isOverview && ph) {
+      if (ph.hasData && (ph.dayTitle || ph.text)) {
+        const stTitle = ph.dayTitle || extractPeriodTitle(ph.hintTitle || ph.text, null, ph.label)
+        const stSub = ph.daySummary
+          || (ph.text && cleanClause(ph.text) !== cleanClause(stTitle) ? extractPeriodSubtitle(ph.text, stTitle, []) : '')
+          || (ph.score !== null ? `${ph.label}日報 ${ph.score} 分。` : `${ph.label}紀錄。`)
+        return { h: fmtH(stTitle), p: stSub }
+      }
+      return {
+        h: fmtH(`${ph.label}水面空著`),
+        p: p.level === 'week' ? '這天拿不到日報，海面留空。' : '這一站沒有下級報告，海面留空。',
+      }
     }
-    if (p.keyword) {
-      const ov = p.overview.split('\n')[0] ?? p.title
-      return { h: fmtH(p.keyword), p: completeSentence(ov, 42) }
-    }
-    const ovParts = p.overview.split(/[。！？\n；]+/).map((x) => x.trim()).filter(Boolean)
-    const mainClause = ovParts[0] || p.title
-    const subClause = ovParts[1]
-      ? completeSentence(ovParts[1], 40)
-      : (p.turns[0] ? completeSentence(p.turns[0].text, 38) : p.nextLead ? completeSentence(p.nextLead, 38) : '')
-    return { h: fmtH(mainClause || periodDisplayName(p.level, p.periodKey, p.startDate, p.endDate)), p: subClause }
+
+    // 整期總覽（預設停在這裡，也是最後一站往右一格）
+    return { h: fmtH(overviewTitle), p: overviewSub }
   }
 
   const card = (i: number): ReturnType<Story['card']> => {
@@ -1243,13 +1877,15 @@ export function periodStory(input: PeriodInput): Story {
         const drillWord = p.level === 'week' ? '降下去看這一天' : p.level === 'month' ? '降下去看這一週' : p.level === 'quarter' ? '降下去看這一個月' : '降下去看這一季'
         const link: CardLink | undefined = href ? { label: `${drillWord}（${ph.label}）`, hash: href } : undefined
         const nowText = ph.text || (p.level === 'week' ? '這天拿不到日報，海面留空。' : '這一站沒有單獨寫下段落。')
-        const extraOverview = e.ix === defaultStop && p.overview && p.overview !== nowText ? p.overview : null
+        const extraOverview = e.ix === phaseCount - 1 && p.overview && p.overview !== nowText ? p.overview : null
+        const hasDaySay = Boolean(ph.daySummary && ph.daySummary !== nowText)
+        const rows: CardRow[] = hasDaySay && extraOverview ? [{ text: extraOverview }] : []
         return {
           title: ph.hintTitle ? shortenPhrase(ph.hintTitle, 14) : ph.label,
           state: ph.score !== null ? `${ph.label}・日報 ${ph.score} 分` : `${ph.label}${ph.child?.hasReport ? '・有報告可降下去' : '・未見下級報告'}`,
           now: nowText,
-          ...(ph.hintLine && ph.hintLine !== nowText ? { say: ph.hintLine } : extraOverview ? { say: extraOverview } : {}),
-          rows: [],
+          ...(hasDaySay ? { say: ph.daySummary! } : extraOverview ? { say: extraOverview } : {}),
+          rows,
           turn: false,
           ...(link ? { link } : {}),
         }
@@ -1307,9 +1943,6 @@ export function periodStory(input: PeriodInput): Story {
         }
       }
       case 'person': {
-        const facts: CardRow[] = []
-        if (e.item.observe) facts.push({ text: '協同觀察', foot: e.item.observe })
-        if (e.item.guide) facts.push({ text: '業務指南', foot: e.item.guide })
         const rows: CardRow[] = (e.extra ?? []).map((x) => ({ text: x.name, foot: x.observe || x.raw }))
         return {
           title: e.item.name,
@@ -1338,7 +1971,7 @@ export function periodStory(input: PeriodInput): Story {
           title: e.item.kind === 'overdue' ? '逾期的浮標' : '近岸任務浮標',
           state: e.item.date ? `${e.item.kind === 'overdue' ? '逾期' : '到期'} ${e.item.date}` : '任務進度',
           now: e.item.text,
-          ...(p.taskLead && p.taskLead !== e.item.text ? { say: completeSentence(p.taskLead, 50) } : {}),
+          ...(p.taskLead && p.taskLead !== e.item.text ? { say: p.taskLead } : {}),
           rows,
           turn: false,
         }
@@ -1350,7 +1983,7 @@ export function periodStory(input: PeriodInput): Story {
         ]
         return {
           title: e.item.hintTitle ? shortenPhrase(e.item.hintTitle, 14) : e.item.title,
-          state: periodDisplayName(p.level, p.periodKey, p.startDate, p.endDate),
+          state: periodName,
           now: e.item.lead || e.item.bullets[0] || e.item.title,
           rows,
           turn: false,
@@ -1373,7 +2006,7 @@ export function periodStory(input: PeriodInput): Story {
           : `本期海面成果合計 ${p.milestoneTotal ?? m.count}`
         const rows: CardRow[] = [
           ...m.titles.slice(0, 6).map((t) => ({ text: t })),
-          ...(m.extra ?? []).map((ex) => ({ text: `${ex.label} ${ex.count} ${ex.unit}`, ...(ex.titles[0] ? { foot: shortenPhrase(ex.titles[0], 16) } : {}) })),
+          ...(m.extra ?? []).map((ex) => ({ text: `${ex.label} ${ex.count} ${ex.unit}`, ...(ex.titles[0] ? { foot: ex.titles[0] } : {}) })),
         ]
         return {
           title: `${m.label}・${m.count} ${m.unit}`,
@@ -1386,48 +2019,56 @@ export function periodStory(input: PeriodInput): Story {
     }
   }
 
-  const periodName = periodDisplayName(p.level, p.periodKey, p.startDate, p.endDate)
-  const unitStr = weather.avgScore !== null ? `均分・${periodName}` : periodName
-
   return room({
     things,
     put,
     say,
     card,
     sky,
+    zones,
     turn: 'cells',
-    unit: unitStr,
+    unit: periodName,
     wide: '看整片海',
-    altitude: ALTITUDE[p.level],
-    count: () => weather.avgScore ?? p.milestoneTotal,
+    altitude: alt,
+    // 只有真的拿到日報分數時才回平均分；沒有就回 null（左上改放期別本身，不放大數字）
+    count: () => weather.avgScore,
     canPull: (i) => entries[i]?.kind === 'spectrum',
     rough: () => weather.rough,
-    beam: () => (turnList.length > 0 || hasNext ? 0.55 : 0),
-    atmo: (c) => ({
-      time: clamp(mix(weather.timeShift - 0.16, weather.timeShift + 0.16, clamp(c.day, 0, Math.max(1, axisN - 1)) / Math.max(1, axisN - 1)), 0.12, 0.72),
-      fog: weather.fog,
-      aura: weather.aura,
-      flip: 0,
-      flow: weather.flow,
-      clarity: weather.clarity,
-    }),
+    beam: () => (turnList.length > 0 || hasNext ? 0.50 : 0),
+    atmo: (c) => {
+      const isOverview = c.day >= overviewStop
+      const frac = isOverview ? 0.5 : clamp(c.day, 0, Math.max(1, phaseCount - 1)) / Math.max(1, phaseCount - 1)
+      return {
+        time: clamp(mix(weather.timeShift - 0.10, weather.timeShift + 0.10, frac), 0.14, 0.72),
+        fog: weather.fog,
+        aura: weather.aura,
+        flip: 0,
+        flow: weather.flow,
+        clarity: weather.clarity,
+      }
+    },
     axis: {
       n: axisN,
-      home: defaultStop,
+      home: overviewStop,
       label: (i) => {
-        const ph = p.phases[clamp(i, 0, axisN - 1)]
-        return ph ? phaseAxisTitle(p.level, ph) : periodName
+        if (i >= overviewStop) return OVERVIEW_LABEL[p.level]
+        const ph = p.phases[clamp(i, 0, phaseCount - 1)]
+        return ph ? ph.label : OVERVIEW_LABEL[p.level]
       },
-      end: p.phases[axisN - 1]?.shortLabel ?? periodName,
-      back: `回到${p.phases[axisN - 1]?.shortLabel ?? '期末'}`,
+      end: OVERVIEW_LABEL[p.level],
+      back: '回到總覽',
       play: `重播這${LEVEL_UNIT[p.level]}`,
       aria: `拖動時間，沿著這${LEVEL_UNIT[p.level]}的海面航行`,
     },
     note: (t) => {
-      const ix = clamp(t, 0, axisN - 1)
+      if (t >= overviewStop) {
+        const unitW = p.level === 'week' ? '天' : p.level === 'month' ? '週' : p.level === 'quarter' ? '個月' : '季'
+        return `共 ${phaseCount} ${unitW}`
+      }
+      const ix = clamp(t, 0, phaseCount - 1)
       const ph = p.phases[ix]
       if (!ph) return ''
-      return `第 ${ix + 1}／${axisN} 站${ph.score !== null ? `・${ph.score} 分` : ''}`
+      return `第 ${ix + 1}／${phaseCount} 站${ph.score !== null ? `・${ph.score} 分` : ''}`
     },
     hint: '',
     turnHint: '左右拖動，看下一項',

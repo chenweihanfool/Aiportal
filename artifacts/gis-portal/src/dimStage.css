@@ -145,15 +145,27 @@
   .ds-card ol { min-height: 40px; } .hsk .ds-hero .hsk-n { font-size: clamp(56px, 14vh, 92px); } }
 .ds-now { white-space: pre-line; }
 
-/* 日報場景：前後一天航行、標題與海平線留出呼吸、深夜靈魂一問、收合讀原文與文字版 */
-.hsk .ds-day .hsk-n { font-size: clamp(48px, min(7.2vw, 10.5vh), 92px); line-height: 0.9; }
-.ds-day .ds-say { max-width: min(22em, 30vw); }
-.ds-day:not(.ds-flat) .ds-words { margin-top: clamp(78px, 14vh, 138px); }
+/* 日報與週／月／季／年場景：前後航行、標題與海平線留出呼吸、深夜靈魂一問、卡片完整句不截斷、收合讀原文與文字版 */
+.hsk .ds-day .hsk-n { font-size: clamp(46px, min(6.6vw, 9.6vh), 84px); line-height: 0.92; }
+.hsk .ds-day .hsk-n.ds-avg { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.hsk .ds-day .hsk-n.ds-avg span { font-size: 0.34em; font-weight: 500; letter-spacing: 0.02em; color: #dbe3e1; }
+.ds-day .ds-score { white-space: nowrap; max-width: none; }
+.ds-day .ds-period-head { font-size: clamp(26px, min(2.9vw, 4.2vh), 38px); font-weight: 700; color: #f4f6f3; letter-spacing: 0.02em; line-height: 1.15; margin: 0; }
+.ds-day .ds-say { max-width: min(22.5em, 30vw); }
+.ds-day:not(.ds-flat) .ds-words { margin-top: clamp(72px, 13vh, 128px); }
 .ds-day.ds-flat .ds-words { margin-top: 12px; }
-.hsk .ds-day .ds-words h1 { font-size: clamp(22px, min(2.35vw, 3.6vh), 34px); line-height: 1.38; margin-top: 0; white-space: pre-line; word-break: keep-all; overflow-wrap: break-word; text-wrap: initial; }
-.ds-day .ds-words p { margin-top: 10px; font-size: 16px; line-height: 1.5; max-width: 22em; }
+.hsk .ds-day .ds-words h1 { font-size: clamp(21px, min(2.25vw, 3.4vh), 32px); line-height: 1.38; margin-top: 0; white-space: pre-line; word-break: keep-all; overflow-wrap: break-word; text-wrap: initial; display: block; -webkit-line-clamp: unset; overflow: visible; }
+.hsk .ds-day .ds-words h1.is-long { font-size: clamp(19px, min(1.95vw, 2.95vh), 26px); line-height: 1.38; }
+.ds-day .ds-words p { margin-top: 10px; font-size: 16px; line-height: 1.52; max-width: 22.5em; }
+.ds-day .ds-card { overflow: visible; }
+.ds-day .ds-card .ds-now { font-size: 18px; font-weight: 600; line-height: 1.52; max-height: none; overflow-y: visible; }
+.ds-day .ds-card .ds-say-note { font-size: 15px; line-height: 1.55; max-height: none; overflow-y: visible; }
+.ds-day .ds-card .ds-sub { margin-top: 6px; font-size: 15px; line-height: 1.5; }
+@media (max-height: 700px) and (min-aspect-ratio: 4/5) {
+  .ds-day .ds-card { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #ffd2a055 transparent; }
+}
 .ds-day-nav { display: flex; align-items: center; gap: 16px; width: fit-content; pointer-events: auto; margin-top: 4px; }
-.ds-day-nav button { min-height: 44px; min-width: 44px; padding: 0 4px; font-size: 16px; color: var(--hsk-now); text-shadow: 0 0 8px #000; }
+.ds-day-nav button { min-height: 44px; min-width: 44px; padding: 0 4px; font-size: 16px; color: var(--hsk-now); text-shadow: 0 0 8px #000; white-space: nowrap; }
 .ds-day-nav button:disabled { opacity: 0.35; cursor: default; }
 .ds-day-nav button:not(:disabled):hover { text-decoration: underline; text-underline-offset: 4px; }
 .ds-soul { align-self: center; max-width: min(32em, 88vw); margin: 14px auto 6px; text-align: center; font-size: clamp(19px, 2.2vw, 25px); line-height: 1.5; color: #ffe7c2; text-shadow: 0 0 22px #03060a, 0 0 6px #03060a; pointer-events: none; animation: ds-in 0.7s both; }
@@ -167,11 +179,16 @@
 .ds-day-flat-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid #ffffff1a; }
 .ds-day-flat-date { font-size: 18px; font-weight: 700; color: #f4f6f3; }
 @media (max-aspect-ratio: 4/5) {
-  .hsk .ds-day .hsk-n { font-size: 50px; }
+  .hsk .ds-day .hsk-n { font-size: 44px; }
+  .ds-day .ds-score { gap: 10px; white-space: normal; }
+  .ds-day .ds-name { font-size: 15px; }
+  .ds-day .ds-period-head { font-size: 24px; }
   .ds-day .ds-say { max-width: 100%; }
-  .ds-day:not(.ds-flat) .ds-words { margin-top: 8px; }
-  .hsk .ds-day .ds-words h1 { font-size: 22px; line-height: 1.32; }
-  .ds-day .ds-words p { font-size: 14px; line-height: 1.42; margin-top: 5px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .ds-day:not(.ds-flat) .ds-words { margin-top: 6px; }
+  .hsk .ds-day .ds-words h1 { font-size: 20px; line-height: 1.32; }
+  .hsk .ds-day .ds-words h1.is-long { font-size: 18px; line-height: 1.32; }
+  .ds-day .ds-words p { font-size: 13.5px; line-height: 1.44; margin-top: 4px; max-width: 100%; display: block; -webkit-line-clamp: unset; overflow: visible; }
   .ds-day-nav { gap: 12px; margin-top: 0; }
+  .ds-day-nav button { font-size: 15px; }
   .ds-soul { font-size: 18px; margin: 8px auto 4px; }
 }

@@ -32,17 +32,23 @@ function overlaps(aStart: string, aEnd: string, bStart: string, bEnd: string): b
   return aStart <= bEnd && aEnd >= bStart
 }
 
+function normScore(total: number | null | undefined): number | null {
+  if (typeof total !== 'number' || !Number.isFinite(total)) return null
+  return total <= 20 ? Math.round(total * 5) : Math.round(total)
+}
+
 export function usePeriodScene(level: PeriodLevel | null, pw: string, want: string | null, todayIso: string): PeriodSceneState {
   const [list, setList] = useState<{ forLevel: PeriodLevel | null; ready: boolean; items: TimelineItem[] }>({ forLevel: null, ready: false, items: [] })
   const [childList, setChildList] = useState<{ forLevel: TimelineLevel | null; items: TimelineItem[] }>({ forLevel: null, items: [] })
+  const [dayList, setDayList] = useState<{ ready: boolean; items: TimelineItem[] }>({ ready: false, items: [] })
   const [msSrc, setMsSrc] = useState<{ ideas: IdeaItem[]; tasks: TasksDone | null; life: DailyLife | null; ready: boolean }>({ ideas: [], tasks: null, life: null, ready: false })
   const [fetched, setFetched] = useState<{
     forId: string | null
     detail: TimelineDetail | null
-    dayDetails: Record<string, TimelineDetail | null>
+    childDetails: Record<string, TimelineDetail | null>
     loading: boolean
     loadError: boolean
-  }>({ forId: null, detail: null, dayDetails: {}, loading: false, loadError: false })
+  }>({ forId: null, detail: null, childDetails: {}, loading: false, loadError: false })
   const runRef = useRef(0)
 
   // 抓一次本期清單與下級期間清單
@@ -59,6 +65,16 @@ export function usePeriodScene(level: PeriodLevel | null, pw: string, want: stri
       .catch(() => { if (!dead) setChildList({ forLevel: clv, items: [] }) })
     return () => { dead = true }
   }, [level, pw])
+
+  // 日報清單（輕量一次抓取，用來幫月／季／年各站計算真實日報分數平均，不假造數字）
+  useEffect(() => {
+    if (!level || dayList.ready) return
+    let dead = false
+    apiFetchTimelineList(pw, 'day', null, 100)
+      .then((r) => { if (!dead) setDayList({ ready: true, items: r.items }) })
+      .catch(() => { if (!dead) setDayList({ ready: true, items: [] }) })
+    return () => { dead = true }
+  }, [level, pw, dayList.ready])
 
   // 里程碑來源（一次載入，失敗或 404 不影響場景）
   useEffect(() => {
@@ -98,7 +114,7 @@ export function usePeriodScene(level: PeriodLevel | null, pw: string, want: stri
 
   const targetId = level && activeKey ? `${level}/${activeKey}` : null
 
-  // 抓該期報告詳情；週報額外抓涵蓋區間內「拿得到」的日報，用來畫每天的海況與形體
+  // 抓該期報告詳情，並同步抓涵蓋區間內下級報告詳情（週＝最多 7 天日報；月／季／年＝3–5 份下層報告）
   useEffect(() => {
     if (!level || !activeKey || !targetId) return
     const me = ++runRef.current
@@ -106,7 +122,8 @@ export function usePeriodScene(level: PeriodLevel | null, pw: string, want: stri
     apiFetchTimelineDetail(pw, level, activeKey)
       .then(async (detail) => {
         if (me !== runRef.current) return
-        const dayDetails: Record<string, TimelineDetail | null> = {}
+        const childDetails: Record<string, TimelineDetail | null> = {}
+        const clv = CHILD_LEVEL[level]
         if (level === 'week' && detail.startDate && detail.endDate) {
           const days = eachDay([detail.startDate, detail.endDate]).slice(0, 7)
           const knownDays = childList.forLevel === 'day' && childList.items.length > 0
@@ -116,22 +133,46 @@ export function usePeriodScene(level: PeriodLevel | null, pw: string, want: stri
           await Promise.all(
             toFetch.map((d) =>
               apiFetchTimelineDetail(pw, 'day', d)
-                .then((dd) => { dayDetails[d] = dd })
-                .catch(() => { dayDetails[d] = null }),
+                .then((dd) => { childDetails[d] = dd })
+                .catch(() => { childDetails[d] = null }),
+            ),
+          )
+        } else if (detail.startDate && detail.endDate && childList.forLevel === clv) {
+          const kids = childList.items
+            .filter((x) => x.hasReport && overlaps(x.startDate, x.endDate, detail.startDate, detail.endDate))
+            .slice(0, 6)
+          await Promise.all(
+            kids.map((k) =>
+              apiFetchTimelineDetail(pw, clv, k.periodKey)
+                .then((cd) => { childDetails[k.periodKey] = cd })
+                .catch(() => { childDetails[k.periodKey] = null }),
             ),
           )
         }
         if (me !== runRef.current) return
-        setFetched({ forId: targetId, detail, dayDetails, loading: false, loadError: false })
+        setFetched({ forId: targetId, detail, childDetails, loading: false, loadError: false })
       })
       .catch((e: unknown) => {
         if (me !== runRef.current) return
         const msg = e instanceof Error ? e.message : ''
-        setFetched({ forId: targetId, detail: null, dayDetails: {}, loading: false, loadError: !msg.includes('404') })
+        setFetched({ forId: targetId, detail: null, childDetails: {}, loading: false, loadError: !msg.includes('404') })
       })
   }, [level, activeKey, targetId, pw, childList.forLevel, childList.items.length])
 
   const detail = targetId && fetched.forId === targetId ? fetched.detail : null
+
+  // 依區間計算該下級期間內的真實日報平均分（無日報分數即回 null，不假造數字）
+  const dayScoresInRange = useMemo(() => {
+    const scored = dayList.items
+      .map((x) => ({ date: x.periodKey, score: normScore(x.reportScore?.total) }))
+      .filter((x): x is { date: string; score: number } => x.score !== null)
+    return (start: string, end: string, minDays = 1): number | null => {
+      if (!start || !end || scored.length === 0) return null
+      const hit = scored.filter((x) => x.date >= start && x.date <= end)
+      if (hit.length < minDays) return null
+      return Math.round(hit.reduce((a, b) => a + b.score, 0) / hit.length)
+    }
+  }, [dayList.items])
 
   const children = useMemo<PeriodChildInfo[]>(() => {
     if (!level || !detail) return []
@@ -140,32 +181,41 @@ export function usePeriodScene(level: PeriodLevel | null, pw: string, want: stri
       ? childList.items.filter((x) => overlaps(x.startDate, x.endDate, detail.startDate, detail.endDate))
       : []
     const byKey = new Map<string, PeriodChildInfo>()
+    const scoreFor = (cLevel: TimelineLevel, start: string, end: string, itemScore: number | null | undefined): number | null => {
+      if (cLevel === 'day') return normScore(itemScore)
+      if (cLevel === 'week') return dayScoresInRange(start, end, 2)
+      if (cLevel === 'month') return dayScoresInRange(start, end, 4)
+      return dayScoresInRange(start, end, 10)
+    }
     for (const c of detail.children ?? []) {
       byKey.set(c.periodKey, {
         level: c.level, periodKey: c.periodKey, startDate: c.startDate, endDate: c.startDate,
         title: c.title, summary: c.summary, hasReport: true,
-        detail: level === 'week' ? (fetched.dayDetails[c.periodKey] ?? null) : null,
+        detail: fetched.childDetails[c.periodKey] ?? null,
+        score: scoreFor(c.level, c.startDate, c.startDate, null),
       })
     }
     for (const it of listKids) {
       byKey.set(it.periodKey, {
         level: it.level, periodKey: it.periodKey, startDate: it.startDate, endDate: it.endDate,
         title: it.title, summary: it.summary, hasReport: it.hasReport,
-        detail: level === 'week' ? (fetched.dayDetails[it.periodKey] ?? null) : null,
+        detail: fetched.childDetails[it.periodKey] ?? null,
+        score: scoreFor(it.level, it.startDate, it.endDate, it.reportScore?.total),
       })
     }
     if (level === 'week') {
-      for (const [d, dd] of Object.entries(fetched.dayDetails)) {
+      for (const [d, dd] of Object.entries(fetched.childDetails)) {
         if (dd && !byKey.has(d)) {
           byKey.set(d, {
             level: 'day', periodKey: d, startDate: dd.startDate, endDate: dd.endDate,
             title: dd.title, summary: dd.summary, hasReport: dd.hasReport, detail: dd,
+            score: normScore(dd.reportScore?.total),
           })
         }
       }
     }
     return [...byKey.values()].sort((a, b) => a.startDate.localeCompare(b.startDate))
-  }, [level, detail, childList, fetched.dayDetails])
+  }, [level, detail, childList, fetched.childDetails, dayScoresInRange])
 
   const milestones = useMemo<Milestones | null>(() => {
     if (!level || !detail || !msSrc.ready || !detail.startDate || !detail.endDate) return null

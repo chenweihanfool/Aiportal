@@ -140,6 +140,9 @@ const NO_SPLIT_PAIRS = new Set([
   '全站', '刻進', '勾完', '未測', '待補', '小時', '師傅', '管家', '連環', '回報', '預約', '過頭',
   '囑託', '抄經', '經本', '落地', '直掛', '額度', '分工', '檢核', '南郊', '煞車', '車皮', '對調', '輪胎',
   '一個', '個月', '全案', '兩條', '對外', '硬線', '減法', '讓渡', '建造', '運轉', '判斷', '斷權', '大規模', '收束',
+  '分工', '制度', '穩健', '成長', '報酬', '達成', '同步', '走高', '三線', '齊揚', '證明', '自己', '還在', '工程',
+  '更大', '數據', '否定', '位子', '回來', '出去', '徹底', '乾淨', '知識', '方法', '心得', '蛻變', '換檔', '加法',
+  '散落', '定調', '一次', '第一', '自己', '身上', '里程', '步數', '體重', '日誌', '更大', '工程',
 ])
 const STICK_TO_NEXT = new Set(['不', '未', '沒', '無', '已', '再', '最', '每', '第', '小', '大', '老', '新', '舊', '非', '全', '雙', '單', '半', '多', '少', '可', '待', '已', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'])
 const STICK_TO_PREV = new Set(['的', '了', '著', '過', '中', '後', '前', '時', '日', '天', '點', '次', '元', '分', '頁', '版', '場', '表', '圖', '單', '件', '案', '線', '化', '致', '成', '完', '區', '所', '局', '室', '館', '店', '路', '段', '號', '筆', '條', '批', '組', '款', '項', '檔', '網', '站', '本'])
@@ -287,6 +290,41 @@ export function balanceTitle(raw: string, maxOneLine = 9.5): string {
   const left = chars.slice(0, bestIdx).join('').trim()
   const right = chars.slice(bestIdx).join('').trim()
   return `${left}\n${right}`
+}
+
+/** 將較長完整標題依詞語平衡切成最多三行，不切詞、不切英數編號、不截斷語意 */
+export function balanceTitle3(raw: string, maxOneLine = 9.8): string {
+  const text = raw.replace(/\s+/g, ' ').trim()
+  const totalW = visualWidth(text)
+  if (totalW <= maxOneLine * 2.02) return balanceTitle(text, maxOneLine)
+  // 先切成上段（約 1/3）與餘下（約 2/3），再把餘下切成兩行
+  const chars = [...text]
+  const target1 = totalW / 3
+  let bestIdx = -1
+  let bestScore = -1e9
+  for (let i = 2; i <= chars.length - 4; i++) {
+    const prev = chars[i - 1]!
+    const next = chars[i]!
+    if (ASCII_TOK.test(prev) && ASCII_TOK.test(next)) continue
+    if (AFTER_PUNCT.has(next) && next !== ' ') continue
+    const left = chars.slice(0, i).join('').trim()
+    const right = chars.slice(i).join('').trim()
+    if (!left || !right) continue
+    const lw = visualWidth(left), rw = visualWidth(right)
+    if (lw < 3 || rw < 5) continue
+    let score = -Math.abs(lw - target1) * 4.5
+    if (lw > maxOneLine + 1.5) score -= 24
+    if (AFTER_PUNCT.has(prev)) score += 28
+    else if (GOOD_BREAK_BEFORE.has(next)) score += 8
+    if (NO_SPLIT_PAIRS.has(prev + next)) score -= 44
+    if (STICK_TO_NEXT.has(prev)) score -= 34
+    if (STICK_TO_PREV.has(next)) score -= 28
+    if (score > bestScore) { bestScore = score; bestIdx = i }
+  }
+  if (bestIdx <= 0) return balanceTitle(text, maxOneLine)
+  const first = chars.slice(0, bestIdx).join('').trim()
+  const rest = balanceTitle(chars.slice(bestIdx).join('').trim(), maxOneLine)
+  return `${first}\n${rest}`
 }
 
 const SLOT_INDEX: Record<string, number> = { 清晨: 0, 早上: 1, 上午: 2, 中午: 3, 下午: 4, 傍晚: 5, 晚上: 6, 深夜: 7, 全天: 1 }

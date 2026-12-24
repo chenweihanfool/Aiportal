@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { buildMilestones } from '../milestones'
 import type { TimelineDetail } from '../timelineApi'
 import { DAY_FORM } from './sceneHints'
-import { parsePeriod, periodStory, type PeriodChildInfo } from './period'
+import { extractPeriodTitle, parsePeriod, periodStory, plainPeriodLabel, type PeriodChildInfo } from './period'
 import type { Ctx, Story } from './types'
 
 const C = (o: Partial<Ctx> = {}): Ctx => ({ day: 0, narrow: false, chip: null, sel: null, at: 0, pull: null, ...o })
@@ -181,10 +181,45 @@ describe('週／月／季／年報場景（同一片海，愈看愈遠）', () =
 
   it('年報 Q1→Q4 四片海連成一圈，且舊格式／空資料不拋錯', () => {
     const y = periodStory({ level: 'year', periodKey: '2026', today: '2026-12-24', detail: mkDetail('year', '2026', '2026-01-01', '2026-12-31', YEAR_MD), children: [], milestones: null })
-    const sky = y.sky!(C({ day: 3 }))
+    const sky = y.sky!(C({ day: 4 }))
     expect(sky.lines).toContainEqual([3, 0]) // Q4 接回 Q1 連成一圈
     const empty = periodStory({ level: 'month', periodKey: '2026-01', today: '2026-12-24', detail: null, children: [], milestones: null })
     expect(empty.things.length).toBeGreaterThanOrEqual(4) // 空月份仍顯示 4 處空水域不拋錯
     sound(empty)
+  })
+
+  it('打開先停在整期總覽（最後一站往右一格），走到單站換主標題與點亮附屬物；無日報分數不放大數字、白話按鈕與完整標題', () => {
+    const d1: PeriodChildInfo = {
+      level: 'day', periodKey: '2026-12-15', startDate: '2026-12-15', endDate: '2026-12-15',
+      title: '北段收尾', summary: '北段測繪初版完成', hasReport: true,
+      detail: mkDetail('day', '2026-12-15', '2026-12-15', '2026-12-15', '📝 當日總結：上午完成北段初版。\n  - 上午｜內業｜北段初版交付\n⚡ 狀態與決策：推進順暢。\n📊 今日評分：90\n- 推進 4：順\n- 決策 4：快\n- 卡點 4：無\n- 覺察 3：明\n- 能量 3：高'),
+    }
+    const d2: PeriodChildInfo = {
+      level: 'day', periodKey: '2026-12-16', startDate: '2026-12-16', endDate: '2026-12-16',
+      title: '連環排錯', summary: '排錯拖滿整天', hasReport: true,
+      detail: mkDetail('day', '2026-12-16', '2026-12-16', '2026-12-16', '📝 當日總結：下午反覆排查超限點。\n  - 下午｜外業｜排查超限點\n⚡ 狀態與決策：反覆除錯。\n📊 今日評分：50\n- 推進 2：慢\n- 決策 2：卡\n- 卡點 2：多\n- 覺察 2：淡\n- 能量 2：低'),
+    }
+    const ms = buildMilestones(
+      [{ id: 'IDEA-1', title: '新想法一', category: '系統', dimension: null, source: null, why: '', value: 3, effort: 2, status: 'new', bornAt: '2026-12-16', lastMentioned: '2026-12-16', mentions: 1, backfill: false, days: ['2026-12-16'], history: [], score: 3, scoreWhy: [], weakBoost: false }],
+      null, 'quarter', ['2026-07-01', '2026-09-30'], '2026-12-24', null,
+    )
+    const w = periodStory({ level: 'week', periodKey: '2026-W52', today: '2026-12-24', detail: mkDetail('week', '2026-W52', '2026-12-15', '2026-12-21', WEEK_MD), children: [d1, d2], milestones: null })
+    expect(w.axis!.n).toBe(8) // 7 天＋1 格整週總覽
+    expect(w.axis!.home).toBe(7) // 打開停在總覽
+    expect(w.axis!.end).toBe('整週總覽')
+    expect(w.count!(7)).toBe(70) // (90+50)/2
+    expect(w.say(C({ day: 7 })).h).not.toBe(w.say(C({ day: 0 })).h) // 走到第 1 天換成當天日報重點
+    const zs = w.zones!(C({ day: 7 }))
+    expect(zs[0]!.q).toBeGreaterThan(0.9) // 90 分亮金平靜
+    expect(zs[1]!.q).toBeLessThan(0.15) // 50 分灰暗起霧
+
+    const q = periodStory({ level: 'quarter', periodKey: '2026-Q3', today: '2026-12-24', detail: mkDetail('quarter', '2026-Q3', '2026-07-01', '2026-09-30', QUARTER_MD), children: [], milestones: ms })
+    expect(q.count!(3)).toBeNull() // 無日報分數絕不把里程碑總數放左上大數字
+
+    expect(plainPeriodLabel('week', '2026-W51')).toBe('第 51 週')
+    expect(plainPeriodLabel('month', '2026-09')).toBe('9 月')
+    expect(plainPeriodLabel('quarter', '2026-Q2')).toBe('第 2 季')
+    expect(plainPeriodLabel('year', '2026')).toBe('2026 年')
+    expect(extractPeriodTitle('主戲是「把位子讓出去、把時間收回來」這句話。', null, '預設')).toBe('把位子讓出去、把時間收回來')
   })
 })

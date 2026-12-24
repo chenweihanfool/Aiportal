@@ -93,8 +93,31 @@ export interface Story {
   soul?: (c: Ctx) => string | null
   /** 海面鏡頭高度級別：0 日、1 週、2 月、3 季、4 年（同一片海逐級拉遠） */
   altitude?: number
+  /** 各站水域的局部海況（位置、半徑、品質 0..1、亮起與有無資料） */
+  zones?: (c: Ctx) => ReadonlyArray<{ x: number; z: number; r: number; q: number; lit: number; has: number }>
   /** 沒有東西可畫時說的話 */
   empty: string
+}
+
+/** 週／月／季／年海面鏡頭參數（同一片海逐級升高拉遠；scene.ts 與 period.ts 共用單一來源） */
+export function periodCamPose(alt: number, narrow: boolean): { R0: number; baseY: number; tarY: number; tarZ: number; fov: number } {
+  const a = Math.max(1, Math.min(4, alt))
+  if (narrow) {
+    return {
+      R0: 14.8 + a * 3.4,
+      baseY: 4.8 + a * 2.0,
+      tarY: -0.25 - (a - 1) * 0.12,
+      tarZ: -7.5 - a * 3.2,
+      fov: 0.53 + (a - 1) * 0.012,
+    }
+  }
+  return {
+    R0: 12.8 + a * 3.4,
+    baseY: 3.6 + a * 1.95,
+    tarY: 0.20 - (a - 1) * 0.14,
+    tarZ: -6.5 - a * 3.2,
+    fov: 0.415 + (a - 1) * 0.015,
+  }
 }
 
 /** 一個場景頁最少要給的；其餘用預設 */

@@ -7,7 +7,7 @@ import { DayFlat, DayRawBody, PeriodFlat, PeriodRawBody } from './DayFlat'
 import { DIMENSIONS } from './dimensions'
 import { dimHash } from './dimensionPageModel'
 import { ICON_KEYS, drawIcon, type IconKey } from './dimscene/icons'
-import type { PeriodLevel } from './dimscene/period'
+import { plainPeriodLabel, type PeriodLevel } from './dimscene/period'
 import type { DimScene } from './dimscene/scene'
 import type { Origin } from './dimscene/around'
 import { md, type CardLink, type Ctx } from './dimscene/types'
@@ -188,7 +188,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
     if (!scene || !story) return
     scene.set({
       puts, sel, at, turn: story.turn, mates: sel !== null && story.mates ? story.mates(sel, at, day) : [], chipAt: chip ? story.things.map((_, i) => (puts[i] ? story.inChip(i, chip, day) : -1)) : null,
-      pullable: story.things.map((_, i) => puts[i] !== null && story.things[i]!.shape !== 'isle' && story.canPull?.(i, day) === true), pulled: pull, rough: story.rough?.(ctx) ?? 0.4, beam: story.beam?.(day) ?? null, day: axis ? (day / Math.max(1, end)) * TODAY : day, playing: play, sky: story.sky?.(ctx) ?? null, face: story.face?.(ctx) ?? 0, atmo: story.atmo?.(ctx) ?? null, altitude: story.altitude ?? 0,
+      pullable: story.things.map((_, i) => puts[i] !== null && story.things[i]!.shape !== 'isle' && story.canPull?.(i, day) === true), pulled: pull, rough: story.rough?.(ctx) ?? 0.4, beam: story.beam?.(day) ?? null, day: axis ? (day / Math.max(1, end)) * TODAY : day, playing: play, sky: story.sky?.(ctx) ?? null, face: story.face?.(ctx) ?? 0, atmo: story.atmo?.(ctx) ?? null, altitude: story.altitude ?? 0, zones: story.zones?.(ctx) ?? [],
     })
   }, [scene, story, puts, ctx, sel, at, chip, pull, day, play, axis, end])
 
@@ -244,17 +244,30 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
       <section ref={hero} className={`hsk-hero ds-hero hsk-in${isTimeline ? ' ds-day' : ''}${card ? ' ds-near' : ''}${flat ? ' ds-flat' : ''}`} aria-label={d.label}>
         <div className="ds-say">
           <div data-ds-text={card && narrow ? undefined : ''} className="ds-score">
-            <p className="hsk-n" data-testid="life-score">{v === null ? '—' : Math.round(v)}</p>
-            <p className="ds-name">{room ? story?.unit ?? '' : d.label}{day === home ? '' : `，${label}`}</p>
+            {periodLevel ? (
+              v !== null ? (
+                <>
+                  <p className="hsk-n ds-avg" data-testid="life-score"><span>平均</span> {Math.round(v)} <span>分</span></p>
+                  <p className="ds-name">{story?.unit ?? ''}{day === home ? '' : `，${label}`}</p>
+                </>
+              ) : (
+                <p className="ds-name ds-period-head" data-testid="life-score">{story?.unit ?? ''}{day === home ? '' : `，${label}`}</p>
+              )
+            ) : (
+              <>
+                <p className="hsk-n" data-testid="life-score">{v === null ? '—' : Math.round(v)}</p>
+                <p className="ds-name">{room ? story?.unit ?? '' : d.label}{day === home ? '' : `，${label}`}</p>
+              </>
+            )}
           </div>
           {isTimeline && !flat && !card && (
             <div className="ds-day-nav" role="group" aria-label={isDay ? '切換前後一天' : '切換前後一期'} data-ds-text="">
-              <button type="button" disabled={!prevTimelineKey} data-testid="day-prev" onClick={() => sailTimeline(prevTimelineKey)}>← {prevTimelineKey ? (isDay ? md(prevTimelineKey) : prevTimelineKey.replace(/^\d{4}-/, '')) : '最早'}</button>
-              <button type="button" disabled={!nextTimelineKey} data-testid="day-next" onClick={() => sailTimeline(nextTimelineKey)}>{nextTimelineKey ? `${isDay ? md(nextTimelineKey) : nextTimelineKey.replace(/^\d{4}-/, '')} →` : '最新'}</button>
+              <button type="button" disabled={!prevTimelineKey} data-testid="day-prev" onClick={() => sailTimeline(prevTimelineKey)}>← {prevTimelineKey ? plainPeriodLabel(timelineLevel, prevTimelineKey) : '最早'}</button>
+              <button type="button" disabled={!nextTimelineKey} data-testid="day-next" onClick={() => sailTimeline(nextTimelineKey)}>{nextTimelineKey ? `${plainPeriodLabel(timelineLevel, nextTimelineKey)} →` : '最新'}</button>
             </div>
           )}
           <div className="ds-words" {...(card ? {} : { 'data-ds-text': '' })} aria-live={play ? 'off' : 'polite'}>
-            <h1 data-testid="life-title">{say?.h ?? (story === null ? (k === 'around' && origin === null ? '正在看你在哪裡…' : '正在點燈…') : empty ? (isTimeline ? story.empty : '這裡還是空的') : d.label)}</h1>
+            <h1 data-testid="life-title" className={(say?.h.split('\n').length ?? 1) >= 3 || (say?.h.length ?? 0) > 16 ? 'is-long' : undefined}>{say?.h ?? (story === null ? (k === 'around' && origin === null ? '正在看你在哪裡…' : '正在點燈…') : empty ? (isTimeline ? story.empty : '這裡還是空的') : d.label)}</h1>
             <p data-testid="ds-more">{say?.p ?? (empty && !isTimeline ? story.empty : '')}</p>
           </div>
         </div>

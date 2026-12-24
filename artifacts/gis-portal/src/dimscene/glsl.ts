@@ -21,7 +21,7 @@ precision highp float;precision highp int;
 #define N ${MAX_THINGS}
 out vec4 o;
 uniform vec2 R;uniform float T,F,W,SH,BP;uniform vec3 C,X,Y,Z,SD,BO,BD,ATMO2;uniform vec4 ATMO;uniform int M;
-uniform vec4 L[N],K[N],J[N],H[N],G[${MAX_RIPPLES}];uniform sampler2D Q,D,E;uniform float DX;uniform vec4 GV;uniform highp sampler3D B;uniform vec4 PL[24];uniform int PN;
+uniform vec4 L[N],K[N],J[N],H[N],G[${MAX_RIPPLES}],ZP[8],ZQ[8];uniform int ZN;uniform sampler2D Q,D,E;uniform float DX;uniform vec4 GV;uniform highp sampler3D B;uniform vec4 PL[24];uniform int PN;
 float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+1.),f.x),f.y);}
 float fb(vec2 p){return n2(p)*.5+n2(p*2.1+3.)*.25+n2(p*4.3+7.)*.13+n2(p*8.6)*.07;}
@@ -43,11 +43,15 @@ vec3 sky(vec3 d,float disc){float y=max(d.y,0.),on=ATMO2.x,tod=ATMO.x,fg=ATMO.y,
   vec3 tDawn=vec3(.008,.024,.062),tNoon=vec3(.010,.032,.076),tDusk=vec3(.010,.018,.048),tNight=vec3(.0015,.004,.014);
   vec3 hz=tod<.33?mix(hDawn,hNoon,tod/.33):tod<.72?mix(hNoon,hDusk,(tod-.33)/.39):mix(hDusk,hNight,(tod-.72)/.28);
   vec3 tp=tod<.33?mix(tDawn,tNoon,tod/.33):tod<.72?mix(tNoon,tDusk,(tod-.33)/.39):mix(tDusk,tNight,(tod-.72)/.28);
-  vec3 fogSky=vec3(.046,.064,.074)*mix(1.,.22,nt);
-  hz=mix(hz*mix(.34,1.95,au),fogSky,fg*.88);tp=mix(tp*mix(.42,1.55,au),fogSky*.55,fg*.84);
+  // 高分澄金晴空 vs 高霧／低推進的冷灰靛暮色（讓兩期並排一眼分明）
+  vec3 coolSky=vec3(.058,.082,.106)*mix(1.,.26,nt);
+  vec3 warmHz=vec3(.30,.145,.038);
+  float moody=clamp(fg*1.25+max(tod-.48,0.)*.9+(1.-au)*.42,0.,1.);
+  hz=mix(mix(hz,warmHz,au*.42)*mix(.44,1.88,au),coolSky,moody*.82);
+  tp=mix(tp*mix(.46,1.55,au),coolSky*.58,moody*.78);
   a=mix(hz,tp,smoothstep(0.,.34,y));a=mix(a,tp*.38,smoothstep(.26,.80,y));
   a=mix(a,mix(vec3(.012,.048,.066),vec3(.002,.012,.026),smoothstep(0.,.45,y)),fl);
-  glowC=mix(mix(vec3(.04,.025,.018),vec3(.46,.21,.050),pow(au,1.2))*(1.-fg*.88)*(1.-nt*.78),vec3(.05,.15,.18),fl);
+  glowC=mix(mix(vec3(.04,.025,.018),vec3(.50,.23,.052),pow(au,1.15))*(1.-moody*.78)*(1.-nt*.78),vec3(.05,.15,.18),fl);
  }
  a+=glowC*exp(-y*mix(13.,5.0,on*au))*(.35+.65*exp(-pow((d.x/max(-d.z,.05)-SD.x/-SD.z)*1.45,2.)));
  float cl=fb(vec2(d.x/(y+.12)*1.3+T*.004,1./(y+.12)));a*=mix(1.,.45+cl*1.1,smoothstep(.55,.05,y));
@@ -55,7 +59,8 @@ vec3 sky(vec3 d,float disc){float y=max(d.y,0.),on=ATMO2.x,tod=ATMO.x,fg=ATMO.y,
  float mw=dot(d,normalize(vec3(.45,.75,.5)));a+=vec3(.012,.014,.022)*exp(-mw*mw*26.)*(.4+fb(d.xy*7.)*1.4)*smoothstep(.02,.3,y);
 #endif
  float q=acos(clamp(dot(d,SD),-1.,1.)),r=mix(.05,mix(.032,.072,au),on);
- float corona=mix(1.,mix(.14,4.6,pow(au,1.25))*(1.-fg*.74),on),ringP=mix(1.,mix(.22,3.4,au)*(1.-fg*.48),on);
+ float ecPulse=mix(1.,1.+.16*sin(T*1.65),on);
+ float corona=mix(1.,mix(.14,4.6,pow(au,1.25))*(1.-fg*.74)*ecPulse,on),ringP=mix(1.,mix(.22,3.4,au)*(1.-fg*.48)*ecPulse,on);
  vec3 ecCol=mix(vec3(1.,.62,.30),vec3(.46,.88,.94),on*fl*.72),ecRim=mix(vec3(1.,.88,.68),vec3(.65,.96,1.),on*fl*.68);
  a+=ecCol*.18*corona*exp(-max(q-r,0.)*mix(17.,mix(40.,4.2,au),on))*mix(1.,step(r,q),disc)+disc*ecRim*.92*ringP*exp(-abs(q-r)*mix(330.,mix(480.,130.,au),on))*(.55+.45*dot(normalize(d-SD+1e-5),normalize(vec3(-.6,.7,0))));
  if(disc>.5&&q<r)a=mix(vec3(.004,.006,.01),a,smoothstep(r-.0015,r,q));
@@ -397,15 +402,16 @@ vec3 shadeDay(vec3 m,vec3 n,vec3 V,int i,float mat,float cool){
  vec3 keyL=normalize(vec3(SD.x,max(SD.y,.18),SD.z));
  float ndl=max(dot(n,keyL),0.),ndv=max(dot(n,V),0.),rim=pow(1.-ndv,2.6);
  float foc=J[i].y;
+ float breathe=.92+.13*sin(T*1.85+float(i)*1.37);
  vec3 warm=mix(K[i].rgb,vec3(.45,.86,.94),cool);
  vec3 col;
  if(mat>.5&&mat<1.5){
-  col=warm*(.38+K[i].a*(1.15+foc*.55))*(.82+.18*gr)+vec3(1.,.90,.74)*rim*(.22+K[i].a*.45)*(1.-cool*.55);
+  col=warm*(.38+K[i].a*(1.15+foc*.55)*breathe)*(.82+.18*gr)+vec3(1.,.90,.74)*rim*(.22+K[i].a*.45*breathe)*(1.-cool*.55);
  }else{
   vec3 base=mat>1.5?vec3(.028,.030,.034):vec3(.058,.046,.038);
   base=mix(base,vec3(.026,.050,.060),cool*.75);
   col=base*(.42+.85*gr)*(.38+.62*max(n.y*.5+.5,0.)+.85*ndl);
-  col+=warm*(.12+K[i].a*(.48+foc*.35))*rim;
+  col+=warm*(.12+K[i].a*(.48+foc*.35)*breathe)*rim;
   col+=vec3(.07,.08,.10)*max(dot(n,normalize(vec3(-.5,.8,.5))),0.)*(.5+gr*.5);
  }
  return col;
@@ -496,12 +502,44 @@ void main(){vec2 u=(gl_FragCoord.xy*2.-R)/R.y;vec3 d=normalize(X*u.x*F+Y*u.y*F-Z
 #else
  if(d.y>=-.0006){a=sky(d,1.);}
  else{float t=-C.y/d.y;far=t;vec3 p=C+d*t;float sh=SH+sin(p.x*.42)*.32+n2(p.xz*.9)*.38+sin(T*.55)*.16;float e=max(.02,t*.003);
-  float w0=wave(p.xz);vec3 nn=normalize(vec3(w0-wave(p.xz+vec2(e,0)),e*mix(2.6,9.,smoothstep(6.,45.,t))*W,w0-wave(p.xz+vec2(0,e))));
+  float zSum=0.,zHasSum=0.,zQSum=0.,zMist=0.,zCapBoost=0.,zDark=0.;vec3 zTint=vec3(0.);
+  for(int k=0;k<8;k++){
+   if(k>=ZN)break;
+   vec2 dv=p.xz-ZP[k].xy;float zr=max(ZP[k].z,.5),d2=dot(dv,dv)/(zr*zr);
+   if(d2>6.5)continue;
+   float wk=exp(-d2*1.25),zq=ZP[k].w,zlit=ZQ[k].x,zhas=ZQ[k].y,dr=sqrt(d2);
+   zSum+=wk;
+   if(zhas>.5){
+    zHasSum+=wk;zQSum+=wk*zq;
+    // 高分(0.65..1)亮金平靜水盤；低分(0..0.42)深暗灰霧急浪，同一畫面並排一眼分明
+    float hi=smoothstep(.46,.92,zq),lo=smoothstep(.54,.12,zq);
+    vec3 hiCol=mix(vec3(.12,.34,.36),vec3(1.18,.68,.20),hi);
+    float pool=exp(-d2*1.55)*(.58+.42*zlit);
+    float edge=exp(-pow((dr-.78)/.13,2.))*(.24+.28*zlit);
+    zTint+=hiCol*(pool*mix(.06,1.15,hi)+edge*mix(.12,.78,hi))*zlit;
+    zDark=max(zDark,lo*exp(-d2*1.35)*.62);
+    float fNoise=.50+.50*fb(p.xz*.55+vec2(T*.10,-T*.07)+float(k)*3.1);
+    zMist=max(zMist,lo*exp(-d2*.85)*fNoise*mix(.62,1.0,lo));
+    zCapBoost=max(zCapBoost,lo*exp(-d2*1.15)*1.15);
+   }else{
+    float ring=exp(-pow((dr-.64)/.10,2.))*(.30+.30*zlit);
+    zTint+=vec3(.28,.44,.64)*ring;
+   }
+  }
+  float zAvgQ=zHasSum>.01?zQSum/zHasSum:.5,zBlend=clamp(zHasSum,0.,1.);
+  float localW=W*mix(1.,mix(.24,3.4,zAvgQ),zBlend);
+  float w0=wave(p.xz);vec3 nn=normalize(vec3(w0-wave(p.xz+vec2(e,0)),e*mix(2.6,9.,smoothstep(6.,45.,t))*localW,w0-wave(p.xz+vec2(0,e))));
   for(int i=0;i<${MAX_RIPPLES};i++){if(G[i].w<=0.)continue;vec2 v=p.xz-G[i].xy;float l=length(v)+1e-3,x=l-G[i].z*1.7;nn.xz+=v/l*sin(x*9.)*exp(-x*x*3.)*G[i].w*exp(-G[i].z*.9);}nn=normalize(nn);
   vec3 r=reflect(d,nn);r.y=abs(r.y)+.004;r=normalize(r);float fr=.04+.96*pow(1.-max(dot(-d,nn),0.),5.),dk=1.;
   for(int i=0;i<M;i++){if(int(J[i].w+.5)!=2||L[i].w<.02)continue;vec3 S3=L[i].w*vec3(1.35,1.5,1.),q=(p-vec3(L[i].x,0,L[i].z))/S3,v=r/S3;float A=dot(v,v),b=dot(q,v),D2=b*b-A*(dot(q,q)-1.);if(D2>0.&&b<0.)dk=min(dk,mix(1.,.3+.4*H[i].z,smoothstep(0.,.35,D2/A)));}
-  vec3 seaBase=ATMO2.x>.5?mix(mix(vec3(.003,.016,.046),vec3(.022,.034,.038),ATMO.y),vec3(.004,.026,.036),ATMO.w):vec3(.004,.011,.016);
-  a=seaBase+sky(r,0.)*fr*mix(.95,mix(.38,1.45,ATMO2.z)*(1.-ATMO.y*.48),ATMO2.x)*dk+glow(p,r,.34,1.6)*(.2+fr*.8);
+  vec3 seaBase=ATMO2.x>.5?mix(mix(vec3(.004,.020,.054),vec3(.026,.040,.048),ATMO.y),vec3(.004,.026,.036),ATMO.w):vec3(.004,.011,.016);
+  seaBase=mix(seaBase,mix(vec3(.010,.016,.024),vec3(.008,.044,.056),zAvgQ),zBlend*.85);
+  a=seaBase+sky(r,0.)*fr*mix(.95,mix(.38,1.45,ATMO2.z)*(1.-ATMO.y*.48),ATMO2.x)*mix(1.,mix(.42,1.55,zAvgQ),zBlend)*dk+glow(p,r,.34,1.6)*(.2+fr*.8);
+  if(ZN>0){
+   a*=1.-zDark;
+   a+=zTint*(.48+.52*fr);
+   if(zMist>.01){vec3 zmCol=vec3(.13,.16,.19)*mix(.78,1.15,ATMO.z);a=mix(a,zmCol,clamp(zMist*.82,0.,.72));}
+  }
   if(ATMO2.x>.5){
    // 決策水流紋＋高分金色日蝕水路＋覺察清澈深水光＋卡點海霧＋翻面水線光圈
    float nt=smoothstep(.74,1.,ATMO.x);
@@ -521,18 +559,24 @@ void main(){vec2 u=(gl_FragCoord.xy*2.-R)/R.y;vec3 d=normalize(X*u.x*F+Y*u.y*F-Z
      vec3 rc;float rt=marchDayOne(p,r,i,shp-10,J[i].x,rBest,16,0.,0.,rc);
      if(rt>0.){rBest=rt;rHit=rc;}}
     if(rBest<44.5)a=mix(a,rHit*(.28+fr*.72),.72*mix(.42,.95,ATMO2.z)*(1.-ATMO.y*.58));
-    // 水流(33)與清澈度(34)的水面呼吸脈動提示（免文字、手機也一眼看得出可點）
+    // 水流(33)與清澈度(34)的水面有機微光呼吸（無大圓圈瑕疵）
     for(int i=0;i<M;i++){int shp=int(J[i].w+.5);if((shp!=33&&shp!=34)||L[i].w<.02)continue;
-     float rr=length(p.xz-L[i].xz)/max(L[i].w,.2),pls=.5+.5*sin(T*1.9+float(i)*1.7),hot=J[i].y>.5?1.7:.72;
-     float ring=exp(-pow((rr-(.58+.18*pls))/.09,2.))+exp(-pow((rr-.26)/.08,2.))*.45;
-     vec3 tint=shp==33?vec3(.96,.72,.38):vec3(.38,.86,.96);
-     a+=tint*ring*(.18+.22*pls)*hot*smoothstep(24.,2.,t);}
+     float rr=length(p.xz-L[i].xz)/max(L[i].w,.2),pls=.5+.5*sin(T*1.7+float(i)*1.7),hot=J[i].y>.5?1.9:.82;
+     float env=exp(-rr*rr*1.35);
+     if(shp==33){
+      float flw=smoothstep(.46,.78,fb(vec2(p.x*1.15,p.z*.32+T*.68)));
+      a+=vec3(.92,.66,.32)*env*flw*(.20+.22*pls)*hot*smoothstep(24.,2.,t);
+     }else{
+      float cau=pow(fb(p.xz*1.25+vec2(T*.14,-T*.11)),1.7);
+      a+=vec3(.24,.78,.90)*env*cau*(.22+.24*pls)*hot*smoothstep(24.,2.,t);
+     }
+    }
    }
    float mist=ATMO.y*smoothstep(2.2,14.5,t)*(.52+.48*fb(p.xz*.22+vec2(T*.06,-T*.03)));
    a=mix(a,vec3(.056,.074,.084)*mix(1.,.24,nt)*mix(.82,1.35,ATMO.y),clamp(mist*.95,0.,.92));
   }
   for(int i=0;i<M;i++){if(J[i].w>30.5&&J[i].w<34.5)continue;vec2 q=p.xz-L[i].xz;a+=K[i].rgb*K[i].a*.05*L[i].w/(.12+dot(q,q));}
-  float cap=smoothstep(mix(.62,.42,ATMO2.x),.68,fb(p.xz*vec2(.55,1.4)+vec2(T*.14,T*.24)))*smoothstep(1.75,.22,W)*smoothstep(50.,3.0,t);a+=cap*mix(vec3(.09,.085,.08),vec3(.34,.40,.42),ATMO2.x);
+  float cap=smoothstep(mix(.62,.42,ATMO2.x),.68,fb(p.xz*vec2(.55,1.4)+vec2(T*.14,T*.24)))*(smoothstep(1.75,.22,localW)+zCapBoost*.65)*smoothstep(55.,3.0,t);a+=cap*mix(vec3(.09,.085,.08),vec3(.34,.40,.42),ATMO2.x);
 #if SCENE==3
   {vec3 gc;float gt=giant(p,r,60.,26,gc);if(gt>0.)a=mix(a,gc*(.25+fr),.82);
    // 有氧：一圈一圈從腳邊推出去的光
@@ -583,21 +627,23 @@ void main(){vec2 u=(gl_FragCoord.xy*2.-R)/R.y;vec3 d=normalize(X*u.x*F+Y*u.y*F-Z
    }
    continue;
   }
-  if(shp>=31&&shp<=34){ // 環境評分觸點（霧／光環／水流／清澈度）：平時輕微發光脈動（免文字提示可點），滑過或點中再亮一階
+  if(shp>=31&&shp<=34){ // 環境評分觸點：物體／自然現象本身微微呼吸發亮，不畫外圈大圓環
    if(s<.02)continue;
-   float pls=.5+.5*sin(T*1.8+float(i)*1.5),hot=J[i].y>.5?1.:0.;
-   if(shp==32){ // 日蝕光環：直接以 SD 夾角計算，與黑月嚴格同心零偏移
+   float pls=.5+.5*sin(T*1.65+float(i)*1.5),hot=J[i].y>.5?1.:0.;
+   if(shp==32){ // 日蝕光環：緊貼日蝕邊緣柔和呼吸，無外圈大圓
     float q=acos(clamp(dot(d,SD),-1.,1.)),r0=mix(.05,mix(.032,.072,ATMO.z),ATMO2.x);
-    float ring=exp(-pow((q-(r0*1.42+.008*pls))/.008,2.));
-    lit+=K[i].rgb*ring*mix(.16+.16*pls,.60,hot)*step(-.02,d.y);
+    float glowE=exp(-max(q-r0,0.)*26.)*step(r0,q)*step(-.02,d.y);
+    lit+=K[i].rgb*glowE*mix(.06+.10*pls,.42,hot);
     continue;
    }
-   vec3 q=c-C;float t=dot(q,d);
-   if(t>0.&&t<far+2.){
-    float rr=length(q-d*t)/max(s,.1);
-    float baseA=shp==31?.15+.14*pls:.05+.07*pls;
-    float ring=exp(-pow((rr-(.76+.12*pls))/.15,2.))+exp(-pow(rr/.32,2.))*(shp==31?.22:0.);
-    lit+=K[i].rgb*ring*mix(baseA,.52,hot);
+   if(shp==31){ // 海霧：有機霧氣柔和微亮呼吸，無圓框邊緣
+    vec3 q=c-C;float t=dot(q,d);
+    if(t>0.&&t<far+2.){
+     float rr=length(q-d*t)/max(s*1.2,.1);
+     float wisp=fb(vec2(d.x*7.5+T*.16,d.y*10.-T*.05));
+     float soft=exp(-rr*rr*1.85)*smoothstep(.25,.82,wisp);
+     lit+=K[i].rgb*soft*mix(.10+.12*pls,.44,hot);
+    }
    }
    continue;
   }
