@@ -213,7 +213,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   const soon = useMemo(() => {
     if (!story || !useWaterWords || route.length === 0) return []
     const ix = sel === null ? -1 : route.indexOf(sel), say = (i: number | undefined, a: number) => { if (i === undefined || !puts[i]) return []; const c = story.card(i, a, day); return [seaWords(c)] }
-    if (sel === null) return [...say(route[0], 0), ...chapters.slice(1).flatMap((c) => say(c.items[0], 0)).slice(0, 4)]
+    if (sel === null) return [...say(route[0], 0), ...(route.length > 1 ? say(route.at(-1), 0) : []), ...chapters.slice(1, -1).flatMap((c) => say(c.items[0], 0)).slice(0, 4)] // 第一站、最後的日蝕、再來是中間幾章
     return [...(at < count - 1 ? say(sel, at + 1) : say(route[ix + 1], 0)), ...(at > 0 ? say(sel, at - 1) : ix > 0 ? say(route[ix - 1], Math.max(0, (puts[route[ix - 1]!]?.n ?? 1) - 1)) : [])]
   }, [story, useWaterWords, route, chapters, sel, at, count, puts, day])
   useEffect(() => {
