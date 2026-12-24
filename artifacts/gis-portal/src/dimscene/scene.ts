@@ -315,7 +315,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   function frame(ms: number) {
     raf = 0
     if (dead || paused) return
-    const real = last ? ms - last : 16
+    const real = last ? ms - last : 33 // 第一格一定要畫：省電模式會略過短於 30 毫秒的
     if (setup.save && !still && real < 30) { raf = requestAnimationFrame(frame); return }
     last = ms
     const dt = Math.min(0.05, real / 1000)

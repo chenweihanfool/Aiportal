@@ -419,7 +419,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     const dt = Math.min(0.05, real / 1000 || 0.016), f0 = F0!
     if (!still) t += dt
     if (real < 400) {
-      const limit = save || still || now - lastInput > 20_000 ? 48 : 30
+      const limit = save || still || now - lastInput > 20_000 ? 48 : 38 // 鎖在 30 fps 的手機不算慢
       slow = real > limit ? slow + (real > 90 ? 6 : 1) : Math.max(0, slow - 1)
       if (slow > 40 && q > 0.45) { q *= 0.78; slow = 0; size(); return }
     }
