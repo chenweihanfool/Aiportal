@@ -58,6 +58,20 @@ export interface DimScene {
   /** 測試與驗收用：目前立在水上的每個字之投影螢幕矩形與最小投影字高 */
   waterWords: () => WaterWordRect[]
 }
+/** 立體形體相對自己大小的半寬與高（對齊 glsl.ts 的 dayObj，排字時拿來避開） */
+const FORM_EXTENT: Readonly<Record<number, readonly [number, number]>> = {
+  1: [1.05, 0.9], 2: [0.74, 1.75], 3: [1.0, 0.95], 4: [0.95, 1.3], 5: [0.76, 1.6], 6: [0.8, 1.3], 7: [0.7, 0.85], 8: [0.75, 0.85], 9: [0.7, 1.6],
+  10: [0.66, 1.1], 11: [0.68, 0.95], 12: [0.9, 1.36], 13: [0.52, 1.28], 14: [2.15, 1.1], 15: [0.74, 1.75], 16: [0.86, 0.65], 17: [0.5, 1.85], 18: [0.85, 0.85], 19: [0.95, 1.4],
+  25: [0.52, 1.42], 26: [0.7, 1.0], 27: [0.64, 1.08], 28: [0.7, 1.12], 29: [1.28, 1.08], 30: [0.86, 1.45], 31: [1.2, 0.8], 33: [0.88, 1.25], 34: [0.38, 1.18], 35: [0.6, 0.12],
+}
+/** 錨鏈與里程碑依個數變寬 */
+const extentOf = (form: number, aux: number): readonly [number, number] => {
+  if (form === 20) { const n = clamp(Math.floor(aux / 4096) || 12, 2, 12); return [((n - 1) / 2) * (n <= 7 ? 0.54 : 0.44) + 0.22, 0.45] }
+  if (form === 32) { const n = clamp(Math.round(aux % 10), 1, 8); return [((n - 1) / 2) * (n <= 4 ? 0.54 : 0.38) + 0.2, 0.55] }
+  return FORM_EXTENT[form] ?? [0.7, 1.3]
+}
+/** 找字的位置時左右試幾處：<1＝字寬的幾成、>=1＝排在形體旁邊 */
+const WORD_DX = [0, 0.3, -0.3, 0.55, -0.55, 0.8, -0.8, 1, -1, 2, -2, 3.5, -3.5] as const
 export interface SceneSetup { kind: SceneKind; things: readonly Thing[]; ridges?: NonNullable<Story['ridges']>; still: boolean; save: boolean; altitude?: number; waterWords?: boolean }
 
 /** 同一個海面在日→週→月→季→年之間切換時記住上一鏡頭位置，讓鏡頭平滑升高／降下 */
@@ -141,6 +155,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   let lastWaterRects: WaterWordRect[] = []
   let wheelAcc = 0
   ;(cv as unknown as { __waterWords?: () => WaterWordRect[] }).__waterWords = () => lastWaterRects
+  ;(cv as unknown as { __shapeBoxes?: () => unknown[] }).__shapeBoxes = () => items.flatMap((it, i) => { const b = it.s < 0.05 ? null : shapeRect(i); return b ? [{ id: things[i]!.id, form: st.puts[i]!.form, main: st.puts[i]!.station === true, sel: i === st.sel, left: b[0], top: b[1], right: b[0] + b[2], bottom: b[1] + b[3] }] : [] })
   const locs = new Map<string, WebGLUniformLocation | null>()
   const U = (n: string, p = main) => { const k = `${p === main ? '' : p === stars ? 's' : 'l'}${n}`; if (!locs.has(k)) locs.set(k, gl.getUniformLocation(p, n)); return locs.get(k)! }
 
@@ -270,6 +285,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     }
     return k === 'stone' || k === 'tower' ? [it.w[0], it.w[1] + it.tall - it.s * 0.8, it.w[2]] : k === 'carve' ? [it.w[0], it.w[1] - it.s * 0.75, it.w[2]] : it.w
   }
+  const pxAt = (depth: number) => H / 2 / Math.max(0.3, depth) / fov
   const project = (p: V3): [number, number, number] | null => { const v = sub(p, cam), z = -dot(v, ax.Z); return z < 0.3 ? null : [W / 2 + dot(v, ax.X) / z / fov * H / 2, H / 2 - dot(v, ax.Y) / z / fov * H / 2, z] }
   const ray = (x: number, y: number): V3 => { const u = (x * 2 - W) / H * fov, v = (H - y * 2) / H * fov; return unit([0, 1, 2].map((k) => ax.X[k]! * u + ax.Y[k]! * v - ax.Z[k]!) as V3) }
   const sea = (x: number, y: number): [number, number] | null => { const d = ray(x, y); if (d[1] > -0.012) return null; const t = -cam[1] / d[1]; return [cam[0] + d[0] * t, cam[2] + d[2] * t] }
@@ -420,6 +436,10 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   const onLost = (e: Event) => { e.preventDefault(); fail('lost') }
 
   /** 島不會讓路：靠近看一座時，擋在鏡頭跟它中間的先不畫 */
+  /** 靠近看時擋在字後面、先沉下去的東西 */
+  let sunk = new Set<number>()
+  /** 總覽時每個字相對自己形體的位置 */
+  const wordSpot: Array<[number, number] | undefined> = []
   const inWay = (i: number): boolean => { const a = st.sel === null || i === st.sel || things[i]!.shape !== 'isle' ? null : st.puts[st.sel], p = st.puts[i]; return !!a && !!p && p.z > a.z + 0.4 }
 
   function targetOf(i: number, p: Put, t: number): V3 {
@@ -492,7 +512,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       it.lit = mix(it.lit, Math.max(i === st.sel && shape !== 'star' ? 0.75 : 0, lit) * dim, ease(5)); it.ember = mix(it.ember, st.pulled === i ? 0 : p.ember ?? 0, ease(4)); it.fog = mix(it.fog, st.pulled === i ? 0 : i === st.sel ? 0 : p.fog ?? 0, ease(3))
       const altNow = st.altitude ?? setup.altitude ?? 0
       const baseS = i === st.sel && altNow > 0 ? Math.max(p.s, 0.85) : nw && M > 9 && st.sel === null && altNow === 0 ? p.s * 0.8 : p.s
-      it.s = mix(it.s, (kind === 'ridge' && st.sel !== null && i !== st.sel) || inWay(i) ? 0.001 : baseS, ease(4)); it.tall = mix(it.tall, p.tall ?? 0, ease(3)); it.tilt = mix(it.tilt, st.pulled === i ? 0 : p.tilt ?? 0, ease(3))
+      it.s = mix(it.s, (kind === 'ridge' && st.sel !== null && i !== st.sel) || inWay(i) || (st.sel !== null && sunk.has(i)) ? 0.001 : baseS, ease(4)); it.tall = mix(it.tall, p.tall ?? 0, ease(3)); it.tilt = mix(it.tilt, st.pulled === i ? 0 : p.tilt ?? 0, ease(3))
       const flick = still ? 1 : 1 + 0.05 * Math.sin(t * 5 + i * 9) * Math.sin(t * 2.3 + i)
       const weak = p.form ? 1 : shape === 'stone' ? 0.35 : shape === 'tower' ? 0.5 : 1
       L.set([...it.w, it.s], i * 4)
@@ -531,11 +551,17 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     } else if (s) {
       if (useWaterWords) {
         if (nw) {
-          cp = [s.w[0] + 0.08, s.w[1] + 1.15, s.w[2] + z * 1.24]
-          ct = [s.w[0], s.w[1] - z * 0.14, s.w[2]]
+          // 形體在上半、字在下半：寬或高的東西退遠一點才放得下
+          const p = st.puts[on!]!, [ew, eh] = p.form ? extentOf(p.form, p.aux ?? 0) : [0.7, 1.3], asp = W / Math.max(1, H)
+          const dist = Math.max(z * 1.24, (ew * s.s) / (0.86 * ff * asp), (eh * s.s) / (0.62 * ff))
+          cp = [s.w[0] + 0.08, s.w[1] + 1.15, s.w[2] + dist]
+          ct = [s.w[0], s.w[1] - dist * ff * 0.42, s.w[2]]
         } else {
-          const shiftR = z * 0.24 * clamp((W / Math.max(1, H)) / 1.5, 0.85, 1.18)
-          cp = [s.w[0] + shiftR * 0.32, s.w[1] + 0.88, s.w[2] + z * 1.04]
+          // 形體留在左半邊、右半邊空出水面放字；寬的東西退遠一點
+          const p = st.puts[on!]!, hw = (p.form ? extentOf(p.form, p.aux ?? 0)[0] : 0.7) * s.s, asp = W / Math.max(1, H)
+          const zz = Math.max(z, hw / (0.45 * ff * asp) / 1.04)
+          const shiftR = Math.max(zz * 0.24 * clamp(asp / 1.5, 0.85, 1.18), hw * 1.3)
+          cp = [s.w[0] + shiftR * 0.32, s.w[1] + 0.88, s.w[2] + zz * 1.04]
           ct = [s.w[0] + shiftR, s.w[1] + 0.06, s.w[2]]
         }
       } else {
@@ -648,6 +674,18 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     if (!raf && (!still || --dirty > 0)) raf = requestAnimationFrame(frame)
   }
 
+  /** 每個立體形體在螢幕上真正佔到的框（用目標大小算，縮小沉下去的也算得到原本的位置） */
+  function shapeRect(i: number): [number, number, number, number] | null {
+    const p = st.puts[i], it = items[i]!
+    if (!p?.form || isEnvForm(p.form) || (p.y < -0.25 && p.form !== 19)) return null
+    const s = Math.max(p.s, i === st.sel ? it.s : 0), [hw, up] = extentOf(p.form, p.aux ?? 0)
+    const mid = project([it.w[0], it.w[1] + s * up * 0.5, it.w[2]])
+    if (!mid) return null
+    const k = pxAt(mid[2]) * s, down = p.form === 19 ? up * 1.05 : 0.06
+    const top = mid[1] - k * up * 0.5, bot = mid[1] + k * (up * 0.5 + down)
+    return [mid[0] - k * hw, top, k * hw * 2, bot - top]
+  }
+
   /** 計算所有立在水上的字的世界座標、倒影強度與精確投影螢幕矩形（保證不疊形體、不疊他字、不出界、不糊字） */
   function planWaterWords(nw: boolean, t: number, X: V3, Z: V3) {
     if (!water) return null
@@ -657,7 +695,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     // 更新總覽圖集（只含實際有 put 的物件）
     const atlasEntries = things.map((th, i) => {
       const p = st.puts[i]
-      return { title: p?.wordTitle ?? th.name, sub: p?.sub ?? '' }
+      return { title: p?.wordTitle ?? th.name, sub: nw ? '' : p?.sub ?? '' } // 手機只立標題，日期與分數靠近再看
     })
     water.syncAtlas(atlasEntries)
 
@@ -740,14 +778,16 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
           quadW = Math.min(W - 14, quadH * FOCUS_WORD_ASPECT)
         }
         ax = W * 0.5
-        const objBottom = objScr ? objScr[1] + Math.min(objScr[2] * 0.92, H * 0.16) : H * 0.38
-        const topLim = Math.max(76, objBottom + 10) + quadH * (1 - fm.topFrac)
+        const own = shapeRect(i)
+        const objBottom = own ? own[1] + own[3] : objScr ? objScr[1] + objScr[2] * 0.92 : H * 0.38
+        const topLim = Math.max(76, objBottom + 32) + quadH * (1 - fm.topFrac)
         ay = clamp(topLim, 78 + quadH, barTop - 16)
       } else {
         const rightAvoidTop = topAvoid.filter((r) => r.right > W * 0.44).map((r) => r.bottom)
         const topSafe = Math.max(76, ...(rightAvoidTop.length ? rightAvoidTop.map((y) => y + 12) : [76]))
-        const objRight = objScr ? clamp(objScr[0] + Math.min(objScr[2] * 1.05, W * 0.14), W * 0.24, W * 0.48) : W * 0.42
-        const leftStart = Math.max(W * 0.47, objRight + 22)
+        const own = shapeRect(i)
+        const objRight = own ? own[0] + own[2] : W * 0.42
+        const leftStart = clamp(objRight + 26, W * 0.44, W * 0.6)
         const availW = Math.max(340, W - leftStart - 22)
         quadW = clamp(availW * 0.94, 380, Math.min(580, availW))
         quadH = quadW / FOCUS_WORD_ASPECT
@@ -789,6 +829,12 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
           underwater: false,
         })
       }
+      // 字後面的其他形體沉下去，字才讀得清楚
+      const fr = pb?.rect
+      sunk = new Set(fr ? items.flatMap((_, j) => {
+        const b = j === i || st.mates.some(([m]) => m === j) ? null : shapeRect(j)
+        return b && hits([fr.left - 14, fr.top - 10, fr.width + 28, fr.height + 20], b) ? [j] : []
+      }) : [])
       lastWaterRects = rects
       return {
         ovUpData: new Float32Array(0), ovUpRefData: new Float32Array(0), ovUpCount: 0, ovUpRefCount: 0,
@@ -803,19 +849,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     const dnList: number[] = []
     const usedBoxes: B[] = []
 
-    // 收集所有主要站點形體真實投影框（含鷹架高處與倒影水下形體，確保字完全不擋形體）
-    const shapeBoxes: Array<{ i: number; b: B }> = []
-    items.forEach((it, i) => {
-      const p = st.puts[i]
-      if (!p || !it.scr || (p.y < -0.25 && p.form !== 19)) return
-      if (!p.station && i !== hovered && document.activeElement !== it.el) return
-      const rX = clamp(it.scr[2] * 0.65, 16, nw ? 26 : 44)
-      const topPt = project([it.w[0], it.w[1] + (p.form === 19 ? it.s * 1.4 : (p.top ?? it.s * 1.35)), it.w[2]])
-      const botPt = project([it.w[0], p.form === 19 ? -it.s * 1.55 : it.w[1] - 0.05, it.w[2]])
-      const sTop = topPt ? Math.min(it.scr[1] - rX * 0.6, topPt[1] - 4) : it.scr[1] - rX
-      const sBot = botPt ? Math.max(it.scr[1] + rX * 0.6, botPt[1] + 4) : it.scr[1] + rX
-      shapeBoxes.push({ i, b: [it.scr[0] - rX, sTop, rX * 2, Math.max(24, sBot - sTop)] })
-    })
+    const shapeBoxes = items.flatMap((_, i) => { const b = shapeRect(i); return b ? [{ i, b, main: st.puts[i]!.station === true }] : [] })
 
     // 決定哪些物件在總覽出字：主要站點 + 當前滑過／鍵盤聚焦（同時清楚可讀不超過該期站數，滑過次要物暫時出字）
     const order = items.map((it, i) => ({ it, i, p: st.puts[i] })).filter(({ p, it, i }) => {
@@ -837,81 +871,48 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       // 依遠近微調字高，同時嚴格守住最小投影字高（桌機 >= 16px、手機 >= 14px）
       const depthNorm = clamp((it.scr[1] - horizonY) / Math.max(120, barTop - horizonY), 0, 1)
       const persp = mix(0.95, 1.08, depthNorm)
-      const minFontPxGoal = nw ? 14.6 : 16.8
+      const minFontPxGoal = nw ? 17 : 16.8
       const baseQuadH = Math.ceil(minFontPxGoal / Math.max(0.14, m.minFontFrac))
       const quadH = clamp(baseQuadH * persp, baseQuadH, nw ? 92 : 112)
       const quadW = quadH * WATER_WORD_ASPECT
       const visW = quadW * m.usedWFrac
       const visH = quadH * m.usedHFrac
 
-      const myBox = shapeBoxes.find((sb) => sb.i === i)?.b
-      const sLeft = myBox ? myBox[0] : it.scr[0] - 24
-      const sTop = myBox ? myBox[1] : it.scr[1] - 24
-      const sRight = myBox ? myBox[0] + myBox[2] : it.scr[0] + 24
-      const sBot = myBox ? myBox[1] + myBox[3] : it.scr[1] + 24
-      const cx = it.scr[0], cy = (sTop + sBot) * 0.5
+      const own = shapeBoxes.find((x) => x.i === i)?.b ?? [it.scr[0] - 24, it.scr[1] - 24, 48, 48] as B
+      const cx = own[0] + own[2] / 2, ownBot = own[1] + own[3]
       const botOff = quadH * (1 - m.bottomFrac)
-      const topOff = quadH * m.topFrac
-
-      // 候選位置：優先貼在形體腳下水面、其次左右水面、其次上方（且底邊需低於海平線才真正在水上）
-      const cands: Array<[number, number]> = p.form === 19
-        ? [
-            [sLeft - visW * 0.5 - 14, sBot - 8 + botOff],
-            [sRight + visW * 0.5 + 14, sBot - 8 + botOff],
-            [sLeft - visW * 0.5 - 14, cy + visH * 0.5 + botOff],
-            [sRight + visW * 0.5 + 14, cy + visH * 0.5 + botOff],
-            [cx, sBot + visH + botOff + 10],
-          ]
-        : [
-            [cx, sBot + visH + botOff + 8],
-            [sRight + visW * 0.5 + 10, sBot + 4 + botOff],
-            [sLeft - visW * 0.5 - 10, sBot + 4 + botOff],
-            [cx, sTop - 8 + botOff],
-            [sRight + visW * 0.5 + 10, cy + visH * 0.5 + botOff],
-            [sLeft - visW * 0.5 - 10, cy + visH * 0.5 + botOff],
-            [cx + visW * 0.42, sBot + visH + botOff + 12],
-            [cx - visW * 0.42, sBot + visH + botOff + 12],
-            [cx + visW * 0.42, sTop - 10 + botOff],
-            [cx - visW * 0.42, sTop - 10 + botOff],
-            [cx, sBot + visH + botOff + 28],
-            [cx, sTop - 26 + botOff],
-          ]
-
-      let chosen: [number, number] | null = null
-      let chosenVisBox: B | null = null
-      for (const [rawAx, rawAy] of cands) {
-        const ax = clamp(rawAx, visW * 0.5 + 8, W - visW * 0.5 - 8)
-        const ay = Math.max(rawAy, horizonY + 18)
-        const vLeft = ax - visW * 0.5
-        const vTop = ay - quadH + topOff
-        const vBot = ay - botOff
-        if (vLeft < 6 || vLeft + visW > W - 6 || vTop < 56 || vBot > barTop - 8) continue
-        const padBox: B = [vLeft - 6, vTop - 5, visW + 12, visH + 10]
-        if (textAvoid.some((b) => hits(padBox, b))) continue
-        if (usedBoxes.some((b) => hits(padBox, b))) continue
-        if (shapeBoxes.some((sb) => hits(padBox, sb.b))) continue
-        chosen = [ax, ay]
-        chosenVisBox = padBox
-        break
-      }
-      // 若所有嚴格無擋形體位置都滿，退一步允許貼近自身形體緣但不疊任何字與 UI
-      if (!chosen) {
-        for (const [rawAx, rawAy] of cands) {
-          const ax = clamp(rawAx, visW * 0.5 + 8, W - visW * 0.5 - 8)
-          const ay = Math.max(rawAy, horizonY + 18)
-          const vLeft = ax - visW * 0.5
-          const vTop = ay - quadH + topOff
-          const vBot = ay - botOff
-          if (vLeft < 6 || vLeft + visW > W - 6 || vTop < 56 || vBot > barTop - 8) continue
-          const padBox: B = [vLeft - 6, vTop - 5, visW + 12, visH + 10]
-          if (textAvoid.some((b) => hits(padBox, b))) continue
-          if (usedBoxes.some((b) => hits(padBox, b))) continue
-          if (shapeBoxes.some((sb) => sb.i !== i && hits(padBox, sb.b))) continue
-          chosen = [ax, ay]
-          chosenVisBox = padBox
-          break
+      const minTop = Math.max(56, horizonY + 18 - quadH + quadH * m.topFrac)
+      const pad = 5, was = wordSpot[i]
+      const overlap = (x: B, y: B) => Math.max(0, Math.min(x[0] + x[2], y[0] + y[2]) - Math.max(x[0], y[0])) * Math.max(0, Math.min(x[1] + x[3], y[1] + y[3]) - Math.max(x[1], y[1]))
+      const gapOf = (x: B, y: B) => Math.hypot(Math.max(0, y[0] - x[0] - x[2], x[0] - y[0] - y[2]), Math.max(0, y[1] - x[1] - x[3], x[1] - y[1] - y[3]))
+      const cost = (dx: number, dy: number): { c: number; box: B } | null => {
+        const l = clamp(cx + dx - visW / 2, 8, W - visW - 8), top = Math.max(ownBot + dy, minTop)
+        if (top + visH > barTop - 16) return null
+        const box: B = [l - pad, top - pad, visW + pad * 2, visH + pad * 2]
+        if (textAvoid.some((b) => hits(box, b)) || usedBoxes.some((b) => hits(box, b))) return null
+        let c = Math.abs(l + visW / 2 - cx) * 0.9 + Math.abs(top - ownBot - 6) * (top < ownBot ? 0.7 : 1)
+        c += Math.max(0, top + visH - (barTop - (nw ? 100 : 48))) * 2 // 太靠底列會暗掉，能往上就往上
+        // 不壓到任何形體，也不能比自己的形體更靠近別站（不然會像在說別人）
+        const mine = gapOf(box, own)
+        for (const o of shapeBoxes) {
+          const k = overlap(box, o.b)
+          if (k > 0) c += (o.main ? 260 : 130) + k * (o.main ? 0.5 : 0.22)
+          if (o.main && o.i !== i && gapOf(box, o.b) < mine + 8) c += 240
         }
+        return { c, box }
       }
+      let best: { c: number; box: B; dx: number; dy: number } | null = null
+      const upTo = -own[3] - visH - 8
+      for (const dx of WORD_DX) for (const dy of [6, 16, 30, 48, 70, 96, 124, upTo, upTo - 18, upTo - 40, -own[3] * 0.5 - visH / 2, -visH, -visH * 0.5]) {
+        const X = dx === 0 ? 0 : Math.sign(dx) * (Math.abs(dx) >= 1 ? own[2] / 2 + visW / 2 + 10 + (Math.abs(dx) - 1) * 40 : Math.abs(dx) * visW)
+        const got = cost(X, dy)
+        if (got && (!best || got.c < best.c)) best = { ...got, dx: X, dy }
+      }
+      // 上一格的位置還可以就不動，浪晃時字才不會跳來跳去
+      if (was && best) { const again = cost(was[0], was[1]); if (again && again.c < best.c + 60) best = { ...again, dx: was[0], dy: was[1] } }
+      if (best) wordSpot[i] = [best.dx, best.dy]
+      const chosenVisBox: B | null = best?.box ?? null
+      const chosen: [number, number] | null = best ? [best.box[0] + best.box[2] / 2, best.box[1] + pad + visH + botOff] : null
       if (!chosen || !chosenVisBox) continue
 
       const [ax, ay] = chosen
@@ -947,7 +948,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
         id: things[i]!.id,
         kind: 'overview',
         title: p.wordTitle ?? things[i]!.name,
-        state: p.sub,
+        state: nw ? '' : p.sub,
         now: '',
         rect: pb.rect,
         minFontPx: pb.quadPxH * m.minFontFrac,
@@ -1140,6 +1141,6 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   }
   addEventListener('resize', size); stage.addEventListener('pointerdown', onDown); stage.addEventListener('pointermove', onMove); stage.addEventListener('pointerup', onUp); stage.addEventListener('pointercancel', onUp); stage.addEventListener('pointerleave', onLeave); stage.addEventListener('click', onClick); stage.addEventListener('touchstart', onTouch, { passive: false }); stage.addEventListener('wheel', onWheel, { passive: false }); cv.addEventListener('webglcontextlost', onLost)
   paint(); size(); measure()
-  document.fonts?.ready.then(() => { if (!dead) { paint(); if (water) { water.syncAtlas(things.map((th, i) => ({ title: st.puts[i]?.wordTitle ?? th.name, sub: st.puts[i]?.sub ?? '' })), true); if (st.focusCard) water.syncFocus(st.focusCard.title, st.focusCard.state, st.focusCard.now, narrow(), true); wake() } } }).catch(() => {})
+  document.fonts?.ready.then(() => { if (!dead) { paint(); if (water) { water.syncAtlas(things.map((th, i) => ({ title: st.puts[i]?.wordTitle ?? th.name, sub: narrow() ? '' : st.puts[i]?.sub ?? '' })), true); if (st.focusCard) water.syncFocus(st.focusCard.title, st.focusCard.state, st.focusCard.now, narrow(), true); wake() } } }).catch(() => {})
   return { set, destroy, focus: (i) => items[i]?.el.focus({ preventScroll: true }), at: (i) => { const s = items[i]?.scr; return s ? [s[0], s[1]] : null }, waterWords: () => lastWaterRects, setPaused: (on) => { if (paused === on) return; paused = on; last = 0; tags.style.visibility = on ? 'hidden' : ''; if (on) { cancelAnimationFrame(raf); raf = 0 } else wake() } }
 }

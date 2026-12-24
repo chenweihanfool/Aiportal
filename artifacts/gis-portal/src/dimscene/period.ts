@@ -1619,7 +1619,7 @@ export function periodStory(input: PeriodInput): Story {
         const href = childHash(ph.child)
         const drillWord = p.level === 'week' ? '降下去看這一天' : p.level === 'month' ? '降下去看這一週' : p.level === 'quarter' ? '降下去看這一個月' : '降下去看這一季'
         const link: CardLink | undefined = href ? { label: drillWord, hash: href } : undefined
-        const mainText = ph.text || (p.level === 'week' ? '這天拿不到日報，海面留空。' : '這一站沒有下級報告，海面留空。')
+        const mainText = ph.text || (p.level === 'week' ? '這天沒有日報。' : '這段時間沒有更細的報告。')
         const steps: PeriodStep[] = [{
           title: ph.hintTitle || ph.label,
           label: ph.shortLabel,
@@ -1790,6 +1790,8 @@ export function periodStory(input: PeriodInput): Story {
               steps.push({ title: rh.title, label: catName, text: rh.match, hintLine: rh.oneLine, rawQuery: rh.match })
             }
           }
+          // 這一段已經有對好的短句，就不再混進從原文硬抽的句子（原文仍讀得到）
+          if (steps.slice(beforeLen).some((x) => x.hintLine)) steps.splice(beforeLen, steps.length, ...steps.slice(beforeLen).filter((x) => x.hintLine))
           if (steps.length === beforeLen) {
             steps.push({ title: catName, label: '', text: tp.lead || tp.bullets[0] || '', rawQuery: catName })
           }
@@ -1869,6 +1871,11 @@ export function periodStory(input: PeriodInput): Story {
         return { id: `ms:${e.item.key}`, name: `${e.item.label} ${e.item.count}${e.item.unit}`, shape: 'bottle', cells }
     }
   })
+
+  /** 一站的短標題：海上的字與靠近後的標題用同一個 */
+  const stationTitleOf = (ph: PeriodPhase): string => ph.hintTitle
+    ? shortTitle(ph.hintTitle.replace(/^第?[一二三四五六七八九十\d]+週(?=.{4,})/, ''), 12)
+    : ph.dayTitle ? shortTitle(ph.dayTitle, 12) : ph.label
 
   const phaseCount = p.phases.length
   /** 時間軸最後一格＝整期總覽；0..phaseCount-1＝逐站巡航；打開時先停在總覽 */
@@ -2070,17 +2077,13 @@ export function periodStory(input: PeriodInput): Story {
       const scaleMul = current ? 1.14 : (hasData ? 1.0 : 0.86)
       const s = sp.s * scaleMul
       const localFog = !reached ? 0.68 : (ph.hasData && ph.quality < 0.38 ? mix(0.45, 0.12, ph.quality / 0.38) : 0)
-      const stationTitle = ph.hintTitle
-        ? shortTitle(ph.hintTitle, 12)
-        : ph.dayTitle
-          ? shortTitle(ph.dayTitle, 12)
-          : ph.label
+      const stationTitle = stationTitleOf(ph)
       const sameAsLabel = stationTitle.replace(/\s+/g, '') === ph.shortLabel.replace(/\s+/g, '')
       const subText = ph.score !== null
         ? (sameAsLabel ? `${ph.score} 分` : `${ph.shortLabel}・${ph.score} 分`)
         : hasData
           ? (sameAsLabel ? '有報告' : ph.shortLabel)
-          : (sameAsLabel ? '空水域' : `${ph.shortLabel}・空水域`)
+          : (sameAsLabel ? '沒有報告' : `${ph.shortLabel}・沒有報告`)
       return {
         x: sp.x, y: reached ? sp.y + (current ? 0.16 : 0) : -0.10, z: sp.z, s,
         lit, fog: localFog, form, yaw: yawOf(e),
@@ -2371,8 +2374,9 @@ export function periodStory(input: PeriodInput): Story {
     switch (e.kind) {
       case 'phase': {
         const ph = e.phase
-        const title = cur.title || ph.label
-        const state = ph.score !== null ? `${ph.label}・${ph.score} 分` : (ph.child?.hasReport ? `${ph.label}・有報告` : ph.label)
+        const title = stationTitleOf(ph), same = title === ph.label
+        const span = ph.dateStart && ph.dateEnd && ph.dateStart !== ph.dateEnd ? `${md(ph.dateStart)}–${md(ph.dateEnd)}` : ''
+        const state = ph.score !== null ? (same ? `${ph.score} 分` : `${ph.label}・${ph.score} 分`) : !same ? ph.label : ph.child?.hasReport && span ? span : ph.hasData ? '' : '沒有報告'
         return buildBriefCard({
           title,
           fallbackTitle: ph.label,

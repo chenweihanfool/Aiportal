@@ -6,7 +6,7 @@ import { agoLabel, DAY_SLOTS, parseEcho, parseReportSections, parseScoreSection,
 import { sortDayItems } from '../ReportViz'
 import type { TimelineDetail, TimelineEventChip } from '../timelineApi'
 import { thingHash } from '../timeRulerModel'
-import { buildBriefCard, pickOneSentence, shortTitle, splitStepSentences, stepSatelliteOffsets } from './brief'
+import { buildBriefCard, pickOneSentence, shortTitle, splitStepSentences, stepSatelliteOffsets, stripParens } from './brief'
 import { iconFor, type IconKey } from './icons'
 import { DAY_FORM, matchAllSceneHints, matchSceneHint, parseSceneHints, stripSceneComments, type DayFormKey, type SceneHint } from './sceneHints'
 import { clamp, md, mix, room, sayMd, seaX, spread, type CardLink, type Ctx, type Put, type Say, type Star, type Story, type Thing } from './types'
@@ -882,8 +882,8 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
     const e = entries[i]!
     if (e.kind === 'slot' || e.kind === 'event') {
       const k = slotEntries.findIndex((x) => x.i === i), n = slotEntries.length
-      const a = n <= 1 ? 0.04 : (k / (n - 1)) * (c.narrow ? 1.15 : 1.05) - (c.narrow ? 0.56 : 0.44)
-      const D = (c.narrow ? 7.8 : 7.0) + (k % 2) * (c.narrow ? 2.5 : 2.3)
+      const a = n <= 1 ? 0.04 : (k / (n - 1)) * (c.narrow ? 1.15 : 1.14) - (c.narrow ? 0.56 : 0.48)
+      const D = (c.narrow ? 7.8 : 6.8) + (k % 2) * (c.narrow ? 2.5 : 3.2)
       return { x: daySeaX(a, D, c), y: 0.06, z: 3 - D, s: c.narrow ? 0.62 : 0.78 }
     }
     if (e.kind === 'spectrum') {
@@ -908,8 +908,8 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
     }
     if (e.kind === 'scoreEnv') {
       if (e.env === 'sail') {
-        const D = c.narrow ? 9.6 : 8.8
-        return { x: daySeaX(c.narrow ? 0.76 : 0.84, D, c), y: 0.06, z: 3 - D, s: c.narrow ? 0.60 : 0.82 }
+        const D = c.narrow ? 13.4 : 13.6
+        return { x: daySeaX(c.narrow ? 0.80 : 0.92, D, c), y: 0.06, z: 3 - D, s: c.narrow ? 0.74 : 1.0 }
       }
       if (e.env === 'fog') {
         const D = c.narrow ? 13.5 : 13.0
@@ -927,8 +927,8 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
       return { x: daySeaX(c.narrow ? -0.18 : -0.14, D, c), y: 0.06, z: 3 - D, s: 0.80 }
     }
     // joke：前景右側漂過的折紙小船
-    const D = c.narrow ? 5.1 : 4.8
-    return { x: daySeaX(c.narrow ? 0.64 : 0.72, D, c), y: 0.08, z: 3 - D, s: c.narrow ? 0.46 : 0.56 }
+    const D = c.narrow ? 5.1 : 7.4
+    return { x: daySeaX(c.narrow ? 0.64 : 1.0, D, c), y: 0.08, z: 3 - D, s: c.narrow ? 0.46 : 0.56 }
   }
 
   const slotActiveAt = (e: DaySlotItem, t: number) => (e.fullDay ? t >= 1 : t >= e.slotIx)
@@ -967,7 +967,8 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
       return {
         x: sp.x, y, z: sp.z, s: sp.s, lit, fog: surfaced ? 0 : 0.90,
         form: e.item.formId, yaw: baseYaw, quiet: true, focus: foc,
-        station: surfaced,
+        // 深夜只留那一句問話，海上的字都收起來
+        station: surfaced && !(c.day === DEEP_NIGHT && Boolean(day.question)),
         wordMood: surfaced ? 'done' : 'normal',
         wordDepth: current ? 0.92 : 0.52,
         wordTitle: shortTitle(e.item.short || e.item.text, 12),
@@ -1091,7 +1092,7 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
 
   /** 左側大標題保留期別與一句主題；走到某時段時不再於左側重複那一站的字（站點字已立在海面上） */
   const say = (c: Ctx): Say => {
-    const fmtH = (s: string) => balanceTitle(shortenPhrase(s, c.narrow ? 18 : 18.5), c.narrow ? 10 : 9.8)
+    const fmtH = (s: string) => balanceTitle(shortenPhrase(stripParens(s) || s, c.narrow ? 18 : 18.5), c.narrow ? 10 : 9.8)
     const briefP = (raw: string, h: string, hint?: string | null) => pickOneSentence(raw, { hintLine: hint, maxChars: 36, title: h })
     if (c.pull !== null) {
       const e = entries[c.pull]

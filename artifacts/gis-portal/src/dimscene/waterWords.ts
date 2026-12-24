@@ -304,7 +304,7 @@ export class WaterWordRenderer {
 
       const maxW = BASE_CW - 36
       const hasSub = sub.length > 0
-      const titleAreaH = hasSub ? 140 : 184
+      const titleAreaH = hasSub ? 140 : 84 // 只有標題時排成一行，不把詞拆開
       const lay = layoutBalanced(g, title, [68, 60, 54, 48, 44], maxW, titleAreaH, 900, 1.18)
       const lh = lay.size * 1.18
       const baseBottom = hasSub ? 148 : 176

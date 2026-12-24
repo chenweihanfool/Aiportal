@@ -270,12 +270,12 @@ describe('週／月／季／年報場景（同一片海，愈看愈遠）', () =
     const st = periodStory({ level: 'year', periodKey: '2026', today: '2026-12-24', detail: mkDetail('year', '2026', '2026-01-01', '2026-12-31', md), children: [], milestones: null })
     const catIdx = st.things.findIndex((t) => t.id.startsWith('topic:'))
     expect(st.things[catIdx]!.name).toBe('職業發展') // 分類名不被第一條場景行蓋掉
-    expect(st.card(catIdx, 0, 4).title).toBe('職業發展')
-    expect(st.card(catIdx, 0, 4).now).toContain('40 件')
-    expect(st.card(catIdx, 1, 4).title).toBe('溪北新登錄結案')
-    expect(st.card(catIdx, 1, 4).now).toBe('從現場測量到發成果全程完成結案。')
-    expect(st.card(catIdx, 2, 4).title).toBe('跨區腳本落地')
-    expect(st.card(catIdx, 2, 4).now).toBe('自寫格式整合腳本已跨區正式上線。')
+    // 這一段有對好的短句，就不再混進從原文硬抽的「年度專案總量約 40 件」
+    expect(st.things[catIdx]!.cells).toHaveLength(2)
+    expect(st.card(catIdx, 0, 4).title).toBe('溪北新登錄結案')
+    expect(st.card(catIdx, 0, 4).now).toBe('從現場測量到發成果全程完成結案。')
+    expect(st.card(catIdx, 1, 4).title).toBe('跨區腳本落地')
+    expect(st.card(catIdx, 1, 4).now).toBe('自寫格式整合腳本已跨區正式上線。')
 
     const pIdx = st.things.findIndex((t) => t.id.startsWith('person:'))
     expect(st.things[pIdx]!.name).toBe('王承辦')
