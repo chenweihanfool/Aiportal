@@ -236,3 +236,6 @@
   .hsk .ds-water .ds-water-actions > * { font-size: 14.5px; padding: 0 1px; white-space: nowrap; }
   .hsk .ds-water .ds-views ~ .ds-chapters, .hsk .ds-water .ds-water-actions ~ .ds-chapters { margin-top: -8px; }
 }
+
+.ds-aside { width: fit-content; margin-top: 4px; font-size: 16px; color: #d9cdbd; text-shadow: 0 0 10px #000, 0 0 3px #000; }
+@media (max-width: 600px) { .hsk-life .hsk-hero.ds-solo::before { inset: 70% -20px 0; } } /* 手機：暗影只墊在按鈕底下，不壓到那一句話 */

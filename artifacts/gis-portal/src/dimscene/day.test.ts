@@ -1,7 +1,7 @@
 // 日報場景（dimscene/day.ts）純函式測試：全虛構資料，覆蓋 3D 立體形體、評分五項環境化、平時靜音標籤、水面倒影與 12 週斷鏈、詞語平衡斷行與舊格式相容。
 import { describe, expect, it } from 'vitest'
 import type { TimelineDetail } from '../timelineApi'
-import { countChars, splitLong } from './brief'
+import { countChars, splitAsk } from './brief'
 import { balanceTitle, DAY_FORM, dayFormFor, dayIconFor, dayStory, DEEP_NIGHT, matchSummarySentences, parseDay } from './day'
 import type { Ctx, Story } from './types'
 
@@ -143,17 +143,13 @@ describe('日報解析與立體場景映射', () => {
     const s = dayStory({ date: '2026-12-20', today: '2026-12-24', detail: makeDetail('2026-12-20', FULL_DAY), diaryBody: null })
     expect(s.things.some((t) => t.id.startsWith('score:'))).toBe(false)
     const sun = s.things.findIndex((t) => t.id === 'eclipse')
-    const n = s.put(sun, C())!.n, cards = Array.from({ length: n }, (_, i) => s.card(sun, i, DEEP_NIGHT))
+    expect(s.put(sun, C())!.n).toBe(1) // 只有一個畫面，不翻頁
     expect(s.put(sun, C())!.form).toBe(DAY_FORM.envCorona)
     expect(s.put(sun, C())!.rays).toEqual(p.score.parts.map((x) => x.value / 4))
-    expect(cards[0]!.title).toBe('這一天 80 分')
-    for (const x of p.score.parts) {
-      const at = cards.findIndex((c) => c.title === `${x.label} ${x.value}／4`)
-      expect(cards[at]!.now).toBe(x.note || '日報沒寫理由。')
-      expect(s.put(sun, C({ sel: sun, at }))!.rayAt).toBe(p.score.parts.indexOf(x))
-    }
-    expect(cards.filter((c) => c.title === '靈魂一問').map((c) => c.now).join('')).toContain('補救舊洞')
-    expect(s.chapters!.at(-1)).toMatchObject({ label: '總結', items: [sun] })
+    const end = s.card(sun, 0, DEEP_NIGHT)
+    expect(end).toMatchObject({ title: '靈魂一問', solo: true, state: '', now: '如果明天完全不用補救舊洞，你最想把時間花在哪？' })
+    for (const x of p.score.parts) expect(end.aside).toContain(`${x.label} ${x.value}`)
+    expect(s.chapters!.at(-1)).toMatchObject({ label: '靈魂一問', items: [sun] })
     expect(s.say(C({ day: 4 })).h).not.toContain('…')
     expect(s.things.every((t) => !t.name.includes('…'))).toBe(true)
     sound(s)
@@ -170,10 +166,12 @@ describe('日報解析與立體場景映射', () => {
     expect(home.filter((p) => p.station).length).toBe(4)
   })
 
-  it('長問句只照標點拆段，不刪字、不改字', () => {
+  it('長問句拆成前情和要問的那句，不刪字、不改字', () => {
     const q = '今天花圃、書架都有人接著弄，但有幾件事是「畫完草圖就沒人排」——你放下筆的時候，其實是放到下一張清單上？'
-    expect(splitLong(q).join('')).toBe(q)
-    expect(splitLong(q).every((x) => [...x].length <= 36)).toBe(true)
+    const [before, ask] = splitAsk(q)
+    expect(`${before}——${ask}`).toBe(q)
+    expect(ask).toBe('你放下筆的時候，其實是放到下一張清單上？')
+    expect(splitAsk('明天想做什麼？')).toEqual(['', '明天想做什麼？'])
   })
 
   it('總結句匹配：對得到的回那一兩句，對不到的回 null 不亂猜', () => {

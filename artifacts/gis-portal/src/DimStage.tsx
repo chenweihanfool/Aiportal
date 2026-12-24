@@ -10,7 +10,7 @@ import { ICON_KEYS, drawIcon, type IconKey } from './dimscene/icons'
 import { plainPeriodLabel, type PeriodLevel } from './dimscene/period'
 import type { DimScene } from './dimscene/scene'
 import type { Origin } from './dimscene/around'
-import { md, type CardLink, type Ctx } from './dimscene/types'
+import { md, type CardLink, type CardView, type Ctx } from './dimscene/types'
 import { distanceM } from './foodMap'
 import { prefersReducedMotion } from './homeHooks'
 import { DAYS, sayDay, TODAY } from './horizonModel'
@@ -68,6 +68,9 @@ export interface DimStageProps {
   /** 場景起不來時才接在後面的內容 */
   whenFlat?: ReactNode
 }
+
+/** 立在海面上的字；只留一句話的那一站不寫標題 */
+const seaWords = (c: CardView) => ({ title: c.solo ? '' : c.title, state: c.state, now: c.now ?? '', solo: c.solo === true })
 
 export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, covered, save, onReady, onAsk, children, whenFlat }: DimStageProps) {
   const { todayIso, terrain } = time
@@ -209,7 +212,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   /** 往前與往回一站會說的那句 */
   const soon = useMemo(() => {
     if (!story || !useWaterWords || route.length === 0) return []
-    const ix = sel === null ? -1 : route.indexOf(sel), say = (i: number | undefined, a: number) => { if (i === undefined || !puts[i]) return []; const c = story.card(i, a, day); return [{ title: c.title, state: c.state, now: c.now ?? '' }] }
+    const ix = sel === null ? -1 : route.indexOf(sel), say = (i: number | undefined, a: number) => { if (i === undefined || !puts[i]) return []; const c = story.card(i, a, day); return [seaWords(c)] }
     if (sel === null) return [...say(route[0], 0), ...chapters.slice(1).flatMap((c) => say(c.items[0], 0)).slice(0, 4)]
     return [...(at < count - 1 ? say(sel, at + 1) : say(route[ix + 1], 0)), ...(at > 0 ? say(sel, at - 1) : ix > 0 ? say(route[ix - 1], Math.max(0, (puts[route[ix - 1]!]?.n ?? 1) - 1)) : [])]
   }, [story, useWaterWords, route, chapters, sel, at, count, puts, day])
@@ -218,7 +221,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
     scene.set({
       puts, sel, at, turn: story.turn, mates: sel !== null && story.mates ? story.mates(sel, at, day) : [], chipAt: chip ? story.things.map((_, i) => (puts[i] ? story.inChip(i, chip, day) : -1)) : null,
       pullable: story.things.map((_, i) => puts[i] !== null && story.things[i]!.shape !== 'isle' && story.canPull?.(i, day) === true), pulled: pull, rough: story.rough?.(ctx) ?? 0.4, beam: story.beam?.(day) ?? null, day: axis ? (day / Math.max(1, end)) * TODAY : day, playing: play, sky: story.sky?.(ctx) ?? null, face: story.face?.(ctx) ?? 0, atmo: story.atmo?.(ctx) ?? null, altitude: story.altitude ?? 0, zones: story.zones?.(ctx) ?? [],
-      focusCard: useWaterWords && card ? { title: card.title, state: card.state, now: card.now ?? '' } : null,
+      focusCard: useWaterWords && card ? seaWords(card) : null,
       soon,
       axis: axis ? { cur: day, end } : null,
     })
@@ -323,7 +326,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   return (
     <>
       {host && !flat && createPortal(<div className={`ds-layer${down ? ' is-down' : ''}${useWaterWords ? ' is-water' : ''}`} ref={layer} data-testid="ds-layer" />, host, 'ds-layer')}
-      <section ref={hero} className={`hsk-hero ds-hero hsk-in${isTimeline ? ' ds-day' : ''}${useWaterWords ? ' ds-water' : ''}${card ? ' ds-near' : ''}${flat ? ' ds-flat' : ''}`} aria-label={d.label}>
+      <section ref={hero} className={`hsk-hero ds-hero hsk-in${isTimeline ? ' ds-day' : ''}${useWaterWords ? ' ds-water' : ''}${card ? ' ds-near' : ''}${card?.solo ? ' ds-solo' : ''}${flat ? ' ds-flat' : ''}`} aria-label={d.label}>
         <div className="ds-say">
           <div data-ds-text={card && narrow ? undefined : ''} className="ds-score">
             {periodLevel ? (
@@ -342,6 +345,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
               </>
             )}
           </div>
+          {card?.aside && <p className="ds-aside" data-ds-text="" data-testid="ds-aside">{card.aside}</p>}
           {isTimeline && !flat && !card && (
             <div className="ds-day-nav" role="group" aria-label={isDay ? '切換前後一天' : '切換前後一期'} data-ds-text="">
               <button type="button" disabled={!prevTimelineKey} data-testid="day-prev" onClick={() => sailTimeline(prevTimelineKey)}>← {prevTimelineKey ? plainPeriodLabel(timelineLevel, prevTimelineKey) : '最早'}</button>
@@ -355,7 +359,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
         </div>
         {card && story && useWaterWords && (
           <div className="ds-sr-only" role="region" aria-live="polite" data-testid="ds-water-sr">
-            <h2>{card.title}</h2>
+            {!card.solo && <h2>{card.title}</h2>}
             <p>{card.state}</p>
             {card.now && <p data-testid="ds-now">{card.now}</p>}
           </div>

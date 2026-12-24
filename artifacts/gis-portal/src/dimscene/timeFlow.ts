@@ -136,23 +136,21 @@ void main(){
 }`
 
 const RAY_VS = `${HEAD}
-uniform vec4 C;uniform vec3 X,Y;uniform float RAY[8];uniform int NR,ON;uniform float EY,AL;
-float k_(int k){return float(k)*.618;}
+uniform vec4 C;uniform vec3 X,Y;uniform float RAY[8];uniform int NR;uniform float EY,AL;
+float n1(float x){float i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(h(i),h(i+1.),f);}
+float ray(int k){return max(RAY[k-(k/NR)*NR],0.);}
 void main(){
  float i=float(gl_VertexID),a=h(i),b=h(i+.37),e=h(i+.71),g=h(i+1.13);
- int k=int(min(floor(a*float(NR)),float(NR-1)));float v=RAY[k];
- float n=float(NR),mid=n<1.5?0.:mix(-1.75,1.75,float(k)/(n-1.)),near=float(k==ON);
- // 一半的光沿著那一道往外拉成細絲，另一半是貼著邊緣的薄暈；越遠越細、越淡
- bool halo=h(i+5.7)<.34;float life=fract(b+T*mix(.02,.07,e)),len=max(0.,v)*4.4+.25;
- float strand=floor(e*7.)-3.,along=halo?pow(life,2.)*.9:pow(life,1.35)*len;
- float d=C.w*(1.02+along);
- float ang=halo?mix(-1.95,1.95,fract(a*n*3.7+k_(k))):mid+strand*.055*(1.-.72*life)+(g-.5)*.05+sin(life*3.+strand*1.7+T*.22+float(k))*.045*life;
- vec3 p=C.xyz+(X*sin(ang)+Y*cos(ang))*d;
- float fade=smoothstep(0.,.06,life)*pow(1.-life,.75);
- float al=v<0.&&!halo?0.:fade*(halo?.42:ON<0?.72:mix(.30,1.3,near));
- al*=smoothstep(EY-.1,EY+.7,p.y)*AL*(.72+.28*sin(T*(1.5+2.*g)+a*40.));
- vec3 col=mix(vec3(1.,.42,.22),vec3(1.,.80,.46),smoothstep(.2,.8,halo?.7:v));
- put(p,mix(.028,.095,g*g*g*g)*(C.w/1.6)*mix(1.,.55,life)*mix(1.,1.25,near),vec4(mix(col,vec3(1.,.96,.88),e*e*.55),al));
+ // 日全蝕的光冕：整圈連續，各方向伸多遠由那一格的分數決定，中間平滑接過去；細絲只是紋理
+ float th=a*6.2832,u=a*float(NR),f=fract(u);int k=int(floor(u));
+ float v=mix(ray(k),ray(k+1),f*f*(3.-2.*f));
+ float silk=n1(a*46.+3.)*.6+n1(a*131.)*.4,reach=(.35+2.1*v)*mix(.75,1.2,silk);
+ float life=fract(b+T*mix(.012,.035,e)),d=C.w*(1.+pow(life,1.7)*reach);
+ th+=sin(life*2.4+a*19.)*.10*life+sin(T*.13+a*12.)*.02;
+ vec3 p=C.xyz+(X*sin(th)+Y*cos(th))*d;
+ float al=smoothstep(0.,.05,life)*pow(1.-life,1.9)*mix(.55,1.,silk)*AL;
+ al*=smoothstep(EY-.1,EY+1.2,p.y)*(.8+.2*sin(T*(.8+g)+a*40.));
+ put(p,mix(.018,.038,g*g*g)*(C.w/1.6),vec4(mix(vec3(1.,.93,.82),vec3(1.,.68,.36),smoothstep(0.,.7,life)),al));
 }`
 
 const FS = `#version 300 es
@@ -257,8 +255,8 @@ export class TimeFlow {
     gl.bindVertexArray(null)
   }
 
-  /** 日蝕的光芒：一道一個分數，越高越長；at＝正在講的那一道 */
-  drawRays(c: readonly [number, number, number], r: number, rays: readonly number[], at: number, X: readonly number[], Y: readonly number[], eyeY: number, count: number, vp: Float32Array, t: number, px: number, mir: boolean) {
+  /** 日蝕的光冕：分數繞成一圈，高的方向伸得遠 */
+  drawRays(c: readonly [number, number, number], r: number, rays: readonly number[], X: readonly number[], Y: readonly number[], eyeY: number, count: number, vp: Float32Array, t: number, px: number, mir: boolean) {
     if (rays.length === 0) return
     const gl = this.gl, p = this.ray, v = new Float32Array(8)
     v.set(rays.slice(0, 8))
@@ -269,9 +267,8 @@ export class TimeFlow {
     gl.uniform3f(this.u(p, 'Y'), Y[0]!, Y[1]!, Y[2]!)
     gl.uniform1fv(this.u(p, 'RAY'), v)
     gl.uniform1i(this.u(p, 'NR'), Math.min(8, rays.length))
-    gl.uniform1i(this.u(p, 'ON'), at < rays.length ? at : -1)
     gl.uniform1f(this.u(p, 'EY'), eyeY)
-    gl.uniform1f(this.u(p, 'AL'), 1)
+    gl.uniform1f(this.u(p, 'AL'), mir ? 0.3 : 0.36)
     gl.drawArrays(gl.POINTS, 0, mir ? count >> 1 : count)
     gl.bindVertexArray(null)
   }

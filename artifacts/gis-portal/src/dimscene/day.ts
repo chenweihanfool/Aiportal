@@ -6,7 +6,7 @@ import { agoLabel, DAY_SLOTS, parseEcho, parseReportSections, parseScoreSection,
 import { sortDayItems } from '../ReportViz'
 import type { TimelineDetail, TimelineEventChip } from '../timelineApi'
 import { thingHash } from '../timeRulerModel'
-import { buildBriefCard, pickOneSentence, splitLong, shortTitle, splitStepSentences, stepSatelliteOffsets, stripParens } from './brief'
+import { buildBriefCard, pickOneSentence, splitAsk, shortTitle, splitStepSentences, stepSatelliteOffsets, stripParens } from './brief'
 import { iconFor, type IconKey } from './icons'
 import { DAY_FORM, matchAllSceneHints, matchSceneHint, parseSceneHints, stripSceneComments, type DayFormKey, type SceneHint } from './sceneHints'
 import { chaptersOf, clamp, md, mix, room, sayMd, seaX, spread, type CardLink, type Ctx, type Put, type Say, type Star, type Story, type Thing } from './types'
@@ -803,12 +803,7 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
         return steps
       }
       case 'eclipse': {
-        const steps: DayStep[] = []
-        const { total, parts } = day.score
-        if (total !== null || day.summaryLead) steps.push({ title: total !== null ? `這一天 ${total} 分` : '這一天', label: '總結', text: day.summaryLead, ...(day.summaryLead ? { exactLine: pickOneSentence(day.summaryLead, { maxChars: 36, title: day.title }) } : { exactLine: '日報沒有留下總結。' }), rawQuery: day.summaryLead.slice(0, 24) || '評分' })
-        parts.slice(0, 5).forEach((x) => steps.push({ title: `${x.label} ${x.value}／4`, label: '評分', text: x.note, exactLine: x.note || '日報沒寫理由。', rawQuery: x.note || x.label }))
-        if (day.question) splitLong(day.question).forEach((x) => steps.push({ title: '靈魂一問', label: '留給自己', text: x, exactLine: x, rawQuery: x }))
-        return steps
+        return [{ label: '總結', text: day.question || day.summaryLead, rawQuery: (day.question || day.summaryLead).slice(0, 24) || '評分' }]
       }
       case 'joke': {
         const jh = matchSceneHint(day.hints, e.text)
@@ -838,7 +833,7 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
       case 'action':
         return { id: `act:${idx}`, name: shortTitle(e.item.hintTitle || e.item.text, 10), shape: 'tower', cells: makeCells(st, true) }
       case 'eclipse':
-        return { id: 'eclipse', name: '這天總結', shape: 'star', cells: makeCells(st, true) }
+        return { id: 'eclipse', name: day.question ? '靈魂一問' : '這天總結', shape: 'star', cells: makeCells(st, true) }
       case 'joke':
         return { id: 'joke', name: '小插曲', shape: 'boat', cells: makeCells(st, true) }
     }
@@ -983,13 +978,12 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
       }
     }
     if (e.kind === 'eclipse') {
-      const lead = stepN - day.score.parts.slice(0, 5).length - (day.question ? splitLong(day.question).length : 0)
       return {
         x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: 0.8,
         form: DAY_FORM.envCorona, aux: weather.aura, quiet: true, focus: false,
-        rays: day.score.parts.slice(0, 5).map((x) => clamp(x.value / 4, 0, 1)), rayAt: c.sel === i ? c.at - lead : -1,
+        rays: day.score.parts.slice(0, 5).map((x) => clamp(x.value / 4, 0, 1)),
         station: false, wordMood: 'normal', wordDepth: 0.4,
-        first: 0, n: stepN, sub: day.score.total !== null ? `${day.score.total} 分` : '', top: 0.45, zoom: 4.4,
+        first: 0, n: stepN, sub: '', top: 0.45, zoom: 4.4,
       }
     }
     // joke（折紙小船）
@@ -1067,6 +1061,7 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
     return { h: themeTitle, p: themeSub }
   }
 
+  const atSun = (c: Ctx) => c.sel !== null && entries[c.sel]?.kind === 'eclipse'
   const lightAt = (c: Ctx): number => {
     const e = c.sel === null ? null : entries[c.sel]
     return (e?.kind === 'slot' && !e.item.fullDay ? e.item.slotIx : EVENING) / DEEP_NIGHT
@@ -1130,15 +1125,15 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
           hintLine: cur.hintLine,
           ...stepMeta,
         })
-      case 'eclipse':
-        return buildBriefCard({
-          title: cur.title || '這一天',
-          fallbackTitle: '這一天',
-          state: '',
-          rawLine: cur.text,
-          ...(cur.exactLine ? { exactLine: cur.exactLine } : {}),
-          ...stepMeta,
-        })
+      case 'eclipse': {
+        // 一天的結尾只留一句：有靈魂一問就留那一問，沒有才放當日總結
+        const [before, ask] = day.question ? splitAsk(day.question) : ['', pickOneSentence(day.summaryLead, { maxChars: 36, title: day.title }) || day.title]
+        return {
+          title: day.question ? '靈魂一問' : '這一天', state: before, now: ask, rows: [], turn: false, solo: true,
+          ...(day.score.parts.length > 0 ? { aside: day.score.parts.map((x) => `${x.label} ${x.value}`).join('　') } : {}),
+          links: [{ label: '讀原文', rawQuery: cur.rawQuery }],
+        }
+      }
       case 'joke':
         return buildBriefCard({
           title: cur.title || '小插曲',
@@ -1169,8 +1164,9 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
     // 走到哪個時段，天光就是那個時段的天光
     atmo: (c) => ({
       time: lightAt(c),
-      fog: weather.fog,
-      aura: weather.aura,
+      // 走到日蝕，霧散開、光亮起來（分數高低仍看得出來）
+      fog: atSun(c) ? weather.fog * 0.3 : weather.fog,
+      aura: atSun(c) ? mix(0.5, 1, weather.aura) : weather.aura,
       flip: 0,
       flow: weather.flow,
       clarity: weather.clarity,
@@ -1193,7 +1189,7 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
     waterWords: true,
     hint: '',
     turnHint: '',
-    chapters: chaptersOf(entries, [['這一天', ['slot', 'event']], ['取捨', ['spectrum']], ['懸著的事', ['stuck']], ['下一步', ['action']], ['小插曲', ['joke']], ['總結', ['eclipse']]]),
+    chapters: chaptersOf(entries, [['這一天', ['slot', 'event']], ['取捨', ['spectrum']], ['懸著的事', ['stuck']], ['下一步', ['action']], ['小插曲', ['joke']], [day.question ? '靈魂一問' : '總結', ['eclipse']]]),
     empty: input.loadError ? '這天暫時讀不到，等一下再試。' : '那天沒寫到。',
   })
 }

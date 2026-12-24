@@ -54,13 +54,15 @@ vec3 sky(vec3 d,float disc){bool bare=disc<0.;disc=max(disc,0.);float y=max(d.y,
   glowC=mix(mix(vec3(.04,.025,.018),vec3(.50,.23,.052),pow(au,1.15))*(1.-moody*.78)*(1.-nt*.78),vec3(.05,.15,.18),fl);
  }
  a+=glowC*exp(-y*mix(13.,5.0,on*au))*(.35+.65*exp(-pow((d.x/max(-d.z,.05)-SD.x/-SD.z)*1.45,2.)));
- float cl=bare?0.:fb(vec2(d.x/(y+.12)*1.3+T*.004,1./(y+.12)));a*=bare?1.:mix(1.,.45+cl*1.1,smoothstep(.55,.05,y));if(bare)return a;
+ float cl=bare?0.:fb(vec2(d.x/(y+.12)*1.3+T*.004,1./(y+.12)));a*=bare?1.:mix(1.,.45+cl*1.1,smoothstep(.55,.05,y));
 #if SCENE==2
  float mw=dot(d,normalize(vec3(.45,.75,.5)));a+=vec3(.012,.014,.022)*exp(-mw*mw*26.)*(.4+fb(d.xy*7.)*1.4)*smoothstep(.02,.3,y);
 #endif
  float q=acos(clamp(dot(d,SD),-1.,1.)),r=mix(.05,mix(.032,.072,au),on);
  float ecPulse=mix(1.,1.+.16*sin(T*1.65),on);
  float corona=mix(1.,mix(.14,4.6,pow(au,1.25))*(1.-fg*.74)*ecPulse,on),ringP=mix(1.,mix(.22,3.4,au)*(1.-fg*.48)*ecPulse,on);
+ // 只要天色（給遠海融進去用）：帶上日冕的光，不含日蝕本體和星星
+ if(bare)return a+mix(vec3(1.,.62,.30),vec3(.46,.88,.94),on*fl*.72)*.18*corona*exp(-max(q-r,0.)*mix(17.,mix(40.,4.2,au),on));
  vec3 ecCol=mix(vec3(1.,.62,.30),vec3(.46,.88,.94),on*fl*.72),ecRim=mix(vec3(1.,.88,.68),vec3(.65,.96,1.),on*fl*.68);
  a+=ecCol*.18*corona*exp(-max(q-r,0.)*mix(17.,mix(40.,4.2,au),on))*mix(1.,step(r,q),disc)+disc*ecRim*.92*ringP*exp(-abs(q-r)*mix(330.,mix(480.,130.,au),on))*(.55+.45*dot(normalize(d-SD+1e-5),normalize(vec3(-.6,.7,0))));
  if(disc>.5&&q<r)a=mix(vec3(.004,.006,.01),a,smoothstep(r-.0015,r,q));
@@ -657,7 +659,7 @@ void main(){vec2 u=(gl_FragCoord.xy*2.-R)/R.y;vec3 d=normalize(X*u.x*F+Y*u.y*F-Z
    float pls=.5+.5*sin(T*1.65+float(i)*1.5),hot=J[i].y>.5?1.:0.;
    if(shp==32){ // 日蝕光環：緊貼日蝕邊緣柔和呼吸，無外圈大圓
     float q=acos(clamp(dot(d,SD),-1.,1.)),r0=mix(.05,mix(.032,.072,ATMO.z),ATMO2.x);
-    float glowE=exp(-max(q-r0,0.)*26.)*step(r0,q)*step(-.02,d.y);
+    float glowE=exp(-max(q-r0,0.)*26.)*step(r0,q)*smoothstep(-.14,.0,d.y);
     lit+=K[i].rgb*glowE*mix(.06+.10*pls,.42,hot);
     continue;
    }

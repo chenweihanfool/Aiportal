@@ -438,13 +438,12 @@ export function stepSatelliteOffsets(total: number, s: number): Array<readonly [
   })
 }
 
-/** 長句子照標點拆成幾段，每段一次讀得完；不刪字、不改字 */
-export function splitLong(text: string, max = 32): string[] {
-  const clean = text.replace(/\s+/g, ' ').trim(), out: string[] = []
-  for (const part of clean.match(/[^，。！？；：、—]+(?:[，。！？；：、]|—+)*[」』）]*/g) ?? []) {
-    const last = out[out.length - 1]
-    if (last !== undefined && [...last].length + [...part].length <= max && !/[。！？]$/.test(last)) out[out.length - 1] = last + part
-    else out.push(part)
-  }
-  return out.map((x) => x.trim()).filter(Boolean)
+/** 問句拆成「前情」和「真正要問的那句」；不刪字、不改字。前情可能是空的 */
+export function splitAsk(text: string, max = 36): readonly [string, string] {
+  const all = text.replace(/\s+/g, ' ').trim()
+  if (countChars(all) <= max) return ['', all]
+  const cuts = [...all.matchAll(/(?:——|[。；，：])[」』）]*/g)].map((m) => ({ at: m.index! + m[0].length, strong: /[—。；]/.test(m[0]) }))
+    .filter((c) => c.at < all.length && countChars(all.slice(c.at)) <= max)
+  const cut = cuts.find((c) => c.strong && countChars(all.slice(c.at)) >= 14) ?? cuts[0]
+  return cut ? [all.slice(0, cut.at).replace(/(?:——|，)$/, '').trim(), all.slice(cut.at).trim()] : ['', all]
 }

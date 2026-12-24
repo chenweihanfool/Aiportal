@@ -84,6 +84,16 @@ function tryPunctWrap(g: CanvasRenderingContext2D, text: string, maxW: number, m
   return out.length <= maxLines ? out : null
 }
 
+/** 只立一句話：寧可字小一號，也要斷在標點上，不把詞切成兩半 */
+function soloLayout(g: CanvasRenderingContext2D, text: string, sizes: readonly number[], maxW: number, maxLines: number) {
+  for (const size of sizes) {
+    g.font = `700 ${size}px ${FONT}`
+    const lines = g.measureText(text).width <= maxW ? [text] : tryPunctWrap(g, text, maxW, maxLines)
+    if (lines) return { lines, size, maxLineW: Math.max(...lines.map((l) => g.measureText(l).width)) }
+  }
+  return layoutBalanced(g, text, sizes, maxW, sizes[0]! * 1.32 * maxLines + 1, 700, 1.32)
+}
+
 function layoutBalanced(
   g: CanvasRenderingContext2D,
   text: string,
@@ -238,10 +248,10 @@ export class WaterWordRenderer {
   /** 現在這張字（光粒從這裡取點） */
   get focusSource(): { bytes: Uint8Array; w: number; h: number } { return { bytes: this.inked, w: this.fw, h: this.fh } }
   /** 先寫好一張；已經有了就不做，回傳有沒有真的寫 */
-  warm(title: string, state: string, now: string, centered: boolean): boolean {
-    const key = `${centered ? 'c' : 'l'}|${title}|${state}|${now}`
+  warm(title: string, state: string, now: string, centered: boolean, tight = false): boolean {
+    const key = `${tight ? 't' : ''}${centered ? 'c' : 'l'}|${title}|${state}|${now}`
     if (this.ready.has(key)) return false
-    this.compose(key, title, state, now, centered)
+    this.compose(key, title, state, now, centered, tight)
     return true
   }
 
@@ -370,11 +380,11 @@ export class WaterWordRenderer {
   }
 
   /** 更新聚焦（靠近單一物件）的高解析度水上字貼圖（標題＋小字＋一句話，依裝置像素比渲染） */
-  syncFocus(title: string, state: string, now: string, centered: boolean, force = false): boolean {
-    const key = `${centered ? 'c' : 'l'}|${title}|${state}|${now}`
+  syncFocus(title: string, state: string, now: string, centered: boolean, tight = false, force = false): boolean {
+    const key = `${tight ? 't' : ''}${centered ? 'c' : 'l'}|${title}|${state}|${now}`
     if (!force && this.focusMetrics.key === key) return false
     if (force) this.ready.clear()
-    const got = this.ready.get(key) ?? this.compose(key, title, state, now, centered)
+    const got = this.ready.get(key) ?? this.compose(key, title, state, now, centered, tight)
     this.focusMetrics = got.metrics
     this.inked = got.bytes
 
@@ -392,7 +402,7 @@ export class WaterWordRenderer {
     return true
   }
 
-  private compose(key: string, title: string, state: string, now: string, centered: boolean) {
+  private compose(key: string, title: string, state: string, now: string, centered: boolean, tight: boolean) {
 
     const g = this.focusCanvas.getContext('2d', { willReadFrequently: true })! // 光粒要讀回來取點：留在記憶體，不必等顯示卡
     g.setTransform(1, 0, 0, 1, 0, 0)
@@ -415,12 +425,14 @@ export class WaterWordRenderer {
     const cleanState = state.replace(/\u2060/g, '').trim()
     const cleanNow = now.replace(/\u2060/g, '').trim()
 
-    const tLay = layoutBalanced(g, cleanTitle, [78, 70, 62, 56], maxW, 148, 900, 1.18)
-    const sLay = cleanState ? layoutBalanced(g, cleanState, [46, 44, 42], maxW, 56, 700, 1.12) : { lines: [], size: 46, maxLineW: 0 }
-    const nLay = cleanNow ? layoutBalanced(g, cleanNow, [54, 50, 48, 46], maxW, 210, 700, 1.32) : { lines: [], size: 50, maxLineW: 0 }
+    // 沒有標題＝只立一句話：前情小、要留下的那句大
+    const solo = !cleanTitle
+    const tLay = solo ? { lines: [], size: 64, maxLineW: 0 } : layoutBalanced(g, cleanTitle, [78, 70, 62, 56], maxW, 148, 900, 1.18)
+    const sLay = cleanState ? layoutBalanced(g, cleanState, solo ? (tight ? [48, 46] : [34]) : [46, 44, 42], maxW, solo ? (tight ? 116 : 84) : 56, solo ? 600 : 700, 1.12) : { lines: [], size: 46, maxLineW: 0 }
+    const nLay = cleanNow ? solo ? soloLayout(g, cleanNow, tight ? [72, 68, 64, 60] : [54, 52, 50, 48, 46], maxW, tight ? 3 : 2) : layoutBalanced(g, cleanNow, [54, 50, 48, 46], maxW, 210, 700, 1.32) : { lines: [], size: 50, maxLineW: 0 }
 
     const tH = tLay.lines.length * tLay.size * 1.18
-    const sH = sLay.lines.length > 0 ? sLay.size * 1.18 + 10 : 0
+    const sH = sLay.lines.length > 0 ? sLay.lines.length * sLay.size * 1.18 + (solo ? 24 : 10) : 0
     const nH = nLay.lines.length > 0 ? nLay.lines.length * nLay.size * 1.32 + 16 : 0
     const totalH = tH + sH + nH
     // 底部對齊在水線上方（讓字「站在水上」，倒影從最底行往下倒映）
@@ -442,7 +454,7 @@ export class WaterWordRenderer {
     if (sLay.lines.length > 0) {
       curY += 4
       g.font = `700 ${sLay.size}px ${FONT}`
-      g.globalAlpha = 0.82
+      g.globalAlpha = solo ? 0.94 : 0.82
       for (const line of sLay.lines) {
         g.fillText(line, anchorX, curY)
         topY = Math.min(topY, curY - sLay.size * 0.88)
@@ -453,7 +465,7 @@ export class WaterWordRenderer {
     }
 
     if (nLay.lines.length > 0) {
-      curY += 16
+      curY += solo && sLay.lines.length > 0 ? 34 : 16
       g.font = `700 ${nLay.size}px ${FONT}`
       g.globalAlpha = 0.96
       for (const line of nLay.lines) {

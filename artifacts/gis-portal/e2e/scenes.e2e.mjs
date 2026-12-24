@@ -111,9 +111,10 @@ const jobs = [
     const onSea = (q) => q.evaluate(() => document.querySelector('.ds-gl').__waterWords().filter((w) => w.kind === 'overview' && w.alpha > 0.5).length)
     ok('沒有重播與時間拉桿', await p.locator('[data-testid="ds-play"],#hsk-day').count() === 0)
     await p.waitForTimeout(1500); const nSea = await onSea(p); ok('整天的事一打開就在海上', nSea >= 4 && nSea <= 5, `${nSea}`) // 四件主要的事，外加輪流浮出的一件
-    await p.locator('.ds-chapters button', { hasText: '總結' }).click(); await p.waitForTimeout(1500)
-    const said = []; for (let i = 0; i < 12; i++) { const c = await checkBriefCard(p); said.push(await card(p)); if (!c.ok) ok(`日蝕第 ${i + 1} 句清楚`, false, JSON.stringify(c)); if (await p.locator('[data-testid="ds-older"]').isDisabled()) break; await tap(p, 'ds-older') }
-    ok('日蝕說完總分、五項與靈魂一問', /60 分/.test(said[0]) && ['推進', '決策', '卡點', '覺察', '能量'].every((k) => said.some((x) => x.includes(`${k} `))) && /靈魂一問/.test(said.at(-1)) && /插單/.test(said.join('')), said.join(' / ')); await p.keyboard.press('Escape'); await p.waitForTimeout(700)
+    await p.locator('.ds-chapters button', { hasText: '靈魂一問' }).click(); await p.waitForTimeout(1500)
+    const e = await checkBriefCard(p), aside = await T(p, 'ds-aside')
+    ok('日蝕只有一個畫面、只留靈魂一問', e.ok && /？/.test(await T(p, 'ds-now')) && await p.locator('[data-testid="ds-older"]').isDisabled(), JSON.stringify(e))
+    ok('五項評分收成分數旁的一行', ['推進', '決策', '卡點', '覺察', '能量'].every((k) => aside.includes(k)), aside); await p.keyboard.press('Escape'); await p.waitForTimeout(700)
     await pick(p, '陽台澆花')
     const db = await checkBriefCard(p)
     ok('靠近時段只顯示一句且字數<=60無重疊', db.ok && /陽台澆花/.test(await card(p)), JSON.stringify(db))

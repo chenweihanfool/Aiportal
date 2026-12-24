@@ -180,8 +180,14 @@ export interface Put {
 export interface Put {
   /** 時間水流穿過這一處的先後（未設則照 station 的順序） */
   flow?: number
-  /** 日蝕光芒：每一道的長短 0～1（-1＝那一格沒有資料）；rayAt＝正在講哪一道 */
-  rays?: readonly number[]; rayAt?: number
+  /** 日蝕的光環：每一格的真實分數 0～1（-1＝沒有資料），繞一圈決定哪邊伸得遠 */
+  rays?: readonly number[]
+}
+export interface CardView {
+  /** 只立一句話：不寫標題，state 是前一句（小字），now 是要留下的那句（大字） */
+  solo?: boolean
+  /** 分數旁的一行小字 */
+  aside?: string
 }
 /** 航程的一段：同一類的事排在一起，count＝裡面真的有幾件 */
 export interface Chapter { label: string; items: readonly number[]; count: number }

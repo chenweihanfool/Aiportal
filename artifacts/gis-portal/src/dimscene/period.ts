@@ -1599,10 +1599,7 @@ export function periodStory(input: PeriodInput): Story {
     entries.push({ kind: 'milestone', ix: i, item: p.milestones[i]! })
   }
   // 12. 日蝕：水流的終點，這一期的總結（一道光芒是一站）
-  const scored = p.phases.filter((x) => x.score !== null)
-  const best = scored.length > 1 ? scored.reduce((a, b) => (b.score! > a.score! ? b : a)) : null
-  const worst = scored.length > 1 ? scored.reduce((a, b) => (b.score! < a.score! ? b : a)) : null
-  if (p.overview || scored.length > 0) entries.push({ kind: 'eclipse' })
+  if (p.overview) entries.push({ kind: 'eclipse' })
 
   interface PeriodStep {
     title?: string
@@ -1643,21 +1640,7 @@ export function periodStory(input: PeriodInput): Story {
         return steps
       }
       case 'eclipse': {
-        const steps: PeriodStep[] = [{
-          title: weather.avgScore !== null ? `平均 ${weather.avgScore} 分` : `這${LEVEL_UNIT[p.level]}的總結`,
-          label: '總結', text: p.overview, hintLine: p.overviewHints[0]?.oneLine ?? null,
-          ...(p.overview ? {} : { exactLine: '這一期沒有留下總結。' }),
-          rawQuery: p.overview.slice(0, 24) || periodName,
-        }]
-        if (best && worst && best.score !== worst.score) for (const [ph, name] of [[best, '最亮'], [worst, '最暗']] as const) {
-          const href = childHash(ph.child), text = ph.text || ph.daySummary || ''
-          steps.push({
-            title: `${ph.shortLabel.replace(/\s+/g, '')}${name} ${ph.score} 分`, label: scored.filter((x) => x.score === ph.score).length > 1 ? `同分 ${scored.filter((x) => x.score === ph.score).length} 個` : '分數', text, hintLine: ph.hintLine ?? null,
-            ...(text ? {} : { exactLine: '這一段沒有寫到內容。' }),
-            ...(href ? { link: { label: '走進去看', hash: href } } : {}), rawQuery: text || ph.label,
-          })
-        }
-        return steps
+        return [{ label: '總結', text: p.overview, hintLine: p.overviewHints[0]?.oneLine ?? null, rawQuery: p.overview.slice(0, 24) || periodName }]
       }
       case 'turn': {
         const list = [e.item, ...(e.extra ?? [])]
@@ -2094,11 +2077,10 @@ export function periodStory(input: PeriodInput): Story {
     const sf = stepFocusOf(i, c, sp.s)
 
     if (e.kind === 'eclipse') {
-      const said = c.sel === i ? [null, best, worst][c.at] : null
       return {
         x: sp.x, y: sp.y, z: sp.z, s: sp.s, lit: 0.8,
         form: DAY_FORM.envCorona, aux: weather.aura, quiet: true, focus: false,
-        rays: p.phases.slice(0, 8).map((x) => (x.hasData ? clamp(x.quality, 0.06, 1) : -1)), rayAt: said ? p.phases.indexOf(said) : -1,
+        rays: p.phases.slice(0, 8).map((x) => (x.hasData ? clamp(x.quality, 0.06, 1) : -1)),
         station: false, wordMood: 'normal', wordDepth: 0.4,
         first: 0, n: stepN, sub: weather.avgScore !== null ? `平均 ${weather.avgScore} 分` : '', top: 0.45, zoom: 4.4,
       }
@@ -2371,6 +2353,9 @@ export function periodStory(input: PeriodInput): Story {
   }
 
   const overviewTitle = p.title || periodName
+  /** 前情裡已經有標題那句話，就不必再說一次 */
+  const plain = (t: string) => t.replace(/[\s\u2060，、。：；！？「」]/g, '')
+  const saysTitle = (sub: string, title: string) => plain(sub).includes(plain(title))
   const overviewSub = p.overviewHints[0]?.oneLine
     ? pickOneSentence(p.overview, { hintLine: p.overviewHints[0]!.oneLine, maxChars: 36, title: overviewTitle })
     : extractPeriodSubtitle(
@@ -2506,13 +2491,11 @@ export function periodStory(input: PeriodInput): Story {
           ...stepMeta,
         })
       case 'eclipse':
-        return buildBriefCard({
-          title: cur.title || periodName, fallbackTitle: periodName, state: periodName,
-          rawLine: cur.text, hintLine: cur.hintLine,
-          ...(cur.exactLine ? { exactLine: cur.exactLine } : {}),
-          ...(cur.link ? { link: cur.link } : {}),
-          ...stepMeta,
-        })
+        return {
+          title: `這${LEVEL_UNIT[p.level]}`, state: saysTitle(overviewSub, overviewTitle) ? '' : overviewSub, rows: [], turn: false, solo: true,
+          now: overviewTitle, // 整段時間的標題就是要留下的那句，總結句當它的前情
+          links: [{ label: '讀原文', rawQuery: cur.rawQuery }],
+        }
       case 'next':
         return buildBriefCard({
           title: cur.title || e.title,
@@ -2557,12 +2540,14 @@ export function periodStory(input: PeriodInput): Story {
     rough: () => weather.rough,
     beam: () => (turnList.length > 0 || hasNext ? 0.50 : 0),
     atmo: (c) => {
+      const atSun = c.sel !== null && entries[c.sel]?.kind === 'eclipse'
       const isOverview = c.day >= overviewStop
       const frac = isOverview ? 0.5 : clamp(c.day, 0, Math.max(1, phaseCount - 1)) / Math.max(1, phaseCount - 1)
       return {
         time: clamp(mix(weather.timeShift - 0.10, weather.timeShift + 0.10, frac), 0.14, 0.72),
-        fog: weather.fog,
-        aura: weather.aura,
+        // 走到日蝕，霧散開、光亮起來（強弱仍看得出來）
+        fog: atSun ? weather.fog * 0.3 : weather.fog,
+        aura: atSun ? mix(0.5, 1, weather.aura) : weather.aura,
         flip: 0,
         flow: weather.flow,
         clarity: weather.clarity,
