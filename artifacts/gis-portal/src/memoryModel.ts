@@ -139,6 +139,9 @@ export interface ThingSources {
 /** 玩樂頁的海上地圖，直接點亮某個地方 */
 export const mapHash = (name = ''): string => `#dim/travel?map=${encodeURIComponent(name)}`
 
+/** 同一張地圖，只亮想去、還沒去的 */
+export const WANT_MAP = `${mapHash()}&chip=want`
+
 /** 一條時間之河最多放幾件；放得下就全部，不再叫人去別頁看剩下的 */
 const STEPS = 400
 const uniq = (ls: Link[]): Link[] => ls.filter((l, i) => ls.findIndex((x) => x.href === l.href) === i)

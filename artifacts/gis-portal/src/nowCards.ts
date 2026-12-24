@@ -2,7 +2,8 @@
 // 設計見 ~/.claude/pm/runs/now-push/spec.md P3；回饋 API 契約見 docs/push-feedback-api.md。
 import type { CompanionData, PersonAction, QuietPerson } from './companion'
 import { rotateQuiet, visibleQuietPeople } from './companion'
-import type { NudgeMatch, NudgeRecall, TopicNudges } from './topicNudges'
+import { thingHash } from './timeRulerModel'
+import { knowledgeHref, type NudgeMatch, type NudgeRecall, type TopicNudges } from './topicNudges'
 
 export type CardKind = 'topic' | 'resume' | 'recall' | 'quiet' | 'brief' | 'onthisday' | 'pinned' | 'nearby' | 'meeting' | 'boost' | 'recipe' | 'ideaAge' | 'travelFresh' | 'circleChange'
 export type NowDay = 'today' | 'tomorrow'
@@ -26,7 +27,7 @@ export interface NowCard {
   topicId?: string
   /** quiet 的人名（動作用；不進 cardKey） */
   person?: string
-  /** pinned／nearby／meeting 的動作連結（hash，如 #food） */
+  /** 點下去要到的那一頁（hash，如 #food）；每種卡都要有，或有 dayDate／digestYm 開抽屜 */
   href?: string
   /** pinned 的釘選編號（按「好了」用） */
   pinId?: number
@@ -118,6 +119,10 @@ export function railPos(at: string | number | null | undefined): number | null {
 
 export const RANK = { topicCase: 0, resume: 1, topicTerms: 2, recall: 3, quiet: 4, onthisday: 5, recipe: 5.5, ideaAge: 5.6, travelFresh: 5.7, circleChange: 5.65, brief: 6, boost: 0.5 } as const
 
+/** 還沒寫成頁面的題目，知識頁是空的：改去對到的案件，沒有案件就去事情頁看這一題的由來 */
+const topicHref = (t: { topicId: string; published: boolean; caseName?: string | null }): string =>
+  t.published ? knowledgeHref(t.topicId) : t.caseName ? thingHash('case', t.caseName) : thingHash('topic', t.topicId)
+
 function topicCard(m: NudgeMatch): NowCard {
   const first = m.triggers[0]?.title ?? ''
   const byCase = m.matchedBy === 'case'
@@ -126,14 +131,14 @@ function topicCard(m: NudgeMatch): NowCard {
     kind: 'topic', forDate: m.forDate, at: m.at ?? null,
     why: m.why || (first ? `任務「${first}」` : '和你近期的事有關'),
     title: m.name, lines: m.path.length > 0 ? [m.path.join(' › ')] : [], point: m.point ?? '',
-    rank: byCase ? RANK.topicCase : RANK.topicTerms, topicId: m.topicId,
+    rank: byCase ? RANK.topicCase : RANK.topicTerms, topicId: m.topicId, href: topicHref(m),
   }
 }
 
 function recallCard(r: NudgeRecall, today: string): NowCard {
   return {
     key: cardKeyOf({ kind: 'recall', topicId: r.topicId }), kind: 'recall', forDate: today, at: null,
-    why: r.reason, title: r.name, lines: r.path.length > 0 ? [r.path.join(' › ')] : [], point: r.point ?? '', rank: RANK.recall, topicId: r.topicId,
+    why: r.reason, title: r.name, lines: r.path.length > 0 ? [r.path.join(' › ')] : [], point: r.point ?? '', rank: RANK.recall, topicId: r.topicId, href: topicHref(r),
   }
 }
 
@@ -142,7 +147,7 @@ function onThisDayCard(e: { date: string; title: string }, today: string): NowCa
   const years = Number(today.slice(0, 4)) - Number(e.date.slice(0, 4))
   return {
     key: cardKeyOf({ kind: 'onthisday', date: e.date, title: e.title }), kind: 'onthisday', forDate: today, at: null,
-    why: years >= 1 ? `${years} 年前的今天` : '往年的今天', title: e.title, lines: [], point: '', rank: RANK.onthisday,
+    why: years >= 1 ? `${years} 年前的今天` : '往年的今天', title: e.title, lines: [], point: '', rank: RANK.onthisday, dayDate: e.date,
   }
 }
 
@@ -150,7 +155,7 @@ function quietCard(p: QuietPerson, today: string): NowCard {
   return {
     key: cardKeyOf({ kind: 'quiet', name: p.name }), kind: 'quiet', forDate: today, at: null,
     why: p.usualGapDays ? `平常約 ${p.usualGapDays} 天聯絡一次，已 ${p.daysQuiet} 天` : `已 ${p.daysQuiet} 天沒聯絡`,
-    title: `很久沒跟 ${p.name} 聯絡了`, lines: [`最後聯絡 ${p.lastDate}`], point: '', rank: RANK.quiet, person: p.name,
+    title: `很久沒跟 ${p.name} 聯絡了`, lines: [`最後聯絡 ${p.lastDate}`], point: '', rank: RANK.quiet, person: p.name, href: thingHash('person', p.name),
   }
 }
 
@@ -174,6 +179,7 @@ export function buildCards({ nudges, companion, personActions, brief, day, today
     out.push({
       key: cardKeyOf({ kind: 'resume', caseName: r.caseName }), kind: 'resume', forDate: date, at: r.at ?? null,
       why: r.why, title: r.caseName, lines: (r.events ?? []).slice(0, 3).map((e) => `${e.date.slice(5).replace('-', '/')} ${e.title}`), point: '', rank: RANK.resume,
+      href: thingHash('case', r.caseName),
     })
   }
   if (day === 'today') {

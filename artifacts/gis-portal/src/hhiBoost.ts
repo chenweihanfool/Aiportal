@@ -5,7 +5,10 @@ import { MOVES, visibleQuietPeople, type CompanionData, type PersonAction } from
 import type { HhiHistoryPoint } from './boardApi'
 import type { HhiRow } from './boardView'
 import type { Insight } from './insightModel'
+import { dimHref } from './dimensionPageModel'
+import { WANT_MAP } from './memoryModel'
 import { RANK, cardKeyOf, type NowCard } from './nowCards'
+import { thingHash } from './timeRulerModel'
 
 /** 最弱面向低於這個分數才推卡 */
 export const BOOST_THRESHOLD = 60
@@ -70,10 +73,12 @@ export function boostCard({ rows, history, insights, companion, personActions, t
     kind: 'boost' as const, forDate: today, at: null,
     why: `「${w.label}」是今天最弱的一面（${Math.round(w.value)} 分）`,
     lines: [] as string[], point: '', rank: RANK.boost,
+    // 玩樂說的是「去一個想去的地方」，直接看還沒去的那些
+    href: w.key === 'travel' ? WANT_MAP : dimHref(w.key),
   }
   if (w.key === 'social') {
     const who = companion && personActions ? visibleQuietPeople(companion.quietPeople, personActions, today)[0] : undefined
-    if (who) return { ...base, title: `跟 ${who.name} 聯絡一下`, lines: [`最後聯絡 ${who.lastDate}`], person: who.name }
+    if (who) return { ...base, title: `跟 ${who.name} 聯絡一下`, lines: [`最後聯絡 ${who.lastDate}`], person: who.name, href: thingHash('person', who.name) }
     return { ...base, title: MOVES.social ?? '' }
   }
   if (w.key === 'mind') {

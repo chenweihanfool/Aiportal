@@ -2,8 +2,12 @@
 // 不碰 DOM、不發請求；元件在 MeridianHome.tsx。
 import { compassTelemetry, goalHash, pendingProposalsForGoal, type Goal, type GoalAiFeed } from './goalsModel'
 import { viewHash, type LifeViewsPayload } from './lifeViewModel'
+import type { NowCard } from './nowCards'
 
 export const MAX_TODAY_SIGNALS = 3
+
+/** 沒有自己網址的內容，在首頁用抽屜打開：那天、某月精華 */
+export type SignalDrawer = { day: string } | { month: string }
 
 export interface NowPushSummary {
   id: string
@@ -12,6 +16,16 @@ export interface NowPushSummary {
   body: string
   href: string
   ctaLabel: string
+  drawer?: SignalDrawer
+}
+
+/** 推播卡 → 首頁那一行。每種卡都要去到它標題說的那件事；'#present' 會開到不相干的面向，只留給認不得的卡 */
+export function nowCardToPushSummary(c: NowCard): NowPushSummary {
+  const drawer: SignalDrawer | null = c.dayDate ? { day: c.dayDate } : c.digestYm ? { month: c.digestYm } : null
+  return {
+    id: c.key, tag: c.why || '此刻', title: c.title, body: c.lines[0] || c.point || c.why,
+    href: c.href ?? '#present', ctaLabel: '前往查看 →', ...(drawer ? { drawer } : {}),
+  }
 }
 
 export interface TodaySignal {
@@ -25,6 +39,7 @@ export interface TodaySignal {
   href: string
   ctaLabel: string
   hermesPrompt?: string
+  drawer?: SignalDrawer
 }
 
 export interface PickTodaySignalsInput {
@@ -102,6 +117,7 @@ export function pickTodaySignals(input: PickTodaySignalsInput): TodaySignal[] {
     body: p.body,
     href: p.href,
     ctaLabel: p.ctaLabel,
+    ...(p.drawer ? { drawer: p.drawer } : {}),
   }))
 
   const picked: TodaySignal[] = []
