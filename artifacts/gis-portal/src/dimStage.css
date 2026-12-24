@@ -142,3 +142,15 @@
   .ds-now { flex: none; max-height: none; } .ds-card { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #ffd2a055 transparent; right: -8px; padding: 0 8px; background: radial-gradient(closest-side, #04080cd0, #04080cb0 70%, #04080c00); } .ds-card::before { content: none; }
   .ds-card ol { min-height: 40px; } .hsk .ds-hero .hsk-n { font-size: clamp(56px, 14vh, 92px); } }
 .ds-now { white-space: pre-line; }
+
+/* 找：一行字，底下是點了就找的字 */
+.ds-find { width: min(24em, 31vw); margin-top: 14px; cursor: auto; }
+.ds-find input { width: 100%; min-height: 44px; padding: 4px 2px; font: inherit; font-size: 18px; color: #f4f6f3; background: none; border: 0; border-bottom: 1px solid #ffd2a088; border-radius: 0; text-shadow: 0 0 8px #000; }
+.ds-find input::placeholder { color: #b9c7ca; opacity: 1; }
+.ds-find input:focus-visible { outline: none; border-bottom: 2px solid var(--hsk-now); }
+.ds-find div { display: flex; flex-wrap: wrap; gap: 0 16px; max-height: 88px; overflow: hidden; }
+.ds-find button { min-height: 44px; text-shadow: 0 0 8px #000, 0 0 3px #000; }
+.ds-find button:hover, .ds-find [aria-pressed="true"] { color: var(--hsk-now); }
+.ds-find [aria-pressed="true"] { font-weight: 700; }
+@media (max-aspect-ratio: 4/5) { .ds-find { width: 100%; margin-top: 6px; } .ds-find div { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .ds-find button { flex: none; } }
+@media (max-height: 680px) and (min-aspect-ratio: 4/5) { .ds-find div { max-height: 44px; } }

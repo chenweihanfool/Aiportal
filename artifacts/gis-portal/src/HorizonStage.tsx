@@ -264,7 +264,7 @@ export function HorizonStage(p: HorizonStageProps) {
         <HomePage {...p} time={time} power={power} onPower={(v) => { setPower(v); savePower(v) }} />
       )}
       {stage.page === 'life' && isRoom(stage.dim) && (
-        <DimStage key={stage.dim === 'topic' ? `topic:${stage.want}` : stage.dim} k={stage.dim} want={stage.want ?? null} onAsk={p.onAsk} time={time} pw={pw} dashboard={p.dashboard} host={host} scenic={p.scenic} covered={p.covered} save={power === 'save'} onReady={setDimReady}>
+        <DimStage key={stage.dim === 'topic' || stage.dim === 'crew' ? `${stage.dim}:${stage.want}` : stage.dim} k={stage.dim} want={stage.want ?? null} onAsk={p.onAsk} time={time} pw={pw} dashboard={p.dashboard} host={host} scenic={p.scenic} covered={p.covered} save={power === 'save'} onReady={setDimReady}>
           <RoomFlat room={stage.dim} want={stage.want ?? null} pw={pw} />
         </DimStage>
       )}

@@ -17,7 +17,6 @@ import { dossierHero, diffDays, topicsForCase, topicsForPerson, type StatusOverr
 import { apiFetchCaseStatus, apiPostCaseStatus } from './caseStatusApi'
 import { taipeiDate } from './pushTriggers'
 import { DossierIndex } from './DossierIndex'
-import { PinButton } from './PinButton'
 import { apiFetchInsights } from './insightApi'
 import { insightsForPerson } from './insightLinks'
 import { RELATION_LABEL, type Insight } from './insightModel'
@@ -174,9 +173,6 @@ function Dossier({ index, kind, name, pw, topicList, overrides, today }: {
         <p className="dz-say">{hero.now}</p>
         <div className="dz-hstats">
           {stat(hero.events, '事件')}{stat(hero.people, '相關人')}{stat(hero.lastDate ? hero.lastDate.slice(5) : '—', '最近')}
-        </div>
-        <div className="dz-pinrow">
-          <PinButton pw={pw} target={{ targetKind: kind, targetId: name, title: name, href: dossierHref(kind, name) }} />
         </div>
       </header>
       <div className={`dz-two${kind === 'object' ? ' dz-one' : ''}`}>

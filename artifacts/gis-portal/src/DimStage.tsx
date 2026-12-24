@@ -16,6 +16,7 @@ import type { Time } from './HorizonPages'
 import { goto, gotoLateral, setNavNames } from './navBack'
 import type { DashboardSummary } from './portalApi'
 import { doorsOf, ROOMS, type RoomKey } from './rooms'
+import { apiFetchTemplateFile, saveBlob } from './templateApi'
 import { useDimStory } from './useDimStory'
 import { useGeolocation } from './useGeolocation'
 import './dimStage.css'
@@ -65,7 +66,11 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   const room = typeof k === 'string' ? ROOMS[k] : null, d = typeof k === 'string' ? { key: k, label: ROOMS[k].label } : DIMENSIONS[k]!, still = useMemo(prefersReducedMotion, []), narrow = useNarrow()
   // 只認第一次指名的：之後換看別盞，天空不重蓋
   const want0 = useRef(want)
-  const { origin, locate } = useOrigin(k === 'around'), base = useDimStory(d.key, pw, todayIso, terrain, dashboard, want0.current, origin)
+  const { origin: gps, locate: ask } = useOrigin(k === 'around'), [stood, setStood] = useState<Origin | null>(null), origin = stood ?? gps
+  /** typed＝正在打的字；look＝停手後拿去找的字 */
+  const [typed, setTyped] = useState(''), [look, setLook] = useState(''), [typing, setTyping] = useState(false)
+  useEffect(() => { if (typing) return; const t = setTimeout(() => setLook(typed.trim()), 260); return () => clearTimeout(t) }, [typed, typing])
+  const base = useDimStory(d.key, pw, todayIso, terrain, dashboard, want0.current, origin, look), locate = () => { setStood(null); if (!stood) ask() }
   /** 同一批東西換一種看法：玩樂可以改看「在哪裡」 */
   const [where, setWhere] = useState<{ name: string | null } | null>(() => { if (d.key === 'travel' && want === 'map') return { name: null }; const m = d.key === 'travel' ? /[?&]map=([^&]*)/.exec(window.location.hash) : null; if (!m) return null; try { return { name: decodeURIComponent(m[1]!) || null } } catch { return { name: null } } })
   const asked = useRef(where?.name ?? null)
@@ -85,9 +90,9 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   const [open, setOpen] = useState(flat)
   const layer = useRef<HTMLDivElement>(null), hero = useRef<HTMLElement>(null)
   const empty = story !== null && story.things.length === 0
-  const ctx: Ctx = useMemo(() => ({ day, narrow, chip, sel, at, pull }), [day, narrow, chip, sel, at, pull])
+  const ctx: Ctx = useMemo(() => ({ day, narrow, chip, sel, at, pull, look }), [day, narrow, chip, sel, at, pull, look])
   const puts = useMemo(() => story?.things.map((_, i) => story.put(i, ctx)) ?? [], [story, ctx])
-  const label = axis ? axis.label(day) : sayDay(day, todayIso), v = typeof k === 'string' ? (story?.count?.(day) ?? null) : terrain.V[k]![day]!
+  const label = axis ? axis.label(day) : sayDay(day, todayIso), v = typeof k === 'string' ? (story?.count?.(day, look) ?? null) : terrain.V[k]![day]!
 
   const swap = (name: string | null) => {
     const hit = name && base?.map?.find ? base.map.find(name) : null
@@ -112,6 +117,11 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
     return () => clearTimeout(t)
   }, [scene, story, want, k])
 
+  // 找到的不管多遠都看得到；不找了就回到原本的範圍
+  const looked = useRef('')
+  useEffect(() => { if (!story?.search || look === looked.current) return; looked.current = look; setSel(null); setPlay(false); setOwn(look ? story.search.reach(look) : null) }, [look, story])
+  const lit = useCallback((i: number) => (!chip || (story?.inChip(i, chip, day) ?? 0) >= 0) && (!look || (story?.search?.hit(i, look) ?? true)), [story, chip, look, day])
+
   // 時間拖到它還沒出現的日子，就從它旁邊退開
   const count = sel === null ? 0 : puts[sel]?.n ?? 0
   useEffect(() => { if (sel !== null && !puts[sel]) setSel(null); else if (sel !== null && at > Math.max(0, count - 1)) setAt(Math.max(0, count - 1)) }, [sel, puts, at, count])
@@ -121,17 +131,17 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
 
   const pick = useCallback((i: number | null) => {
     // 換看別的：網址不再指著原本那一個
-    if (want && room && k !== 'topic' && k !== 'year') gotoLateral(room.home)
+    if (want && room && k !== 'topic' && k !== 'year' && k !== 'crew') gotoLateral(room.home)
     setSel((was) => { if (i === null && was !== null) setTimeout(() => scene?.focus(was), 0); return i })
     setAt(i !== null && chip && story ? Math.max(0, story.inChip(i, chip, day)) : 0); setPull(null); setPlay(false)
   }, [chip, story, day, scene, want, room, k])
   /** 上一個、下一個看得到的東西 */
   const step = useCallback((dir: 1 | -1) => {
     if (!story) return
-    const ok = puts.flatMap((p, i) => (p && (!chip || story.inChip(i, chip, day) >= 0) ? [i] : []))
+    const ok = puts.flatMap((p, i) => (p && lit(i) ? [i] : []))
     if (sel === null || ok.length === 0) return
     pick(ok[(ok.indexOf(sel) + dir + ok.length) % ok.length]!)
-  }, [story, puts, chip, day, sel, pick])
+  }, [story, puts, lit, sel, pick])
   const turn = useCallback((n: number) => { if (story?.flow && (n < 0 || n >= count)) { step(n < 0 ? -1 : 1); return } setAt((was) => { const to = Math.max(0, Math.min(n, count - 1)); return to === was ? was : to }) }, [count, story, step])
 
   // ── 場景 ──
@@ -158,10 +168,10 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   useEffect(() => {
     if (!scene || !story) return
     scene.set({
-      puts, sel, at, turn: story.turn, mates: sel !== null && story.mates ? story.mates(sel, at, day) : [], chipAt: chip ? story.things.map((_, i) => (puts[i] ? story.inChip(i, chip, day) : -1)) : null,
+      puts, sel, at, turn: story.turn, mates: sel !== null && story.mates ? story.mates(sel, at, day) : [], chipAt: chip || look ? story.things.map((_, i) => (puts[i] && lit(i) ? Math.max(0, chip ? story.inChip(i, chip, day) : 0) : -1)) : null,
       pullable: story.things.map((_, i) => puts[i] !== null && story.things[i]!.shape !== 'isle' && story.canPull?.(i, day) === true), pulled: pull, rough: story.rough?.(ctx) ?? 0.4, beam: story.beam?.(day) ?? null, day: axis ? (day / Math.max(1, end)) * TODAY : day, playing: play, sky: story.sky?.(ctx) ?? null, face: story.face?.(ctx) ?? 0,
     })
-  }, [scene, story, puts, ctx, sel, at, chip, pull, day, play, axis, end])
+  }, [scene, story, puts, ctx, sel, at, chip, look, lit, pull, day, play, axis, end])
 
   // 往下捲到清單：標籤先收起來，場景看不到就停
   const [down, setDown] = useState<0 | 1 | 2>(0)
@@ -188,7 +198,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
     const f = (e: KeyboardEvent) => {
       if (e.isComposing || document.querySelector('.m-overlay-mask,.m-drawer-mask,.bd-drawer-backdrop')) return
       const box = (e.target as HTMLElement | null)?.closest?.('input,textarea,select')
-      if (e.key === 'Escape' && (sel !== null || chip || pull !== null)) { e.preventDefault(); if (sel !== null) pick(null); else if (pull !== null) setPull(null); else setChip(null) }
+      if (e.key === 'Escape' && (sel !== null || chip || pull !== null || look)) { e.preventDefault(); if (sel !== null) pick(null); else if (pull !== null) setPull(null); else if (chip) setChip(null); else setTyped('') }
       else if (sel !== null && !box && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); const dir = e.key === 'ArrowLeft' ? 1 : -1; if (story?.turn === 'things') step(dir as 1 | -1); else turn(at + dir) }
     }
     window.addEventListener('keydown', f, true)
@@ -199,7 +209,11 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   const say = story && !empty ? story.say(ctx) : null
   const note = story && !empty ? story.note(day) : ''
   const things = story?.turn === 'things'
-  const go = (l: CardLink) => (l.href ? <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a> : <button key={l.label} type="button" onClick={() => (l.act === 'locate' ? (pick(null), locate()) : l.ask ? onAsk(l.ask) : l.hash === 'map' ? swap(card!.title) : goto(l.hash!))}>{l.label}</button>)
+  const [msg, setMsg] = useState('')
+  useEffect(() => setMsg(''), [sel, at])
+  const stand = (area: string) => { const o = story?.stand?.(area); if (!o) return; pick(null); setTyped(''); setLook(''); setStood(o) }
+  const fetchDoc = (l: CardLink) => { setMsg('下載中…'); void apiFetchTemplateFile(pw, l.arg!).then((r) => { if (r.ok) saveBlob(r.blob, r.filename ?? l.name ?? '範本.docx'); setMsg(r.ok ? '下載好了。' : r.message) }) }
+  const go = (l: CardLink) => (l.href ? <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a> : <button key={l.label} type="button" onClick={() => (l.act === 'locate' ? (pick(null), locate()) : l.act === 'stand' ? stand(l.arg!) : l.act === 'download' ? fetchDoc(l) : l.ask ? onAsk(l.ask) : l.hash === 'map' ? swap(card!.title) : goto(l.hash!))}>{l.label}</button>)
   const cardRef = useRef<HTMLElement>(null)
   useEffect(() => { if (sel !== null) cardRef.current?.focus({ preventScroll: true }) }, [sel])
   /** 每一筆都有日期：排在底下的時間軸上，不列清單 */
@@ -243,9 +257,16 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
             <div className="ds-turn">
               {[...(card.link ? [card.link] : []), ...(card.links ?? [])].map(go)}
               {(story.scene === 'body' || (sel !== null && story.things[sel]!.shape === 'isle')) && sel !== null && story.canPull?.(sel, day) && <button type="button" data-testid="ds-try" onClick={() => { const i = sel; pick(null); setPull(i) }}>{story.scene === 'body' ? '今天練這裡會怎樣' : '去了會怎樣'}</button>}
+              {msg && <span role="status" data-testid="ds-msg">{msg}</span>}
               <button type="button" data-testid="ds-back" onClick={() => pick(null)}>{story.wide ? story.wide : <>{story.scene === 'body' || story.scene === 'map' ? '看整' : '看整片'}{story.scene === 'sea' ? '海' : story.scene === 'body' ? '座石像' : story.scene === 'map' ? '座島' : '天空'}</>}</button>
             </div>
           </aside>
+        )}
+        {story?.search && !flat && !card && (
+          <div className="ds-find" role="search" data-ds-text="">
+            <input type="search" value={typed} placeholder={story.search.placeholder} aria-label="找一家店或一個地方" data-testid="ds-find" onCompositionStart={() => setTyping(true)} onCompositionEnd={() => setTyping(false)} onChange={(e) => setTyped(e.target.value)} />
+            <div>{story.search.words.map((w) => <button key={w} type="button" aria-pressed={look === w} onClick={() => setTyped(look === w ? '' : w)}>{w}</button>)}</div>
+          </div>
         )}
         {story && !flat && story.chips.length > 1 && !card && (
           <div className="ds-chips" role="group" aria-label="只點亮一類" data-ds-text="">
@@ -263,7 +284,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
           {!flat && !still && !empty && <button type="button" className="ds-play" data-testid="ds-play" onClick={replay}>{play ? '停' : axis?.play ?? '重播九十天'}</button>}
           <div className="ds-track">
             <input id="hsk-day" data-testid="hsk-day" type="range" min={0} max={end} value={day} aria-label={axis?.aria ?? '拖動時間，看那一天'} aria-valuetext={`${label}${note ? `，${note}` : ''}`} onChange={(e) => { setPlay(false); setPull(null); setDay(Number(e.target.value)) }} />
-            {marks && <div className="ds-marks" data-testid="ds-marks">{marks.map((r, i) => (r.ix! < 0 || i >= count ? null : <button key={i} type="button" className={`${r.dim ? 'dim' : ''}${i === at ? ' at' : ''}`} style={{ left: `${(r.ix! / (DAYS - 1)) * 100}%` }} aria-label={`${r.foot ?? ''} ${r.text}`} aria-current={i === at ? 'true' : undefined} onClick={() => turn(i)}><span>{r.text}</span></button>))}</div>}
+            {marks && <div className="ds-marks" data-testid="ds-marks">{marks.map((r, i) => (r.ix! < 0 || i >= count ? null : <button key={i} type="button" className={`${r.dim ? 'dim' : ''}${i === at ? ' at' : ''}`} style={{ left: `${(r.ix! / (axis ? end : DAYS - 1)) * 100}%` }} aria-label={`${r.foot ?? ''} ${r.text}`} aria-current={i === at ? 'true' : undefined} onClick={() => turn(i)}><span>{r.text}</span></button>))}</div>}
           </div>
           <span>{axis?.end ?? '今天'}</span>
         </div>

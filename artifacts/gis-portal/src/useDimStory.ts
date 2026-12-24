@@ -1,10 +1,11 @@
 // 面向場景要的真資料：每一面只抓自己用得到的，讀不到的來源當作沒有，場景照樣開（6.3.0）。
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import { apiFetchIdeas } from './boardApi'
 import { apiFetchCaseStatus } from './caseStatusApi'
-import { aroundStory, guessOrigin, type Origin } from './dimscene/around'
+import { aroundKey, aroundStory, guessOrigin, type Origin } from './dimscene/around'
 import { reportsStory } from './dimscene/bottles'
 import { topicStory } from './dimscene/chart'
+import { crewStory } from './dimscene/crew'
 import { deskStory } from './dimscene/fleet'
 import { rulesStory, viewsStory } from './dimscene/guides'
 import { handbookStory, reposStory } from './dimscene/isles'
@@ -74,6 +75,7 @@ const LOAD: Record<string, (pw: string) => Promise<unknown[]>> = {
   handbook: (pw) => Promise.all([soft(apiFetchTopicsData(pw)), soft(apiFetchHermesGraph(pw))]),
   topic: (pw) => Promise.all([soft(apiFetchTopicsData(pw))]),
   desk: (pw) => Promise.all([soft(apiFetchHermesGraph(pw)), soft(apiFetchTopicsData(pw)), soft(apiFetchCaseStatus(pw))]),
+  crew: (pw) => Promise.all([soft(apiFetchHermesGraph(pw)), soft(apiFetchTopicsData(pw))]),
   reports: (pw) => Promise.all([soft(apiFetchReportCatalog(pw))]),
   repos: (pw) => Promise.all([soft(apiFetchRepos(pw)), soft(apiFetchRepoTree(pw)), soft(apiFetchRepoActivity(pw))]),
   year: (pw) => Promise.all([soft(fetchHhiHistoryStrict(pw, 365)), soft(apiFetchTrips(pw)), soft(apiFetchFood(pw))]),
@@ -83,10 +85,13 @@ const LOAD: Record<string, (pw: string) => Promise<unknown[]>> = {
 }
 type Of<F extends (...a: never[]) => Promise<unknown>> = Awaited<ReturnType<F>> | null
 
-export function useDimStory(key: string, pw: string, todayIso: string, terrain: Terrain, dashboard: readonly DashboardSummary[], want: string | null = null, origin: Origin | 'guess' | null = null): Story | null {
+export function useDimStory(key: string, pw: string, todayIso: string, terrain: Terrain, dashboard: readonly DashboardSummary[], want: string | null = null, origin: Origin | 'guess' | null = null, look = ''): Story | null {
   const res = useAsync(pw, LOAD[key]!), k = DIMENSIONS.findIndex((d) => d.key === key)
   // 儀表板定時重抓會換物件：內容沒變就不重蓋場景
   const dataKey = JSON.stringify(dashboard.find((d) => d.subsystemId === DIMENSIONS[k]?.subsystemId)?.data ?? null), rowKey = JSON.stringify(terrain.V[k] ?? [])
+  // 找東西時只有「放上海面的是哪幾個」變了才重蓋
+  const at = useMemo(() => { if (key !== 'around' || !res.data) return { p: null, o: null }; const p = (res.data[1] as Of<typeof apiFetchFood>)?.places ?? null; return { p, o: origin === 'guess' ? guessOrigin(p ?? []) : origin } }, [key, res.data, origin])
+  const spots = useMemo(() => (key === 'around' ? aroundKey(at.p, at.o, look) : ''), [key, at, look]), lookRef = useRef(look); lookRef.current = look
   return useMemo(() => {
     const got = res.data
     if (!got) return null
@@ -129,9 +134,10 @@ export function useDimStory(key: string, pw: string, todayIso: string, terrain: 
       case 'year': return yearStory(todayIso, { history: got[0] as YearBag['history'], trips: (got[1] as Of<typeof apiFetchTrips>)?.trips ?? null, places: (got[2] as Of<typeof apiFetchFood>)?.places ?? null }, want ? Number(want) : null)
       case 'route': return routeStory(got[1] as Of<typeof apiFetchHermesPipeline>, got[2] as Of<typeof apiFetchArchStats>, new Date())
       // 還在問位置就先等；拿不到才站到記最多店的那一區
-      case 'around': { const p = (got[1] as Of<typeof apiFetchFood>)?.places ?? null; return origin === null ? null : aroundStory(p, origin === 'guess' ? guessOrigin(p ?? []) : origin) }
+      case 'around': return origin === null ? null : aroundStory(at.p, at.o, lookRef.current, new Date(`${todayIso}T12:00:00+08:00`))
+      case 'crew': return crewStory(todayIso, indexOf(got[0] as Of<typeof apiFetchHermesGraph>), (got[1] as Of<typeof apiFetchTopicsData>)?.value?.topics ?? [], want)
       default: return null
     }
     }
-  }, [res.data, key, todayIso, dataKey, rowKey, want, origin])
+  }, [res.data, key, todayIso, dataKey, rowKey, want, origin, at, spots])
 }

@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { apiFetchInsightDetail } from './insightApi'
 import { PROVENANCE_LABEL, RELATION_LABEL, type Insight, type InsightDetail } from './insightModel'
-import { PinButton } from './PinButton'
-import { pinTargetFor } from './pushTriggers'
 import { createPortal } from 'react-dom'
 import { DayReportDialog } from './DayReportDialog'
 import { buildTimelineDayLink } from './timelineLink'
@@ -81,7 +79,6 @@ export function InsightPanel({ pw, id, fallback, onClose, onSelect, ideas = null
   const noLinks = !!d && people.length === 0 && ideaLinks.length === 0 && topics.length === 0
   const headings = d?.day.headings ?? []
   const ideaById = new Map((ideas ?? []).map((i) => [i.id, i] as const))
-  const pinTarget = text ? pinTargetFor({ kind: 'insight', id, title: text.length > 60 ? `${text.slice(0, 59)}…` : text }) : null
 
   return (
     <>
@@ -203,7 +200,6 @@ export function InsightPanel({ pw, id, fallback, onClose, onSelect, ideas = null
             </ul>
           </div>
         )}
-        <div className="it-act"><PinButton pw={pw} target={pinTarget} /></div>
       </aside>
       {showDay && date && pw && createPortal(
         <DayReportDialog date={date} password={pw} onClose={closeDay} timelineHref={buildTimelineDayLink(date, `insight/${encodeURIComponent(id)}`)} />,

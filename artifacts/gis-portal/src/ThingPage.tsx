@@ -1,6 +1,7 @@
 // 事情頁（6.4.0）：來龍去脈浮在海上，往下捲就沿著時間往回走；沒有立體場景時退回清單。
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BackToOrigin } from './BackToOrigin'
+import { crewHash } from './dimscene/crew'
 import { DIMENSIONS } from './dimensions'
 import { linkRows, Rows } from './HorizonPages'
 import { dayIndex, sayDate, shortTitle, TODAY, type Terrain } from './horizonModel'
@@ -145,6 +146,7 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
     )
   }
   const say = plain(t.say)
+  const crew = (kind === 'case' || kind === 'person' || kind === 'object') && steps.length > 0 && <p className="hsk-moves"><button type="button" className="hsk-link" data-testid="thing-crew" onClick={() => goto(crewHash(kind, id))}>{kind === 'case' ? '看誰在船上' : kind === 'person' ? '看常一起的人和案子' : '看跟它有關的人和案子'}</button></p>
   const levels = level && <p className="hsk-moves" role="group" aria-label="一次走多遠" data-testid="river-levels">{LEVELS.map((x) => <button key={x.level} type="button" aria-pressed={x.level === level} onClick={() => gotoLateral(`#past/timeline/${x.level}`)}>一{x.label}</button>)}</p>
   if (river) {
     const cur = steps[Math.min(now, last)]!, text = pre.data?.bodyMd ?? null
@@ -160,6 +162,7 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
               {(cutOff || whole) && <button type="button" className="hsk-link" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? '收起來' : '看完整段'}</button>}
               {cur.photos && cur.photos.length > 0 && <div className="hsk-pics" data-testid="river-photos"><MediaAuthContext.Provider value={pw}><PhotoGallery photos={cur.photos} label={cur.sub || plain(t.title)} resetKey={String(now)} /></MediaAuthContext.Provider></div>}
               {levels}
+              {crew}
               {!whole && !level && (
                 <p className="hsk-moves" data-testid="thing-moves">
                   {t.moves.length === 0 ? '還沒寫明影響到哪個面向。' : <>影響到{t.moves.map((m) => <button key={m.href} type="button" title={m.sub} onClick={() => goto(m.href)}><i style={{ background: DIMENSIONS.find((d) => d.label === m.label)?.color }} />{m.label}{m.sub && <span>{m.sub}</span>}</button>)}</>}
@@ -199,6 +202,7 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
           <h1 data-testid="thing-title" className={t.title.length > 26 ? 'hsk-long' : ''}>{t.title}</h1>
           {say && <p className="hsk-lead">{say}</p>}
           {levels}
+          {crew}
           {text && known && kind !== 'event' && kind !== 'diary' && <button type="button" className="hsk-link" data-testid="river-all" aria-expanded={reading === 'all'} onClick={() => setReading(reading === 'all' ? null : 'all')}>{reading === 'all' ? '放回水裡' : '讀全文'}</button>}
           {reading === 'all' && <Rise flat pw={pw} title={plain(t.title)} sub={t.from} read={null} body={text} date={null} onClose={() => setReading(null)} />}
         </div>

@@ -79,6 +79,8 @@ body：`{ cardKey, cardKind, action, forDate }`，必須是物件、不認得的
 索引 `(card_key, for_date)`。migration `0030_*`，只有 CREATE TABLE／CREATE INDEX。
 
 ## 釘選 `POST/GET /api/push/pins`（2026-11-14）
+> 2026-12-24（入口網 6.5.0）起前端拿掉「需要時提醒我」（使用者：「這個功能拿掉 我沒用過」）。端點與資料表留著沒動，目前沒有畫面在用。
+
 「📌 需要時提醒我」：使用者在閱讀面板或卷宗頁釘一個目標、選一個日子；到那天首頁推送卡出現一張 `pinned` 卡。三支端點同樣要 `x-admin-password`，沒過回 **403** `{"message":"需要解鎖私領域才能查看"}`。程式：`artifacts/api-server/src/routes/pushPins.ts`，純邏輯在 `src/lib/pushPin.ts`。
 
 ### PIN1 `POST /api/push/pins`
