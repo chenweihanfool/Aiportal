@@ -89,7 +89,7 @@ describe('parseTenseRoute 與 parseGoalCode', () => {
       ['#dossier', life('desk')], ['#past/dossier', life('desk')], ['#dossier/case/' + encodeURIComponent('甲/乙'), { page: 'thing', kind: 'case', id: '甲/乙' }],
       ['#trips', life('travel')], ['#trips/t', { page: 'thing', kind: 'trip', id: 't' }], ['#food', life('travel', 'map')], ['#present/food', life('travel', 'map')],
       ['#ideas/all', { page: 'find', kind: 'idea' }], ['#ideas/w/2026-11-16', { page: 'life', dim: 'ideas', date: '2026-11-16' }],
-      ['#graph/timeline', life('day')], ['#past/timeline', life('day')], ['#past/timeline/day', life('day')], ['#past/timeline/week', { page: 'thing', kind: 'days', id: 'week' }], ['#graph/timeline/day/2026-12-01', life('day', '2026-12-01')], ['#past/timeline/day/2026-12-01', life('day', '2026-12-01')],
+      ['#graph/timeline', life('day')], ['#past/timeline', life('day')], ['#past/timeline/day', life('day')], ['#past/timeline/week', life('tlWeek')], ['#past/timeline/week/2026-W52', life('tlWeek', '2026-W52')], ['#past/timeline/month/2026-11', life('tlMonth', '2026-11')], ['#past/timeline/quarter/2026-Q3', life('tlQuarter', '2026-Q3')], ['#past/timeline/year/2026', life('tlYear', '2026')], ['#graph/timeline/day/2026-12-01', life('day', '2026-12-01')], ['#past/timeline/day/2026-12-01', life('day', '2026-12-01')],
     ]
     for (const [h, want] of map) expect(parseStage(h), h).toEqual(want)
     for (const [h, want] of [['#year', life('year')], ['#year/2025', life('year', '2025')], ['#architecture', life('route')], ['#architecture/L2', life('route', 'L2')], ['#food/nearby', life('around')]] as const) expect(parseStage(h), h).toEqual(want)

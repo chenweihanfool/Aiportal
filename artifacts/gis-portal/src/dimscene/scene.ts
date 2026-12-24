@@ -26,8 +26,10 @@ export interface SceneState {
   sky: { stars: readonly Star[]; lines: ReadonlyArray<[number, number]>; notes: readonly SkyNote[] } | null
   /** 石像轉到哪個角度 */
   face: number
-  /** 單日場景的天氣與時刻（非單日為 null） */
+  /** 單日／週月季年場景的天氣與時刻（非時間軸場景為 null） */
   atmo?: { time: number; fog: number; aura: number; flip: number; flow: number; clarity: number } | null
+  /** 海面鏡頭高度級別（0 日、1 週、2 月、3 季、4 年） */
+  altitude?: number
 }
 export interface SceneHooks {
   onPick: (i: number | null) => void
@@ -39,7 +41,11 @@ export interface SceneHooks {
   onSwipeDay?: (dir: -1 | 1) => void
 }
 export interface DimScene { set: (s: SceneState) => void; setPaused: (on: boolean) => void; focus: (i: number) => void; destroy: () => void; /** 測試用：東西在畫面上的位置 */ at: (i: number) => [number, number] | null }
-export interface SceneSetup { kind: SceneKind; things: readonly Thing[]; ridges?: NonNullable<Story['ridges']>; still: boolean; save: boolean }
+export interface SceneSetup { kind: SceneKind; things: readonly Thing[]; ridges?: NonNullable<Story['ridges']>; still: boolean; save: boolean; altitude?: number }
+
+/** 同一個海面在日→週→月→季→年之間切換時記住上一鏡頭位置，讓鏡頭平滑升高／降下 */
+let lastSeaPose: { cam: V3; tar: V3; fov: number; alt: number; at: number } | null = null
+const isEnvForm = (f?: number) => !!f && f >= 21 && f <= 24
 
 const SHAPE: Record<Shape, number> = { lantern: 0, boat: 1, isle: 2, stone: 3, tower: 4, star: 5, carve: 6, part: 7, spot: 8, bottle: 9 }
 const CELL_W = 256, CELL_H = 400
@@ -179,9 +185,10 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf); gl.bindVertexArray(null)
 
   // ── 狀態 ──
-  let st: SceneState = { puts: [], sel: null, at: 0, turn: 'cells', mates: [], chipAt: null, pullable: [], pulled: null, rough: 0.4, beam: null, day: 89, playing: false, sky: null, face: 0 }
+  let st: SceneState = { puts: [], sel: null, at: 0, turn: 'cells', mates: [], chipAt: null, pullable: [], pulled: null, rough: 0.4, beam: null, day: 89, playing: false, sky: null, face: 0, altitude: setup.altitude ?? 0 }
   let W = 1, H = 1, q = setup.save ? 0.6 : 1, last = 0, slow = 0, crawl = 0, now = still ? 8 : 0, born = 0, dead = false, paused = false, raf = 0, dirty = 3
-  let cam: V3 = [0, 3, 9], tar: V3 = [0, 1, -6], fov = 0.4, rough = 0.4, beamA = 2.4, dx = RIDGE_X, yaw = 0, tilt = 0, first = true
+  const keepPose = kind === 'sea' && !still && lastSeaPose && performance.now() - lastSeaPose.at < 2500 && lastSeaPose.alt !== (setup.altitude ?? 0)
+  let cam: V3 = keepPose ? [...lastSeaPose!.cam] : [0, 3, 9], tar: V3 = keepPose ? [...lastSeaPose!.tar] : [0, 1, -6], fov = keepPose ? lastSeaPose!.fov : 0.4, rough = 0.4, beamA = 2.4, dx = RIDGE_X, yaw = 0, tilt = 0, first = !keepPose
   let atmo = { on: 0, time: 0.7, fog: 0, aura: 0.5, flip: 0, flow: 0.5, clarity: 0.6 }
   let ax = { X: [1, 0, 0] as V3, Y: [0, 1, 0] as V3, Z: [0, 0, 1] as V3 }
   let rip: Array<{ x: number; z: number; t: number; a: number }> = []
@@ -219,7 +226,9 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     if (p?.form) {
       if (p.form === 19) return [it.w[0], 0.0, it.w[2]]
       if (p.form === 17) return [it.w[0], it.w[1] + it.s * 0.95, it.w[2]]
-      if (p.form >= 21) return it.w
+      if (isEnvForm(p.form)) return it.w
+      if (p.form === 33) return [it.w[0], it.w[1] + it.s * 0.72, it.w[2]]
+      if (p.form === 35) return [it.w[0], it.w[1] + 0.12, it.w[2]]
       return [it.w[0], it.w[1] + it.s * 0.55, it.w[2]]
     }
     return k === 'stone' || k === 'tower' ? [it.w[0], it.w[1] + it.tall - it.s * 0.8, it.w[2]] : k === 'carve' ? [it.w[0], it.w[1] - it.s * 0.75, it.w[2]] : it.w
@@ -233,9 +242,9 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       const p = st.puts[i]
       if (!it.scr || !p || (st.sel !== null && i !== st.sel && !st.mates.some(([m]) => m === i))) return
       if (p.y < -0.25 && p.form !== 19) return
-      const wide = p.form === 14 || p.form === 20 ? 2.2 : p.form === 22 ? 1.5 : 1
-      const rx = Math.max(p.form && p.form >= 21 ? 42 : 28, it.scr[2] * wide)
-      const ry = Math.max(p.form && p.form >= 21 ? 42 : 30, it.scr[2] * (p.form === 19 ? 1.65 : 1.35))
+      const wide = p.form === 14 || p.form === 20 || p.form === 32 ? 2.2 : p.form === 22 || p.form === 29 || p.form === 31 || p.form === 33 ? 1.55 : 1
+      const rx = Math.max(isEnvForm(p.form) ? 44 : 30, it.scr[2] * wide)
+      const ry = Math.max(isEnvForm(p.form) ? 44 : 32, it.scr[2] * (p.form === 19 ? 1.75 : 1.35))
       const d = Math.hypot((it.scr[0] - x) / rx, (it.scr[1] - y) / ry)
       if (d < bd) { bd = d; best = i }
     })
@@ -331,12 +340,12 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     if (kind === 'body') return onBody(i)
     if (kind === 'ridge' || kind === 'map') return [p.x, p.y, p.z]
     // 靠近看一個東西時，其他的都退到它後面，不擋鏡頭
-    const front = things[i]!.shape !== 'isle' && p.form !== 19 && p.form !== 20 && (!p.form || p.form < 21) && st.sel !== null && i !== st.sel && kind === 'sea' && !['stone', 'tower'].includes(things[i]!.shape) && !st.mates.some(([m]) => m === i) ? st.puts[st.sel] : null
+    const front = things[i]!.shape !== 'isle' && p.form !== 19 && p.form !== 20 && !isEnvForm(p.form) && st.sel !== null && i !== st.sel && kind === 'sea' && !['stone', 'tower'].includes(things[i]!.shape) && !st.mates.some(([m]) => m === i) ? st.puts[st.sel] : null
     if (front) p = { ...p, z: Math.min(p.z, front.z - 7 - (i % 4) * 2.4), x: p.x + (Math.abs(p.x - front.x) < 2.2 ? (p.x < front.x ? -2 : 2) : 0) }
     // 石柱與燈塔不會走開：擋在鏡頭前的先沉進水裡，退回全景再浮上來
     const at = st.sel !== null && i !== st.sel && kind === 'sea' && ['stone', 'tower'].includes(things[i]!.shape) && !st.mates.some(([m]) => m === i) ? st.puts[st.sel] : null
     if (at && p.z > at.z + 0.3 && Math.abs(p.x - at.x) < 2.4) p = { ...p, y: p.y - 6 }
-    const floats = p.form ? (p.form >= 1 && p.form <= 16) || p.form === 18 : ['lantern', 'boat', 'bottle'].includes(things[i]!.shape)
+    const floats = p.form ? (p.form >= 1 && p.form <= 16) || p.form === 18 || (p.form >= 25 && p.form <= 29) || p.form === 31 || p.form === 32 || p.form === 34 || p.form === 35 : ['lantern', 'boat', 'bottle'].includes(things[i]!.shape)
     let y = p.y
     if (floats && !still) {
       y += Math.sin(t * 0.8 + i * 1.7) * (0.03 + rough * 0.11)
@@ -370,6 +379,10 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       const a = st.atmo, ka = ease(3.2)
       atmo = { on: 1, time: mix(atmo.time, a.time, ka), fog: mix(atmo.fog, a.fog, ka), aura: mix(atmo.aura, a.aura, ka), flip: mix(atmo.flip, a.flip, ease(2.8)), flow: mix(atmo.flow, a.flow, ka), clarity: mix(atmo.clarity, a.clarity, ka) }
     } else { atmo.on = 0 }
+    const sdNow: V3 = atmo.on > 0.5
+      ? [mix(nw ? 0.175 : mix(0.42, -0.08, atmo.time), nw ? 0.14 : 0.34, atmo.flip), mix((nw ? 0.036 : 0.056) + (nw ? 0.022 : 0.048) * Math.sin(atmo.time * Math.PI), 0.105, atmo.flip), -1]
+      : kind === 'ridge' ? [0.62, 0.2, -1] : kind === 'sky' ? [0.66, 0.115, -1] : kind === 'body' ? [0.27, 0.235, -1] : [0.5, 0.135, -1]
+    sdUnit = unit(sdNow)
     if (kind === 'body') { GI.x = nw ? 0 : 1.35; GI.s = nw ? 1.35 : 1.62; GI.to = st.face + GI.drag; GI.r = mix(GI.r, GI.to, ease(drag ? 12 : 3)) + (still || drag || st.sel !== null ? 0 : Math.sin(t * 0.25) * 0.0012) }
     items.forEach((it, i) => {
       const p = st.puts[i], shape = things[i]!.shape
@@ -396,9 +409,9 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       K.set([1, mix(0.56, 0.24, it.ember), mix(0.25, 0.11, it.ember), (it.lit + Math.exp(-(t - it.hot) * 1.6) * 0.5) * flick * weak * (1 - it.fog * 0.75)], i * 4)
       if (p.form) {
         const isHot = (p.focus || i === hovered || i === st.sel || st.mates.some(([m]) => m === i) || i === st.pulled) ? 1 : 0
-        const bobs = (p.form >= 1 && p.form <= 16) || p.form === 18
+        const bobs = (p.form >= 1 && p.form <= 16) || p.form === 18 || (p.form >= 25 && p.form <= 29) || p.form === 31 || p.form === 32 || p.form === 34
         J.set([p.aux ?? 0, isHot, p.yaw ?? 0, 10 + p.form], i * 4)
-        HH.set([it.tilt + (bobs && !still ? Math.sin(t * 0.9 + i * 2.1) * (0.025 + rough * 0.11) : 0), it.tall, it.fog, p.form === 17 ? it.s * 1.48 : p.form === 19 ? 0 : it.s * 0.55], i * 4)
+        HH.set([it.tilt + (bobs && !still ? Math.sin(t * 0.9 + i * 2.1) * (0.025 + rough * 0.11) : 0), it.tall, it.fog, p.form === 17 ? it.s * 1.48 : p.form === 19 ? 0 : p.form === 33 ? it.s * 0.74 : it.s * 0.55], i * 4)
       } else {
         J.set([it.off + p.first, Math.min(p.n, MAX_CELLS - it.off - p.first), it.spin - p.first, SHAPE[shape]], i * 4)
         HH.set([it.tilt + ((shape === 'boat' || shape === 'bottle') && !still ? Math.sin(t * 0.9 + i * 2.1) * (0.03 + rough * 0.13) : 0), it.tall, it.fog, shape === 'boat' ? -it.s * 0.7 : shape === 'stone' ? it.tall * 0.6 : shape === 'tower' ? it.tall : 0], i * 4)
@@ -432,13 +445,19 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       const at = dx - (nw ? 1.7 : 4.3)
       cp = [at + Math.sin(yaw) * 13, 6.8 + tilt * 0.4, nw ? 13.5 : 12.2]; ct = [at + (nw ? 0 : 0.3), nw ? 4.7 : 3.75 - 0.9 * clamp((780 - H) / 180, 0, 1), -8]
     } else {
-      // 群島從高一點的地方看，前後排才分得開；日報水面倒影貼近水線，上方看倒影雙形體、前景清楚排 12 週錨鏈
-      const isles = things[0]?.shape === 'isle', R = nw ? mix(16.5, 14.2, atmo.flip) : isles ? 14 : mix(13, 11.4, atmo.flip)
-      const baseY = nw ? (isles ? 8.4 : 6.1) : isles ? 6.2 : 3.6
-      cp = [Math.sin(yaw) * R, mix(baseY, nw ? 2.45 : 1.72, atmo.flip) + tilt * 0.5, -4 + Math.cos(yaw) * R]; ct = [0, mix(nw ? 0 : 0.72, nw ? -0.35 : -0.18, atmo.flip), mix(-5, -6.8, atmo.flip)]
+      // 同一片海，愈看愈遠：alt 0=日、1=週、2=月、3=季、4=年 鏡頭逐級升高拉遠；日報倒影貼近水線清楚對照上下形體
+      const alt = clamp(st.altitude ?? setup.altitude ?? 0, 0, 4)
+      const isles = things[0]?.shape === 'isle'
+      const R0 = nw ? (alt > 0 ? 17.2 + alt * 4.1 : mix(16.5, 13.8, atmo.flip)) : isles ? 14 : (alt > 0 ? 13.5 + alt * 4.1 : mix(13, 11.0, atmo.flip))
+      const baseY = nw ? (isles ? 8.4 : alt > 0 ? 6.4 + alt * 2.6 : mix(6.1, 3.05, atmo.flip)) : isles ? 6.2 : (alt > 0 ? 3.8 + alt * 2.55 : mix(3.6, 2.35, atmo.flip))
+      const tarZ = alt > 0 ? -5.5 - alt * 2.8 : mix(-5, -6.4, atmo.flip)
+      const tarY = alt > 0 ? (nw ? -0.25 : 0.35) : mix(nw ? 0 : 0.72, nw ? -0.35 : -0.26, atmo.flip)
+      if (alt > 0) ff = nw ? 0.52 + alt * 0.02 : 0.41 + alt * 0.028
+      cp = [Math.sin(yaw) * R0, baseY + tilt * 0.5, -4 + Math.cos(yaw) * R0]; ct = [0, tarY, tarZ]
     }
     const k = ease(2.6)
     cam = cam.map((v, i) => mix(v, cp[i]!, k)) as V3; tar = tar.map((v, i) => mix(v, ct[i]!, k)) as V3; fov = mix(fov, ff, k)
+    if (kind === 'sea' && st.sel === null && atmo.on > 0.5) lastSeaPose = { cam: [...cam], tar: [...tar], fov, alt: st.altitude ?? setup.altitude ?? 0, at: performance.now() }
     const Z = unit(sub(cam, tar)), X = unit(cross([0, 1, 0], Z)), Y = cross(Z, X)
     ax = { X, Y, Z }
 
@@ -448,10 +467,6 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     rip = rip.filter((r) => t - r.t < 5); rip.forEach((r, i) => G.set([r.x, r.z, t - r.t, r.a], i * 4))
     gl.uniform2f(U('R'), cv.width, cv.height); gl.uniform1f(U('T'), t); gl.uniform1f(U('F'), fov)
     gl.uniform3fv(U('C'), cam); gl.uniform3fv(U('X'), X); gl.uniform3fv(U('Y'), Y); gl.uniform3fv(U('Z'), Z)
-    const sd: V3 = atmo.on > 0.5
-      ? [mix(nw ? 0.175 : mix(0.42, -0.08, atmo.time), nw ? 0.14 : 0.34, atmo.flip), mix((nw ? 0.036 : 0.056) + (nw ? 0.022 : 0.048) * Math.sin(atmo.time * Math.PI), 0.105, atmo.flip), -1]
-      : kind === 'ridge' ? [0.62, 0.2, -1] : kind === 'sky' ? [0.66, 0.115, -1] : kind === 'body' ? [0.27, 0.235, -1] : [0.5, 0.135, -1]
-    sdUnit = unit(sd)
     gl.uniform3fv(U('SD'), sdUnit)
     gl.uniform4f(U('ATMO'), atmo.time, atmo.fog, atmo.aura, atmo.flip)
     gl.uniform3f(U('ATMO2'), atmo.on, atmo.flow, atmo.clarity)

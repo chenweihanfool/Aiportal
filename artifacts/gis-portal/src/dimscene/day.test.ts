@@ -136,7 +136,9 @@ describe('日報解析與立體場景映射', () => {
     expect(envIds).toEqual(['score:sail', 'score:current', 'score:fog', 'score:clarity', 'score:corona'])
     const sailIdx = s.things.findIndex((t) => t.id === 'score:sail')
     expect(s.put(sailIdx, C())!.form).toBe(DAY_FORM.windsail)
-    expect(s.card(sailIdx, 0, 6).now).toContain('4 分，因為外業補測')
+    expect(s.card(sailIdx, 0, 6).now).toContain('4／4 分，因為外業補測')
+    expect(s.say(C({ day: 4 })).h).not.toContain('…')
+    expect(s.things.every((t) => !t.name.includes('…'))).toBe(true)
     sound(s)
   })
 
@@ -218,5 +220,14 @@ describe('日報解析與立體場景映射', () => {
     expect(err.empty).toContain('讀不到')
 
     expect(dayIconFor('完全辨識不出的冷門詞').icon).toBeNull()
+  })
+
+  it('場景行覆寫形體與短標題，且不露出任何註解文字', () => {
+    const withHints = `${FULL_DAY}\n\n<!-- scene v1\n物｜檢核腳本部署上線｜信｜腳本上線通知｜完成部署並送出上線確認信。｜\n-->`
+    const p = parseDay({ date: '2026-12-20', today: '2026-12-24', detail: makeDetail('2026-12-20', withHints), diaryBody: null })
+    const evening = p.slots.find((sl) => sl.slot === '晚上')!
+    expect(evening.form).toBe('letter')
+    expect(evening.short).toBe('腳本上線通知')
+    expect(JSON.stringify(p)).not.toContain('scene v1')
   })
 })

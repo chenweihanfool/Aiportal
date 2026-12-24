@@ -5,7 +5,7 @@ import { LAND_H, LAND_R } from './land'
 import { toScene, TW_BOX } from './taiwan'
 import { RIDGES, RIDGE_SPAN, RIDGE_UP, RIDGE_X, SLOT, SLOTS } from './ridge'
 
-export const MAX_THINGS = 22
+export const MAX_THINGS = 28
 export const MAX_RIPPLES = 6
 
 const f3 = (v: readonly number[]) => `vec3(${v.map((x) => x.toFixed(3)).join(',')})`
@@ -62,7 +62,7 @@ vec3 sky(vec3 d,float disc){float y=max(d.y,0.),on=ATMO2.x,tod=ATMO.x,fg=ATMO.y,
  vec2 g=d.xy/(1.+abs(d.z))*300.;float s=h1(floor(g));float stOn=mix(1.,mix(.45,1.85,smoothstep(.52,.98,tod))*(1.-fg*.90),on);
  a+=disc*stOn*step(.9972,s)*smoothstep(.32,.0,length(fract(g)-.5))*.75*vec3(.8,.85,1.)*(.4+.4*sin(T*1.3+s*900.))*smoothstep(.04,.3,y)*step(r*1.5,q);return a;}
 float wave(vec2 p){float spd=mix(.5,mix(.25,1.05,ATMO2.y),ATMO2.x),t=T*spd;return fb(p*.75+vec2(t*.35,t*.5))*.62+fb(p*1.9-vec2(t*.5,-t*.3))*.24+n2(p*5.2+t)*.05;}
-vec3 glow(vec3 O,vec3 d,float sy,float w){vec3 a=vec3(0);for(int i=0;i<M;i++){if(K[i].a<.004||(J[i].w>5.5&&J[i].w<6.5)||J[i].w>30.5)continue;vec3 q=L[i].xyz+vec3(0,H[i].w,0)-O;float t=dot(q,d);if(t<0.)continue;vec3 e=q-d*t;e.y*=sy;float s=L[i].w,k=dot(e,e)/(s*s);a+=K[i].rgb*K[i].a*(exp(-k*w)+.055/(1.+k*1.4));}return a;}
+vec3 glow(vec3 O,vec3 d,float sy,float w){vec3 a=vec3(0);for(int i=0;i<M;i++){if(K[i].a<.004||(J[i].w>5.5&&J[i].w<6.5)||(J[i].w>30.5&&J[i].w<34.5))continue;vec3 q=L[i].xyz+vec3(0,H[i].w,0)-O;float t=dot(q,d);if(t<0.)continue;vec3 e=q-d*t;e.y*=sy;float s=L[i].w,k=dot(e,e)/(s*s);a+=K[i].rgb*K[i].a*(exp(-k*w)+.055/(1.+k*1.4));}return a;}
 float cellAt(float ce,vec2 c,float t,float wide){vec2 uv=(vec2(mod(ce,${cols}.),floor(ce/${cols}.))+clamp(c,vec2(.004,.003),vec2(.996,.997)))/vec2(${cols}.,${rows}.);
  float ld=log2(max(1.,2.*F*t/R.y*${cell}./wide));return textureLod(Q,uv,max(0.,ld-.6)).r;}
 float inkAt(int i,float u,float v,float t,float wide){float id=floor(u+.5);if(id<0.||id>=J[i].y||v<0.||v>1.)return 0.;return cellAt(J[i].x+id,vec2(fract(u+.5),v),t,wide);}
@@ -247,21 +247,148 @@ vec2 dayObj(vec3 p,int fid,float aux){
   d=opU(d,vec2(hull,0.));
   float pk=max(max(abs(pb.x)*.78+pb.y-.62,-pb.y-.04),abs(pb.z)-.12*(1.-clamp(pb.y/.62,0.,1.))-.02);
   d=opU(d,vec2(pk,1.));
- }else if(fid==20){ // 20 十二週錨鏈（aux＝12位元遮罩：12 環正對鏡頭清楚可數，斷週直接空缺見斷口）
+ }else if(fid==20){ // 20 多期出現格錨鏈（aux＝count*4096+mask，未帶 count 預設 12；斷期空缺見斷口）
+  float rawCnt=floor(aux/4096.);
+  int wn=rawCnt>.5?clamp(int(rawCnt+.5),2,12):12;
+  float mask=mod(aux,4096.);
+  float mid=(float(wn)-1.)*.5,stepW=wn<=7?.54:.44;
   for(int w=0;w<12;w++){
-   float on=mod(floor(aux/exp2(float(w))+.01),2.);
-   float wx=(float(w)-5.5)*.44,sag=.24-.08*(1.-pow((float(w)-5.5)/5.5,2.));
+   if(w>=wn)break;
+   float on=mod(floor(mask/exp2(float(w))+.01),2.);
+   float wx=(float(w)-mid)*stepW,norm=(float(w)-mid)/max(mid,1.),sag=.24-.08*(1.-norm*norm);
    if(on>.5){
     vec3 q=p-vec3(wx,sag,0.);
     q.yz=r2(1.22)*q.yz;
     q.xz=r2(mod(float(w),2.)<.5?.34:-.34)*q.xz;
     q.x*=.82;
     d=opU(d,vec2(sdTor(q,vec2(.165,.046)),1.));
-    if(w<11&&mod(floor(aux/exp2(float(w+1))+.01),2.)>.5){
-     d=opU(d,vec2(sdCap(p,vec3(wx+.14,sag,0.),vec3(wx+.30,sag,0.),.026),0.));
+    if(w<wn-1&&mod(floor(mask/exp2(float(w+1))+.01),2.)>.5){
+     d=opU(d,vec2(sdCap(p,vec3(wx+.14,sag,0.),vec3(wx+stepW-.14,sag,0.),.026),0.));
     }
    }
   }
+ }else if(fid==25){ // 25 人：立於水畔的人影（頭、雙肩、長衣身、提燈暖點、立座）
+  d=opU(d,vec2(sdCylY(p-vec3(0.,.05,0.),.34,.05),2.));
+  d=opU(d,vec2(length(p-vec3(0.,1.24,0.))-.17,0.));
+  d=opU(d,vec2(sdCap(p,vec3(-.26,.94,0.),vec3(.26,.94,0.),.11),0.));
+  d=opU(d,vec2(sdCap(p,vec3(0.,.92,0.),vec3(0.,.38,0.),.19),0.));
+  d=opU(d,vec2(sdCap(p,vec3(-.10,.36,0.),vec3(-.13,.08,0.),.075),2.));
+  d=opU(d,vec2(sdCap(p,vec3(.10,.36,0.),vec3(.13,.08,0.),.075),2.));
+  d=opU(d,vec2(sdCap(p,vec3(.26,.90,0.),vec3(.38,.62,.14),.055),0.));
+  d=opU(d,vec2(length(p-vec3(.40,.54,.18))-.095,1.));
+ }else if(fid==26){ // 26 信：斜立信封＋折線封口＋發光火漆印
+  vec3 ep=p-vec3(0.,.54,0.);ep.yz=r2(.26)*ep.yz;
+  d=opU(d,vec2(sdBox(ep,vec3(.66,.42,.055))-.02,0.));
+  d=opU(d,vec2(sdCap(ep,vec3(-.62,.38,.07),vec3(0.,-.04,.07),.026),2.));
+  d=opU(d,vec2(sdCap(ep,vec3(.62,.38,.07),vec3(0.,-.04,.07),.026),2.));
+  d=opU(d,vec2(sdCap(ep,vec3(-.62,-.38,.065),vec3(-.14,.04,.065),.018),2.));
+  d=opU(d,vec2(sdCap(ep,vec3(.62,-.38,.065),vec3(.14,.04,.065),.018),2.));
+  d=opU(d,vec2(sdCylZ(ep-vec3(0.,-.05,.08),.12,.03),1.));
+ }else if(fid==27){ // 27 錢：立起金幣徽章＋兩疊硬幣
+  d=opU(d,vec2(sdCylY(p-vec3(-.36,.16,.14),.24,.16),0.));
+  d=opU(d,vec2(sdCylY(p-vec3(.38,.10,.16),.22,.10),0.));
+  vec3 mp=p-vec3(0.,.60,-.04);
+  d=opU(d,vec2(sdCylZ(mp,.46,.07),1.));
+  d=opU(d,vec2(sdTor(vec3(mp.x,mp.z,mp.y),vec2(.34,.045)),2.));
+  d=opU(d,vec2(sdBox(mp,vec3(.13,.13,.09)),2.));
+ }else if(fid==28){ // 28 行李：立體行李箱＋提把＋雙束帶＋發光吊牌
+  d=opU(d,vec2(sdBox(p-vec3(0.,.48,0.),vec3(.62,.42,.24))-.05,0.));
+  d=opU(d,vec2(sdBox(vec3(abs(p.x)-.34,p.y-.48,p.z),vec3(.05,.44,.27)),2.));
+  d=opU(d,vec2(sdCap(p,vec3(-.20,.92,0.),vec3(-.20,1.08,0.),.042),2.));
+  d=opU(d,vec2(sdCap(p,vec3(.20,.92,0.),vec3(.20,1.08,0.),.042),2.));
+  d=opU(d,vec2(sdCap(p,vec3(-.20,1.08,0.),vec3(.20,1.08,0.),.042),2.));
+  d=opU(d,vec2(sdBox(p-vec3(.16,.76,.26),vec3(.13,.09,.03)),1.));
+ }else if(fid==29){ // 29 載貨案件船（aux>=0 推進船頭亮燈；aux<0 卡關／停滯拖錨入水）
+  vec3 hp=(p-vec3(0.,.22,0.))/vec3(1.02,.28,.40);
+  d=opU(d,vec2(max((length(hp)-1.)*.28,p.y-.24),0.));
+  d=opU(d,vec2(sdBox(p-vec3(-.28,.44,0.),vec3(.26,.18,.24))-.02,2.));
+  d=opU(d,vec2(sdBox(p-vec3(.16,.40,0.),vec3(.20,.14,.22))-.02,0.));
+  d=opU(d,vec2(sdCap(p,vec3(-.46,.24,0.),vec3(-.46,1.05,0.),.028),2.));
+  d=opU(d,vec2(sdBox(p-vec3(-.28,.82,0.),vec3(.18,.14,.025)),1.));
+  d=opU(d,vec2(sdCap(p,vec3(.92,.24,0.),vec3(1.18,.44,0.),.025),2.));
+  d=opU(d,vec2(length(p-vec3(1.22,.46,0.))-.11,1.));
+  if(aux<0.){ // 卡關／停滯：垂入水面的重錨與錨鏈
+   d=opU(d,vec2(sdCap(p,vec3(.48,.22,.32),vec3(.34,-.34,.44),.028),2.));
+   d=opU(d,vec2(sdCap(p,vec3(.16,-.28,.44),vec3(.52,-.28,.44),.04),1.));
+   d=opU(d,vec2(sdCap(p,vec3(.34,-.18,.44),vec3(.34,-.42,.44),.04),2.));
+  }
+ }else if(fid==30){ // 30 礁島（aux>=0 進步／開始認同＝升起亮峰；aux<0 退步／不再認同＝沉降暗礁）
+  float up=aux>=0.?1.:0.;
+  float hh=mix(.38,1.18,up);
+  vec3 rp=p-vec3(0.,hh*.36,0.);
+  float cone=(length(rp.xz)+rp.y*.65-mix(.72,.82,up))*.65;
+  float rocky=cone+sin(p.x*5.2+p.z*4.7)*.06;
+  d=opU(d,vec2(max(rocky,-p.y-.08),up>.5?0.:2.));
+  if(up>.5){
+   d=opU(d,vec2(sdCap(p,vec3(0.,hh*.78,0.),vec3(0.,hh+0.18,0.),.03),2.));
+   d=opU(d,vec2(length(p-vec3(0.,hh+0.24,0.))-.11,1.));
+  }else{
+   d=opU(d,vec2(sdTor(p-vec3(0.,.06,0.),vec2(.74,.032)),1.));
+  }
+ }else if(fid==31){ // 31 模式繩結（aux<0.5 延續／強化緊繩結；<1.5 斷裂／鬆動斷繩頭；>=1.5 新出現破水光芽）
+  if(aux<.5){
+   d=opU(d,vec2(sdCap(p,vec3(-1.15,.44,0.),vec3(-.26,.44,0.),.045),1.));
+   d=opU(d,vec2(sdCap(p,vec3(.26,.44,0.),vec3(1.15,.44,0.),.045),1.));
+   vec3 k1=p-vec3(-.14,.44,0.);k1.xy=r2(.55)*k1.xy;
+   vec3 k2=p-vec3(.14,.44,0.);k2.xy=r2(-.55)*k2.xy;
+   d=opU(d,vec2(sdTor(k1,vec2(.22,.058)),1.));
+   d=opU(d,vec2(sdTor(k2,vec2(.22,.058)),0.));
+  }else if(aux<1.5){
+   d=opU(d,vec2(sdCap(p,vec3(-1.18,.48,0.),vec3(-.34,.36,.04),.045),0.));
+   d=opU(d,vec2(sdCap(p,vec3(.34,.36,-.04),vec3(1.18,.48,0.),.045),0.));
+   d=opU(d,vec2(length(p-vec3(-.32,.35,.04))-.085,1.));
+   d=opU(d,vec2(length(p-vec3(.32,.35,-.04))-.085,1.));
+  }else{
+   d=opU(d,vec2(sdTor(p-vec3(0.,.08,0.),vec2(.56,.032)),1.));
+   vec3 sp=p-vec3(0.,.62,0.);
+   float bud=(abs(sp.x)*1.3+abs(sp.y)*.65+abs(sp.z)*1.3-.46)*.58;
+   d=opU(d,vec2(bud,1.));
+   d=opU(d,vec2(sdCap(p,vec3(0.,.06,0.),vec3(0.,.38,0.),.05),0.));
+  }
+ }else if(fid==32){ // 32 里程碑海面浮物集群（aux＝style*10+count，有幾個就畫幾樣：瓶子／划痕／貨箱／燈火／碗／書／行李）
+  int st=int(floor(aux/10.));
+  int cnt=clamp(int(mod(aux,10.)+.5),1,8);
+  float mid=(float(cnt)-1.)*.5,gap=cnt<=4?.54:.38;
+  for(int k=0;k<8;k++){
+   if(k>=cnt)break;
+   float fk=float(k),ox=(fk-mid)*gap,oz=sin(fk*2.1)*.26;
+   vec3 q=p-vec3(ox,0.,oz);
+   if(st==1){ // 運動：海面發光划痕
+    d=opU(d,vec2(sdCap(q,vec3(-.06,.08,-.34),vec3(.06,.08,.34),.038),1.));
+   }else if(st==2){ // 完成任務：漂浮貨箱
+    d=opU(d,vec2(sdBox(q-vec3(0.,.18,0.),vec3(.15,.15,.15))-.02,mod(fk,2.)<.5?1.:0.));
+   }else if(st==3){ // 相處／重聯：水燈
+    d=opU(d,vec2(sdCylY(q-vec3(0.,.22,0.),.12,.18),1.));
+    d=opU(d,vec2(sdCylY(q-vec3(0.,.05,0.),.17,.03),2.));
+   }else if(st==4){ // 去新店：小碗燈
+    d=opU(d,vec2(sdCylY(q-vec3(0.,.14,0.),.16,.09),0.));
+    d=opU(d,vec2(sdCylY(q-vec3(0.,.24,0.),.13,.025),1.));
+   }else if(st==5){ // 作品／心得：小書冊
+    d=opU(d,vec2(sdBox(q-vec3(0.,.20,0.),vec3(.13,.19,.04))-.01,1.));
+   }else if(st==6){ // 旅行：小行李
+    d=opU(d,vec2(sdBox(q-vec3(0.,.18,0.),vec3(.15,.13,.08))-.02,0.));
+    d=opU(d,vec2(length(q-vec3(0.,.34,0.))-.05,1.));
+   }else{ // 新想法／實行：漂流瓶
+    d=opU(d,vec2(sdCylY(q-vec3(0.,.20,0.),.11,.18),1.));
+    d=opU(d,vec2(sdCylY(q-vec3(0.,.44,0.),.05,.08),2.));
+   }
+  }
+ }else if(fid==33){ // 33 地平線遠光（下週／下月／下季／明年觀察展望：遠方發光海門）
+  d=opU(d,vec2(sdCap(p,vec3(-.66,-.04,0.),vec3(-.66,1.16,0.),.055),2.));
+  d=opU(d,vec2(sdCap(p,vec3(.66,-.04,0.),vec3(.66,1.16,0.),.055),2.));
+  d=opU(d,vec2(sdCap(p,vec3(-.82,1.18,0.),vec3(.82,1.18,0.),.065),0.));
+  d=opU(d,vec2(length(p-vec3(0.,.74,0.))-.24,1.));
+  d=opU(d,vec2(sdTor(p-vec3(0.,.74,0.),vec2(.44,.03)),1.));
+ }else if(fid==34){ // 34 靠岸浮標（任務進度：近岸浮標，aux>0.5 逾期警示）
+  d=opU(d,vec2(sdCylY(p-vec3(0.,.16,0.),.34,.14),0.));
+  d=opU(d,vec2(sdCap(p,vec3(-.22,.28,0.),vec3(0.,.98,0.),.032),2.));
+  d=opU(d,vec2(sdCap(p,vec3(.22,.28,0.),vec3(0.,.98,0.),.032),2.));
+  d=opU(d,vec2(sdCap(p,vec3(0.,.28,-.22),vec3(0.,.98,0.),.032),2.));
+  d=opU(d,vec2(sdTor(p-vec3(0.,1.02,0.),vec2(.16,.042)),1.));
+  d=opU(d,vec2(length(p-vec3(0.,1.04,0.))-.09,1.));
+ }else if(fid==35){ // 35 空水域站點（拿不到日報的日子或占位水域：平鋪海面的光環）
+  d=opU(d,vec2(sdTor(p-vec3(0.,.06,0.),vec2(.52,.038)),1.));
+  d=opU(d,vec2(sdTor(p-vec3(0.,.05,0.),vec2(.26,.024)),0.));
  }
  return d;
 }
@@ -283,7 +410,7 @@ vec3 shadeDay(vec3 m,vec3 n,vec3 V,int i,float mat,float cool){
  }
  return col;
 }
-float dayRad(int fid){return fid==20?3.15:fid==14?2.65:fid==15||fid==17||fid==19?2.05:1.80;}
+float dayRad(int fid){return fid==20?3.15:fid==14||fid==32?2.70:fid==29||fid==31||fid==33?2.35:fid==15||fid==17||fid==19||fid==30?2.15:1.85;}
 // 單一形體的局部光線追蹤（含原形體或倒影下半部）
 float marchDayOne(vec3 O,vec3 d,int i,int fid,float aux,float maxT,int steps,float cool,float invY,out vec3 col){
  col=vec3(0.);
@@ -301,7 +428,7 @@ float marchDayOne(vec3 O,vec3 d,int i,int fid,float aux,float maxT,int steps,flo
   vec3 wp=O+d*t-c;
   vec3 p=vec3(wp.x*ct+wp.y*st,-wp.x*st+wp.y*ct,wp.z)/s;
   p.xz=vec2(cy*p.x-sy*p.z,sy*p.x+cy*p.z);
-  if(invY>.5){p.x+=sin(p.y*11.+T*2.2)*.035;p.y=-(p.y+.12);}else if(invY<-.5){p.y-=.12;}
+  if(invY>.5){p.x+=sin(p.y*8.+T*1.4)*.006;p.y=-(p.y+.28);}else if(invY<-.5){p.y-=.24;}
   vec2 res=dayObj(p,fid,aux);h=res.x;mat=res.y;
   if(h<.004)break;
   t+=max(h*s*.88,.012);
@@ -311,13 +438,14 @@ float marchDayOne(vec3 O,vec3 d,int i,int fid,float aux,float maxT,int steps,flo
  vec3 wp=O+d*t-c;
  vec3 p=vec3(wp.x*ct+wp.y*st,-wp.x*st+wp.y*ct,wp.z)/s;
  p.xz=vec2(cy*p.x-sy*p.z,sy*p.x+cy*p.z);
- if(invY>.5){p.x+=sin(p.y*11.+T*2.2)*.035;p.y=-(p.y+.12);}else if(invY<-.5){p.y-=.12;}
- vec2 e=vec2(.014,0.);
+ if(invY>.5){p.x+=sin(p.y*8.+T*1.4)*.006;p.y=-(p.y+.28);}else if(invY<-.5){p.y-=.24;}
+ vec2 e=vec2(.012,0.);
  vec3 n=normalize(vec3(dayObj(p+e.xyy,fid,aux).x-dayObj(p-e.xyy,fid,aux).x,dayObj(p+e.yxy,fid,aux).x-dayObj(p-e.yxy,fid,aux).x,dayObj(p+e.yyx,fid,aux).x-dayObj(p-e.yyx,fid,aux).x));
  if(invY>.5)n.y=-n.y;
  n.xz=vec2(cy*n.x+sy*n.z,-sy*n.x+cy*n.z);
  vec3 V=-d;
  col=shadeDay(p,n,V,i,mat,cool);
+ if(invY>.5){float rim=pow(1.-max(dot(n,V),0.),2.1);col=col*1.32+vec3(.38,.86,.96)*(.16+rim*.58);}
  return t;
 }
 #endif
@@ -389,15 +517,21 @@ void main(){vec2 u=(gl_FragCoord.xy*2.-R)/R.y;vec3 d=normalize(X*u.x*F+Y*u.y*F-Z
    }else{
     // 真立體形體的水面倒影（沿水面反射光線追蹤，受浪與霧影響）
     float rBest=45.;vec3 rHit=vec3(0.);
-    for(int i=0;i<M;i++){int shp=int(J[i].w+.5);if(shp<11||shp>30||shp==29||L[i].w<.02)continue;
+    for(int i=0;i<M;i++){int shp=int(J[i].w+.5);if(!((shp>=11&&shp<=30&&shp!=29)||shp>=35)||L[i].w<.02)continue;
      vec3 rc;float rt=marchDayOne(p,r,i,shp-10,J[i].x,rBest,16,0.,0.,rc);
      if(rt>0.){rBest=rt;rHit=rc;}}
     if(rBest<44.5)a=mix(a,rHit*(.28+fr*.72),.72*mix(.42,.95,ATMO2.z)*(1.-ATMO.y*.58));
+    // 水流(33)與清澈度(34)的水面呼吸脈動提示（免文字、手機也一眼看得出可點）
+    for(int i=0;i<M;i++){int shp=int(J[i].w+.5);if((shp!=33&&shp!=34)||L[i].w<.02)continue;
+     float rr=length(p.xz-L[i].xz)/max(L[i].w,.2),pls=.5+.5*sin(T*1.9+float(i)*1.7),hot=J[i].y>.5?1.7:.72;
+     float ring=exp(-pow((rr-(.58+.18*pls))/.09,2.))+exp(-pow((rr-.26)/.08,2.))*.45;
+     vec3 tint=shp==33?vec3(.96,.72,.38):vec3(.38,.86,.96);
+     a+=tint*ring*(.18+.22*pls)*hot*smoothstep(24.,2.,t);}
    }
    float mist=ATMO.y*smoothstep(2.2,14.5,t)*(.52+.48*fb(p.xz*.22+vec2(T*.06,-T*.03)));
    a=mix(a,vec3(.056,.074,.084)*mix(1.,.24,nt)*mix(.82,1.35,ATMO.y),clamp(mist*.95,0.,.92));
   }
-  for(int i=0;i<M;i++){if(J[i].w>30.5)continue;vec2 q=p.xz-L[i].xz;a+=K[i].rgb*K[i].a*.05*L[i].w/(.12+dot(q,q));}
+  for(int i=0;i<M;i++){if(J[i].w>30.5&&J[i].w<34.5)continue;vec2 q=p.xz-L[i].xz;a+=K[i].rgb*K[i].a*.05*L[i].w/(.12+dot(q,q));}
   float cap=smoothstep(mix(.62,.42,ATMO2.x),.68,fb(p.xz*vec2(.55,1.4)+vec2(T*.14,T*.24)))*smoothstep(1.75,.22,W)*smoothstep(50.,3.0,t);a+=cap*mix(vec3(.09,.085,.08),vec3(.34,.40,.42),ATMO2.x);
 #if SCENE==3
   {vec3 gc;float gt=giant(p,r,60.,26,gc);if(gt>0.)a=mix(a,gc*(.25+fr),.82);
@@ -433,25 +567,38 @@ void main(){vec2 u=(gl_FragCoord.xy*2.-R)/R.y;vec3 d=normalize(X*u.x*F+Y*u.y*F-Z
  vec3 lit=vec3(0);
  for(int i=0;i<M;i++){int shp=int(J[i].w+.5);if((shp>=5&&shp<9)||shp==10)continue;vec3 c=L[i].xyz;float s=L[i].w,td=length(c-C),fg=1.-exp(-max(td-14.,0.)*.03);vec2 cd=normalize((C-c).xz);vec3 rt=vec3(cd.y,0,-cd.x);vec3 fogc=mix(hazeCol(),vec3(.05,.06,.075),H[i].z);fg=max(fg,H[i].z*.45);
 #if SCENE==0
-  if(shp>=11&&shp<=30){
+  if((shp>=11&&shp<=30)||shp>=35){
    if(s<.02)continue;
    int fid=shp-10;
    float dfg=max(fogAt(td),H[i].z*.45);
-   if(fid==19){ // 水面倒影：上方今天形體（正立暖金）、水面下當年形體（倒立青金，透水可見）
+   if(fid==19){ // 水面倒影：上方今天形體（正立暖金）、水面下當年形體（清晰倒立青金，上下拉開不重疊）
     int todayFid=max(1,int(H[i].y+.5)),pastFid=max(1,int(J[i].x+.5));
-    vec3 uc;float ut=marchDayOne(C,d,i,pastFid,0.,120.,32,.80,1.,uc);
-    if(ut>0.&&(C+d*ut).y<-.01&&ut<far+14.){a=mix(a,mix(uc*1.25,fogc,dfg*.4),.90);}
-    vec3 oc;float ot=marchDayOne(C,d,i,todayFid,0.,far,34,0.,-1.,oc);
-    if(ot>0.&&(C+d*ot).y>=-.02&&ot<far){a=mix(oc,fogc,dfg*.4);far=ot;lan=1.;}
+    vec3 uc;float ut=marchDayOne(C,d,i,pastFid,0.,120.,36,.72,1.,uc);
+    if(ut>0.&&(C+d*ut).y<-.06&&ut<far+16.){a=mix(a,mix(uc,fogc,dfg*.28),.95);}
+    vec3 oc;float ot=marchDayOne(C,d,i,todayFid,0.,far,36,0.,-1.,oc);
+    if(ot>0.&&(C+d*ot).y>=.04&&ot<far){a=mix(oc,fogc,dfg*.35);far=ot;lan=1.;}
    }else{
     vec3 dc;float dt2=marchDayOne(C,d,i,fid,J[i].x,far,34,0.,0.,dc);
-    if(dt2>0.&&dt2<far){a=mix(dc,fogc,dfg*.55);far=dt2;lan=1.;}
+    if(dt2>0.&&dt2<far){a=mix(dc,fogc,dfg*.52);far=dt2;lan=1.;}
    }
    continue;
   }
-  if(shp>=31){ // 環境評分觸點（霧／光環／水流／清澈度）：平時不畫形體，滑過或點中才浮出一圈柔光
-   if(J[i].y<.5||s<.02)continue;
-   vec3 q=c-C;float t=dot(q,d);if(t>0.&&t<far+2.){float rr=length(q-d*t)/max(s,.1);lit+=K[i].rgb*exp(-pow((rr-.85)/.18,2.))*.45;}
+  if(shp>=31&&shp<=34){ // 環境評分觸點（霧／光環／水流／清澈度）：平時輕微發光脈動（免文字提示可點），滑過或點中再亮一階
+   if(s<.02)continue;
+   float pls=.5+.5*sin(T*1.8+float(i)*1.5),hot=J[i].y>.5?1.:0.;
+   if(shp==32){ // 日蝕光環：直接以 SD 夾角計算，與黑月嚴格同心零偏移
+    float q=acos(clamp(dot(d,SD),-1.,1.)),r0=mix(.05,mix(.032,.072,ATMO.z),ATMO2.x);
+    float ring=exp(-pow((q-(r0*1.42+.008*pls))/.008,2.));
+    lit+=K[i].rgb*ring*mix(.16+.16*pls,.60,hot)*step(-.02,d.y);
+    continue;
+   }
+   vec3 q=c-C;float t=dot(q,d);
+   if(t>0.&&t<far+2.){
+    float rr=length(q-d*t)/max(s,.1);
+    float baseA=shp==31?.15+.14*pls:.05+.07*pls;
+    float ring=exp(-pow((rr-(.76+.12*pls))/.15,2.))+exp(-pow(rr/.32,2.))*(shp==31?.22:0.);
+    lit+=K[i].rgb*ring*mix(baseA,.52,hot);
+   }
    continue;
   }
 #else

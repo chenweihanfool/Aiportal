@@ -91,6 +91,8 @@ export interface Story {
   atmo?: (c: Ctx) => { time: number; fog: number; aura: number; flip: number; flow: number; clarity: number }
   /** 走到深夜海面靜下時單獨出現的一句 */
   soul?: (c: Ctx) => string | null
+  /** 海面鏡頭高度級別：0 日、1 週、2 月、3 季、4 年（同一片海逐級拉遠） */
+  altitude?: number
   /** 沒有東西可畫時說的話 */
   empty: string
 }

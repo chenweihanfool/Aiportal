@@ -28,7 +28,37 @@ const jobs = [
   ['案件', async () => { const p = await open('#dossier'); await tap(p, 'ds-chip-life'); ok('只看生活', /./.test(await T(p, 'life-title'))); await p.keyboard.press('Escape'); await tap(p, 'ds-view-person'); ok('換看人', /人/.test(await p.locator('.ds-name').innerText())); await tap(p, 'ds-view-case'); await pick(p, '圖資系統'); await p.locator('.ds-marks button').nth(3).click(); await p.waitForTimeout(700); ok('點時間軸上的光點換一件', !/定版會議/.test(await T(p, 'ds-now'))); await word(p, '走進這件案子'); ok('進時間之河', /#thing\/case/.test(p.url())) }],
   ['報告', async () => { const p = await open('#reports'); await pick(p, '老街外業'); ok('打開連到報告檔', /r0\.html/.test(await p.locator('.ds-card a').first().getAttribute('href'))); await p.keyboard.press('Escape'); await p.waitForTimeout(800); await tap(p, 'ds-play'); await p.waitForTimeout(800); ok('重播會動', await p.locator('#hsk-day').inputValue() !== '89') }],
   ['倉庫', async () => { const p = await open('#repos'); await pick(p, '外業'); const a = await T(p, 'ds-now'); await tap(p, 'ds-older'); ok('換下一盞', await T(p, 'ds-now') !== a) }],
-  ['時間軸', async () => { const p = await open('#graph/timeline'); await p.waitForTimeout(1500); console.log('fps 時間軸', await fps(p)); ok('日進新場景', /60/.test(await T(p, 'life-score')) && await p.locator('.ds-tag').count() >= 4); await p.goto(`${BASE}/#past/timeline/week`); await p.waitForTimeout(2500); ok('週仍用時間之河', /一週一週/.test(await p.locator('h1').first().innerText())) }],
+  ['時間軸', async () => { const p = await open('#graph/timeline'); await p.waitForTimeout(1500); console.log('fps 時間軸', await fps(p)); ok('日進新場景', /60/.test(await T(p, 'life-score')) && await p.locator('.ds-tag').count() >= 4); await p.locator('[data-testid="day-levels"] button', { hasText: '一週' }).click(); await p.waitForTimeout(1600); ok('一日切一週進週海場景', /第 52 週/.test(await p.locator('.ds-name').innerText()) && await p.locator('.ds-tag').count() >= 8) }],
+  ['週報', async () => {
+    const p = await open('#past/timeline/week')
+    ok('週報進入海面場景、無里程碑數字格牆', /第 52 週/.test(await p.locator('.ds-name').innerText()) && await p.locator('[data-testid="ms-card"]').count() === 0 && !(await T(p, 'life-title')).includes('…'))
+    await pick(p, '小芳'); ok('靠近人影看到協同觀察與業務指南', /協同觀察/.test(await card(p)) && /業務指南/.test(await card(p)), await card(p))
+    await p.keyboard.press('Escape'); await p.waitForTimeout(700)
+    await p.evaluate(() => [...document.querySelectorAll('.ds-tag')].find((e) => e.textContent.includes('案件・'))?.click()); await p.waitForTimeout(1000)
+    ok('靠近案件貨船看到進展與卡關', /卡關點/.test(await card(p)) && /下一步/.test(await card(p)), await card(p))
+    await p.keyboard.press('Escape'); await p.waitForTimeout(700)
+    await pick(p, '12 月 20 日'); await word(p, '降下去'); ok('從週點某天降進單日場景', /#past\/timeline\/day\/2026-12-20/.test(p.url()) && (await T(p, 'life-score')) === '80', p.url())
+  }],
+  ['月報', async () => {
+    const p = await open('#past/timeline/month')
+    ok('月報進入場景、主標題無省略號', /2026 年 12 月/.test(await p.locator('.ds-name').innerText()) && !(await T(p, 'life-title')).includes('…'))
+    await day(p, 0); ok('拖動月時間軸切換至第 1 週', /第1週/.test(await T(p, 'hsk-out')), await T(p, 'hsk-out'))
+    await pick(p, '推進'); ok('點推進貨船看進度', /第二版/.test(await card(p)), await card(p))
+  }],
+  ['季報', async () => {
+    const p = await open('#past/timeline/quarter')
+    ok('季報進入場景', /2026 年 Q4/.test(await p.locator('.ds-name').innerText()) && !(await T(p, 'life-title')).includes('…'))
+    await pick(p, '建造工具'); ok('靠近核心矛盾看到走向', /2 → 4 → 2/.test(await card(p)), await card(p))
+    await p.keyboard.press('Escape'); await p.waitForTimeout(600)
+    await pick(p, '進步'); ok('點升起礁島看成長軌跡', /家庭回診/.test(await card(p)), await card(p))
+  }],
+  ['年報', async () => {
+    const p = await open('#past/timeline/year')
+    ok('年報進入四季海環場景', /2025 年/.test(await p.locator('.ds-name').innerText()) && /定錨與留白/.test(await T(p, 'life-title')), await T(p, 'life-title'))
+    await pick(p, '開始認同'); ok('靠近身份變化升起礁島', /守住節奏/.test(await card(p)), await card(p))
+    await p.keyboard.press('Escape'); await p.waitForTimeout(600)
+    await tap(p, 'day-raw-toggle'); ok('年報讀原文無數字格牆', /定錨與留白/.test(await T(p, 'day-raw-body')) && await p.locator('[data-testid="ms-card"]').count() === 0)
+  }],
   ['日報', async () => {
     const p = await open('#past/timeline')
     ok('預設進最近一天 60 分', (await T(p, 'life-score')) === '60' && !/當日總結/.test(await T(p, 'life-title')), await T(p, 'life-title'))
@@ -70,9 +100,8 @@ const jobs = [
   ['旅行相片', async () => { const p = await open('#thing/trip/T1'); for (let i = 0; i < 6 && !await p.locator('[data-testid="river-photos"]').count(); i++) await tap(p, 'river-older'); ok('走到那一刻就看得到相片', await p.locator('[data-testid="river-photos"] .fm-thumb img').evaluateAll((l) => l.length === 3 && l.every((e) => e.naturalWidth > 0))); await p.locator('.fm-thumb').first().click(); await p.waitForTimeout(500); const r = await p.locator('.fm-lightbox').boundingBox(); ok('放大是整個畫面', r && r.width >= 1430 && r.height >= 890, JSON.stringify(r)); await p.keyboard.press('ArrowRight'); await p.waitForTimeout(300); ok('換下一張', /2\/3/.test(await p.locator('.fm-lightbox-cap').innerText())); if (process.env.OUT) await p.screenshot({ path: `${process.env.OUT}/pics-big.png` }); await p.keyboard.press('Escape'); await p.waitForTimeout(300); ok('關掉後還在這趟旅行', await p.locator('.fm-lightbox').count() === 0 && /trip\/T1/.test(p.url())); if (process.env.OUT) await p.screenshot({ path: `${process.env.OUT}/pics.png` }) }],
   ['旅行方向', async () => { const p = await open('#thing/trip/T1'); ok('旅行從最近的一天開始', /12 月 11 日/.test(await T(p, 'river-now')), await T(p, 'river-now')); for (let i = 0; i < 6 && await p.locator('[data-testid="river-older"]:not([disabled])').count(); i++) await tap(p, 'river-older'); ok('更早是往出發那天走', /12 月 10 日/.test(await T(p, 'river-now')), await T(p, 'river-now')) }],
   ['很久以前的日子', async () => { const p = await open('#graph/timeline/day/2026-11-10'); ok('指定很久以前的日期直接進那一天', /11 月 10 日/.test(await p.locator('.ds-name').innerText()), await p.locator('.ds-name').innerText()) }],
-  ['文字版時間軸', async () => { const d = new Date(Date.parse(TODAY) - 3 * 864e5).toISOString().slice(0, 10), p = await open(`#graph/timeline/day/${d}`, { noGl: true }); ok('沒有立體場景退回日報文字版', await p.locator('[data-testid="day-flat"]').count() === 1 && /南郊圖根外業/.test(await T(p, 'day-flat')))
-    await p.locator('[data-testid="day-flat"] .hsk-moves button').nth(1).click(); await p.waitForTimeout(1500); ok('換成一週一週', /一週一週/.test(await T(p, 'thing-title')))
-    await p.locator('.hsk-tl li button').first().click(); await p.waitForTimeout(900); await tap(p, 'river-chart'); ok('週報文字版也看得到圖表', await p.locator('[data-testid="river-charts"]').count() === 1)
+  ['文字版時間軸', async () => { const d = new Date(Date.parse(TODAY) - 3 * 864e5).toISOString().slice(0, 10), p = await open(`#graph/timeline/day/${d}`, { noGl: true }); ok('沒有立體場景退回日報文字版', await p.locator('[data-testid="day-flat"]').count() === 1 && /南郊圖根外業/.test(await T(p, 'day-flat')) && await p.locator('[data-testid="ms-card"]').count() === 0)
+    await p.locator('[data-testid="day-flat"] .hsk-moves button').nth(1).click(); await p.waitForTimeout(1500); ok('換成週報文字版、無數字格牆', await p.locator('[data-testid="period-flat"]').count() === 1 && /北段測繪/.test(await T(p, 'period-flat')) && await p.locator('[data-testid="ms-card"]').count() === 0)
     const q = await open('#thing/case/圖資系統更新', { dead: ['/api/happiness/history'] }); if (await q.locator('.hsk-tl li > button').count()) { await q.locator('.hsk-tl li > button').first().click(); await q.waitForTimeout(900); ok('其他事情頁的文字版點得開', await q.locator('.hsk-rise').count() === 1 || !/#thing\/case/.test(q.url())) } else ok('其他事情頁的文字版點得開', false, '沒有可點的') }],
   ['文字版玩樂', async () => { const dead = ['/api/happiness/history'], all = (u) => responses[u], trips = all('/api/hermes-trips').trips, places = all('/api/hermes-places').places; let p = await open('#trips', { dead }); await p.locator('[data-testid="trip-card"]').first().waitFor(); const said = clean(await p.locator('[data-testid="travel-flat"]').innerText()); ok('遊記一趟都沒少', trips.every((t) => said.includes(t.name)), trips.filter((t) => !said.includes(t.name)).map((t) => t.name).join())
     if (process.env.OUT) await p.screenshot({ path: `${process.env.OUT}/flat-trips.png` }); await p.locator('[data-testid="travel-flat"]').getByText('美食地圖').first().click(); await p.waitForTimeout(1500); const eat = clean(await p.locator('[data-testid="travel-flat"]').innerText()); ok('地點一個都沒少', places.filter((x) => x.status !== 'skip').every((x) => eat.includes(x.name)), places.filter((x) => !eat.includes(x.name)).map((x) => x.name).join()); if (process.env.OUT) await p.screenshot({ path: `${process.env.OUT}/flat-food.png` })
@@ -86,7 +115,7 @@ const jobs = [
   ['省電模式', async () => { for (const [h, w] of [['#dim/travel', 1440], ['#dim/calm', 390], ['#dim/fitness', 1440], ['#ideas', 390], ['#past/islands', 1440], ['#repos', 1440], ['#year', 390], ['#past/views', 1440]]) { const p = await open(h, { w, hh: w < 700 ? 844 : 900, init: "localStorage.setItem('horizon-power', 'save')" }); await p.waitForFunction(() => [...document.querySelectorAll('.ds-tag')].some((e) => +getComputedStyle(e).opacity > 0.3), null, { timeout: 8000 }).catch(() => {}); ok(`省電時 ${h}（${w}）照樣看得到`, await p.locator('.ds-tag').evaluateAll((l) => l.filter((e) => { const r = e.getBoundingClientRect(); return +getComputedStyle(e).opacity > 0.3 && r.x > 0 && r.y > 0 && r.y < innerHeight }).length) > 1); if (process.env.OUT && h === '#past/islands') await p.screenshot({ path: `${process.env.OUT}/save.png` }) } }],
   ['矮螢幕', async () => { for (const [h, n] of [['#repos', '外業'], ['#past/islands', null], ['#dim/mind', '時間節奏']]) { const p = await open(h, { w: 1280, hh: 600 }); if (n) await pick(p, n); else { await p.evaluate(() => document.querySelector('.ds-tag')?.click()); await p.waitForTimeout(1300) } if (process.env.OUT) await p.screenshot({ path: `${process.env.OUT}/low-${h.replace(/\W/g, '')}.png` })
     const r = await p.evaluate(() => { const c = document.querySelector('.ds-card'); if (!c) return ['沒有卡片']; return [...c.querySelectorAll('button:not(:disabled),a')].filter((e) => { e.scrollIntoView({ block: 'nearest' }); const q = e.getBoundingClientRect(), t = document.elementFromPoint(q.x + Math.min(20, q.width / 2), q.y + q.height / 2); return !(t === e || e.contains(t)) }).map((e) => e.textContent) }); ok(`1280×600 ${h} 卡片上每顆都按得到`, r.length === 0, r.join('、')) } }],
-  ['週報圖表', async () => { const p = await open('#past/timeline/week'); await tap(p, 'river-read'); await p.waitForTimeout(1200); await tap(p, 'river-chart'); await p.waitForTimeout(1500); ok('數字和圖', await p.locator('[data-testid="river-charts"] [data-testid="rp-band"]').count() === 1); if (process.env.OUT) await p.screenshot({ path: `${process.env.OUT}/charts.png` }); await tap(p, 'river-chart'); ok('換回文字', await p.locator('[data-testid="river-charts"]').count() === 0) }],
+  ['週報圖表', async () => { const p = await open('#past/timeline/week'); ok('週報已改為海面場景並移除舊圖表里程碑面板', await p.locator('.ds-tag').count() >= 8 && await p.locator('[data-testid="ms-card"]').count() === 0 && await p.locator('[data-testid="river-charts"]').count() === 0); await tap(p, 'day-raw-toggle'); ok('週報讀原文完整且無舊面板', /人事協同/.test(await T(p, 'day-raw-body')) && await p.locator('[data-testid="ms-card"]').count() === 0) }],
 ]
 // 一次四頁，畫面多時才不會彼此拖慢
 const want = process.argv[2]?.split(','), queue = jobs.filter(([n]) => !want || want.includes(n))

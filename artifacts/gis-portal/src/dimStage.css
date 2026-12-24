@@ -38,6 +38,7 @@
 .hsk .ds-card:focus-visible { outline: none; }
 .hsk .ds-card h2 { font-size: 32px; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
 .ds-state { margin: 6px 0 14px; color: #dbe3e1; }
+.ds-say-note { margin: 8px 0 10px; color: #dbe3e1; font-size: 16px; line-height: 1.5; flex: 0 1 auto; max-height: 7.5em; overflow-y: auto; }
 .ds-now { font-size: 23px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; flex: 0 1 auto; min-height: 1.4em; max-height: 7em; overflow-y: auto; }
 .ds-sub { color: #dbe3e1; }
 .ds-turn { display: flex; flex-wrap: wrap; gap: 0 22px; }

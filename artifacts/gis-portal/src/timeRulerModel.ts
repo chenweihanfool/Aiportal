@@ -72,11 +72,15 @@ function roomOf(h: string): Stage | null {
   if (year) return life('year', year[1])
   if (under(h, '#architecture')) return life('route', rest('#architecture'))
   if (h === '#food' || under(h, '#present/food')) return life('travel', 'map')
-  // 日報（一日）進單日互動場景；週／月／季／年仍用時間之河
-  const dayDate = /^#(?:past|graph)\/timeline\/day\/(\d{4}-\d{2}-\d{2})$/.exec(h)
-  if (dayDate) return life('day', dayDate[1]!)
-  const level = /^#past\/timeline\/(day|week|month|quarter|year)$/.exec(h)
-  if (level && level[1] !== 'day') return { page: 'thing', kind: 'days', id: level[1]! }
+  // 日／週／月／季／年全部進同一片海的互動場景（鏡頭逐級拉遠）
+  const tlMatch = /^#(?:past|graph)\/timeline\/(day|week|month|quarter|year)(?:\/([^/]+))?$/.exec(h)
+  if (tlMatch) {
+    const lv = tlMatch[1]!
+    const key = tlMatch[2] ? dec(tlMatch[2]) : undefined
+    if (lv === 'day') return life('day', key && /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : undefined)
+    const roomKey = lv === 'week' ? 'tlWeek' : lv === 'month' ? 'tlMonth' : lv === 'quarter' ? 'tlQuarter' : 'tlYear'
+    return life(roomKey, key)
+  }
   if (under(h, '#graph/timeline', '#past/timeline')) return life('day')
   return null
 }

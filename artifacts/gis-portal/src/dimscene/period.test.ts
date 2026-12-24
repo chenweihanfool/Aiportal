@@ -1,0 +1,190 @@
+// 週／月／季／年報場景（dimscene/period.ts）純函式測試：全虛構資料，覆蓋四級層級、鏡頭高度遞增、里程碑浮物、下鑽連結與舊格式相容。
+import { describe, expect, it } from 'vitest'
+import { buildMilestones } from '../milestones'
+import type { TimelineDetail } from '../timelineApi'
+import { DAY_FORM } from './sceneHints'
+import { parsePeriod, periodStory, type PeriodChildInfo } from './period'
+import type { Ctx, Story } from './types'
+
+const C = (o: Partial<Ctx> = {}): Ctx => ({ day: 0, narrow: false, chip: null, sel: null, at: 0, pull: null, ...o })
+
+const mkDetail = (level: TimelineDetail['level'], periodKey: string, startDate: string, endDate: string, bodyMd: string): TimelineDetail => ({
+  level, periodKey, startDate, endDate, title: periodKey, summary: '',
+  hasReport: true, rangeInferred: false, periodNote: null, generation: 2,
+  eventCount: 0, events: [], reportScore: null, children: [], bodyMd,
+})
+
+const WEEK_MD = `# 📅 週報 2026-12-15 ~ 2026-12-21（第52週）
+### 📊 本週概覽
+北段測繪案完成定版，本週把時間節奏重新握回自己手裡。
+### 🔄 模式辨識
+有對口的事當天收掉，多出來的重複流程一次砍半。
+  - 延續｜有對口的事當天收尾
+  - 斷裂｜連續三週的加班習慣中斷
+  - 新出現｜會議改用單頁對照表
+  - 〔北段測繪案〕■■■■□■□（7 天中 5 天）
+  - 〔系統改版〕■□□■■■□（7 天中 4 天）
+### 🧭 階段性轉折
+轉折在週四早上決定把外包介面交回窗口，下午順利收掉舊工單。
+  - [[2026-12-18]] 決定只留核心審核，交回重複工單
+### 📋 任務進度
+- 寄出北段確認函（逾期 2026-12-17）
+- 整理器材清點表（到期 2026-12-22）
+### 👥 人事協同與業務畫像
+- **[[陳承辦]]**（北段窗口，12/18 同場）：
+  - 協同觀察：現場一起對圖面比函文往返快兩倍。
+  - 業務指南：有爭議地號先拉他同場講定。
+### 🗂️ 專案脈絡與轉折提煉
+- **[[北段測繪案]]**（本週 12 個新節點）：
+  - 進展摘要：12/15 交出初版成果包。
+  - 卡關點：兩個超限點尚未補測。
+  - 下一步：12/22 安排外業補測收尾。
+### 💡 下週觀察重點
+觀察把重複工單交出後，早上的整塊時間有沒有守住。
+
+<!-- scene v1
+物｜12/15 交出初版成果包｜測量儀｜北段成果包｜初版成果包已送出，待兩點補測。｜[[北段測繪案]]
+-->`
+
+const MONTH_MD = `📅 月報 2026-11
+### 📊 月度主題
+十一月把舊系統併成單一流程，減法開始見效。
+### 📈 趨勢分析
+整月從收斂走向輕量化。
+  - 第45週｜整理舊排程並關掉重複提醒
+  - 第46週｜先驗資料再上線
+  - 第47週｜合併三支推送腳本
+  - 第48週｜依實際使用率砍掉舊報表
+### 🎯 目標進度回顧
+  - 推進｜北段測繪系統完成上線
+  - 停滯｜老照片歸檔延後三次未動
+### 🔮 長期模式浮現
+  - 〔先驗再做〕■■■■（近 4 個月出現 4 月）遇不確定先跑小樣本
+### 💡 下月觀察方向
+看減法後的空檔能不能長出新的深思考。`
+
+const QUARTER_MD = `🗓️ 季報｜2026 年 Q3（7 月 — 9 月）
+### 📊 季度主題
+第三季把基礎架構收攏，家庭照護變成穩定節奏。
+### 🧭 成長軌跡
+  - 進步｜家庭照護排程完整落地
+  - 退步｜舊報差延宕兩個月未結
+### 🎭 價值觀變化
+  - 強化｜即時回饋優先於長線鋪陳
+  - 鬆動｜以為靠意志就能收斂
+  - 新浮現｜陪伴比排滿活動更踏實
+### 🔍 核心矛盾
+  - 建造工具↔回到現場｜2→4→2｜八月偏向現場，九月又拉回建造
+### 💡 下季策略方向
+訂下每週工具開發上限，先把帶他人期限的事做完。`
+
+const YEAR_MD = `# 🎊 年報｜2026 年度總結
+## 💎 年度終極濃縮一句話
+這一年把散落的工具收成一條清楚的流，也把陪伴排進日常。
+## 🟣 年度代表詞語
+**中文**：定錨與留白
+## 🚀 職業成長
+- 全年完成北段與南段測繪整合
+## 🏆 年度十大事件
+- 2026-06-19 系統大改版落地
+## 🎭 身份變化
+  - 開始認同｜穩定節奏的守門人
+  - 不再認同｜凡事親力親為的救火隊
+## 🔭 明年展望
+### 三大核心目標
+1. 守住每週三天運動`
+
+const sound = (s: Story) => {
+  const n = s.axis?.n ?? 1
+  for (const day of [0, Math.floor(n / 2), n - 1]) {
+    for (const narrow of [false, true]) {
+      const c = C({ day, narrow })
+      const say = s.say(c)
+      expect(say.h).toBeTruthy()
+      expect(say.h).not.toContain('…')
+      const sky = s.sky?.(c)
+      for (const st of sky?.stars ?? []) for (const v of [st.x, st.y, st.z, st.size, st.lit]) expect(Number.isFinite(v)).toBe(true)
+      for (const [a, b] of sky?.lines ?? []) { expect(sky!.stars[a]).toBeDefined(); expect(sky!.stars[b]).toBeDefined() }
+      s.things.forEach((t, i) => {
+        expect(t.name).not.toContain('…')
+        const p = s.put(i, c)
+        if (!p) return
+        for (const v of [p.x, p.y, p.z, p.s, p.lit]) expect(Number.isFinite(v)).toBe(true)
+        expect(p.form).toBeGreaterThanOrEqual(1)
+        const cv = s.card(i, 0, day)
+        expect(cv.title).toBeTruthy()
+        expect(JSON.stringify(cv)).not.toMatch(/undefined|NaN|scene v1/)
+      })
+    }
+  }
+}
+
+describe('週／月／季／年報場景（同一片海，愈看愈遠）', () => {
+  it('四個層級的鏡頭高度逐級升高：週(1) < 月(2) < 季(3) < 年(4)', () => {
+    const w = periodStory({ level: 'week', periodKey: '2026-W52', today: '2026-12-24', detail: mkDetail('week', '2026-W52', '2026-12-15', '2026-12-21', WEEK_MD), children: [], milestones: null })
+    const m = periodStory({ level: 'month', periodKey: '2026-11', today: '2026-12-24', detail: mkDetail('month', '2026-11', '2026-11-01', '2026-11-30', MONTH_MD), children: [], milestones: null })
+    const q = periodStory({ level: 'quarter', periodKey: '2026-Q3', today: '2026-12-24', detail: mkDetail('quarter', '2026-Q3', '2026-07-01', '2026-09-30', QUARTER_MD), children: [], milestones: null })
+    const y = periodStory({ level: 'year', periodKey: '2026', today: '2026-12-24', detail: mkDetail('year', '2026', '2026-01-01', '2026-12-31', YEAR_MD), children: [], milestones: null })
+    expect([w.altitude, m.altitude, q.altitude, y.altitude]).toEqual([1, 2, 3, 4])
+    sound(w); sound(m); sound(q); sound(y)
+  })
+
+  it('週報完整涵蓋七天、轉折彎曲、人影、貨船、任務逾期浮標、出現格繩索與里程碑非零浮物', () => {
+    const dayChild: PeriodChildInfo = {
+      level: 'day', periodKey: '2026-12-18', startDate: '2026-12-18', endDate: '2026-12-18',
+      title: '外業與定版', summary: '外業補測完成', hasReport: true,
+      detail: mkDetail('day', '2026-12-18', '2026-12-18', '2026-12-18', '📝 當日總結：上午外業補測。\n  - 上午｜外業｜南郊圖根外業補測\n⚡ 狀態與決策：穩步推進。\n📊 今日評分：80\n- 推進 4：順\n- 決策 3：穩\n- 卡點 3：少\n- 覺察 3：高\n- 能量 3：穩'),
+    }
+    const ms = buildMilestones(
+      [{ id: 'IDEA-1', title: '新想法一', category: '系統', dimension: null, source: null, why: '', value: 3, effort: 2, status: 'new', bornAt: '2026-12-16', lastMentioned: '2026-12-16', mentions: 1, backfill: false, days: ['2026-12-16'], history: [], score: 3, scoreWhy: [], weakBoost: false }],
+      null, 'week', ['2026-12-15', '2026-12-21'], '2026-12-24',
+      { '2026-12-17': { date: '2026-12-17', socialPeople: 1, socialNames: ['陳承辦'], newPlaces: [], trip: null, workouts: ['跑步', '重訓'], works: [], insights: [], coreNames: [], reconnected: [] } },
+    )
+    const parsed = parsePeriod({ level: 'week', periodKey: '2026-W52', today: '2026-12-24', detail: mkDetail('week', '2026-W52', '2026-12-15', '2026-12-21', WEEK_MD), children: [dayChild], milestones: ms })
+    expect(parsed.phases).toHaveLength(7)
+    expect(parsed.phases[3]!.score).toBe(80) // 12/18 拿到日報
+    expect(parsed.phases[0]!.formId).toBeNull() // 12/15 沒拿到日報就空著
+    expect(parsed.people[0]!.observe).toContain('兩倍')
+    expect(parsed.people[0]!.guide).toContain('同場')
+    expect(parsed.cases[0]!.formId).toBe(DAY_FORM.survey) // 場景行覆寫形體
+    expect(parsed.milestones.every((m) => m.count > 0)).toBe(true) // 0 的不出現
+    expect(parsed.milestones.map((m) => m.key)).toContain('workout')
+
+    const s = periodStory({ level: 'week', periodKey: '2026-W52', today: '2026-12-24', detail: mkDetail('week', '2026-W52', '2026-12-15', '2026-12-21', WEEK_MD), children: [dayChild], milestones: ms })
+    const d18Idx = s.things.findIndex((t) => t.id === 'phase:3')
+    expect(s.card(d18Idx, 0, 6).link?.hash).toBe('#past/timeline/day/2026-12-18')
+    const pIdx = s.things.findIndex((t) => t.id === 'person:0')
+    expect(s.put(pIdx, C({ day: 6 }))!.form).toBe(DAY_FORM.person)
+    expect(s.card(pIdx, 0, 6).now).toContain('協同觀察')
+    expect(s.card(pIdx, 0, 6).say).toContain('業務指南')
+    const taskOverIdx = s.things.findIndex((t) => t.id === 'task:0')
+    expect(s.put(taskOverIdx, C({ day: 6 }))!.late).toBe(true)
+    const msIdx = s.things.findIndex((t) => t.id.startsWith('ms:'))
+    expect(s.put(msIdx, C({ day: 6 }))!.form).toBe(DAY_FORM.tidebottle)
+    sound(s)
+  })
+
+  it('季報矛盾走向隨三個月時間軸逐月改變船的偏向，進步／退步化為升起／下沉礁島', () => {
+    const q = periodStory({ level: 'quarter', periodKey: '2026-Q3', today: '2026-12-24', detail: mkDetail('quarter', '2026-Q3', '2026-07-01', '2026-09-30', QUARTER_MD), children: [], milestones: null })
+    const specIdx = q.things.findIndex((t) => t.id === 'spec:0')
+    const m1 = q.put(specIdx, C({ day: 0 }))!.aux! // 2 → -0.5
+    const m2 = q.put(specIdx, C({ day: 1 }))!.aux! // 4 → +0.5
+    const m3 = q.put(specIdx, C({ day: 2 }))!.aux! // 2 → -0.5
+    expect(m1).toBeLessThan(0)
+    expect(m2).toBeGreaterThan(0)
+    expect(m3).toBeLessThan(0)
+    const upIdx = q.things.findIndex((t) => t.id === 'lane:0')
+    const dnIdx = q.things.findIndex((t) => t.id === 'lane:1')
+    expect(q.put(upIdx, C({ day: 2 }))!.form).toBe(DAY_FORM.reef)
+    expect(q.put(upIdx, C({ day: 2 }))!.y).toBeGreaterThan(q.put(dnIdx, C({ day: 2 }))!.y)
+  })
+
+  it('年報 Q1→Q4 四片海連成一圈，且舊格式／空資料不拋錯', () => {
+    const y = periodStory({ level: 'year', periodKey: '2026', today: '2026-12-24', detail: mkDetail('year', '2026', '2026-01-01', '2026-12-31', YEAR_MD), children: [], milestones: null })
+    const sky = y.sky!(C({ day: 3 }))
+    expect(sky.lines).toContainEqual([3, 0]) // Q4 接回 Q1 連成一圈
+    const empty = periodStory({ level: 'month', periodKey: '2026-01', today: '2026-12-24', detail: null, children: [], milestones: null })
+    expect(empty.things.length).toBeGreaterThanOrEqual(4) // 空月份仍顯示 4 處空水域不拋錯
+    sound(empty)
+  })
+})

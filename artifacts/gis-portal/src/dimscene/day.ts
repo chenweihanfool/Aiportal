@@ -7,42 +7,16 @@ import { sortDayItems } from '../ReportViz'
 import type { TimelineDetail, TimelineEventChip } from '../timelineApi'
 import { thingHash } from '../timeRulerModel'
 import { iconFor, type IconKey } from './icons'
-import { clamp, cut, md, mix, room, sayMd, seaX, spread, type CardLink, type CardRow, type Ctx, type Put, type Say, type Star, type Story, type Thing } from './types'
+import { DAY_FORM, matchSceneHint, parseSceneHints, stripSceneComments, type DayFormKey, type SceneHint } from './sceneHints'
+import { clamp, md, mix, room, sayMd, seaX, spread, type CardLink, type CardRow, type Ctx, type Put, type Say, type Star, type Story, type Thing } from './types'
+
+export { DAY_FORM, type DayFormKey } from './sceneHints'
 
 export const TIME_SLOTS = ['清晨', '早上', '上午', '中午', '下午', '傍晚', '晚上', '深夜'] as const
 export type TimeSlot = (typeof TIME_SLOTS)[number]
 export const DEEP_NIGHT = TIME_SLOTS.length - 1
 /** 打開某一天時預設停在晚上（白天的事都浮出來了，往右一步到深夜看靈魂一問） */
 const DEFAULT_STOP = 6
-
-/** 3D 立體形體編號（對齊 glsl.ts 的 dayObj） */
-export const DAY_FORM = {
-  car: 1,
-  survey: 2,
-  meeting: 3,
-  desk: 4,
-  scaffold: 5,
-  house: 6,
-  bowl: 7,
-  book: 8,
-  tree: 9,
-  care: 10,
-  gamepad: 11,
-  sail: 12,
-  buoy: 13,
-  tugboat: 14,
-  windsail: 15,
-  driftwood: 16,
-  beacon: 17,
-  paperboat: 18,
-  mirrorpair: 19,
-  chain12: 20,
-  envFog: 21,
-  envCorona: 22,
-  envCurrent: 23,
-  envClarity: 24,
-} as const
-export type DayFormKey = keyof typeof DAY_FORM
 
 export interface DayPhoto { url: string; caption?: string | null }
 export interface DayInput {
@@ -65,6 +39,8 @@ export interface DaySlotItem {
   form: DayFormKey
   formId: number
   short: string
+  hintLine?: string | null
+  hintLink?: string | null
 }
 export interface DaySpectrumItem { left: string; right: string; values: number[]; text: string }
 export interface DayStuckItem { days: number | null; text: string }
@@ -102,35 +78,42 @@ const FORM_RULES: ReadonlyArray<[RegExp, DayFormKey, IconKey | null, string]> = 
   [/改版|上線|部署|重做|重構|合併|留檔自動|自動留檔|施工|發布|發佈|架設|建置|PR#|hook/i, 'scaffold', 'code', '施工改版'],
   [/遊戲|Steam|立繪|玩法|Switch|PS5|手遊|電玩|戰場/i, 'gamepad', 'pad', '遊戲'],
   [/聚餐|石鍋|火鍋|牛排|餐廳|晚餐|午餐|早餐|吃飯|拉麵|牛肉麵|咖啡|吃[^驚力虧藥苦]/, 'bowl', 'meal', '吃飯'],
-  [/散步|公園|森林|出遊|逛|市集|旅遊|步道|爬山|陽台|澆花|羅勒|種下|盆栽/, 'tree', 'tree', '散步出遊'],
+  [/旅行|旅遊|出差|訂房|機票|高鐵|打包|行李|住宿|旅程|退房/, 'luggage', 'wave', '行李出門'],
+  [/散步|公園|森林|出遊|逛|市集|步道|爬山|陽台|澆花|羅勒|種下|盆栽/, 'tree', 'tree', '散步出遊'],
   [/牙醫|洗牙|醫療|病假|回診|看診|醫院|抽血|按摩|師傅|睡過頭|休息|復健/, 'care', 'care', '休養醫療'],
   [/洗廁所|家事|打掃|回家|老家|家裡|屋內|住家/, 'house', 'home', '家事'],
-  [/抄經|公文|請款|報告|值勤表|班表|差勤|報差|手簿|卷宗|草稿|簡報|清單|讀書|念書|圖資/, 'book', 'doc', '卷冊公文'],
+  [/寄信|來信|回信|信件|郵件|函文|通知函|發函|附件|Email|LINE|傳訊/i, 'letter', 'msg', '信函'],
+  [/資產|投資|轉帳|請款|匯款|預算|報酬|股票|ETF|BTC|VWCE|保費|保險|費用|報帳|退費|帳面|財務|理財|工錢|含料/i, 'coin', 'coin', '財務'],
+  [/抄經|公文|報告|值勤表|班表|差勤|報差|手簿|卷宗|草稿|簡報|清單|讀書|念書|圖資/, 'book', 'doc', '卷冊公文'],
   [/視窗|大螢幕|螢幕|同步|NAS|雲端|筆電|查詢頁|批次|分批|內業|檢討|模型|記憶|額度|誤報|熱點|腳本|系統|代理|3D/i, 'desk', 'code', '書桌系統'],
   [/航行|搭船|出海|遠行|渡輪|小船/, 'sail', 'wave', '航行'],
+  [/爸媽|爸爸|媽媽|老婆|女兒|同事|廠商|承辦|師傅|朋友|夥伴|同窗|同學/, 'person', 'meet', '人'],
 ]
 
 export function dayFormFor(text: string, tag = ''): { form: DayFormKey; formId: number; icon: IconKey | null; short: string } {
   const clean = stripNoise(text)
   for (const [re, form, icon, fallback] of FORM_RULES) {
-    if (re.test(clean)) return { form, formId: DAY_FORM[form], icon, short: cut(clean || fallback, 8) }
+    if (re.test(clean)) return { form, formId: DAY_FORM[form], icon, short: shortenPhrase(clean || fallback, 8) }
   }
   if (tag) {
     for (const [re, form, icon, fallback] of FORM_RULES) {
-      if (re.test(tag)) return { form, formId: DAY_FORM[form], icon, short: cut(clean || fallback, 8) }
+      if (re.test(tag)) return { form, formId: DAY_FORM[form], icon, short: shortenPhrase(clean || fallback, 8) }
     }
-    if (/家庭/.test(tag)) return { form: 'house', formId: DAY_FORM.house, icon: 'home', short: cut(clean || '家裡', 8) }
-    if (/內業|行政|公務|交辦/.test(tag)) return { form: 'book', formId: DAY_FORM.book, icon: 'doc', short: cut(clean || '公務', 8) }
+    if (/家庭/.test(tag)) return { form: 'house', formId: DAY_FORM.house, icon: 'home', short: shortenPhrase(clean || '家裡', 8) }
+    if (/內業|行政|公務|交辦/.test(tag)) return { form: 'book', formId: DAY_FORM.book, icon: 'doc', short: shortenPhrase(clean || '公務', 8) }
   }
   const got = iconFor(clean, true)
-  if (got.icon === 'car') return { form: 'car', formId: DAY_FORM.car, icon: 'car', short: cut(clean, 8) }
-  if (got.icon === 'meal' || got.icon === 'pot' || got.icon === 'coffee') return { form: 'bowl', formId: DAY_FORM.bowl, icon: got.icon, short: cut(clean, 8) }
-  if (got.icon === 'home') return { form: 'house', formId: DAY_FORM.house, icon: 'home', short: cut(clean, 8) }
-  if (got.icon === 'book' || got.icon === 'doc') return { form: 'book', formId: DAY_FORM.book, icon: got.icon, short: cut(clean, 8) }
-  if (got.icon === 'tree' || got.icon === 'hill') return { form: 'tree', formId: DAY_FORM.tree, icon: got.icon, short: cut(clean, 8) }
-  if (got.icon === 'care') return { form: 'care', formId: DAY_FORM.care, icon: 'care', short: cut(clean, 8) }
-  if (got.icon === 'pad') return { form: 'gamepad', formId: DAY_FORM.gamepad, icon: 'pad', short: cut(clean, 8) }
-  return { form: 'buoy', formId: DAY_FORM.buoy, icon: null, short: cut(clean, 10) }
+  if (got.icon === 'car') return { form: 'car', formId: DAY_FORM.car, icon: 'car', short: shortenPhrase(clean, 8) }
+  if (got.icon === 'meal' || got.icon === 'pot' || got.icon === 'coffee') return { form: 'bowl', formId: DAY_FORM.bowl, icon: got.icon, short: shortenPhrase(clean, 8) }
+  if (got.icon === 'home') return { form: 'house', formId: DAY_FORM.house, icon: 'home', short: shortenPhrase(clean, 8) }
+  if (got.icon === 'book' || got.icon === 'doc') return { form: 'book', formId: DAY_FORM.book, icon: got.icon, short: shortenPhrase(clean, 8) }
+  if (got.icon === 'tree' || got.icon === 'hill') return { form: 'tree', formId: DAY_FORM.tree, icon: got.icon, short: shortenPhrase(clean, 8) }
+  if (got.icon === 'care') return { form: 'care', formId: DAY_FORM.care, icon: 'care', short: shortenPhrase(clean, 8) }
+  if (got.icon === 'pad') return { form: 'gamepad', formId: DAY_FORM.gamepad, icon: 'pad', short: shortenPhrase(clean, 8) }
+  if (got.icon === 'coin') return { form: 'coin', formId: DAY_FORM.coin, icon: 'coin', short: shortenPhrase(clean, 8) }
+  if (got.icon === 'msg') return { form: 'letter', formId: DAY_FORM.letter, icon: 'msg', short: shortenPhrase(clean, 8) }
+  if (got.icon === 'meet') return { form: 'person', formId: DAY_FORM.person, icon: 'meet', short: shortenPhrase(clean, 8) }
+  return { form: 'buoy', formId: DAY_FORM.buoy, icon: null, short: shortenPhrase(clean, 8) }
 }
 
 /** 保留相容介面：回傳對應圖示與短標題（場景本身全部用 3D 立體形體，不畫桶子圖示） */
@@ -156,6 +139,7 @@ const NO_SPLIT_PAIRS = new Set([
   '爸爸', '陽台', '澆花', '羅勒', '點位', '備份', '還原', '演練', '範圍', '主線', '救火', '定案', '送件', '縣府', '關帳',
   '全站', '刻進', '勾完', '未測', '待補', '小時', '師傅', '管家', '連環', '回報', '預約', '過頭',
   '囑託', '抄經', '經本', '落地', '直掛', '額度', '分工', '檢核', '南郊', '煞車', '車皮', '對調', '輪胎',
+  '一個', '個月', '全案', '兩條', '對外', '硬線', '減法', '讓渡', '建造', '運轉', '判斷', '斷權', '大規模', '收束',
 ])
 const STICK_TO_NEXT = new Set(['不', '未', '沒', '無', '已', '再', '最', '每', '第', '小', '大', '老', '新', '舊', '非', '全', '雙', '單', '半', '多', '少', '可', '待', '已', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'])
 const STICK_TO_PREV = new Set(['的', '了', '著', '過', '中', '後', '前', '時', '日', '天', '點', '次', '元', '分', '頁', '版', '場', '表', '圖', '單', '件', '案', '線', '化', '致', '成', '完', '區', '所', '局', '室', '館', '店', '路', '段', '號', '筆', '條', '批', '組', '款', '項', '檔', '網', '站', '本'])
@@ -163,22 +147,93 @@ const GOOD_BREAK_BEFORE = new Set(['與', '跟', '並', '及', '把', '去', '�
 const AFTER_PUNCT = new Set(['、', '，', '；', '：', '／', '—', '–', '＋', ' ', '）', '」', '』'])
 const ASCII_TOK = /[A-Za-z0-9#._-]/
 
-function visualWidth(s: string): number {
+export function visualWidth(s: string): number {
   let w = 0
   for (const ch of s) w += /[\x00-\x7f]/.test(ch) ? 0.56 : 1
   return w
 }
 
-function cutVisual(s: string, maxW: number): string {
-  const chars = [...s.trim()]
-  if (visualWidth(s.trim()) <= maxW) return s.trim()
-  let w = 0, out = ''
-  for (const ch of chars) {
-    const cw = /[\x00-\x7f]/.test(ch) ? 0.56 : 1
-    if (w + cw > maxW - 0.8) break
-    out += ch; w += cw
+/** 依詞語與子句收尾縮短文字，絕不使用「…」截斷，也不斷在詞、時間或引號中間 */
+export function shortenPhrase(raw: string, maxW: number): string {
+  const s = stripNoise(raw).replace(/[（(][^）)]*[）)]/g, (m) => (m.length > 8 ? '' : m)).replace(/\s+/g, ' ').trim()
+  if (!s) return ''
+  const cleanTail = (t: string) => t.replace(/[，、；：—–＋+/\s]+$/, '').replace(/(?:」|』)的$/, (m) => m[0]!).trim()
+  const fixUnclosedQuote = (t: string, full: string): string => {
+    for (const [open, close] of [['「', '」'], ['『', '』'], ['（', '）']] as const) {
+      const oi = t.lastIndexOf(open)
+      if (oi >= 0 && t.indexOf(close, oi) < 0) {
+        // 如果原句緊接著不遠處就有收引號，就多留幾個字收完引號；否則收在開引號之前
+        const ci = full.indexOf(close, oi)
+        if (ci > oi && visualWidth(full.slice(0, ci + 1)) <= maxW + 4.5) return full.slice(0, ci + 1)
+        const before = cleanTail(t.slice(0, oi))
+        if (visualWidth(before) >= 3) return before
+        return t.slice(0, oi) + t.slice(oi + 1)
+      }
+    }
+    return t
   }
-  return `${out.replace(/[、，；：—\s]+$/, '')}…`
+
+  if (visualWidth(s) <= maxW) return cleanTail(s)
+
+  // 1. 先試著收在完整句標點前
+  const clauses = s.split(/[。！？!?\n；;]+/).map((x) => x.trim()).filter(Boolean)
+  const firstClause = clauses[0] ?? s
+  if (visualWidth(firstClause) <= maxW) return cleanTail(firstClause)
+
+  // 只在中文標點或「—」切分，絕不切在「17:10」這種半形冒號時間中間
+  const subParts = firstClause.split(/(?:[，,、：—–]+|:\s+)/).map((x) => x.trim()).filter(Boolean)
+  let acc = ''
+  for (const part of subParts) {
+    const next = acc ? `${acc}，${part}` : part
+    if (visualWidth(next) <= maxW) acc = next
+    else break
+  }
+  if (acc && visualWidth(acc) >= Math.min(4.2, maxW * 0.45)) {
+    // 避開「兩個觀察點」這種冒號前導短頭
+    if (!/^(?:兩個|兩點|三個|三點|一句|本週|本月|本季|今年).{0,4}$/.test(acc)) {
+      return fixUnclosedQuote(cleanTail(acc), firstClause)
+    }
+  }
+
+  // 2. 子句本身仍偏長：找不破詞、不破時間與英數 token 的最佳收尾點（絕不加「…」）
+  const chars = [...firstClause]
+  let limit = chars.length
+  let w = 0
+  for (let i = 0; i < chars.length; i++) {
+    const cw = /[\x00-\x7f]/.test(chars[i]!) ? 0.56 : 1
+    if (w + cw > maxW) { limit = i; break }
+    w += cw
+  }
+  let best = limit
+  for (let i = limit; i >= Math.max(2, limit - 5); i--) {
+    const prev = chars[i - 1] ?? ''
+    const next = chars[i] ?? ''
+    if (ASCII_TOK.test(prev) && ASCII_TOK.test(next)) continue
+    if (prev === ':' || next === ':') continue
+    if (NO_SPLIT_PAIRS.has(prev + next)) continue
+    if (STICK_TO_NEXT.has(prev)) continue
+    if (STICK_TO_PREV.has(next)) continue
+    if (next === ' ' || AFTER_PUNCT.has(prev) || GOOD_BREAK_BEFORE.has(next)) { best = i; break }
+    best = i
+    break
+  }
+  while (best > 2 && (STICK_TO_NEXT.has(chars[best - 1]!) || /[，、；：:—–＋+/\s]/.test(chars[best - 1]!))) best--
+  return fixUnclosedQuote(cleanTail(chars.slice(0, best).join('')), firstClause)
+}
+
+/** 副標完整句：只取第一兩句或自然子句，略過「兩個焦點：」這種空泛前綴，絕不加「…」 */
+export function completeSentence(raw: string, maxW = 42): string {
+  const s = stripNoise(raw).replace(/^(?:兩個觀察點|兩個焦點|兩個方向|兩個重點|兩個|兩點|三個方向|三大方向)[：:]\s*(?:一是|首先是)?/, '').trim()
+  if (!s) return ''
+  const sents = s.split(/[。！？!?\n]+/).map((x) => x.trim()).filter(Boolean)
+  if (sents.length === 0) return ''
+  let out = sents[0]!
+  if (visualWidth(out) <= maxW) {
+    if (sents[1] && visualWidth(`${out}。${sents[1]}`) <= maxW) out = `${out}。${sents[1]}`
+    return `${out.replace(/[。！？!?]+$/, '')}。`
+  }
+  const short = shortenPhrase(out, maxW)
+  return short ? `${short.replace(/[。！？!?]+$/, '')}。` : ''
 }
 
 /** 將主標題依詞語平衡切成最多兩行，不切詞、不切英數編號 */
@@ -223,7 +278,7 @@ export function balanceTitle(raw: string, maxOneLine = 9.5): string {
     // 檢查 3 字詞如「不一致」「自動化」「保修場」：prev2+prev+next
     const triPrev = i >= 2 ? chars[i - 2]! + prev + next : ''
     const triNext = i + 1 < chars.length ? prev + next + chars[i + 1]! : ''
-    if (/^(?:不一致|自動化|保修場|協調會|運動公|圖根外|非都二|高槓桿|歷史共|靈魂一|當日段)$/.test(triPrev) || /^(?:不一致|自動化|保修場|協調會)$/.test(triNext)) score -= 50
+    if (/^(?:不一致|自動化|保修場|協調會|運動公|圖根外|非都二|高槓桿|歷史共|靈魂一|當日段|判斷權)$/.test(triPrev) || /^(?:不一致|自動化|保修場|協調會|判斷權)$/.test(triNext)) score -= 50
 
     if (score > bestScore) { bestScore = score; bestIdx = i }
   }
@@ -327,7 +382,9 @@ function packWeekMask(cells: readonly boolean[]): number {
 /** 日報 Detail ＋ 日記 fallback → 結構化單日資料（保證不漏任何一段、任何子項，缺什麼就不編什麼） */
 export function parseDay(input: DayInput): ParsedDay {
   const { date, detail, diaryBody } = input
-  const bodyMd = detail?.bodyMd?.trim() ?? ''
+  const rawBodyMd = detail?.bodyMd?.trim() ?? ''
+  const sceneHints: SceneHint[] = rawBodyMd ? parseSceneHints(rawBodyMd) : []
+  const bodyMd = rawBodyMd ? stripSceneComments(rawBodyMd) : ''
   const parsed = bodyMd ? parseReportSections(bodyMd) : { title: null, intro: '', sections: [] }
   let summaryLead = ''
   const slots: DaySlotItem[] = []
@@ -351,7 +408,21 @@ export function parseDay(input: DayInput): ParsedDay {
     if (!clean) return
     const slotIx = SLOT_INDEX[slotName] ?? 2
     const fm = dayFormFor(clean, tag)
-    slots.push({ slot: slotName, slotIx, fullDay, tag: stripNoise(tag), text: clean, matchedSummary: null, icon: fm.icon, form: fm.form, formId: fm.formId, short: fm.short })
+    const hint = matchSceneHint(sceneHints, clean, `${slotName}｜${tag}｜${clean}`)
+    slots.push({
+      slot: slotName,
+      slotIx,
+      fullDay,
+      tag: stripNoise(tag),
+      text: clean,
+      matchedSummary: null,
+      icon: fm.icon,
+      form: hint ? hint.form : fm.form,
+      formId: hint ? hint.formId : fm.formId,
+      short: hint ? hint.title : fm.short,
+      hintLine: hint?.oneLine ?? null,
+      hintLink: hint?.link ?? null,
+    })
   }
 
   for (const s of parsed.sections) {
@@ -602,19 +673,19 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
   const things: Thing[] = entries.map((e, idx): Thing => {
     switch (e.kind) {
       case 'slot':
-        return { id: `slot:${idx}`, name: cut(e.item.text, 12), shape: 'lantern', cells: [{ icon: null, text: e.item.slot, strong: true }] }
+        return { id: `slot:${idx}`, name: shortenPhrase(e.item.short || e.item.text, 9), shape: 'lantern', cells: [{ icon: null, text: e.item.slot, strong: true }] }
       case 'event':
-        return { id: `ev:${e.item.id}`, name: cut(e.item.title, 12), shape: 'lantern', cells: [{ icon: null, text: '事件', strong: true }] }
+        return { id: `ev:${e.item.id}`, name: shortenPhrase(e.item.title, 9), shape: 'lantern', cells: [{ icon: null, text: '事件', strong: true }] }
       case 'spectrum': {
         const hasPoles = Boolean(e.item.left && e.item.right)
-        return { id: `spec:${idx}`, name: hasPoles ? cut(`${e.item.left}↔${e.item.right}`, 12) : cut(e.item.text, 10), shape: 'boat', cells: [{ icon: null, text: '拉扯', strong: true }] }
+        return { id: `spec:${idx}`, name: hasPoles ? shortenPhrase(`${e.item.left}↔${e.item.right}`, 11) : shortenPhrase(e.item.text, 9), shape: 'boat', cells: [{ icon: null, text: '拉扯', strong: true }] }
       }
       case 'stuck':
-        return { id: `stuck:${idx}`, name: cut(e.item.text, 12), shape: 'bottle', cells: [{ icon: null, text: '懸浮', strong: false }] }
+        return { id: `stuck:${idx}`, name: shortenPhrase(e.item.text, 9), shape: 'bottle', cells: [{ icon: null, text: '懸浮', strong: false }] }
       case 'action':
-        return { id: `act:${idx}`, name: cut(e.item.text, 12), shape: 'tower', cells: [{ icon: null, text: '航標', strong: true }] }
+        return { id: `act:${idx}`, name: shortenPhrase(e.item.text, 9), shape: 'tower', cells: [{ icon: null, text: '航標', strong: true }] }
       case 'scoreEnv':
-        return { id: `score:${e.env}`, name: `${ENV_LABEL[e.env]}・${e.part.label} ${e.part.value} 分`, shape: 'star', cells: [{ icon: null, text: e.part.label, strong: e.part.value >= 3 }] }
+        return { id: `score:${e.env}`, name: `${ENV_LABEL[e.env]}・${e.part.label} ${e.part.value}／4`, shape: 'star', cells: [{ icon: null, text: e.part.label, strong: e.part.value >= 3 }] }
       case 'joke':
         return { id: 'joke', name: '漂過的小船', shape: 'boat', cells: [{ icon: null, text: '小意外', strong: true }] }
     }
@@ -755,7 +826,7 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
         x: sp.x, y: sp.y, z: sp.z, s: sp.s,
         lit: e.env === 'sail' ? mix(0.55, 1.15, lv) : 0.75,
         form: ENV_FORM[e.env], aux: lv, yaw: -0.35, quiet: true, focus: false,
-        first: 0, n: 1, sub: `${e.part.label} ${e.part.value} 分`, top: e.env === 'sail' ? sp.s * 1.75 : 0.45, zoom: 4.4,
+        first: 0, n: 1, sub: `${e.part.label} ${e.part.value}／4`, top: e.env === 'sail' ? sp.s * 1.75 : 0.45, zoom: 4.4,
       }
     }
     // joke（折紙小船）
@@ -795,15 +866,15 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
     return { stars, lines, notes: [] }
   }
 
-  /** 主標題：依詞語平衡斷行，永遠說「此刻這一段」的內容 */
+  /** 主標題：依詞語平衡斷行，絕不用「…」截斷，永遠說「此刻這一段」的內容 */
   const say = (c: Ctx): Say => {
-    const fmtH = (s: string) => balanceTitle(cutVisual(s, c.narrow ? 19 : 19), c.narrow ? 10.5 : 9.8)
+    const fmtH = (s: string) => balanceTitle(shortenPhrase(s, c.narrow ? 18 : 18.5), c.narrow ? 10 : 9.8)
     if (c.pull !== null) {
       const e = entries[c.pull]
       if (e?.kind === 'spectrum') {
         const v = e.item.values[e.item.values.length - 1] ?? 3
         const dir = e.item.left && e.item.right ? (v <= 2 ? `目前偏向${e.item.left}` : v >= 4 ? `目前偏向${e.item.right}` : `${e.item.left}與${e.item.right}之間`) : '這一天的傾向'
-        return { h: fmtH(dir), p: cut(e.item.text || e.lead, 48) }
+        return { h: fmtH(dir), p: completeSentence(e.item.text || e.lead, 44) }
       }
     }
     if (c.day === DEEP_NIGHT) {
@@ -814,7 +885,13 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
     const exact = day.slots.filter((s) => !s.fullDay && s.slotIx === c.day)
     if (exact.length > 0) {
       const first = exact[0]!
-      const extra = exact.length > 1 ? `另外還有${cut(exact[1]!.text, 16)}。` : first.matchedSummary ? cut(first.matchedSummary, 42) : ''
+      const extra = exact.length > 1
+        ? `另外還有${shortenPhrase(exact[1]!.short || exact[1]!.text, 12)}。`
+        : first.hintLine
+          ? completeSentence(first.hintLine, 42)
+          : first.matchedSummary
+            ? completeSentence(first.matchedSummary, 42)
+            : ''
       return { h: fmtH(first.text), p: extra }
     }
     const surfaced = day.slots.filter((s) => slotActiveAt(s, c.day))
@@ -823,11 +900,11 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
       const next = day.slots.find((s) => !slotActiveAt(s, c.day))
       return {
         h: fmtH(latest.text),
-        p: next ? `${next.slot}還有「${cut(next.text, 14)}」還沒浮出水面。` : day.fromDiaryOnly ? '這天沒有日報，這是日記裡記下的事。' : '',
+        p: next ? `${next.slot}還有「${shortenPhrase(next.short || next.text, 12)}」還沒浮出水面。` : day.fromDiaryOnly ? '這天沒有日報，這是日記裡記下的事。' : '',
       }
     }
     const upcoming = day.slots[0]
-    if (upcoming) return { h: fmtH(`${TIME_SLOTS[c.day]}還沒開始`), p: `${upcoming.slot}會浮出「${cut(upcoming.text, 16)}」。` }
+    if (upcoming) return { h: fmtH(`${TIME_SLOTS[c.day]}還沒開始`), p: `${upcoming.slot}會浮出「${shortenPhrase(upcoming.short || upcoming.text, 12)}」。` }
     return { h: fmtH(day.title || sayMd(day.date)), p: day.fromDiaryOnly ? '這天沒有日報，這是日記裡的紀錄。' : '' }
   }
 
@@ -838,9 +915,10 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
         const rows: CardRow[] = []
         if (e.item.matchedSummary && e.item.matchedSummary !== e.item.text) rows.push({ text: e.item.matchedSummary })
         return {
-          title: cut(e.item.short || e.item.text, 16),
+          title: shortenPhrase(e.item.short || e.item.text, 14),
           state: `${e.item.slot}${e.item.tag ? `・${e.item.tag}` : ''}`,
           now: e.item.text,
+          ...(e.item.hintLine && e.item.hintLine !== e.item.text ? { say: e.item.hintLine } : {}),
           ...(e.photo ? { photo: e.photo } : {}),
           rows,
           turn: false,
@@ -892,12 +970,12 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
       }
       case 'scoreEnv': {
         const p = e.part
-        const why = p.note ? `${p.value} 分，因為${p.note}` : `${p.value} 分（滿分 4）`
+        const why = p.note ? `${p.value}／4 分，因為${p.note}` : `${p.value}／4 分（滿分 4）`
         return {
-          title: `${ENV_LABEL[e.env]}・${p.label} ${p.value} 分`,
-          state: e.total !== null ? `這天 ${e.total} 分，五項直接決定海況與天氣` : '五項直接決定海況與天氣',
+          title: `${ENV_LABEL[e.env]}・${p.label} ${p.value}／4`,
+          state: e.total !== null ? `這天 ${e.total} 分（五項滿分各 4，合計×5）` : '五項滿分各 4，直接決定海況與天氣',
           now: why,
-          rows: e.allParts.map((x) => ({ text: `${x.label} ${x.value} 分`, ...(x.note ? { foot: cut(x.note, 22) } : {}), dim: x.value < 2 })),
+          rows: e.allParts.map((x) => ({ text: `${x.label} ${x.value}／4`, ...(x.note ? { foot: shortenPhrase(x.note, 20) } : {}), dim: x.value < 2 })),
           turn: false,
         }
       }
@@ -946,8 +1024,12 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
     },
     note: (t) => {
       const hit = day.slots.filter((s) => !s.fullDay && s.slotIx === t)
-      return hit.length > 0 ? cut(hit.map((x) => x.text).join('；'), 32) : ''
+      const surfaced = day.slots.filter((s) => slotActiveAt(s, t)).length
+      if (hit.length > 1) return `這個時段有 ${hit.length} 件事`
+      if (hit.length === 1) return `已浮出 ${surfaced}／${day.slots.length} 件`
+      return surfaced > 0 ? `已浮出 ${surfaced}／${day.slots.length} 件` : ''
     },
+    altitude: 0,
     hint: '',
     turnHint: '左右拖動，看下一項',
     empty: input.loadError ? '這天暫時讀不到，等一下再試。' : '那天沒寫到。',
@@ -980,7 +1062,7 @@ function buildMirrorStory(day: ParsedDay): Story {
       return { id: `echo:${e.item.date}:${idx}`, name: `${sayMd(e.item.date)}`, shape: 'lantern', cells: [{ icon: null, text: e.item.ago || e.item.date, strong: true }] }
     }
     if (e.kind === 'thread') {
-      return { id: `thread:${idx}`, name: `${cut(e.item.name, 10)} 錨鏈`, shape: 'stone', cells: [{ icon: null, text: cut(e.item.name, 8), strong: true }] }
+      return { id: `thread:${idx}`, name: `${shortenPhrase(e.item.name, 9)} 錨鏈`, shape: 'stone', cells: [{ icon: null, text: shortenPhrase(e.item.name, 8), strong: true }] }
     }
     return { id: 'echo-lead', name: '水面倒影', shape: 'lantern', cells: [{ icon: null, text: '倒影', strong: true }] }
   })
@@ -992,13 +1074,13 @@ function buildMirrorStory(day: ParsedDay): Story {
     const e = entries[i]!
     if (e.kind === 'thread') {
       const k = threadList.findIndex((x) => x.i === i)
-      const D = (c.narrow ? 3.55 : 3.45) + k * (c.narrow ? 0.95 : 1.05)
-      return { x: seaX(c.narrow ? 0.0 : 0.14, D, c.narrow), y: 0.02, z: 3 - D, s: c.narrow ? 0.30 : 0.48 }
+      const D = (c.narrow ? 3.55 : 3.95) + k * (c.narrow ? 0.95 : 1.05)
+      return { x: seaX(c.narrow ? 0.0 : -0.34, D, c.narrow), y: 0.02, z: 3 - D, s: c.narrow ? 0.28 : 0.44 }
     }
     const k = echoList.findIndex((x) => x.i === i), n = echoList.length
-    const D = (c.narrow ? 11.2 : 10.6) + (k % 2) * 1.4
-    const a = n <= 1 ? (c.narrow ? 0.04 : 0.14) : spread(k, n) * (c.narrow ? 0.52 : 0.44) + (c.narrow ? 0 : 0.12)
-    return { x: seaX(a, D, c.narrow), y: 0.0, z: 3 - D, s: c.narrow ? 0.80 : 1.06 }
+    const D = (c.narrow ? 10.2 : 9.4) + (k % 2) * 1.4
+    const a = n <= 1 ? (c.narrow ? 0.04 : 0.26) : spread(k, n) * (c.narrow ? 0.50 : 0.44) + (c.narrow ? 0 : 0.20)
+    return { x: seaX(a, D, c.narrow), y: 0.0, z: 3 - D, s: c.narrow ? 0.84 : 1.12 }
   }
 
   return room({
@@ -1068,19 +1150,19 @@ function buildMirrorStory(day: ParsedDay): Story {
       return { stars, lines, notes: [] }
     },
     say: (c) => {
-      const fmtH = (s: string) => balanceTitle(cutVisual(s, c.narrow ? 16 : 15.5), c.narrow ? 8.5 : 8.5)
+      const fmtH = (s: string) => balanceTitle(shortenPhrase(s, c.narrow ? 16 : 16), c.narrow ? 8.5 : 8.5)
       const first = day.echoDays[0]
       const cleanToday = (t: string) => t.replace(/^今天[：:]?\s*/, '')
       if (first) {
         return {
           h: fmtH(`${first.ago ? `${first.ago}，` : ''}${first.thenText}`),
-          p: first.todayText ? `今天：${cut(cleanToday(first.todayText), 40)}` : cut(day.echoLead, 44),
+          p: first.todayText ? `今天：${completeSentence(cleanToday(first.todayText), 38)}` : completeSentence(day.echoLead, 42),
         }
       }
       const th = day.echoThreads[0]
       if (th) {
         const on = th.cells.filter(Boolean).length
-        return { h: fmtH(`${th.name}，${th.cells.length} 週裡亮了 ${on} 週`), p: cut(th.text || day.echoLead, 44) }
+        return { h: fmtH(`${th.name}，${th.cells.length} 週裡亮了 ${on} 週`), p: completeSentence(th.text || day.echoLead, 42) }
       }
       return { h: fmtH(day.echoLead || '水面之下很安靜'), p: '' }
     },
