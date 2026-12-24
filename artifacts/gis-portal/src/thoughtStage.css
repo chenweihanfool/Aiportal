@@ -17,7 +17,9 @@
 .ts-note.is-on button { pointer-events: auto; }
 .ts-note button:hover { text-decoration: underline; text-underline-offset: 4px; }
 
-.hsk .ts-hero { width: auto; margin: 0; padding-inline: max(20px, calc((100% - 1320px) / 2)); touch-action: pinch-zoom; }
+/* 整頁就是海，上下拖＝往過去開，不捲頁；版面不超出視窗 */
+.hsk .hsk-hero.ts-hero { touch-action: pinch-zoom; min-height: 0; }
+.hsk .ts-hero { width: auto; margin: 0; padding-inline: max(20px, calc((100% - 1320px) / 2)); }
 .hsk .ts-hero h1 { max-width: min(17em, 80vw); width: fit-content; font-size: clamp(22px, min(2.5vw, 4.7vh), 40px); line-height: 1.35; margin: 0; text-wrap: balance; pointer-events: none; text-shadow: 0 0 18px #03060a, 0 0 5px #03060a; transition: opacity 0.6s; }
 .hsk .ts-hero h1.is-off { opacity: 0; }
 .ts-foot { margin-top: auto; }
@@ -32,5 +34,11 @@
   .ts-views .ds-views { width: 100%; justify-content: space-between; gap: 0 8px; }
   .ts-views .ds-views button { font-size: 15px; }
   .ts-hint { font-size: 14px; }
+}
+/* 矮視窗：靠近看時只留門列，高度讓給說明 */
+@media (max-height: 560px) {
+  .ts-note { width: min(46em, 92vw); font-size: 15px; line-height: 1.5; }
+  .ts-foot.is-near :is(.ts-views, .ts-hint) { display: none; }
+  .ts-hint { margin: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .ts-lanes, .ts-note, .hsk .ts-hero h1 { transition: none; } }

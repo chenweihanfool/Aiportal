@@ -130,6 +130,7 @@ export function createThoughtSea({ box, stage, lanes, note, head, foot }: SeaPar
     const p = gl.createProgram()!, at = new Map<string, WebGLUniformLocation | null>()
     for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) { const s = gl.createShader(type)!; gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s) ?? '著色器編不過'); gl.attachShader(p, s); gl.deleteShader(s) }
     gl.linkProgram(p)
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(p) ?? '著色器接不起來')
     return { p, u: (n: string) => { if (!at.has(n)) at.set(n, gl.getUniformLocation(p, n)); return at.get(n)! } }
   }
   const pWater = prog(FULL, WATER), pWord = prog(WORD_V, WORD_F), pLine = prog(LINE_V, LINE_F)
@@ -261,6 +262,8 @@ export function createThoughtSea({ box, stage, lanes, note, head, foot }: SeaPar
   const drawThread = (n: number, ease: (k: number) => number) => {
     const th = threads[n]!, on = run ? (run.thread === n ? 1 : 0) : sel === null && th.words.every((i) => spots.at[i]) ? 0.55 : 0
     glow[n] = mix(glow[n]!, on, ease(3)); if (glow[n]! < 0.01) return
+    // 整條都在背後或遠到看不見，就不畫
+    const zs = th.words.map((i) => body[i]!.p[2]); if (Math.min(...zs) > cam[2] - 1 || Math.max(...zs) < cam[2] - 75) return
     const v: number[] = [], c = words[th.words.at(-1)!]!.b === 'open' ? [1, 0.42, 0.24] : [1, 0.76, 0.44], N = 36, S = th.words.length - 1
     for (let i = 0; i < S; i++) {
       const a = body[th.words[i]!]!.p, b = body[th.words[i + 1]!]!.p
@@ -289,7 +292,11 @@ export function createThoughtSea({ box, stage, lanes, note, head, foot }: SeaPar
       if (k >= 1) { run.i++; run.push = null; run.since = t; ripple(b[0], b[1], 1); focus(l[run.i]!) }
     } else {
       high = mix(high, 0, ease(1.6)); front += dt * 2.2
-      if (sel !== null) { const [x, z] = spot(sel); to = [x * 0.94, 1.65, z + (narrow ? 4.6 : 4.3)]; look = [x, narrow ? -0.1 : 0.12, z] }
+      if (sel !== null) {
+        // 說明寫在字的下面：說明越長，字就抬得越高；上面放不下就退遠一點
+        const [x, z] = spot(sel), f0 = narrow ? 0.62 : 0.42, L0 = narrow ? 5.1 : 4.3, base = Math.max(90, bar - noteH - (narrow ? 32 : 42)), room = Math.max(56, base - (run ? floor : 62)), L = Math.max(L0, (1.12 * h) / 2 / f0 / room), cy = (1.65 * L) / L0
+        to = [narrow ? x : x * 0.94, cy, z + L]; look = [x, Math.min(narrow ? -0.1 : 0.12, cy - L * Math.tan(Math.atan(cy / L) - Math.atan(((base * 2 - h) / h) * f0))), z]
+      }
       else { const z = -sail, back = mode === 'back'; to = [0, narrow ? (back ? 4.6 : 3.3) : 2.7, z + (back ? (narrow ? 7.6 : 7.4) : 6.8)]; look = [0, narrow ? 0.2 : 0.5, z - (back ? 5 : 4)] }
       // 看完這一次的說明，浪自己往下一次推
       if (run && !still && run.i < threads[run.thread]!.words.length - 1 && t - run.since > 5.5 + words[sel!]!.w.length * 0.05) next()
@@ -311,7 +318,7 @@ export function createThoughtSea({ box, stage, lanes, note, head, foot }: SeaPar
       const d = cam[2] - o.p[2], c = project(o.p)
       let a = on && d >= 1.2 ? Math.exp(-Math.max(d - 10, 0) * 0.085) * clamp((d - 1.4) / 1.6, 0, 1) : 0
       if (c && i !== sel) a *= clamp((bar - c[1]) / 36, 0, 1)
-      if (run) a *= mine ? (step <= run.i || (run.push !== null && step === run.i + 1 && front > tz - 1.4) ? 1 : 0) : 0.05
+      if (run) a *= mine ? (step <= run.i || (run.push !== null && step === run.i + 1 && front > tz - 1.4) ? (i === sel || run.push !== null ? 1 : 0.4) : 0) : 0.05
       else if (sel !== null && i !== sel) a *= 0.16
       o.a = mix(o.a, a, ease(4)); o.tilt = live * Math.sin(t * 0.7 + x.h * 60) * 0.035 * loose; o.hot = mix(o.hot, crest > 0.12 || i === sel ? 1 : 0, ease(3))
     })

@@ -238,7 +238,7 @@ export function HorizonStage(p: HorizonStageProps) {
   useEffect(() => {
     if (p.covered) return
     const on = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || document.querySelector('.m-overlay-mask,.m-drawer-mask,.bd-drawer-backdrop')) return
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || document.querySelector('.m-overlay-mask,.m-drawer-mask,.bd-drawer-backdrop,.vh-backdrop')) return
       const el = e.target as HTMLElement | null
       if (picked) setPicked(null)
       else if (page === 'find' && raw) setRaw('')

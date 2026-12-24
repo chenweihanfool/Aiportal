@@ -33,8 +33,19 @@ export function ThoughtStage(props: DimStageProps) {
   return <SeaPage {...props} onFail={fail} onView={setAt} />
 }
 
-function SeaPage({ time, pw, host, covered, save, onReady, onFail, onView }: DimStageProps & { onFail: (e: unknown) => void; onView: (key: string) => void }) {
-  const { data, error } = useAsync(pw, load), { todayIso } = time, still = useMemo(prefersReducedMotion, [])
+/** 有對話框蓋在上面（版本歷程、系統狀態…）：海先停下，鍵盤也讓給它 */
+function useModalOpen(): boolean {
+  const [on, setOn] = useState(false)
+  useEffect(() => {
+    const look = () => setOn(document.querySelector('[aria-modal="true"]') !== null), o = new MutationObserver(look)
+    look(); o.observe(document.body, { childList: true, subtree: true })
+    return () => o.disconnect()
+  }, [])
+  return on
+}
+
+function SeaPage({ time, pw, host, covered: drawer, save, onReady, onFail, onView }: DimStageProps & { onFail: (e: unknown) => void; onView: (key: string) => void }) {
+  const { data, error } = useAsync(pw, load), { todayIso } = time, modal = useModalOpen(), covered = drawer || modal, still = useMemo(prefersReducedMotion, [])
   const sea = useMemo(() => (data?.p ? buildSea(data.p, todayIso) : null), [data, todayIso])
   const others = useMemo(() => (data?.p ? (thoughtStory(todayIso, data.p, claimStates(data.votes)).views ?? []).filter((v) => v.key !== 'from') : []), [data, todayIso])
   const empty = error || (data !== null && (sea === null || sea.words.length === 0))
@@ -55,7 +66,7 @@ function SeaPage({ time, pw, host, covered, save, onReady, onFail, onView }: Dim
       const i = back ? sea.words.findIndex((w) => w.id === back.id) : -1
       if (back && i >= 0) { setMode(back.mode); setFrom(back.from); made.show(back.mode, back.from); made.open(i) }
     }).catch(fail)
-    return () => { dead = true; made?.destroy(); setScene(null); setLook(FAR) }
+    return () => { dead = true; made?.destroy(); setScene(null); setLook(FAR); setMode('all'); setFrom(null) }
   }, [sea, host, still, onFail])
   const ready = scene !== null || empty
   useEffect(() => { onReady(ready); return () => onReady(false) }, [ready, onReady])
@@ -90,10 +101,9 @@ function SeaPage({ time, pw, host, covered, save, onReady, onFail, onView }: Dim
           </div>
           <div className={`ts-note${x && !look.moving ? ' is-on' : ''}`} ref={note} aria-live="polite" data-testid="ts-note">
             {y && <>
-              <b>{seaDate(y.born)}，{thread ? `第 ${look.step + 1} 次想到，` : ''}{sayStatus(y)}</b>
+              <b>{seaDate(y.born)}，{thread ? `第 ${look.step + 1} 次想到，` : ''}{sayStatus(y)}{!thread && src ? `，從「${src}」來的` : ''}</b>
               {y.w && <p>{y.w}</p>}
               {thread && last && thread.note && <p className="ts-end">{thread.note}</p>}
-              {!thread && src && <p>從「{src}」來的</p>}
               <div>
                 {thread && (last ? <button type="button" data-testid="ts-again" onClick={() => scene?.again()}>浪再推一次</button> : <button type="button" data-testid="ts-next" onClick={() => scene?.next()}>下一次想到</button>)}
                 <button type="button" data-testid="ts-lamp" onClick={lamp}>看這盞天燈</button>
@@ -104,11 +114,11 @@ function SeaPage({ time, pw, host, covered, save, onReady, onFail, onView }: Dim
         </div>, host, 'ts-layer')}
       <section ref={stage} className="hsk-hero ds-hero ts-hero" aria-label="思想脈絡">
         <h1 ref={head} className={x && !thread ? 'is-off' : ''} data-testid="life-title" aria-live="polite">{title}</h1>
-        <div ref={foot} className="ts-foot">
-          {!empty && sea && <div className="ts-views">
-            <div className="ds-views" role="group" aria-label="看哪些想法">
+        <div ref={foot} className={`ts-foot${x ? ' is-near' : ''}`}>
+          {sea && (!empty || others.length > 0) && <div className="ts-views">
+            {!empty && <div className="ds-views" role="group" aria-label="看哪些想法">
               {SEA_MODES.map((m) => <button key={m} type="button" data-testid={`ts-mode-${m}`} aria-pressed={mode === m} onClick={() => show(m, null)}>{MODE_LABEL[m]}{m === 'all' ? '' : ` ${modeCount(sea, m)}`}</button>)}
-            </div>
+            </div>}
             {others.length > 0 && <div className="ds-views" role="group" aria-label="換一種看法">
               {others.map((v) => <button key={v.key} type="button" data-testid={`ds-view-${v.key}`} onClick={() => onView(v.key)}>{v.label}</button>)}
             </div>}
