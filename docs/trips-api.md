@@ -1,6 +1,6 @@
 # 遊記：趟次 API
 
-入口網「📖 遊記」（`#trips` 列表、`#trips/<id>` 單趟）的資料來源。比照地點（`/api/hermes-places`）：**整份覆寫、只存一列 `latest`**，入口網只讀，權威資料在 HERMES（kb-pipeline）。
+入口網「台灣島」（`#sea/trips`，7.3.0 起為主入口；不支援立體畫面時退回「📖 遊記」`#trips` 列表、`#trips/<id>` 單趟）的資料來源。比照地點（`/api/hermes-places`）：**整份覆寫、只存一列 `latest`**，入口網只讀，權威資料在 HERMES（kb-pipeline）。
 
 - 寫入：`POST /api/admin/hermes-trips`，由 HERMES 管線推上來（推送端在 kb-pipeline，不在本 repo）。
 - 讀取：`GET /api/hermes-trips`，入口網解鎖後呼叫；沒解鎖、沒資料時前端退回示範趟次（標「示範資料」）。

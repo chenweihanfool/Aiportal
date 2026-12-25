@@ -83,7 +83,7 @@ await Promise.all([
     const p = await open(''); await ready(p)
     check('場景只掛一次', (await p.evaluate(() => window.__mounts)) === 1, String(await p.evaluate(() => window.__mounts)))
     check('首頁就是海', (await st(p)) === 'place/today/', await st(p))
-    for (const k of ['ideas', 'days', 'people', 'stars']) { await place(p, k); await p.waitForTimeout(1900); check(`到${k}`, (await st(p)).startsWith(`place/${k}`) && p.url().endsWith(`#sea/${k}`), `${await st(p)} ${p.url()}`) }
+    for (const k of ['ideas', 'days', 'people', 'stars']) { await place(p, k); await p.waitForTimeout(1900); check(`到${k}`, (await st(p)).startsWith(`place/${k}`) && p.url().endsWith(k === 'days' ? '#time/day' : `#sea/${k}`), `${await st(p)} ${p.url()}`) }
     await p.goBack(); await p.waitForTimeout(400); check('上一頁回到人', p.url().endsWith('#sea/people'), p.url())
     await p.keyboard.press('Control+k'); check('快捷鍵到搜尋', (await p.evaluate(() => document.activeElement?.id)) === 'search-input')
     await p.keyboard.type('乙業務'); await p.waitForTimeout(500); check('搜得到', (await p.locator('.search-item').count()) > 2)
@@ -94,8 +94,8 @@ await Promise.all([
     const dl = p.waitForEvent('download', { timeout: 5000 }); await p.locator('#isle-float .file-link', { hasText: '申請書範本' }).click(); check('範本下載', (await dl).suggestedFilename() === '申請書.docx')
     check('拿不到的檔案不給點', await p.locator('#isle-float .file-link.is-static', { hasText: '舊掃描' }).count() === 1)
     await p.goto(`${BASE}/#isle/bb/in`); await p.waitForTimeout(1500); await p.locator('#isle-float .file-link', { hasText: '申請書範本' }).click(); await p.waitForTimeout(400); check('下載失敗有說明', (await p.locator('.file-err').count()) === 1)
-    await p.goto(`${BASE}/#sea/days/${at(1)}`); await ready(p); await p.getByText('看這天的日報').click(); await p.waitForTimeout(800); check('去完整日報，海收起來', p.url().includes('#past/timeline/day/') && await p.locator('.sea-root').isHidden())
-    await p.goBack(); await p.waitForTimeout(800); check('回到同一天', (await st(p)) === `place/days/days/${at(1)}` && await p.locator('.sea-root').isVisible(), await st(p))
+    await p.goto(`${BASE}/#sea/people/${encodeURIComponent('小明')}`); await ready(p); await p.evaluate(() => { location.hash = '#present/insights' }); await p.waitForTimeout(1000); check('去還沒搬進海的頁，海收起來', p.url().includes('#present/insights') && await p.locator('.sea-root').isHidden(), p.url())
+    await p.goBack(); await p.waitForTimeout(800); check('回到同一個人', (await st(p)) === 'place/people/people/小明' && await p.locator('.sea-root').isVisible(), await st(p))
     await p.goto(`${BASE}/#case/${encodeURIComponent('甲業務虛構案')}/0`); await ready(p); await p.keyboard.press('ArrowDown'); await p.waitForTimeout(600); check('沿案件往下一站', p.url().endsWith('/1'), p.url())
     check('沒有例外（群島）', p.errors.length === 0, p.errors.join('|')); await p.close()
   })(),

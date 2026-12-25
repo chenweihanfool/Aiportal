@@ -98,7 +98,7 @@ export function YearReview({ year, unlocked, unlockedPassword, toneOf, onRequest
                   <ul className="yr-dim-list">
                     {dims.map((d) => (
                       <li key={d.key} className="yr-dim" style={{ ['--dim' as string]: d.color }}>
-                        <a href={`#dim/${d.key}`} className="yr-dim-name"><span aria-hidden>{d.icon}</span>{d.label}</a>
+                        <a href={`#sea/dims/${d.key}`} className="yr-dim-name"><span aria-hidden>{d.icon}</span>{d.label}</a>
                         <span className="yr-dim-bar" aria-hidden><i style={{ width: d.avg === null ? 0 : `${Math.max(2, d.avg)}%` }} /></span>
                         <b className="yr-dim-n">{d.avg === null ? '—' : d.avg}</b>
                         {strongest && d.key === strongest.key && <span className="hm-chip">全年最強</span>}
@@ -110,7 +110,7 @@ export function YearReview({ year, unlocked, unlockedPassword, toneOf, onRequest
               </section>
 
               <section className="hm-card yr-trips" aria-label="旅行" data-testid="yr-trips">
-                <h2 className="hm-h">旅行<span className="hm-h-right"><a href="#trips" className="hm-link">遊記 →</a></span></h2>
+                <h2 className="hm-h">旅行<span className="hm-h-right"><a href="#sea/trips" className="hm-link">到台灣島 →</a></span></h2>
                 {trips.loading && !trips.data ? <Skeleton lines={2} /> : trips.error ? (
                   <p className="hm-note">遊記暫時讀不到。<button type="button" className="hm-retry" onClick={trips.reload}>重試</button></p>
                 ) : tr.count === 0 ? (
@@ -129,7 +129,7 @@ export function YearReview({ year, unlocked, unlockedPassword, toneOf, onRequest
               </section>
 
               <section className="hm-card yr-places" aria-label="去過的地點" data-testid="yr-places">
-                <h2 className="hm-h">去過的地點<span className="hm-h-right"><a href="#food" className="hm-link">美食地圖 →</a></span></h2>
+                <h2 className="hm-h">去過的地點<span className="hm-h-right"><a href="#sea/trips" className="hm-link">到台灣島 →</a></span></h2>
                 {food.loading && !food.data ? <Skeleton lines={2} /> : food.error ? (
                   <p className="hm-note">美食地圖暫時讀不到。<button type="button" className="hm-retry" onClick={food.reload}>重試</button></p>
                 ) : pl.visited === 0 ? (

@@ -11,7 +11,7 @@ export interface NavNames { topic?: (id: string) => string | undefined; insight?
 
 const TAB_LABEL: Record<string, string> = Object.fromEntries(Object.values(TAB_LIST).flat().map((t) => [t.hash, t.label]))
 
-const SEA_LABEL: Record<string, string> = { dims: '六維', stars: '做法', reefs: '暗礁', ideas: '想法', days: '日子', trips: '旅途', people: '人', sun: '目標' }
+const SEA_LABEL: Record<string, string> = { dims: '六維', body: '珊瑚園', money: '山間水庫', stars: '做法', reefs: '暗礁', ideas: '想法', days: '日子', trips: '台灣', people: '人', sun: '目標' }
 const dec = (s: string): string => { try { return decodeURIComponent(s) } catch { return s } }
 
 /** hash（含或不含 #）→ 使用者看得懂的頁名，給「‹ 回到 …」用 */

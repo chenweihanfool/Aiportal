@@ -223,9 +223,9 @@ export function StatusAside(p: StatusAsideProps) {
         <>
       <section className="st-box st-rows st-funbox" data-testid="st-fun" aria-label="好玩的">
         {funLine('st-fun-idea', '💡', '想法', p.ideasSt, p.topIdea ? p.topIdea.title : null, undefined, p.onOpenIdeas)}
-        {funLine('st-fun-eat', KIND_ICON.food, '想吃', p.foodSt, p.wantEat ? `${p.wantEat.name}・${p.wantEat.days} 天了` : null, '#food')}
-        {funLine('st-fun-go', '📍', '想去', p.foodSt, p.wantGo ? `${p.wantGo.name}・${p.wantGo.days} 天了` : null, '#food')}
-        {funLine('st-fun-trip', '🧳', '最近遊記', p.tripsSt, p.trip ? p.trip.trip.name : null, p.trip ? `#trips/${encodeURIComponent(p.trip.trip.id)}` : '#trips')}
+        {funLine('st-fun-eat', KIND_ICON.food, '想吃', p.foodSt, p.wantEat ? `${p.wantEat.name}・${p.wantEat.days} 天了` : null, '#sea/trips')}
+        {funLine('st-fun-go', '📍', '想去', p.foodSt, p.wantGo ? `${p.wantGo.name}・${p.wantGo.days} 天了` : null, '#sea/trips')}
+        {funLine('st-fun-trip', '🧳', '最近遊記', p.tripsSt, p.trip ? p.trip.trip.name : null, p.trip ? `#sea/trips/trip-${encodeURIComponent(p.trip.trip.id)}` : '#sea/trips')}
       </section>
 
       {!reportHidden && (

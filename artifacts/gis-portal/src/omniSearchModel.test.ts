@@ -149,8 +149,8 @@ describe('開啟去處', () => {
   it('每個 kind', () => {
     expect(openAction('topic', 'a b')).toEqual({ type: 'hash', hash: 'knowledge/a%20b' })
     expect(openAction('idea', '1')).toEqual({ type: 'ideas' })
-    expect(openAction('place', '1')).toEqual({ type: 'hash', hash: 'food' })
-    expect(openAction('trip', '濱海/行')).toEqual({ type: 'hash', hash: `trips/${encodeURIComponent('濱海/行')}` })
+    expect(openAction('place', '1')).toEqual({ type: 'hash', hash: 'sea/trips' })
+    expect(openAction('trip', '濱海/行')).toEqual({ type: 'hash', hash: `sea/trips/trip-${encodeURIComponent('濱海/行')}` })
     expect(openAction('tool', '7')).toEqual({ type: 'tool', id: '7' })
     expect(openAction('case', 'x')).toEqual({ type: 'dossier', kind: 'case', name: 'x' })
     expect(openAction('person', 'x')).toEqual({ type: 'dossier', kind: 'person', name: 'x' })

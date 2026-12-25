@@ -226,8 +226,7 @@ function layoutHarbourStops(h, anchor) {
     return pos;
   }
 
-  const pierStop = stops.find((s) => s.kind === 'pier');
-  const flowStops = stops.filter((s) => s.kind !== 'pier');
+  const flowStops = stops;
   const idxMap = new Map(flowStops.map((s, i) => [s.id, i]));
 
   const depth = new Map(flowStops.map((s) => [s.id, 0]));
@@ -290,12 +289,6 @@ function layoutHarbourStops(h, anchor) {
     });
   }
 
-  if (pierStop) {
-    // 範本碼頭：靠在主峰另一側的避風小灣
-    const a = totalSpan * 0.22;
-    const b = -sign * 2.95;
-    pos.set(pierStop.id, [cs * a + px * b, sn * a + pz * b]);
-  }
   return pos;
 }
 
@@ -393,11 +386,11 @@ export function buildArchipelago(data) {
       const seed = hashStr(key);
       const vCnt = visits[key] || 0;
       const fCnt = (s.files || []).length;
+      const tCnt = (s.files || []).filter((f) => f.kind === '範本').length;
       const weight = vCnt + fCnt;
       const isEnd = s.kind === 'end';
-      const isPier = s.kind === 'pier';
 
-      const radius = clamp(0.76 + Math.sqrt(weight) * 0.15 + (isEnd ? 0.16 : isPier ? 0.12 : 0), 0.76, 1.60);
+      const radius = clamp(0.76 + Math.sqrt(weight) * 0.15 + (isEnd ? 0.16 : 0), 0.76, 1.60);
       const height = clamp(0.38 + Math.sqrt(weight) * 0.095 + (isEnd ? 0.15 : 0), 0.38, 1.02);
       const spanXZ = radius * 1.22;
       const terrainKind = isEnd ? 'peaks' : 'islet';
@@ -412,7 +405,7 @@ export function buildArchipelago(data) {
         stopId: s.id,
         stopOrder: si,
         isMain: false,
-        kind: s.kind || 'step', // 'step' | 'end' | 'pier' | 'fork'
+        kind: s.kind || 'step', // 'step' | 'end' | 'fork'
         terrainKind,
         area: h.area,
         name: s.name,
@@ -432,6 +425,7 @@ export function buildArchipelago(data) {
         activity: clamp(0.22 + (vCnt > 0 ? 0.45 : 0) + Math.min(0.33, vCnt * 0.04), 0.22, 1.0),
         visits: vCnt,
         fileCount: fCnt,
+        tplCount: tCnt,
         harbour: h,
         stop: s,
         lamps: [],
@@ -566,21 +560,6 @@ export function buildArchipelago(data) {
       // 燈塔立於山峰
       isl.lighthouse = [isl.wx + isl.peakLX, isl.peakY - 0.06, isl.wz + isl.peakLZ];
       isl.lamps.push([isl.lighthouse[0], isl.lighthouse[1] + 0.92, isl.lighthouse[2]]);
-    } else if (isl.kind === 'pier') {
-      // 碼頭自岸邊往開闊水域伸出
-      const main = islandByKey.get(isl.harbourId);
-      const ang = main ? Math.atan2(isl.wz - main.wz, isl.wx - main.wx) : hashStr(isl.key) * Math.PI * 2;
-      isl.pierAngle = ang;
-      isl.pierPos = [
-        isl.wx + Math.cos(ang) * (isl.coastR - 0.16),
-        0.04,
-        isl.wz + Math.sin(ang) * (isl.coastR - 0.16),
-      ];
-      isl.lamps.push([
-        isl.wx + Math.cos(ang) * (isl.coastR + 0.52),
-        0.34,
-        isl.wz + Math.sin(ang) * (isl.coastR + 0.52),
-      ]);
     } else if (isl.visits > 0 || isl.fileCount > 0) {
       // 有來過或有檔案的步驟島點一盞小港燈
       isl.lamps.push([isl.wx + isl.peakLX, isl.peakY + 0.10, isl.wz + isl.peakLZ]);

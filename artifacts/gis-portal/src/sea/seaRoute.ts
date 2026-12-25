@@ -3,6 +3,7 @@
 import type { TimeLevel } from './seaData'
 
 const LEVELS = new Set<string>(['day', 'week', 'month', 'quarter', 'year'])
+const DIM_KEYS = new Set<string>(['lifeFreedom', 'fitness', 'calm', 'mind', 'social', 'travel'])
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
 const ISO_WEEK = /^(\d{4})-W(\d{1,2})$/i
 const ZH_WEEK = /^(\d{4})-第(\d{1,2})週$/
@@ -149,7 +150,61 @@ export function seaTimeDayHash(date: string): string {
   return ISO_DAY.test(date) ? `#time/day/${date}` : '#time/day'
 }
 
+/**
+ * 把舊頁網址（#food、#trips、#dim/…、#present/food、#present/trips、#isle/<h>/pier）正規化成海上的標準位置；
+ * 不屬於這些舊網址的回 null。
+ */
+export function canonicalSeaPlaceHash(hash: string): string | null {
+  const stripped = hash.replace(/^#/, '').trim()
+  if (!stripped) return null
+  const withoutAnchor = stripped.split('#')[0]!
+  const qIdx = withoutAnchor.indexOf('?')
+  const path = (qIdx >= 0 ? withoutAnchor.slice(0, qIdx) : withoutAnchor).replace(/\/+$/, '')
+  const query = qIdx >= 0 ? withoutAnchor.slice(qIdx + 1) : ''
+
+  if (path === 'food/nearby') return '#sea/trips/nearby'
+  if (path === 'food' || path.startsWith('food/') || path === 'present/food' || path.startsWith('present/food/')) {
+    return '#sea/trips'
+  }
+  if (path === 'trips' || path === 'present/trips' || path.startsWith('present/trips/')) {
+    return '#sea/trips'
+  }
+  if (path.startsWith('trips/')) {
+    const id = safeDecode(path.slice('trips/'.length)).trim()
+    return id ? `#sea/trips/trip-${encodeURIComponent(id)}` : '#sea/trips'
+  }
+  if (path.startsWith('dim/')) {
+    const key = safeDecode(path.slice('dim/'.length).split('/')[0] ?? '').trim()
+    if (!DIM_KEYS.has(key)) return null
+    if (key === 'travel' && query) {
+      try {
+        const q = new URLSearchParams(query)
+        if (q.get('chip') === 'want') return '#sea/trips/want'
+        if (q.has('map')) return '#sea/trips'
+      } catch { /* ignore */ }
+    }
+    return `#sea/dims/${key}`
+  }
+  const pier = /^isle\/([^/]+)\/pier$/.exec(path)
+  if (pier) return `#isle/${pier[1]}`
+  return null
+}
+
+/** 這片海開不了（沒登入、沒海圖、沒有立體繪圖）時，海上的網址對應到哪個舊頁；沒有對應的回 null */
+export function legacyOfSeaHash(hash: string): string | null {
+  const h = hash.replace(/^#/, '')
+  if (h === 'sea/trips/nearby') return '#food/nearby'
+  if (h === 'sea/trips/want') return '#dim/travel?map=&chip=want'
+  if (h.startsWith('sea/trips/trip-')) return `#trips/${h.slice('sea/trips/trip-'.length)}`
+  if (h === 'sea/trips' || h.startsWith('sea/trips/')) return '#dim/travel?map='
+  const at: Record<string, string> = { body: 'fitness', money: 'lifeFreedom', people: 'social' }
+  const m = /^sea\/(body|money|people)(?:\/|$)/.exec(h)
+  if (m) return `#dim/${at[m[1]!]}`
+  const d = /^sea\/dims\/([^/]+)$/.exec(h)
+  return d && DIM_KEYS.has(d[1]!) ? `#dim/${d[1]}` : null
+}
+
 export function isSeaHash(hash: string): boolean {
   const h = hash.replace(/^#/, '').split('?')[0]!.split('#')[0]!
-  return h === '' || h === 'isles' || h === 'time' || h === 'time/' || /^(sea|isle|case|time)\/./.test(h) || isLegacyTimelineHash(hash)
+  return h === '' || h === 'isles' || h === 'time' || h === 'time/' || /^(sea|isle|case|time)\/./.test(h) || isLegacyTimelineHash(hash) || canonicalSeaPlaceHash(hash) !== null
 }

@@ -27,7 +27,7 @@ export const MEM_KINDS: ReadonlyArray<{ id: MemKind; label: string; more?: { lab
   { id: 'insight', label: '心得', more: { label: '看心得的星空', hash: '#past/islands' } },
   { id: 'topic', label: '知識', more: { label: '去知識群島', hash: '#knowledge' } },
   { id: 'diary', label: '日記', more: { label: '沿著日子走', hash: '#time/day' } },
-  { id: 'place', label: '去過的地方', more: { label: '在海上的地圖看', hash: '#dim/travel?map=' } },
+  { id: 'place', label: '去過的地方', more: { label: '在海上的地圖看', hash: '#sea/trips' } },
   { id: 'report', label: '報告', more: { label: '看海上的瓶中信', hash: '#past/reports' } },
   { id: 'idea', label: '想法', more: { label: '看天上的燈', hash: '#ideas' } },
 ]
@@ -145,10 +145,10 @@ export interface ThingSources {
 }
 
 /** 玩樂頁的海上地圖，直接點亮某個地方 */
-export const mapHash = (name = ''): string => `#dim/travel?map=${encodeURIComponent(name)}`
+export const mapHash = (_name = ''): string => '#sea/trips'
 
 /** 同一張地圖，只亮想去、還沒去的 */
-export const WANT_MAP = `${mapHash()}&chip=want`
+export const WANT_MAP = `${mapHash()}/want`
 
 /** 一條時間之河最多放幾件；放得下就全部，不再叫人去別頁看剩下的 */
 const STEPS = 400

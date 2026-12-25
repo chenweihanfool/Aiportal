@@ -137,7 +137,7 @@ export function travelFreshCard({ travel, places, today }: {
     lines,
     point: '',
     rank: RANK.travelFresh,
-    href: '#food',
+    href: '#sea/trips',
   }
 }
 
@@ -154,6 +154,6 @@ export function circleChangeNowCard({ relation, today }: { relation: Pick<Relati
     lines: c.lines,
     point: '',
     rank: RANK.circleChange,
-    href: '#dim/social',
+    href: '#sea/dims/social',
   }
 }

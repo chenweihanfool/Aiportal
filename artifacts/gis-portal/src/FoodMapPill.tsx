@@ -7,7 +7,7 @@ import { goto } from './navBack'
 export function FoodMapPill() {
   return (
     <a
-      href="#food"
+      href="#sea/trips"
       className="fm-entry-pill"
       data-testid="food-entry-pill"
       onClick={e => { e.preventDefault(); goto('food') }}

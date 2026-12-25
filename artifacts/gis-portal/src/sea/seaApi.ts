@@ -1,6 +1,9 @@
 // 一片海要的資料：海圖、想法、遊記、六維先開海；時間列表、甘特圖、行程平行背景補入，單期內容點進才抓。
+import { apiFetchCompanion, apiFetchPersonActions } from '../companion'
 import type { PeriodChildInfo, PeriodLevel } from '../dimscene/period'
+import { apiFetchFood } from '../foodApi'
 import { apiFetchHermesRaw } from '../hermesDocApi'
+import type { Wish } from '../hhiV4Api'
 import { apiFetchTasksDone, type TasksDone } from '../milestones'
 import { apiFetchHappinessHistory, type DashboardSummary, type HappinessHistoryPoint } from '../portalApi'
 import { apiFetchCalendarToday } from '../pushTriggersApi'
@@ -11,11 +14,43 @@ import type { TimelineDetail, TimelineItem } from '../timelineApi'
 import { fetchTimelineDetailCached, fetchTimelineListCached } from '../timelineCache'
 import { apiFetchTrips } from '../tripsApi'
 import { dimsOf, ideasOf, parseSeaWorld, tripsOf, type SeaFile, type SeaLife, type SeaPeriodItem, type SeaPeriods, type SeaPlan, type SeaWorldData, type TimeLevel } from './seaData'
+import { bodyOf, bondsOf, moneyOf, parseFeedWorks, parseManualWorks, taiwanOf, type RawFeedWork, type RawManualWork } from './seaLifeData'
 import { buildDayStops, buildPeriodStops, buildSeaPlan, buildSeaPeriodsFromLists, cleanPeriodSummary, initialPeriodsFromSeaWorld, periodHeadline, taipeiToday } from './seaTimeData'
 
 const API_BASE = import.meta.env.BASE_URL ?? '/'
 
-export interface SeaBase { world: SeaWorldData; life: Omit<SeaLife, 'dims'>; history: Awaited<ReturnType<typeof apiFetchHappinessHistory>> }
+export interface SeaBase { world: SeaWorldData; life: Omit<SeaLife, 'dims' | 'body' | 'money'>; history: Awaited<ReturnType<typeof apiFetchHappinessHistory>> }
+
+async function fetchFeedWorks(pw: string, signal: AbortSignal): Promise<RawFeedWork[]> {
+  const r = await fetch(`${API_BASE}api/feed/works`, { headers: { 'x-admin-password': pw }, signal })
+  if (r.status === 404) return []
+  if (!r.ok) throw new Error(`Failed to fetch feed works (${r.status})`)
+  return parseFeedWorks(await r.json())
+}
+
+async function fetchManualWorks(pw: string, signal: AbortSignal): Promise<RawManualWork[]> {
+  const r = await fetch(`${API_BASE}api/play/works`, { headers: { 'x-admin-password': pw }, signal })
+  if (r.status === 404) return []
+  if (!r.ok) throw new Error(`Failed to fetch play works (${r.status})`)
+  return parseManualWorks(await r.json())
+}
+
+async function fetchPlayWishes(pw: string, signal: AbortSignal): Promise<Wish[]> {
+  const r = await fetch(`${API_BASE}api/play/wishes`, { headers: { 'x-admin-password': pw }, signal })
+  if (r.status === 404) return []
+  if (!r.ok) throw new Error(`Failed to fetch play wishes (${r.status})`)
+  const j = (await r.json()) as { wishes?: Wish[] } | null
+  return Array.isArray(j?.wishes) ? j.wishes : []
+}
+
+async function fetchFoodOrEmpty(pw: string) {
+  try {
+    return await apiFetchFood(pw)
+  } catch (e) {
+    if (e instanceof Error && /\(404\)/.test(e.message)) return { available: false, places: [], receivedAt: null }
+    throw e
+  }
+}
 
 /** 還沒有海圖（舊後端、管線還沒推過）回 null。whole：有一塊抓不到就整個失敗，不要拿缺一塊的去換掉手上完整的 */
 export async function loadSea(pw: string, signal: AbortSignal, whole = false): Promise<SeaBase | null> {
@@ -27,14 +62,56 @@ export async function loadSea(pw: string, signal: AbortSignal, whole = false): P
     const j = (await r.json()) as { available?: unknown; payload?: unknown } | null
     return !j || j.available === false ? null : parseSeaWorld(j.payload)
   }
-  const [sea, thought, trips, history] = await Promise.all([chart(), soft(apiFetchThought(pw, signal)), soft(apiFetchTrips(pw)), soft(apiFetchHappinessHistory(pw, 90))])
+  const [sea, thought, tripsData, history, food, feedWorks, manualWorks, wishes, companion, personActions] = await Promise.all([
+    chart(),
+    soft(apiFetchThought(pw, signal)),
+    soft(apiFetchTrips(pw)),
+    soft(apiFetchHappinessHistory(pw, 90)),
+    soft(fetchFoodOrEmpty(pw)),
+    soft(fetchFeedWorks(pw, signal)),
+    soft(fetchManualWorks(pw, signal)),
+    soft(fetchPlayWishes(pw, signal)),
+    soft(apiFetchCompanion(pw)),
+    soft(apiFetchPersonActions(pw)),
+  ])
   if (!sea) return null
   const hist = history ?? []
   const periods = initialPeriodsFromSeaWorld(sea.life, hist)
-  return { world: sea.world, life: { ...sea.life, periods, ...ideasOf(thought), trips: tripsOf(trips?.trips ?? []) }, history: hist }
+  const places = food?.places ?? []
+  const trips = tripsOf(tripsData?.trips ?? [], places)
+  const taiwan = taiwanOf({
+    places,
+    feedWorks: feedWorks ?? [],
+    manualWorks: manualWorks ?? [],
+    wishes: wishes ?? [],
+    trips,
+  })
+  const bonds = bondsOf(sea.life.people, companion, personActions ?? [], sea.life.now || taipeiToday())
+  return {
+    world: sea.world,
+    life: {
+      ...sea.life,
+      periods,
+      ...ideasOf(thought),
+      trips,
+      ...(taiwan ? { taiwan } : {}),
+      ...(bonds.length > 0 ? { bonds } : {}),
+    },
+    history: hist,
+  }
 }
 
-export const seaLife = (b: SeaBase, dashboard: readonly DashboardSummary[]): SeaLife => ({ ...b.life, dims: dimsOf(dashboard, b.history) })
+export const seaLife = (b: SeaBase, dashboard: readonly DashboardSummary[]): SeaLife => {
+  const fit = dashboard.find((s) => s.subsystemId === 'fitnessforge')?.data
+  const body = bodyOf(fit && typeof fit === 'object' && !Array.isArray(fit) ? (fit as Record<string, unknown>) : null, b.life.now || taipeiToday())
+  const money = moneyOf(dashboard, b.history)
+  return {
+    ...b.life,
+    dims: dimsOf(dashboard, b.history),
+    ...(body ? { body } : {}),
+    ...(money ? { money } : {}),
+  }
+}
 
 /** 背景平行抓甘特圖、今天行程、完成任務，不擋首屏 */
 export async function loadSeaAhead(

@@ -1,6 +1,6 @@
 // sea.js（引擎）的形狀
-import type { SeaFile, SeaLife, SeaPeriodItem, SeaPeriodStop, SeaPlan, SeaPeriods, SeaWorldData, TimeLevel } from './seaData'
-export type { SeaPeriodItem, SeaPeriodStop, SeaPlan, SeaPeriods, TimeLevel }
+import type { SeaBody, SeaBond, SeaFile, SeaLife, SeaMoney, SeaPeriodItem, SeaPeriodStop, SeaPlan, SeaPeriods, SeaTaiwan, SeaWorldData, TimeLevel } from './seaData'
+export type { SeaBody, SeaBond, SeaMoney, SeaPeriodItem, SeaPeriodStop, SeaPlan, SeaPeriods, SeaTaiwan, TimeLevel }
 export interface SeaThing {
   place: string
   id: string

@@ -98,7 +98,7 @@ function FoodCard({ r }: { r: PeriodReport }) {
   const total = r.food.added + r.food.visited
   return (
     <section className="hm-card" aria-label="美食" data-testid="rp-food">
-      <h2 className="hm-h">🍜 美食<span className="hm-h-right"><a href="#food" className="hm-link">美食地圖 →</a></span></h2>
+      <h2 className="hm-h">🍜 美食<span className="hm-h-right"><a href="#sea/trips" className="hm-link">到台灣島 →</a></span></h2>
       <p className="rp-line">
         新增想吃 <b>{r.food.added}</b>、吃過 <b>{r.food.visited}</b>
         {r.food.avgRating !== null && <>，平均 <b>{r.food.avgRating}</b> 分</>}；想吃清單累積 <b>{r.food.wantBacklog}</b> 間。
@@ -134,13 +134,13 @@ function TravelCard({ r }: { r: PeriodReport }) {
   const bars = useMemo(() => ganttBars(r.travel.trips, r.range), [r.travel.trips, r.range])
   return (
     <section className="hm-card" aria-label="旅遊" data-testid="rp-travel">
-      <h2 className="hm-h">🧭 旅遊<span className="hm-h-right"><a href="#trips" className="hm-link">遊記 →</a></span></h2>
+      <h2 className="hm-h">🧭 旅遊<span className="hm-h-right"><a href="#sea/trips" className="hm-link">到台灣島 →</a></span></h2>
       {bars.length === 0 ? <p className="hm-note">這期沒有旅程。</p> : (
         <>
           <p className="rp-line">出門 <b>{r.travel.tripDays}</b> 天、相片 <b>{r.travel.photos}</b> 張{r.travel.areas.length > 0 && <>，去了 {r.travel.areas.join('、')}</>}。</p>
           <div className="rp-gantt" role="img" aria-label="旅程在本期的位置">
             {bars.map((b) => (
-              <a key={b.id} className="rp-trip" href={`#trips/${encodeURIComponent(b.id)}`} style={{ marginLeft: `${b.leftPct}%`, width: `${b.widthPct}%` }}
+              <a key={b.id} className="rp-trip" href={`#sea/trips/trip-${encodeURIComponent(b.id)}`} style={{ marginLeft: `${b.leftPct}%`, width: `${b.widthPct}%` }}
                 title={`${b.title}：${b.start}～${b.end}`}>{b.title}</a>
             ))}
             <div className="rp-axis" aria-hidden><span>{r.range[0].slice(5)}</span><span>{r.range[1].slice(5)}</span></div>
@@ -215,7 +215,7 @@ function DayBand({ r }: { r: PeriodReport }) {
         )}
       </section>
       <section className="hm-card" aria-label="美食" data-testid="rp-food">
-        <h2 className="hm-h">🍜 美食<span className="hm-h-right"><a href="#food" className="hm-link">美食地圖 →</a></span></h2>
+        <h2 className="hm-h">🍜 美食<span className="hm-h-right"><a href="#sea/trips" className="hm-link">到台灣島 →</a></span></h2>
         {r.food.touched.length === 0 ? <p className="hm-note">這天沒有美食紀錄。</p> : (
           <ul className="rp-day-list">
             {r.food.touched.map((p, i) => <li key={i}><span>{p.name}</span><small>{STATUS_TAG[p.status]}</small></li>)}
@@ -223,10 +223,10 @@ function DayBand({ r }: { r: PeriodReport }) {
         )}
       </section>
       <section className="hm-card" aria-label="旅遊" data-testid="rp-travel">
-        <h2 className="hm-h">🧭 旅遊<span className="hm-h-right"><a href="#trips" className="hm-link">遊記 →</a></span></h2>
+        <h2 className="hm-h">🧭 旅遊<span className="hm-h-right"><a href="#sea/trips" className="hm-link">到台灣島 →</a></span></h2>
         {trips.length === 0 ? <p className="hm-note">這天沒有旅程。</p> : (
           <ul className="rp-day-list">
-            {trips.map((t) => <li key={t.id}><a href={`#trips/${encodeURIComponent(t.id)}`} className="hm-link">{t.title}</a><small>{t.photos > 0 ? `相片 ${t.photos}` : t.area ?? ''}</small></li>)}
+            {trips.map((t) => <li key={t.id}><a href={`#sea/trips/trip-${encodeURIComponent(t.id)}`} className="hm-link">{t.title}</a><small>{t.photos > 0 ? `相片 ${t.photos}` : t.area ?? ''}</small></li>)}
           </ul>
         )}
       </section>

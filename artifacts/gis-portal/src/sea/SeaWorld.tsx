@@ -68,7 +68,7 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
     return () => { ctl.abort(); document.removeEventListener('visibilitychange', check) }
   }, [on, pw])
 
-  const hasDims = dashboard.some((d) => d.subsystemId === 'hhi' && d.data !== null)
+  const hasDims = dashboard.some((d) => (d.subsystemId === 'hhi' || d.subsystemId === 'fitnessforge') && d.data !== null)
   const ready = base !== null && (waited || hasDims)
   const latest = useRef(dashboard)
   useEffect(() => { latest.current = dashboard }, [dashboard])
@@ -84,7 +84,7 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
     if (!mounted || !el || !base) return
     let a: SeaApi | null = null
     let alive = true
-    withDims.current = latest.current.some((d) => d.subsystemId === 'hhi' && d.data !== null)
+    withDims.current = latest.current.some((d) => (d.subsystemId === 'hhi' || d.subsystemId === 'fitnessforge') && d.data !== null)
 
     const findPeriod = (level: TimeLevel, periodId: string): SeaPeriodItem | null => {
       const list = periodsRef.current?.[level] ?? []
@@ -213,8 +213,8 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
     return () => { alive = false; api.current = null; a?.destroy() }
   }, [mounted, base, pw])
 
-  // 等不到六維就先出海；後來才到的話重掛一次補上那幾座山。要排在掛載之後，才看得到這次掛上時有沒有六維
-  useEffect(() => { if (mounted && hasDims && !withDims.current && (base?.history.length ?? 0) > 0) setMounted(false) }, [mounted, hasDims, base])
+  // 等不到六維就先出海；後來才到的話重掛一次補上那幾座山、珊瑚園與水庫。要排在掛載之後，才看得到這次掛上時有沒有六維
+  useEffect(() => { if (mounted && hasDims && !withDims.current) setMounted(false) }, [mounted, hasDims, base])
   useEffect(() => { if (on) api.current?.resume(); else api.current?.pause() }, [on, mounted])
   useEffect(() => {
     if (!on || !mounted) return

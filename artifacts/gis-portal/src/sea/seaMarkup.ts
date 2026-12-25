@@ -8,6 +8,7 @@ export const SEA_MARKUP = `
       <nav id="time-chapters" aria-label="這期章節" hidden></nav>
       <nav id="time-levels" aria-label="時間層級"></nav>
     </div>
+    <nav id="taiwan-bars" aria-label="台灣島篩選" hidden></nav>
     <button id="sun-spot" type="button" aria-label="日蝕：看目標"><span>目標</span></button>
     <button id="isles-spot" type="button">業務群島</button>
     <section id="thing-note" aria-label="這一件的內容" hidden></section>
@@ -16,6 +17,7 @@ export const SEA_MARKUP = `
     <header id="hud-top" class="hud">
       <div id="hud-explore">
         <div class="explore-head-row">
+          <button id="btn-back-dims" type="button" hidden>‹ 回到六維</button>
           <h1 id="overview-title">業務群島</h1>
           <button id="btn-mobile-cases" type="button" hidden>案件</button>
         </div>

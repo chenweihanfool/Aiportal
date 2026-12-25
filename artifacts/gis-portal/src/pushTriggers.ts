@@ -52,7 +52,7 @@ export function nearestPlace<T extends { lat: number | null; lng: number | null 
 export function nearbyCard(place: { id: string; name: string }, meters: number, today: string): NowCard {
   return {
     key: cardKeyOf({ kind: 'nearby', placeId: place.id, date: today }), kind: 'nearby', forDate: today, at: null,
-    why: '你就在附近', title: place.name, lines: [`距離約 ${Math.round(meters)} 公尺`], point: '', rank: RANK_NEARBY, href: '#food',
+    why: '你就在附近', title: place.name, lines: [`距離約 ${Math.round(meters)} 公尺`], point: '', rank: RANK_NEARBY, href: '#sea/trips',
   }
 }
 

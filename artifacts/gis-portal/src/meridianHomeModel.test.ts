@@ -174,7 +174,7 @@ describe('今天那幾行點下去的去處', () => {
 
   it('最弱的一面去那一面；玩樂直接看還沒去的地方', () => {
     const go = (key: string) => boostCard({ rows: [{ key, label: key, value: 40 }] as never, history: [], insights: null, companion: null, personActions: null, today })!.href!
-    for (const k of ['fitness', 'calm', 'mind', 'social', 'travel']) expect(parseStage(go(k))).toEqual({ page: 'life', dim: k })
-    expect(go('travel')).toBe('#dim/travel?map=&chip=want')
+    for (const k of ['fitness', 'calm', 'mind', 'social']) expect(parseStage(go(k))).toEqual({ page: 'life', dim: k })
+    expect(go('travel')).toBe('#sea/trips/want')
   })
 })

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PusherHealth } from './boardApi'
 import { routeLabel } from './navBack'
+import { isSeaHash } from './sea/seaRoute'
 import { parseStage } from './timeRulerModel'
 import {
   buildActionHint,
@@ -220,9 +221,13 @@ describe('不誤導', () => {
     for (const [feed, [name, hash]] of Object.entries(FEED_DEST)) {
       if (hash === '#') continue
       expect(routeLabel(hash), feed).not.toBe('上一頁')
-      expect(hash === '#future' || hash === '#food' || parseStage(hash)?.page === 'life', `${feed} ${name} ${hash}`).toBe(true)
+      expect(hash === '#future' || isSeaHash(hash) || parseStage(hash)?.page === 'life', `${feed} ${name} ${hash}`).toBe(true)
     }
+    expect(FEED_DEST['hermes-trips']).toEqual(['台灣', '#sea/trips'])
+    expect(FEED_DEST['hermes-places']).toEqual(['台灣', '#sea/trips'])
+    expect(FEED_DEST['feed-works']).toEqual(['台灣', '#sea/trips'])
+    expect(FEED_DEST['feed-companion']).toEqual(['人', '#sea/people'])
     const v = buildPushHealthView([{ ...(row as object), feed: 'feed-templates', page: '知識' } as never, { ...(row as object), feed: 'feed-works', page: '生活' } as never], null, Date.now())
-    expect(v?.issues.map((x) => x.dest?.hash ?? null)).toEqual([null, '#dim/travel'])
+    expect(v?.issues.map((x) => x.dest?.hash ?? null)).toEqual([null, '#sea/trips'])
   })
 })

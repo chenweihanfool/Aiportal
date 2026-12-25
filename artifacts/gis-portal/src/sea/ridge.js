@@ -6,6 +6,13 @@ const n2 = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = x - i, v 
 const crag = (x, y) => { let s = 0, a = .56, f = 1; for (let k = 0; k < 4; k++) { const r = 1 - Math.abs(2 * n2(x * f + k * 7.3, y * f + k * 3.1) - 1); s += a * r * r; a *= .48; f *= 2.02; } return s; };
 
 export const DIMS_C = [117.6, -162.6];
+export function ridgeHeightAt(r, u, v) {
+  const s = Math.abs(v), x = u * LEN, w = r.seed * 90;
+  const H = r.body(u), top = r.height(u), wide = .62 + n2(x * .16 + w, v > 0 ? 3 : 9) * .55, q = Math.min(1.25, s / wide);
+  const spur = crag(x * .30 + v * 1.4 + w, w * .3 + s * 1.1) - .42, rough = crag(x * .7 + w, v * 3.1 - w) - .42;
+  const slope = Math.pow(Math.max(0, 1 - q), 1.55), k0 = Math.exp(-s * s * 260);
+  return H * slope * (1 - k0) + top * k0 + (spur * 2.3 + rough * .8) * Math.min(1, s * 7) * Math.min(1, H * .16) * (1 - q * .6) - Math.max(0, q - .8) * 3.2 - .12;
+}
 export function placeRidges(dims, narrow) {
   return dims.map((d, k) => {
     const a = narrow ? (k % 2 ? 24 : -24) : (k - 2.5) * 45, b = narrow ? Math.floor(k / 2) * 92 - 70 : -((k - 2.5) ** 2) * 2.2;
@@ -58,7 +65,7 @@ export class Ridges {
         // 支稜與谷：沿著山坡往下走的褶皺，越靠稜線越收
         const spur = crag(x * .30 + v * 1.4 + w, w * .3 + s * 1.1) - .42, rough = crag(x * .7 + w, v * 3.1 - w) - .42;
         const slope = Math.pow(Math.max(0, 1 - q), 1.55), k0 = Math.exp(-s * s * 260);
-        return H * slope * (1 - k0) + top * k0 + (spur * 2.3 + rough * .8) * Math.min(1, s * 7) * Math.min(1, H * .16) * (1 - q * .6) - Math.max(0, q - .8) * 3.2 - .12; };
+        return H * slope * (1 - k0) + top * k0 + (spur * 2.3 + rough * .8) * Math.min(1, s * 7) * Math.min(1, H * .16) * (1 - q * .6) - Math.max(0, q - .8) * 3.2 - .12 - (r.sink ? r.sink(u, v) : 0); };
       for (let i = 0; i <= NU; i++) for (let j = 0; j <= NV; j++) {
         const u = i / NU, t = j / NV * 2 - 1, v = Math.sign(t) * Math.pow(Math.abs(t), 1.9), e = .006;
         const px = r.c[0] + A[0] * (u - .5) * LEN + F[0] * v * HALF, pz = r.c[1] + A[1] * (u - .5) * LEN + F[1] * v * HALF, h = y(u, v);
