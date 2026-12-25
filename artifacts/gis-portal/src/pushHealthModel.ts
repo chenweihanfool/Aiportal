@@ -8,15 +8,15 @@ export const PAGE_ORDER = ['一片海', '知識', '想法', '心得', '時間', 
 
 /** 每種資料真正看得到的地方：[按鈕上的頁名, 網址]。依資料、不依群組；沒有單一頁面看得到的不列，畫面只寫影響哪一頁。 */
 export const FEED_DEST: Readonly<Record<string, readonly [string, string]>> = {
-  'feed-sea-world': ['一片海', '#'], 'feed-thing-dims': ['一片海', '#'],
+  'feed-sea-world': ['一片海', '#'],
   'hermes-trips': ['遊記', '#trips'], 'hermes-places': ['美食地圖', '#food'],
   'feed-topics': ['知識', '#knowledge'], 'feed-kb-arch-stats': ['知識庫架構', '#architecture'],
   'hermes-ideas': ['想法庫', '#ideas'], 'feed-idea-map': ['想法庫', '#ideas'],
   'feed-idea-collisions': ['可能的想法', '#future/maybe'], 'feed-thought-context': ['思想脈絡', '#past/thought'],
-  'feed-insight-weave': ['心得', '#past/islands'], 'feed-insight-principles': ['判準', '#past/principles'], 'feed-insight-views': ['人生觀', '#past/views'],
-  'hermes-timeline': ['時間軸', '#past/timeline'], 'feed-hermes-reports': ['首頁', '#'], 'feed-calendar-today': ['首頁', '#'], 'feed-topic-nudges': ['首頁', '#'],
+  'feed-insight-principles': ['判準', '#past/principles'], 'feed-insight-views': ['人生觀', '#past/views'],
+  'hermes-timeline': ['時間軸', '#past/timeline'], 
   'feed-works': ['玩樂', '#dim/travel'], 'feed-goal-ai': ['往哪裡走', '#future'],
-  'feed-vikunja-gantt': ['從容', '#dim/calm'], 'feed-tasks-done': ['時間軸', '#past/timeline'], 'feed-companion': ['關係', '#dim/social'], 'feed-repo-tree': ['倉庫', '#repos'],
+  'feed-vikunja-gantt': ['從容', '#dim/calm'], 'feed-tasks-done': ['週報', '#past/timeline/week'], 'feed-companion': ['關係', '#dim/social'], 'feed-repo-tree': ['倉庫', '#repos'],
 }
 
 /** 舊版後端還沒補 label 時的保底對照（新版一律優先用後端回傳的 row.label）。 */
