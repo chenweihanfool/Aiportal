@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { FEED_NAME, FEED_REGISTRY } from "./registry";
+import { FEED_NAME, FEED_PAGES, FEED_REGISTRY } from "./registry";
 import { validateFeedRequest } from "../lib/feedValidate";
 
 // 推送端用的 JSON 檔：<repo>/schemas/feeds/<name>.v<version>.schema.json，必須與登記表一致。
@@ -10,12 +10,15 @@ import { validateFeedRequest } from "../lib/feedValidate";
 const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../schemas/feeds");
 
 describe("feed registry", () => {
-  it("名稱合法、版本是正整數、schema 是物件", () => {
+  it("名稱合法、版本是正整數、schema 是物件、每種都有純中文 label 與合法 page", () => {
     for (const [name, def] of Object.entries(FEED_REGISTRY)) {
       expect(FEED_NAME.test(name), name).toBe(true);
       expect(Number.isInteger(def.version) && def.version >= 1, name).toBe(true);
       expect(typeof def.schema).toBe("object");
       expect(def.description.length).toBeGreaterThan(0);
+      expect(def.label.trim().length, `${name} 缺 label`).toBeGreaterThan(0);
+      expect(/[A-Za-z]/.test(def.label.replace(/AI/g, "")), `${name} 的 label 不得含英文代號：${def.label}`).toBe(false);
+      expect(FEED_PAGES.includes(def.page), `${name} 的 page 不合法：${def.page}`).toBe(true);
     }
   });
 

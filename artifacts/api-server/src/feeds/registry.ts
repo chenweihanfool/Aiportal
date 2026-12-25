@@ -3,8 +3,15 @@
 // 新增一種資料：在 FEED_REGISTRY 加一筆、跑 `UPDATE_SCHEMAS=1 pnpm --filter @workspace/api-server test` 重新輸出 JSON 檔、
 // 推送端用 kbcore.portal_push.push_feed(name, version, payload) 送。不需要新資料表、新路由。
 // 改 schema 的規則：欄位只增不改；不相容的改動升 version（舊版本推送會被 409 擋下，直到推送端跟上）。
+export const FEED_PAGES = ["一片海", "知識", "想法", "心得", "時間", "生活", "工作", "系統"] as const;
+export type FeedPage = (typeof FEED_PAGES)[number];
+
 export interface FeedDef {
   version: number;
+  /** 給人看的中文名稱（不含英文代號；「AI」可以） */
+  label: string;
+  /** 使用者會在哪個頁面看到這份資料（決定推送健康的群組） */
+  page: FeedPage;
   description: string;
   /** payload（JSON 序列化後）的位元組上限；預設 1 MiB */
   maxBytes?: number;
@@ -203,6 +210,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // 知識庫架構頁（#architecture）各節點的真實處理數字；推送端 kb-pipeline scripts/arch-stats-pusher.py（每 10 分鐘，只讀計算）。
   "kb-arch-stats": {
     version: 1,
+    label: "知識庫架構",
+    page: "知識",
     description: "知識庫架構頁各節點的處理數字：候選、已處理、待處理等（節點 id 對應 architectureData.ts）",
     maxBytes: 64 * 1024,
     schema: {
@@ -246,6 +255,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // 日期一律是台北日期 YYYY-MM-DD；選哪些任務見 kb-pipeline kbcore/task_gantt.py。
   "vikunja-gantt": {
     version: 1,
+    label: "任務甘特圖",
+    page: "工作",
     description: "從容面板的任務甘特圖：Vikunja 未完成與近期完成的任務（開始／結束／到期日）與所屬專案",
     maxBytes: 512 * 1024,
     schema: {
@@ -303,6 +314,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // titles（2026-10-30 起，選填）：最近約 400 天每天附任務標題（每天最多 30 筆），里程碑提示窗逐條列出；舊推送端不帶也照收。
   "tasks-done": {
     version: 1,
+    label: "完成的任務",
+    page: "工作",
     description: "每天完成幾項 Vikunja 任務（台北日期，只列有完成的日子；近期附任務標題），報告里程碑用",
     maxBytes: 1024 * 1024,
     schema: {
@@ -335,6 +348,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // 入口網另有自存的 play_works（使用者手動登記），兩者在 lib/playSource.ts 合併，同日同名以手動為準。
   works: {
     version: 1,
+    label: "作品",
+    page: "生活",
     description: "從日記萃取的作品體驗（遊戲、電影、影集、書、展演）與星數，玩樂面向用",
     maxBytes: 256 * 1024,
     schema: {
@@ -385,6 +400,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // （每 10 分鐘，只讀知識庫索引與社交紀錄）。互動沒有列出同事類；socialDays 只列有互動的日子。
   companion: {
     version: 1,
+    label: "家人朋友",
+    page: "生活",
     description: "首頁陪伴區塊：歷年今天、很久沒聯絡的人、近 120 天每天的家人朋友互動，近一年逐人互動（性質、品質）",
     maxBytes: 1024 * 1024,
     schema: {
@@ -480,6 +497,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // 原本只發 Telegram 的報告（目前是明日報告）。推送端 kb-pipeline scripts/report-publish.py，由報告班次呼叫；每種 key 留最近 7 份。
   "hermes-reports": {
     version: 1,
+    label: "明日報告",
+    page: "時間",
     description: "原本只發 Telegram 的 HERMES 報告（明日報告等），每種保留最近幾份",
     maxBytes: 512 * 1024,
     schema: {
@@ -516,6 +535,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // （上限圖實測最大 27,630 位元組，64 張 1,768,320 位元組，加正文預算估算 3,341,184 位元組；見 topicsDiagram.test.ts 的估算斷言），在 4 MiB（4,194,304）以內；3 MiB 放不下。
   topics: {
     version: 1,
+    label: "主題頁",
+    page: "知識",
     description: "主題知識頁：知識庫自己長出來的題目、頁面內容、成長紀錄與相關題目",
     maxBytes: 4 * 1024 * 1024,
     schema: {
@@ -809,6 +830,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // 舊 payload 不帶這些仍合法，v1 不升版）。
   "topic-nudges": {
     version: 1,
+    label: "今日推播",
+    page: "生活",
     description: "首頁主動推播主題知識：今明兩天任務／日記相關的知識頁、去年同期喚回",
     maxBytes: 64 * 1024,
     schema: {
@@ -914,6 +937,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // 推送端與前端卡片另行施工；日期一律是台北日期 YYYY-MM-DD。
   "calendar-today": {
     version: 1,
+    label: "今天的行程",
+    page: "時間",
     description: "今天的行程：只有標題、開始／結束時間、地點文字；不含與會者、描述、會議連結（台北日期）",
     maxBytes: 64 * 1024,
     schema: {
@@ -948,6 +973,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // 推送端 kb-pipeline 掃描範本資料夾後推送；下載走 GET /api/templates/:id/file（TEMPLATE_ROOTS 對照根目錄代號）。
   templates: {
     version: 1,
+    label: "公文範本",
+    page: "知識",
     description: "公文範本索引：檔名、家族、類別、文件類型、版本、別名與檔案位置（root＋rel），供搜尋與下載",
     maxBytes: 1024 * 1024,
     schema: {
@@ -992,6 +1019,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // 使用者的 ✓／✕ 走既有的 /api/insights/weave/verdicts（項目 id R-…）。想法本文仍走 /api/hermes-ideas。
   "idea-map": {
     version: 1,
+    label: "想法地圖",
+    page: "想法",
     description: "想法地圖：脈絡、想法歸屬與關聯（kb-pipeline，內容有變才推）",
     schema: {
       $schema: "http://json-schema.org/draft-07/schema#",
@@ -1052,6 +1081,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // 使用者只能收下（ok）或取消收下（undo），走 /api/insights/weave/verdicts（項目 id X-…），沒有否決。
   "idea-collisions": {
     version: 1,
+    label: "想法碰撞",
+    page: "想法",
     description: "可能的想法：想法×心得×知識撞出來的卡片（kb-pipeline，內容有變才推）",
     schema: {
       $schema: "http://json-schema.org/draft-07/schema#",
@@ -1125,6 +1156,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // ✓／✕ 另外走 GET／POST /api/insights/views/verdicts（只新增，管線拉回去套用）。契約見 docs/insight-views-api.md。
   "insight-views": {
     version: 1,
+    label: "人生觀",
+    page: "心得",
     description: "我的人生觀：判準收成的人生面向主張與待判新版（kb-pipeline 每天）",
     schema: {
       $schema: "http://json-schema.org/draft-07/schema#",
@@ -1247,6 +1280,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // 候選句的 ✓／✕ 另外走 GET／POST /api/thought/claims/verdicts（只新增，管線拉回去套用）。契約見 docs/thought-context-api.md。
   "thought-context": {
     version: 1,
+    label: "思想脈絡",
+    page: "想法",
     description: "思想脈絡：想法來源、落地率、思考動作、公開作品與候選句（kb-pipeline 每週）",
     schema: {
       $schema: "http://json-schema.org/draft-07/schema#",
@@ -1460,6 +1495,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // 「說歪了」另外走 GET／POST /api/insights/principles/notes（只新增，管線拉回去套用）。契約見 docs/insight-principles-api.md。
   "insight-principles": {
     version: 1,
+    label: "判準",
+    page: "心得",
     description: "你的判準：心得一輪輪精煉成最多 9 條（kb-pipeline 每天）",
     schema: {
       $schema: "http://json-schema.org/draft-07/schema#",
@@ -1569,6 +1606,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // 契約來源：PM 定稿的 insight-weave.v1.schema.json，逐字轉成物件。
   "insight-weave": {
     version: 1,
+    label: "心得編織",
+    page: "心得",
     description: "心得 AI 編織層：燈塔／橋／張力／知識庫交織（kb-pipeline 每週）",
     schema: {
       $schema: "http://json-schema.org/draft-07/schema#",
@@ -1756,6 +1795,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // 範例：示範格式與測試用，沒有任何畫面使用它；之後第一個真的新 feed 進來時可以刪掉
   example: {
     version: 1,
+    label: "範例資料",
+    page: "系統",
     description: "範例 feed：一組標籤與數字（示範格式，沒有畫面使用）",
     maxBytes: 64 * 1024,
     schema: {
@@ -1787,6 +1828,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // 跨欄位規則（repos 的 domain/sub 存在、deps 兩端不同）JSON Schema 表達不了，由前端合併時略過不合法的列。
   "repo-tree": {
     version: 1,
+    label: "倉庫問題樹",
+    page: "系統",
     description: "GitHub 倉庫依「要解決什麼問題」分類的樹：領域／子問題、每個倉庫的一句說明、倉庫之間的事實依賴",
     maxBytes: 256 * 1024,
     schema: {
@@ -1871,6 +1914,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // （POST /api/goals/verdicts，在同一個交易裡寫判決與套用）。契約見 docs/goals-api.md。
   "goal-ai": {
     version: 1,
+    label: "目標提案",
+    page: "生活",
     description: "目標：AI 提案（根據／改寫）與近 14 天往目標走或偏離的證據（kb-pipeline 每晚）",
     schema: {
       $schema: "http://json-schema.org/draft-07/schema#",
@@ -1966,6 +2011,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // 事情影響到哪個面向（6.1.0）：kb-pipeline 每晚替事件與心得標六面向，只送有標到的。前端用在事情頁的「影響到」與山上的光點。
   "thing-dims": {
     version: 1,
+    label: "影響到哪一面",
+    page: "一片海",
     description: "事件與心得各影響到哪個面向（kb-pipeline 每晚）",
     maxBytes: 2 * 1024 * 1024,
     schema: {
@@ -1997,6 +2044,8 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
   // 一片海：業務群島、案件航程、做法（星）、踩過的坑（暗礁）、會準時回來的日子（候鳥）；推送端 kb-pipeline scripts/kbcore/sea_world.py（每晚一次）。
   "sea-world": {
     version: 1,
+    label: "海圖",
+    page: "一片海",
     description: "一片海：業務群島與航線、案件航程、做法、踩過的坑、會準時回來的日子、日子與人（kb-pipeline 每晚）",
     maxBytes: 2 * 1024 * 1024,
     schema: {

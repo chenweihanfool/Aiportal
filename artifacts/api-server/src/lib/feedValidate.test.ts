@@ -4,7 +4,7 @@ import type { FeedDef } from "../feeds/registry";
 
 const registry: Record<string, FeedDef> = {
   demo: {
-    version: 2, description: "d", maxBytes: 200,
+    version: 2, label: "範例", page: "系統", description: "d", maxBytes: 200,
     schema: { type: "object", additionalProperties: false, required: ["n"], properties: { n: { type: "number" }, s: { type: "string", maxLength: 5 } } },
   },
 };

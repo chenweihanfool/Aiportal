@@ -29,6 +29,10 @@ export interface PusherHealth {
   items?: number | null;
   /** 為什麼要看一下（level 不是 ok 時） */
   reason?: string | null;
+  /** 顯示用中文名（GET /api/hermes-status 依後端登記表補上，不存資料庫） */
+  label?: string;
+  /** 所屬頁面分組（GET /api/hermes-status 依後端登記表補上，不存資料庫） */
+  page?: string;
 }
 
 export const hermesStatusSnapshotTable = pgTable("hermes_status_snapshot", {
