@@ -15,8 +15,12 @@ const ISLES = '#isles';
 export function mountSea(root, env) {
 const ctl = new AbortController();
 let active = true, routing = false, routeNow = () => {};
+/** 外殼開著抽屜、搜尋或對話框時，按鍵歸它；Esc 已經被別人用掉也不再處理 */
+const shellTakes = (e) => (e.key === 'Escape' && e.defaultPrevented) || document.querySelector('[aria-modal="true"]') !== null;
+/** 這份資料這次有沒有拿到；沒有的地方不列出來，網址指到就回今天 */
+const hasPlace = (k) => (k === 'dims' ? !!LIFE.dims : k === 'reefs' || !Array.isArray(LIFE[k]) || LIFE[k].length > 0);
 /** 全域事件：頁面不在這片海時不理，拆掉時一起移除 */
-const on = (target, type, fn, opts) => target.addEventListener(type, (e) => { if (active) fn(e); }, { ...(typeof opts === 'object' ? opts : { capture: !!opts }), signal: ctl.signal });
+const on = (target, type, fn, opts) => target.addEventListener(type, (e) => { if (active && !(type === 'keydown' && shellTakes(e))) fn(e); }, { ...(typeof opts === 'object' ? opts : { capture: !!opts }), signal: ctl.signal });
 const $ = (id) => root.querySelector('#' + id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1757,7 +1761,8 @@ function parseHash() {
   const raw = window.location.hash.replace(/^#/, '').trim();
   if (!raw) return { mode: 'place', place: 'today', thing: null };
   const parts = raw.split('/');
-  if (parts[0] === 'sea' && PLACES[parts[1]]) {
+  if (parts[0] === 'sea' && (!Object.hasOwn(PLACES, parts[1] || '') || !hasPlace(parts[1]))) return { mode: 'place', place: 'today', thing: null };
+  if (parts[0] === 'sea') {
     let id = parts.slice(2).join('/'); try { id = decodeURIComponent(id); } catch (_) {}
     return { mode: 'place', place: parts[1], thing: THINGS.find((t) => !t.sign && t.key === `${parts[1]}/${id}`) || null };
   }
@@ -2284,7 +2289,7 @@ function prepareThings() {
     t.hay = [t.full, t.d, r.w, t.place === 'days' ? r.full : '', t.ridge ? '六維 幸福指數' : '', r.one, ...(r.judge || []), ...(r.pits || []), r.q, t.trip?.name, ...(r.ev || []).map((e) => e.t)].filter(Boolean).join(' ').toLowerCase();
   }
   const nav = $('places');
-  for (const k of PLACE_ORDER) {
+  for (const k of PLACE_ORDER.filter(hasPlace)) {
     const b = document.createElement('button');
     b.type = 'button'; b.dataset.place = k; b.textContent = k === 'isles' ? '業務' : PLACES[k].name;
     b.addEventListener('click', () => (k === 'isles' ? goIsles() : goPlace(k)));
@@ -2298,7 +2303,7 @@ function syncPlaces() {
   const cur = state.mode === 'place' ? state.place : 'isles';
   for (const b of $('places').children) { if (b.dataset.place === (cur === 'reefs' ? 'isles' : cur)) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
   $('overview-title').textContent = cur === 'isles' ? '業務群島' : PLACES[cur].name;
-  const sub = $('place-sub'), text = cur === 'isles' ? '' : cur === 'today' ? `最新一天的紀錄：${longDate(THINGS.find((t) => t.place === 'today')?.d || LIFE.days[0].id)}` : cur === 'dims' ? `幸福指數 ${LIFE.dims.total}・稜線是這 90 天的起伏，右端是今天` : PLACES[cur].sub;
+  const sub = $('place-sub'), text = cur === 'isles' ? '' : cur === 'today' ? (LIFE.days.length ? `最新一天的紀錄：${longDate(THINGS.find((t) => t.place === 'today' && !t.bird)?.d || LIFE.days[0].id)}` : '') : cur === 'dims' && LIFE.dims ? `幸福指數 ${LIFE.dims.total}・稜線是這 90 天的起伏，右端是今天` : PLACES[cur].sub;
   sub.textContent = text; sub.hidden = !text;
 }
 
@@ -2561,8 +2566,7 @@ function init() {
 }
 
 
-init();
-return {
+const api = {
   pause() { if (!active) return; stopAutoSail(); active = false; scene3d?.stop(); },
   resume() {
     if (active) return; active = true;
@@ -2572,4 +2576,8 @@ return {
   destroy() { stopAutoSail(); if (WORLD) WORLD.gone = true; clearTimeout(searchFrameTimer); active = false; ctl.abort(); scene3d?.stop(); scene3d?.gl?.getExtension('WEBGL_lose_context')?.loseContext(); if (window.__chart?.root === root) delete window.__chart; root.innerHTML = ''; },
   focusSearch() { $('search-input')?.focus(); },
 };
+// 顯示卡重置、休眠醒來：畫布已經沒用了，請外層整個重掛
+$('sea').addEventListener('webglcontextlost', () => env.onLost(), { signal: ctl.signal });
+try { init(); } catch (err) { api.destroy(); throw err; }
+return api;
 }

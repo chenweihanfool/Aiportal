@@ -1329,6 +1329,7 @@ button, a, .cr-name, .ac-name, .s-title { transition: color 0.16s, text-shadow 0
   #text-view { top: 56px; }
   @media (min-width: 769px) { #voyage-float, #isle-float { top: 110px; max-height: calc(100vh - 216px); } }
   @media (min-width: 1101px) and (max-width: 1760px) { #places { left: 128px; transform: none; gap: 0; } #places button { padding: 4px 9px; } }
+  @media (max-width: 1100px) { #cam-hint { display: none; } }
   @media (min-width: 769px) and (max-width: 1100px) { #places { left: 14px; right: auto; top: 58px; } .hud { top: 104px; } #cam-controls { top: 104px; } #case-dock { top: 194px; } }
   .sea-wait { position: absolute; inset: 0; display: grid; place-items: center; font-size: 16px; color: var(--ink-muted); }
 }
@@ -1340,6 +1341,6 @@ button, a, .cr-name, .ac-name, .s-title { transition: color 0.16s, text-shadow 0
 .m-shell[data-sea] .m-topbar-in { max-width: none; justify-content: space-between; }
 .m-shell[data-sea] :is(.m-places, .mobile-rail, .m-tool-kbd, .alert-ticker) { display: none; }
 .m-shell[data-sea] .m-scroll { visibility: hidden; }
-.m-shell[data-sea] :is(.m-tool-item, .m-tool-wide, .m-tool-wide *) { background: none; border-color: transparent; color: #e6eff6; text-shadow: 0 0 10px rgba(1, 5, 11, .98), 0 1px 4px rgba(0, 3, 8, 1); }
-.m-shell[data-sea] .m-tool-item.is-alert { color: #ffb29a; }
+.m-shell[data-sea] :is(.m-tool-item, .m-tool-wide, .m-tool-wide *) { background: none !important; border-color: transparent !important; color: #e6eff6 !important; text-shadow: 0 0 10px rgba(1, 5, 11, .98), 0 1px 4px rgba(0, 3, 8, 1); }
+.m-shell[data-sea] .m-tool-item.is-alert, .m-shell[data-sea] .m-tool-item.is-alert * { color: #ffb29a !important; }
 .m-shell[data-sea] .m-tool-sep { display: none; }

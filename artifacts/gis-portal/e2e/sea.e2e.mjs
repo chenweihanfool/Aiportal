@@ -25,7 +25,7 @@ const SEA = {
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--no-sandbox', ...(process.env.CHROMIUM_ARGS ?? '--use-angle=gl-egl --enable-gpu --ignore-gpu-blocklist').split(' ')] })
 let failed = 0
 const check = (name, ok, more = '') => { if (!ok) failed++; console.log(`${ok ? '✓' : '✗'} ${name}${ok ? '' : `　${more}`}`) }
-async function open(hash, { size = { width: 1440, height: 900 }, sea = SEA, unlocked = true, nogl = false } = {}) {
+async function open(hash, { size = { width: 1440, height: 900 }, sea = SEA, unlocked = true, nogl = false, broken = {} } = {}) {
   const page = await browser.newPage({ viewport: size })
   page.errors = []
   page.on('pageerror', (e) => page.errors.push(e.message))
@@ -33,8 +33,12 @@ async function open(hash, { size = { width: 1440, height: 900 }, sea = SEA, unlo
     if (u) localStorage.setItem('portal_unlocked', 'pw')
     if (g) { const o = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...a) { return /webgl/.test(k) ? null : o.call(this, k, ...a) } }
   }, [unlocked, nogl])
-  await page.route('**/api/**', (r) => {
+  await page.addInitScript(() => { let n = 0; const o = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...a) { if (this.id === 'sea' && !this.seen) { this.seen = true; window.__mounts = ++n } return o.call(this, k, ...a) } })
+  await page.route('**/api/**', async (r) => {
     const u = new URL(r.request().url())
+    const b = broken[u.pathname]
+    if (b === 500) return r.fulfill({ status: 500, json: {} })
+    if (b) await new Promise((ok) => setTimeout(ok, b))
     if (u.pathname === '/api/feed/sea-world') return sea ? r.fulfill({ json: { available: true, payload: sea } }) : r.fulfill({ status: 404, json: {} })
     if (/^\/api\/templates\/.+\/file$/.test(u.pathname)) return u.pathname.includes('/in-aa/') ? r.fulfill({ body: 'x', headers: { 'content-disposition': "attachment; filename*=UTF-8''" + encodeURIComponent('申請書.docx') } }) : r.fulfill({ status: 404, json: {} })
     const body = responses[u.pathname + u.search] ?? responses[u.pathname]
@@ -47,9 +51,32 @@ const st = (p) => p.evaluate(() => { const s = window.__chart?.state(); return s
 const ready = async (p) => { await p.waitForSelector('[data-testid=sea-world][data-ready]', { timeout: 15000 }); await p.waitForFunction(() => window.__chart && !window.__chart.flying(), null, { timeout: 10000 }); await p.waitForTimeout(600) }
 const place = (p, k) => p.locator(`#places button[data-place=${k}]`).click()
 
+const nav = (p) => p.locator('#places button').evaluateAll((l) => l.map((b) => b.dataset.place).join(' '))
+const esc = async (p, open, name) => {
+  const before = p.url(); await open(); await p.waitForSelector('[aria-modal="true"]'); await p.keyboard.press('Escape'); await p.waitForTimeout(500)
+  check(`Esc 只關${name}`, p.url() === before && (await p.locator('[aria-modal="true"]').count()) === 0, p.url())
+}
 await Promise.all([
   (async () => {
+    for (const [name, broken] of [['六維走勢', { '/api/happiness/history': 500 }], ['總覽', { '/api/dashboard': 500 }]]) {
+      const p = await open('#sea/dims', { broken }); await ready(p)
+      check(`${name}抓不到：海還在、不列六維、回今天`, (await st(p)) === 'place/today/' && !(await nav(p)).includes('dims') && p.errors.length === 0, `${await st(p)} ${p.errors.join('|')}`); await p.close()
+    }
+    const s = await open('', { broken: { '/api/dashboard': 6000 } }); await ready(s); const early = await nav(s); await s.waitForFunction(() => document.querySelector('#places button[data-place=dims]'), null, { timeout: 12000 }).catch(() => {})
+    check('六維晚到會補上', !early.includes('dims') && (await nav(s)).includes('dims') && s.errors.length === 0 && (await s.evaluate(() => window.__mounts)) === 2, `${early}｜${await nav(s)} ${s.errors.join('|')}`); await s.close()
+  })(),
+  (async () => {
+    const p = await open('', { broken: { '/api/feed/thought-context': 500 } }); await ready(p); check('想法抓不到：其他都在', !(await nav(p)).includes('ideas') && (await nav(p)).includes('people') && p.errors.length === 0, p.errors.join('|')); await p.close()
+    const d = await open('', { sea: { ...SEA, days: [], stars: [], reefs: [], people: [], birds: [] } }); await ready(d); check('日子做法人都空也能出海', (await nav(d)).startsWith('today') && d.errors.length === 0, d.errors.join('|')); await d.close()
+    const k = await open(`#sea/people/${encodeURIComponent('小明')}`); await ready(k)
+    await esc(k, () => k.getByTestId('m-btn-sys').click(), '系統抽屜'); await esc(k, () => k.getByTestId('m-btn-omni').click(), '全部功能')
+    await k.evaluate(() => document.querySelector('#sea').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()); await k.waitForTimeout(500); await ready(k)
+    check('畫布失效會重掛在原處', (await st(k)) === 'place/people/people/小明' && await k.evaluate(() => !document.querySelector('#sea').getContext('webgl2').isContextLost()), await st(k))
+    await k.goto(`${BASE}/#sea/constructor`); await k.waitForTimeout(500); check('亂打的地方回今天', (await st(k)) === 'place/today/' && k.errors.length === 0, k.errors.join('|')); await k.close()
+  })(),
+  (async () => {
     const p = await open(''); await ready(p)
+    check('場景只掛一次', (await p.evaluate(() => window.__mounts)) === 1, String(await p.evaluate(() => window.__mounts)))
     check('首頁就是海', (await st(p)) === 'place/today/', await st(p))
     for (const k of ['ideas', 'days', 'people', 'stars']) { await place(p, k); await p.waitForTimeout(1900); check(`到${k}`, (await st(p)).startsWith(`place/${k}`) && p.url().endsWith(`#sea/${k}`), `${await st(p)} ${p.url()}`) }
     await p.goBack(); await p.waitForTimeout(400); check('上一頁回到人', p.url().endsWith('#sea/people'), p.url())

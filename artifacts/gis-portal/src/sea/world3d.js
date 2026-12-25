@@ -38,22 +38,22 @@ export function buildThings(life, arch) {
   const T = [];
   const add = (o) => { T.push(o); return o; };
   // 想法：橫向＝哪一天冒出來，前後＝從哪裡來；做成了亮、還沒定案青、放下的半沉
-  const src = Object.keys(life.src).sort(), d0 = dnum(life.ideas[0].d), d1 = Math.max(...life.ideas.map((i) => dnum(i.d)));
-  const order = [...life.ideas].sort((a, b) => a.d.localeCompare(b.d));
+  const src = Object.keys(life.src).sort(), order = [...life.ideas].sort((a, b) => a.d.localeCompare(b.d));
+  const d0 = order.length ? dnum(order[0].d) : 0, d1 = order.length ? dnum(order[order.length - 1].d) : 0;
   order.forEach((i, n) => {
-    const rank = n / (order.length - 1), time = (dnum(i.d) - d0) / Math.max(1, d1 - d0);
+    const rank = n / Math.max(1, order.length - 1), time = (dnum(i.d) - d0) / Math.max(1, d1 - d0);
     const x = -236 + (rank * 0.72 + time * 0.28) * 116, lane = src.indexOf(i.o);
     add({ place: 'ideas', id: i.id, text: cut(i.t, 22), full: i.t, x, z: -46 + lane * 13 + (hashStr(i.id) - 0.5) * 9.5, y: i.b === 'drop' ? -0.34 : 0.12, h: 1.05,
       col: i.b === 'land' ? [1, 0.88, 0.68] : i.b === 'open' ? [0.62, 0.93, 1] : [0.56, 0.64, 0.72], lamp: i.b === 'land' ? 0.75 : i.b === 'open' ? 0.6 : 0, d: i.d, raw: i });
   });
-  src.forEach((k, n) => add({ place: 'ideas', id: 'src-' + k, sign: true, text: life.src[k], x: -242, z: -46 + n * 13, y: 0.1, h: 1.7, col: [0.78, 0.88, 0.96], lamp: 0 }));
+  if (order.length) src.forEach((k, n) => add({ place: 'ideas', id: 'src-' + k, sign: true, text: life.src[k], x: -242, z: -46 + n * 13, y: 0.1, h: 1.7, col: [0.78, 0.88, 0.96], lamp: 0 }));
   // 日子：從今天往身後排成光河
   life.days.forEach((d, n) => {
     const s = n * 5.4, [x, z] = riverAt(s), side = n % 2 ? 1 : -1;
     add({ place: 'days', id: d.id, text: `${d.id.slice(5)}　${cut(d.t, 18)}`, full: d.t, x: x + side * 4.2 + (n === 0 ? -5 : 0), z, y: 0.1, h: 0.95, col: n === 0 ? [1, 0.85, 0.62] : [0.97, 0.95, 0.90], lamp: 0.8, d: d.id, raw: d });
   });
   const back = life.days.length * 5.4 + 12;
-  life.months.filter((m) => m.end < life.days[life.days.length - 1].id).forEach((m, n) => {
+  life.months.filter((m) => !life.days.length || m.end < life.days[life.days.length - 1].id).forEach((m, n) => {
     const [x, z] = riverAt(back + n * 15);
     add({ place: 'days', id: m.id, text: `${m.id.replace('-', ' 年 ')} 月　${cut(m.t, 18)}`, full: m.t, x: x + (n % 2 ? 5 : -5), z, y: 0.1, h: 1.6, col: [1, 0.85, 0.62], lamp: 0.9, d: m.end, raw: m });
   });

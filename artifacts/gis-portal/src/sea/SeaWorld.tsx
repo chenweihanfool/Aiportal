@@ -33,18 +33,22 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
     return () => { ctl.abort(); window.clearTimeout(t) }
   }, [pw, wanted])
 
-  const ready = base !== null && (waited || dashboard.some((d) => d.subsystemId === 'hhi'))
+  const hasDims = dashboard.some((d) => d.subsystemId === 'hhi' && d.data !== null)
+  const ready = base !== null && (waited || hasDims)
   const latest = useRef(dashboard)
   useEffect(() => { latest.current = dashboard }, [dashboard])
   const markup = useMemo(() => ({ __html: SEA_MARKUP }), [])
 
   // 掛載要等人真的在海上：容器藏著時量不到字的大小
   const [mounted, setMounted] = useState(false)
-  useEffect(() => { if (ready && on) setMounted(true) }, [ready, on])
+  useEffect(() => { if (ready && on && !mounted) setMounted(true) }, [ready, on, mounted])
+  const withDims = useRef(false)
+  const lost = useRef(0)
   useEffect(() => {
     const el = root.current
     if (!mounted || !el || !base) return
     let a: SeaApi | null = null
+    withDims.current = latest.current.some((d) => d.subsystemId === 'hhi' && d.data !== null)
     try {
       a = mountSea(el, {
         world: base.world,
@@ -57,6 +61,7 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
         go: (h) => { goto(h) },
         searchAll: openOmni,
         onError: () => fail.current(),
+        onLost: () => { if (++lost.current > 3) fail.current(); else setMounted(false) },
       })
     } catch (e) {
       console.error('一片海掛不起來：', e)
@@ -67,6 +72,8 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
     return () => { api.current = null; a?.destroy() }
   }, [mounted, base, pw])
 
+  // 等不到六維就先出海；後來才到的話重掛一次補上那幾座山。要排在掛載之後，才看得到這次掛上時有沒有六維
+  useEffect(() => { if (mounted && hasDims && !withDims.current && (base?.history.length ?? 0) > 0) setMounted(false) }, [mounted, hasDims, base])
   useEffect(() => { if (on) api.current?.resume(); else api.current?.pause() }, [on, mounted])
   useEffect(() => {
     if (!on || !mounted) return

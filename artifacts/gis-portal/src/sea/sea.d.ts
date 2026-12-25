@@ -17,6 +17,8 @@ export interface SeaEnv {
   go(hash: string): void
   searchAll(q: string): void
   onError(e: unknown): void
+  /** 畫布失效（顯示卡重置），要整個重掛 */
+  onLost(): void
 }
 export interface SeaApi { pause(): void; resume(): void; destroy(): void; focusSearch(): void }
 export function mountSea(root: HTMLElement, env: SeaEnv): SeaApi
