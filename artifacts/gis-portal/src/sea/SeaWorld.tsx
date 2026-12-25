@@ -13,6 +13,8 @@ import './sea.css'
 
 /** 六維要等總覽資料；等太久就先出海，少那幾座山 */
 const DASH_WAIT_MS = 4000
+/** 離開這麼久再回到海上，就看看有沒有新內容；一直看著的時候不換，免得畫面在眼前重掛 */
+const STALE_MS = 5 * 60_000
 
 export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolean; dashboard: DashboardSummary[]; onFail: () => void }) {
   const root = useRef<HTMLDivElement>(null)
@@ -29,9 +31,26 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
     if (!wanted) return
     const ctl = new AbortController()
     const t = window.setTimeout(() => setWaited(true), DASH_WAIT_MS)
-    loadSea(pw, ctl.signal).then((b) => { if (ctl.signal.aborted) return; if (b) setBase(b); else fail.current() }, () => { if (!ctl.signal.aborted) fail.current() })
+    loadSea(pw, ctl.signal).then((b) => { if (ctl.signal.aborted) return; if (b) { checked.current = Date.now(); setBase(b) } else fail.current() }, () => { if (!ctl.signal.aborted) fail.current() })
     return () => { ctl.abort(); window.clearTimeout(t) }
   }, [pw, wanted])
+
+  // 切回這個分頁、或從別頁回到海上：放久了就在背景重抓，真的不同才換上（位置由網址決定，換了還在原地）
+  const checked = useRef(0)
+  const current = useRef<SeaBase | null>(null)
+  useEffect(() => { current.current = base }, [base])
+  useEffect(() => {
+    if (!on) return
+    const ctl = new AbortController()
+    const check = () => {
+      if (document.hidden || !current.current || Date.now() - checked.current < STALE_MS) return
+      checked.current = Date.now()
+      loadSea(pw, ctl.signal).then((b) => { if (b && !ctl.signal.aborted && JSON.stringify(b) !== JSON.stringify(current.current)) setBase(b) }, () => { /* 抓不到就留著手上這份 */ })
+    }
+    check()
+    document.addEventListener('visibilitychange', check)
+    return () => { ctl.abort(); document.removeEventListener('visibilitychange', check) }
+  }, [on, pw])
 
   const hasDims = dashboard.some((d) => d.subsystemId === 'hhi' && d.data !== null)
   const ready = base !== null && (waited || hasDims)

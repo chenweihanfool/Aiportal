@@ -43,6 +43,11 @@
 
 真的送的時候在原本的 POST 多帶 `x-push-feed`、`x-push-digest` 兩個標頭，回 2xx 才記進 `push_receipt`。不帶標頭的推送照舊可用、只是不會被略過。推送端問不到（舊版入口網、逾時）就照送。新資料種類不必為這件事做任何登記。
 
+## 沒變的內容不重傳
+所有 `GET /api/*` 的 JSON 回應帶 `x-content-version`；前端帶 `x-have-version` 來問，一樣就回 204。由 `lib/contentVersion.ts` 與 `gis-portal/src/contentCache.ts` 統一處理，新端點、新頁面照平常寫就有。
+只是「確認到什麼時候」的時間不算內容：路由用 `setClocks(res, …)` 標出來，204 時新的時間放在 `x-content-clocks`，前端換上。
+內容只記在頁面的記憶體，不寫瀏覽器磁碟快取（`Cache-Control` 仍是 `no-store`）。
+
 ## 改 schema 的規則
 - 欄位只增不改、不刪；不相容的改動升 `version`（舊版本推送會被 409 擋下，直到推送端跟上）。
 - 資料表 `feed_snapshot(name pk, version, payload jsonb, generated_at, received_at)`，migration `0024`；部署要先跑 `docker compose --profile migrate run --build --rm db-migrate`，再重建 api-server。

@@ -3,7 +3,8 @@ import { db, feedSnapshotTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { isAuthorized } from "../lib/adminSession";
 import { validateFeedRequest } from "../lib/feedValidate";
-import { confirmedAt, readReceipt, withConfirmedAt } from "../lib/pushReceipt";
+import { setClocks } from "../lib/contentVersion";
+import { confirmedAt, readReceipt, taipeiIso, withConfirmedAt } from "../lib/pushReceipt";
 import { FEED_NAME, FEED_REGISTRY } from "../feeds/registry";
 
 const router = Router();
@@ -34,6 +35,7 @@ router.get("/feed/:name", async (req: Request, res: Response) => {
   ]);
   if (!row) return res.json({ available: false, name, schemaVersion: FEED_REGISTRY[name]!.version, payload: null, generatedAt: null, receivedAt: null });
   const at = confirmedAt(row.receivedAt, receipt);
+  setClocks(res, at.toISOString(), taipeiIso(at));
   return res.json({
     available: true, name, schemaVersion: row.version, payload: withConfirmedAt(row.payload, at),
     generatedAt: row.generatedAt, receivedAt: at.toISOString(), changedAt: receipt?.changedAt.toISOString() ?? null,

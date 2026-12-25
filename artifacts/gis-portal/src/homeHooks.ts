@@ -12,8 +12,9 @@ export interface AsyncState<T> {
   reload: () => void
 }
 
-/** pw 為 null（未解鎖）時不發請求；失敗時保留上一次的資料（§2.4 error：保留上一次的值） */
-export function useAsync<T>(pw: string | null, fetcher: (pw: string) => Promise<T>): AsyncState<T> {
+/** refreshMs：頁面開著時自動換新（分頁藏著不抓，切回來過期了才補抓）；給輕的資料用。
+ *  pw 為 null（未解鎖）時不發請求；失敗時保留上一次的資料（§2.4 error：保留上一次的值） */
+export function useAsync<T>(pw: string | null, fetcher: (pw: string) => Promise<T>, refreshMs?: number): AsyncState<T> {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState(false)
   const [loadedAt, setLoadedAt] = useState<number | null>(null)
@@ -26,6 +27,19 @@ export function useAsync<T>(pw: string | null, fetcher: (pw: string) => Promise<
       .catch(() => { if (!cancelled) setError(true) })
     return () => { cancelled = true }
   }, [pw, fetcher, tick])
+  const last = useRef(Date.now())
+  useEffect(() => {
+    if (!pw || !refreshMs) return
+    last.current = Date.now()
+    const check = () => {
+      if (document.hidden || Date.now() - last.current < refreshMs) return
+      last.current = Date.now()
+      setTick((t) => t + 1)
+    }
+    const id = setInterval(check, Math.min(refreshMs, 30_000))
+    document.addEventListener('visibilitychange', check)
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', check) }
+  }, [pw, refreshMs])
   const reload = useCallback(() => setTick((t) => t + 1), [])
   return { data, error, loading: !!pw && data === null && !error, loadedAt, reload }
 }

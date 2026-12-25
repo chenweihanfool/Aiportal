@@ -88,7 +88,7 @@ export function confirmedAt(stored: Date, receipt: Pick<PushReceiptRow, "checked
   return receipt && receipt.checkedAt > stored ? receipt.checkedAt : stored;
 }
 
-const taipeiIso = (d: Date): string => `${new Date(d.getTime() + 8 * 3_600_000).toISOString().slice(0, 19)}+08:00`;
+export const taipeiIso = (d: Date): string => `${new Date(d.getTime() + 8 * 3_600_000).toISOString().slice(0, 19)}+08:00`;
 
 /** payload 自帶的 computedAt 是「算到什麼時候」，換成確認時間，各頁的過期判斷才不會誤報 */
 export function withConfirmedAt(payload: unknown, at: Date): unknown {
