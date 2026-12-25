@@ -290,6 +290,15 @@ describe('日蝕結尾留哪一句', () => {
   it('寫成條列或引言時，不露出記號', () => {
     expect(end(swap('✨ 靈光一閃：', '- 把路線存成地圖。', '- 第一步：先加按鈕')).c.now).toMatch(/^把路線存成地圖/)
     expect(end(swap('💬 留下的一句：', '> 「慢慢來比較快」')).c.now).toMatch(/^「慢慢來/)
+    expect(end(swap('💭 靈魂一問：', '> 如果明天不用救火，你想先做哪一件？')).c.now).toBe('如果明天不用救火，你想先做哪一件？')
+    expect(end(swap('💭 靈魂一問：', '- 今天哪個決定最值得留著？')).c.now).toBe('今天哪個決定最值得留著？')
+  })
+  it('靈光一閃寫在引言裡的第一步也不會混進點子', () => {
+    for (const l of ['> 第一步：先加按鈕', '> - 第一步｜先加按鈕', '> **第一步**：先加按鈕']) {
+      const { c } = end(swap('✨ 靈光一閃：', '> 把路線存成地圖。', l))
+      expect(c.now, l).toBe('把路線存成地圖。')
+      expect(JSON.stringify(c), l).not.toContain('第一步')
+    }
   })
   it('舊日報照舊留靈魂一問', () => expect(end(FULL_DAY).c.title).toBe('靈魂一問'))
   it('點子和原話不會被當成當天做的事', () => {

@@ -117,6 +117,8 @@ function addWithPunct(s: string, maxChars: number): string {
   return countChars(trimmed) <= maxChars ? trimmed : ''
 }
 
+const EMPTY_VAL_RE = /^(?:無|沒有|暫無|無明顯[^。]{0,6}|未提及|無資料|不適用|N\/A)$/i
+
 function isValidClause(s: string, maxChars: number, titleNorm: string): boolean {
   const core = s.replace(/[。！？!?]+$/, '').trim()
   const len = countChars(core)
@@ -126,7 +128,7 @@ function isValidClause(s: string, maxChars: number, titleNorm: string): boolean 
   if (DANGLING_START_RE.test(core)) return false
   if (DANGLING_END_RE.test(core)) return false
   if (META_CLAUSE_RE.test(core)) return false
-  if (/^(?:無|沒有|暫無|無明顯[^。]{0,6}|未提及|無資料|不適用|N\/A)$/i.test(core)) return false
+  if (EMPTY_VAL_RE.test(core)) return false
   const cn = normalizeCompare(core)
   if (!cn) return false
   if (titleNorm && (cn === titleNorm || (titleNorm.length >= 4 && cn.length <= titleNorm.length + 2 && titleNorm.includes(cn)))) return false
@@ -383,13 +385,24 @@ export function buildBriefCard(opts: BriefCardOpts): CardView {
 
   let budget = MAX_CARD_CHARS - countChars(title) - countChars(state)
   let now = pickForBudget(budget)
-  // 挑句規則一句都不收時，寧可原句照放，也不讓這一站空著
+  // 挑句規則一句都不收時，先濾掉說明行、統計口徑與空白佔位，還有實質原句才照放
   if (!now) {
-    const whole = cleanEdges(stripMarkdownNoise(opts.rawLine ?? '').replace(/\s+/g, ' ')).replace(/…/g, '')
     const cap = Math.min(MAX_LINE_CHARS, budget)
-    let fit = whole
-    for (let w = cap; w >= 4 && countChars(fit) > cap; w -= 1) fit = shortenPhrase(whole, w)
-    if (fit && countChars(fit) <= cap && normalizeCompare(fit) !== normalizeCompare(title)) now = fit
+    const fallbackLines = cleanSubstantiveLines(opts.rawLine ?? '')
+      .map((l) => stripProviso(l))
+      .filter((l) => {
+        const core = cleanEdges(l).replace(/[。！？!?]+$/, '').trim()
+        if (!core) return false
+        if (META_LINE_RE.test(core) || META_CLAUSE_RE.test(core)) return false
+        if (EMPTY_VAL_RE.test(core)) return false
+        return true
+      })
+    const whole = cleanEdges(fallbackLines.join(' ').replace(/\s+/g, ' ')).replace(/…/g, '')
+    if (whole && cap >= 4) {
+      let fit = whole
+      for (let w = cap; w >= 4 && countChars(fit) > cap; w -= 1) fit = shortenPhrase(whole, w)
+      if (fit && countChars(fit) <= cap && normalizeCompare(fit) !== normalizeCompare(title)) now = fit
+    }
   }
 
   // 若加上狀態小字超出 60 字，優先縮短狀態小字（多步時只留頁碼 1/5）

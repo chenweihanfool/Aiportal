@@ -572,10 +572,10 @@ export function parseDay(input: DayInput): ParsedDay {
         }
       }
     } else if (s.kind === 'question') {
-      const q = stripNoise(s.body)
+      const q = plainLine(s.body)
       if (q && !NONE_RE.test(q)) question = q
     } else if (/靈光一閃/.test(s.title)) {
-      const idea = plainLine(s.body.split('\n').filter((l) => !/^第一步\s*[｜|：:]/.test(l.replace(/\*\*|__/g, '').replace(/^\s*(?:(?:[-*•・]|\d+[.、)])\s*)*/, ''))).join('\n'))
+      const idea = plainLine(s.body.split('\n').filter((l) => !/^第一步\s*[｜|：:]/.test(l.replace(/\*\*|__/g, '').replace(/^\s*(?:(?:>|[-*•・]|\d+[.、)])\s*)*/, ''))).join('\n'))
       if (idea && !NONE_RE.test(idea)) spark = idea
     } else if (/留下的一句/.test(s.title)) {
       const w = plainLine(s.body)

@@ -144,6 +144,7 @@ const jobs = [
     ok('手機日報不橫捲', await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     const flat = await open('#past/timeline/day/2026-12-20', { noGl: true })
     ok('無 WebGL 退回完整文字版', /南郊圖根外業/.test(await T(flat, 'day-flat')) && /80/.test(await T(flat, 'day-flat')))
+    { const w = await open('#past/dossier'); await w.evaluate(() => { location.hash = '#past/timeline/week' }); await w.waitForTimeout(1500); await w.locator('[data-testid="day-levels"] button', { hasText: '一日' }).click(); await w.waitForTimeout(1200); const atDay = /#past\/timeline$/.test(w.url()); await w.goBack().catch(() => {}); await w.waitForTimeout(900); ok('從週報點一日後，返回不會回到週報', atDay && /#past\/dossier/.test(w.url()), w.url()) }
   }],
   ['舊網址', async () => { const p = await open('#food'); ok('美食進地圖', await p.locator('.ds-tag').count() > 3); await p.goto(`${BASE}/#ideas/all`); await p.waitForTimeout(2000); ok('逐條翻找', /想法，34 則/.test((await p.locator('body').innerText()).replace(/\u2060/g, ''))); await p.goto(`${BASE}/#ideas/w/${new Date(Date.parse(TODAY) - 30 * 864e5).toISOString().slice(0, 10)}`); await p.waitForTimeout(2500); ok('想法庫停在那天', await p.locator('#hsk-day').inputValue() === '59', await p.locator('#hsk-day').inputValue()) }],
   ['手機案件', async () => { const p = await open('#past/dossier', { w: 390, hh: 844 }); ok('不橫向捲動', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await pick(p, '年底盤點'); ok('手機卡片', /清點儀器/.test(await card(p))); console.log('fps 手機', await fps(p)) }],

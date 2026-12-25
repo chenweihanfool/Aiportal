@@ -365,7 +365,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   const marks = card && !flat && card.rows.length > 0 && card.rows.every((r) => r.ix !== undefined) ? card.rows : null
   const from = Math.max(0, Math.min(at - 2, (card?.rows.length ?? 0) - 6)), canStep = !!card && card.turn !== false && count + (things || story?.flow ? 2 : 0) > 1
   const sixBar = isTimeline ? !flat && <nav className="hsk-six ds-six ds-doors" aria-label="一次走多遠" data-testid="day-levels" data-ds-text="">
-          {LEVELS.map((x) => <button key={x.level} type="button" aria-current={x.level === timelineLevel ? 'page' : undefined} aria-pressed={x.level === timelineLevel} onClick={() => (x.level === 'day' ? goto('#past/timeline') : gotoLateral(`#past/timeline/${x.level}`))}>一{x.label}</button>)}
+          {LEVELS.map((x) => <button key={x.level} type="button" aria-current={x.level === timelineLevel ? 'page' : undefined} aria-pressed={x.level === timelineLevel} onClick={() => gotoLateral(x.level === 'day' ? '#past/timeline' : `#past/timeline/${x.level}`)}>一{x.label}</button>)}
         </nav> : room ? <nav className="hsk-six ds-six ds-doors" aria-label="接著走" data-ds-text="">
     {doorsOf(room.side).map((t) => { const own = t.label === room.label || t.hash === room.home; return <button key={t.hash} type="button" aria-current={own ? 'page' : undefined} aria-pressed={own} onClick={() => (own ? goto(room.home) : gotoLateral(t.hash))}>{t.label}</button> })}
     {k === 'ideas' && <button type="button" data-testid="ideas-all" onClick={() => goto('#ideas/all')}>逐條翻找</button>}

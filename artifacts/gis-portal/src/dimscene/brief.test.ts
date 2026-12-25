@@ -66,4 +66,26 @@ describe('時間軸精煉一句話（brief.ts）', () => {
     expect(countChars(t)).toBeLessThanOrEqual(14)
     expect(t).not.toContain('…')
   })
+
+  it('buildBriefCard 空白後備濾掉說明行、統計口徑與無／資料不足，濾完沒東西就維持空白', () => {
+    for (const rawLine of [
+      '> 說明：此數字僅供參考，計算口徑前後不完全一致。',
+      '統計口徑：粗略加總結果，待正式結算校正',
+      '僅供參考，請以機關業務統計表為準',
+      '資料不足',
+      '無',
+      '暫無',
+      'N/A',
+      '無明顯異狀。',
+    ]) {
+      const c = buildBriefCard({ title: '年度紀錄', state: '2026 年', rawLine })
+      expect(c.now, rawLine).toBeUndefined()
+    }
+  })
+
+  it('buildBriefCard 對正常原句（含人工核對、改做別的、或三字短句）仍照放', () => {
+    expect(buildBriefCard({ title: '待辦', state: '懸著', rawLine: '欄位對照表仍靠人工核對' }).now).toContain('人工核對')
+    expect(buildBriefCard({ title: '節奏', state: '依據', rawLine: '上午接完兩通電話就改做別的' }).now).toContain('改做別的')
+    expect(buildBriefCard({ title: '進度', state: '本日', rawLine: '已送件\n> 說明：僅供參考' }).now).toBe('已送件')
+  })
 })
