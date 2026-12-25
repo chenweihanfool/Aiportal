@@ -11,6 +11,7 @@ import { EYE, lookCam } from './sky.js';
 import { aheadSummary } from './ahead.js';
 import { TIME_LEVELS, LEVEL_BY_ID, levelCamera, branchStopCamera, timeRiverSummary } from './timeRiver.js';
 import { canonicalSeaTimeHash } from './seaRoute';
+import { pickBriefSentences } from './seaTimeData';
 
 const ISLES = '#isles';
 
@@ -2675,33 +2676,72 @@ function renderThingNote() {
   if (state.mode === 'place' && state.place === 'sun') return renderSunNote(el);
   if (!t || state.mode !== 'place') { el.hidden = true; el.innerHTML = ''; return; }
   const r = t.raw, L = neighbours(t), i = L.indexOf(t), out = [];
+  const normTxt = (s) => String(s || '').replace(/[\s。！？!?，、；：「」『』（）()—–\-]/g, '');
+  const isDupText = (a, b) => {
+    const na = normTxt(a), nb = normTxt(b);
+    if (!na || !nb) return false;
+    return na === nb || na.startsWith(nb) || nb.startsWith(na);
+  };
   const say = (s) => s.split(/(?<=[。；！？])/).map((x) => x.trim()).filter(Boolean).map((x) => `<p>${esc(x)}</p>`).join('');
   if (t.isStop) {
     const p = t.parentPeriod.raw;
-    const scoreTxt = typeof p.score === 'number' ? `<span class="tn-score">${p.level === 'day' ? '' : '均 '}${Math.round(p.score)} 分</span>` : '';
+    const isRaw = r.chapter === '讀原文';
+    const scoreTxt = typeof p.score === 'number' ? `<span class="tn-score">${p.level === 'day' ? '幸福 ' : '幸福均 '}${Math.round(p.score)}</span>` : '';
+    const maxBodyChars = state.mobile ? 76 : 112;
+    const dedupLines = (arr) => {
+      const uniq = [];
+      for (const line of arr) {
+        if (!line) continue;
+        if (uniq.some((prev) => isDupText(prev, line))) continue;
+        uniq.push(line);
+      }
+      return uniq;
+    };
     if (t.stopIdx === 0) {
       const headWhen = p.level === 'day' ? formatDayHeading(p.start || p.id) : `${p.label}・${r.chapter}`;
-      out.push(`<div class="tn-when">${esc(headWhen)}</div><h2>${esc(p.title)}${scoreTxt}</h2>${p.summary ? `<p class="tn-summary">${esc(p.summary)}</p>` : ''}<div class="tn-cap">${esc(r.title)}</div>${(r.say || []).slice(0, 4).map((x) => `<p>${esc(x)}</p>`).join('')}`);
+      const mainTitle = p.title || p.label;
+      const bodyLines = isRaw
+        ? (r.say || [])
+        : (() => {
+            const rawLines = [];
+            if (p.summary && !isDupText(mainTitle, p.summary) && !(r.say?.[0] && isDupText(r.say[0], p.summary))) {
+              rawLines.push(p.summary);
+            }
+            for (const line of r.say || []) {
+              if (!isDupText(mainTitle, line)) rawLines.push(line);
+            }
+            return pickBriefSentences(dedupLines(rawLines), 2, maxBodyChars);
+          })();
+      const showCap = r.title && !isDupText(mainTitle, r.title) && !isDupText(headWhen, r.title);
+      out.push(`<div class="tn-when">${esc(headWhen)}${scoreTxt}</div><h2>${esc(mainTitle)}</h2>${showCap ? `<div class="tn-cap">${esc(r.title)}</div>` : ''}${bodyLines.map((x) => `<p>${esc(x)}</p>`).join('')}`);
     } else {
       const headWhen = p.level === 'day'
         ? (r.chapter === '這一天' ? formatDayHeading(p.start || p.id) : `${formatDayHeading(p.start || p.id)}・${r.chapter}`)
         : `${p.label}・${r.chapter}`;
-      out.push(`<div class="tn-when">${esc(headWhen)}</div><h2>${esc(r.title)}</h2>${(r.say || []).slice(0, 4).map((x) => `<p>${esc(x)}</p>`).join('')}`);
+      const bodyLines = isRaw
+        ? (r.say || [])
+        : pickBriefSentences(dedupLines((r.say || []).filter((line) => !isDupText(r.title, line))), 2, maxBodyChars);
+      out.push(`<div class="tn-when">${esc(headWhen)}</div><h2>${esc(r.title)}</h2>${bodyLines.map((x) => `<p>${esc(x)}</p>`).join('')}`);
     }
   } else if (t.isPeriod && t.missing) {
     const headWhen = r.level === 'day' ? formatDayHeading(r.start || r.id) : r.label;
-    out.push(`<div class="tn-when">${esc(headWhen)}</div><h2>沒有報告</h2><p>這段時間沒有留下報告紀錄。</p>`);
+    const scoreTxt = typeof r.score === 'number' ? `<span class="tn-score">${r.level === 'day' ? '幸福 ' : '幸福均 '}${Math.round(r.score)}</span>` : '';
+    out.push(`<div class="tn-when">${esc(headWhen)}${scoreTxt}</div><h2>沒有報告</h2><p>這段時間沒有留下報告紀錄。</p>`);
   } else if (t.isPeriod) {
     const headWhen = r.level === 'day' ? formatDayHeading(r.start || r.id) : r.label;
-    const scoreTxt = typeof r.score === 'number' ? `<span class="tn-score">${r.level === 'day' ? '' : '均 '}${Math.round(r.score)} 分</span>` : '';
+    const mainTitle = r.title || headWhen;
+    const scoreTxt = typeof r.score === 'number' ? `<span class="tn-score">${r.level === 'day' ? '幸福 ' : '幸福均 '}${Math.round(r.score)}</span>` : '';
+    const sumLines = r.summary && !isDupText(mainTitle, r.summary)
+      ? pickBriefSentences([r.summary], 2, state.mobile ? 76 : 112)
+      : [];
     const statusLine = r.loadError
       ? `<p class="tn-err" role="alert">${esc(r.loadError)}</p>`
       : r.loading
         ? `<p class="tn-summary">正在載入這期報告內容…</p>`
         : r.detailLoaded
-          ? `<p class="tn-summary">這期報告沒有可展開的分段內容。</p>`
+          ? (sumLines.length ? '' : `<p class="tn-summary">這期報告沒有可展開的分段內容。</p>`)
           : `<p class="tn-summary">正在載入這期報告內容…</p>`;
-    out.push(`<div class="tn-when">${esc(headWhen)}</div><h2>${esc(r.title || headWhen)}${scoreTxt}</h2>${r.summary ? `<p>${esc(r.summary)}</p>` : ''}${statusLine}`);
+    out.push(`<div class="tn-when">${esc(headWhen)}${scoreTxt}</div><h2>${esc(mainTitle)}</h2>${sumLines.map((x) => `<p>${esc(x)}</p>`).join('')}${statusLine}`);
   } else if (t.aheadKind === 'task') {
     const range = r.start && r.due ? `${r.start.slice(5)} ～ ${r.due.slice(5)}` : (r.due || r.start || '').slice(5);
     const statusCls = t.isOverdue ? 'is-overdue' : t.isSoon ? 'is-soon' : 'is-open';
@@ -2729,7 +2769,7 @@ function renderThingNote() {
   } else {
     out.push(`<div class="tn-when">最近一次 ${esc(longDate(r.last))}・共 ${r.n} 件事</div>${r.ev.slice(0, state.mobile ? 3 : 9).map((e) => `<p><span class="tn-d">${esc(e.d.slice(5))}</span>${esc(e.t)}</p>`).join('')}`);
   }
-  el.innerHTML = out.join('');
+  el.innerHTML = `<div class="tn-body">${out.join('')}</div>`;
   const links = document.createElement('div'); links.className = 'tn-links';
   const link = (text, fn, cls = '') => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.className = cls; b.addEventListener('click', fn); links.appendChild(b); };
   if (t.isPeriod && r.loadError) {
@@ -2775,7 +2815,7 @@ function renderThingNote() {
   }
   if (t.reef) { const q = WORLD?.byKey.get(`stars/${r.id}`); if (q) link('看完整做法 ›', () => goThing(q), 'is-case'); }
   const full = (t.isStop || t.isPeriod || t.place === 'ahead') ? null : env.fullPage(t); if (full) link(full.text, () => env.go(full.hash));
-  el.appendChild(links);
+  if (links.childElementCount > 0) el.appendChild(links);
   const nav = document.createElement('div'); nav.className = 'tn-nav';
   const nb = (text, on, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.disabled = !on; b.addEventListener('click', fn); nav.appendChild(b); };
   if (t.isStop) {
@@ -2800,7 +2840,7 @@ function renderThingNote() {
     nb('‹ 前一個', i > 0, () => stepThing(-1)); nb('後一個 ›', i < L.length - 1, () => stepThing(1)); nb(t.reef ? '回到群島' : `回到${PLACES[t.place].name}`, true, leaveThing);
   }
   el.appendChild(nav);
-  el.hidden = false; el.scrollTop = 0; thingNote.key = t.key; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight;
+  el.hidden = false; el.scrollTop = 0; const bd = el.querySelector('.tn-body'); if (bd) bd.scrollTop = 0; thingNote.key = t.key; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight;
 }
 function renderSunNote(el) {
   el.innerHTML = `<div class="tn-when">最近往目標走的依據</div>${LIFE.goal.slice(0, state.mobile ? 4 : 6).map((g) => `<p><button type="button" class="tn-goal" data-d="${esc(g.d)}"><span class="tn-d">${esc(g.d.slice(5))}</span>${esc(g.t)}</button></p>`).join('')}`;

@@ -1,20 +1,15 @@
 // 身後的光河：日／週／月／季／年五層級切換（900ms 沿河滑動插值）、每日分數真燈與支流展開。
 import { hashStr } from './chart.js';
+import { shortSeaHeadline } from './seaTimeData';
 
 const DAY = 86400000;
 const dnum = (d) => Date.parse(d + 'T00:00:00Z') / DAY;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
-/** 不在詞中間硬切：上限預設 14 字，放不下優先在標點或語意界切斷 */
-export function smartCut(s, n = 14) {
-  if (!s || s.length <= n) return s || '';
-  const head = s.slice(0, n);
-  const punc = Math.max(...['，', '、', '：', '；', '・', ' ', '—', '（'].map((c) => head.lastIndexOf(c)));
-  if (punc >= 5) return head.slice(0, punc);
-  const soft = Math.max(...['的', '了', '與', '和', '跟', '在', '把', '去', '做', '成'].map((c) => head.lastIndexOf(c, n - 2)));
-  if (soft >= Math.max(6, n - 5)) return head.slice(0, soft) + '…';
-  return head.slice(0, n - 1) + '…';
+/** 海上短標：取到第一個標點為止、上限 16 字，超過才加「…」，不停在半句或未關閉引號 */
+export function smartCut(s, n = 16) {
+  return shortSeaHeadline(s, n);
 }
 
 export const TIME_LEVELS = [
@@ -72,11 +67,19 @@ export function timeRiverSummary(periods, levelId) {
   if (lv === 'day') {
     const list = periods.day || [];
     if (!list.length) return '越遠越久以前';
-    const scored = list.filter((d) => !d.missing && typeof d.score === 'number');
-    const missing = list.filter((d) => d.missing).length;
+    const scored = list.filter((d) => typeof d.score === 'number');
+    // 只有在列表實際涵蓋的報告日期範圍內、確定沒有的才算「沒有報告」
+    const reported = list.filter((d) => !d.missing);
+    const earliestReport = reported.length
+      ? reported.reduce((a, b) => ((a.start || a.id) < (b.start || b.id) ? a : b)).start
+      : null;
+    const latestDay = list.reduce((a, b) => ((a.start || a.id) > (b.start || b.id) ? a : b)).start;
+    const missing = earliestReport
+      ? list.filter((d) => d.missing && d.start >= earliestReport && d.start <= latestDay).length
+      : 0;
     const avg = scored.length ? Math.round(scored.reduce((a, d) => a + d.score, 0) / scored.length) : null;
     const parts = [`近 ${list.length} 天`];
-    if (avg !== null) parts.push(`平均 ${avg} 分`);
+    if (avg !== null) parts.push(`幸福指數平均 ${avg}`);
     if (missing > 0) parts.push(`${missing} 天沒有報告`);
     return parts.join('，');
   }
@@ -88,35 +91,48 @@ export function timeRiverSummary(periods, levelId) {
     const best = scored.length ? scored.reduce((a, b) => (b.score > a.score ? b : a)) : null;
     const unit = lv === 'week' ? `近 ${list.length} 週` : lv === 'month' ? `近 ${list.length} 個月` : `今年 ${list.length} 季`;
     const parts = [unit];
-    if (avg !== null) parts.push(`平均 ${avg} 分`);
+    if (avg !== null) parts.push(`幸福指數平均 ${avg}`);
     if (best) parts.push(`最亮的是${best.label}`);
-    return parts.join('，');
+    const noRep = list.find((p) => p.noReportYet);
+    const main = parts.join('，');
+    if (noRep && (lv === 'month' || lv === 'quarter')) {
+      return `${main}・${noRep.label}還沒有${lv === 'month' ? '月報' : '季報'}`;
+    }
+    return main;
   }
   if (lv === 'year') {
     const ds = periods.dailyScores || [];
     const yr = (periods.year?.[0]?.id) || '2026';
-    const inYear = ds.filter((x) => x.d.startsWith(yr));
-    const recorded = inYear.filter((x) => typeof x.score === 'number').length || (periods.day || []).filter((d) => !d.missing).length;
+    const inYear = ds.filter((x) => x.d.startsWith(yr) && typeof x.score === 'number');
+    const recorded = inYear.length || (periods.day || []).filter((d) => !d.missing).length;
+    const avg = inYear.length ? Math.round(inYear.reduce((a, x) => a + x.score, 0) / inYear.length) : null;
     const months = (periods.month || []).filter((m) => typeof m.score === 'number');
     const bestM = months.length ? months.reduce((a, b) => (b.score > a.score ? b : a)) : null;
     const parts = [`今年 ${recorded} 天有紀錄`];
+    if (avg !== null) parts.push(`幸福指數平均 ${avg}`);
     if (bestM) parts.push(`最亮的是 ${bestM.label}`);
     return parts.join('，');
   }
   return '越遠越久以前';
 }
 
-/** 依分數決定燈亮度與字色 */
-function scoreVisual(p) {
-  if (p.missing) {
-    return { col: [0.56, 0.60, 0.66], lamp: 0 };
-  }
+/** 依幸福指數（0–100）決定燈亮度與字色；有分數即使沒報告仍點燈，沒分數不點燈 */
+export function scoreVisual(p) {
   if (typeof p.score === 'number') {
-    if (p.score <= 62) return { col: [0.92, 0.64, 0.58], lamp: 0.35 };
+    if (p.score <= 62) return { col: [0.92, 0.64, 0.58], lamp: 0.38 };
     if (p.score >= 80) return { col: [1.0, 0.89, 0.56], lamp: 1.15 };
     return { col: [0.97, 0.95, 0.90], lamp: 0.72 };
   }
-  return { col: [0.96, 0.94, 0.88], lamp: 0.75 };
+  return { col: p.missing ? [0.56, 0.60, 0.66] : [0.96, 0.94, 0.88], lamp: 0 };
+}
+
+/** 海上期別文字：缺報告不放字（只留淡漣漪），沒標題只寫期別名，有標題取 16 字內乾淨短標 */
+export function formatPeriodSeaText(p) {
+  if (p.missing) return '';
+  if (p.noReportYet) return p.label;
+  const short = shortSeaHeadline(p.title, 16);
+  if (!short || short === p.label) return p.label;
+  return `${p.label}　${short}`;
 }
 
 /** 把單期支流各站建為 THINGS（初建與點進後增補共用） */
@@ -133,7 +149,7 @@ export function makeStopThings(pThing, rawStops, riverAt) {
       isStop: true,
       stopIdx: si,
       parentPeriod: pThing,
-      text: smartCut(st.title, 14),
+      text: shortSeaHeadline(st.title, 16),
       full: st.title,
       x: bx,
       z: bz,
@@ -178,7 +194,7 @@ export function buildTimeRiverThings(life, riverAt) {
       const sideMag = lv.id === 'day' ? 4.4 : lv.id === 'week' ? 5.2 : lv.id === 'month' ? 6.6 : lv.id === 'quarter' ? 7.8 : 0;
       const sideOff = lv.id === 'year' ? -1.5 : side * sideMag + (idx === 0 && lv.id === 'day' ? -2.2 : 0);
       const vis = scoreVisual(p);
-      const titleTxt = p.missing ? '沒有報告' : smartCut(p.title, 14);
+      const seaText = formatPeriodSeaText(p);
       const pThing = {
         place: 'days',
         id: `${lv.id}:${p.id}`,
@@ -191,8 +207,8 @@ export function buildTimeRiverThings(life, riverAt) {
         realMidAge: midAge,
         sideOff,
         riverS: s,
-        text: `${p.label}　${titleTxt}`,
-        full: p.missing ? `${p.label} 沒有報告` : p.title,
+        text: seaText,
+        full: p.missing ? `${p.label} 沒有報告` : (p.title || p.label),
         x: rx + sideOff,
         z: rz,
         y: p.missing ? 0.04 : 0.14,
@@ -375,7 +391,7 @@ export class TimeRiverController {
     this.uRipVis = gl.getUniformLocation(p, 'u_vis');
     this.vaoRip = gl.createVertexArray();
     this.bufRip = gl.createBuffer();
-    this.ripData = new Float32Array(32 * 4);
+    this.ripData = new Float32Array(64 * 4);
     gl.bindVertexArray(this.vaoRip);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.bufRip);
     gl.bufferData(gl.ARRAY_BUFFER, this.ripData.byteLength, gl.DYNAMIC_DRAW);
@@ -593,7 +609,7 @@ export class TimeRiverController {
     const list = this.meta.byLevel[this.level] || [];
     let count = 0;
     for (const p of list) {
-      if (!p.missing || count >= 32) continue;
+      if (!p.missing || count >= 64) continue;
       this.ripData[count * 4] = p.x;
       this.ripData[count * 4 + 1] = 0.04;
       this.ripData[count * 4 + 2] = p.z;

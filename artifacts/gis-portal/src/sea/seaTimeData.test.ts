@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TasksDone } from '../milestones'
+import type { HappinessHistoryPoint } from '../portalApi'
 import { FEED_DEST } from '../pushHealthModel'
 import type { CalendarFeed } from '../pushTriggers'
 import type { GanttData } from '../taskGanttModel'
@@ -8,6 +9,7 @@ import { aheadSummary, buildAheadThings } from './ahead.js'
 import type { SeaVoyage } from './seaData'
 import { canonicalSeaTimeHash, isLegacyTimelineHash, isSeaHash, normalizePeriodKey } from './seaRoute'
 import {
+  applyHappinessScores,
   buildDayStops,
   buildPeriodStops,
   buildRawSectionStops,
@@ -15,8 +17,13 @@ import {
   buildSeaPlan,
   initialPeriodsFromSeaWorld,
   isoWeekRange,
+  periodHeadline,
+  pickBriefSentences,
+  shortSeaHeadline,
+  stripLeadingTime,
   taipeiToday,
 } from './seaTimeData'
+import { formatPeriodSeaText, scoreVisual, timeRiverSummary } from './timeRiver.js'
 
 const VOYAGES: SeaVoyage[] = [
   {
@@ -121,23 +128,65 @@ describe('時間光河資料組裝（不造假、無段落不造站、排除本�
     expect(p.month?.[0]).toMatchObject({ id: '2026-12', label: '12 月' })
   })
 
-  it('buildSeaPeriodsFromLists 保留無報告日子留空並依真實日報算週均分', () => {
+  it('buildSeaPeriodsFromLists 一律使用幸福指數（忽略 reportScore），有分數沒報告仍點燈、沒分數不點燈', () => {
     const dayItems: TimelineItem[] = [
-      { level: 'day', periodKey: '2026-12-25', startDate: '2026-12-25', endDate: '2026-12-25', title: '有報告日', summary: '順利推進', hasReport: true, rangeInferred: false, periodNote: null, generation: 1, eventCount: 1, events: [], reportScore: { total: 84, parts: [] } },
+      { level: 'day', periodKey: '2026-12-25', startDate: '2026-12-25', endDate: '2026-12-25', title: '有報告日', summary: '順利推進', hasReport: true, rangeInferred: false, periodNote: null, generation: 1, eventCount: 1, events: [], reportScore: { total: 14, parts: [] } },
       { level: 'day', periodKey: '2026-12-24', startDate: '2026-12-24', endDate: '2026-12-24', title: '', summary: '', hasReport: false, rangeInferred: false, periodNote: null, generation: null, eventCount: 0, events: [], reportScore: null },
-      { level: 'day', periodKey: '2026-12-23', startDate: '2026-12-23', endDate: '2026-12-23', title: '另一天', summary: '穩定', hasReport: true, rangeInferred: false, periodNote: null, generation: 1, eventCount: 0, events: [], reportScore: { total: 76, parts: [] } },
+      { level: 'day', periodKey: '2026-12-23', startDate: '2026-12-23', endDate: '2026-12-23', title: '另一天', summary: '穩定', hasReport: true, rangeInferred: false, periodNote: null, generation: 1, eventCount: 0, events: [], reportScore: { total: 12, parts: [] } },
+      { level: 'day', periodKey: '2026-12-22', startDate: '2026-12-22', endDate: '2026-12-22', title: '', summary: '', hasReport: false, rangeInferred: false, periodNote: null, generation: null, eventCount: 0, events: [], reportScore: null },
     ]
     const weekItems: TimelineItem[] = [
       { level: 'week', periodKey: '2026-W52', startDate: '2026-12-21', endDate: '2026-12-27', title: '年底週', summary: '收束', hasReport: true, rangeInferred: false, periodNote: null, generation: 1, eventCount: 0, events: [], reportScore: null },
     ]
-    const res = buildSeaPeriodsFromLists({ day: dayItems, week: weekItems })
-    expect(res.day?.[1]).toMatchObject({ id: '2026-12-24', missing: true, title: '沒有報告', score: null })
-    expect(res.dailyScores).toEqual([
-      { d: '2026-12-25', score: 84 },
-      { d: '2026-12-24', score: null },
-      { d: '2026-12-23', score: 76 },
-    ])
-    expect(res.week?.[0]?.score).toBe(80)
+    const history: HappinessHistoryPoint[] = [
+      { date: '2026-12-25', finalScore: 84, displayedScore: 84, weakestComponent: null },
+      { date: '2026-12-24', finalScore: 72, displayedScore: 72, weakestComponent: null },
+      { date: '2026-12-23', finalScore: 76, displayedScore: 76, weakestComponent: null },
+      // 2026-12-22 故意沒有幸福分數
+    ]
+    const res = buildSeaPeriodsFromLists({ day: dayItems, week: weekItems }, null, history, '2026-12-25')
+    // 絕不拿 reportScore (14/12)，改用 displayedScore (84/72/76)
+    expect(res.day?.[0]?.score).toBe(84)
+    expect(res.day?.[1]).toMatchObject({ id: '2026-12-24', missing: true, title: '', score: 72 })
+    expect(res.day?.[2]?.score).toBe(76)
+    expect(res.day?.[3]).toMatchObject({ id: '2026-12-22', missing: true, score: null })
+    // 有分數但沒報告照樣有燈，河上不放「沒有報告」字；沒分數不點燈
+    expect(scoreVisual(res.day![1]!).lamp).toBeGreaterThan(0)
+    expect(formatPeriodSeaText(res.day![1]!)).toBe('')
+    expect(scoreVisual(res.day![3]!).lamp).toBe(0)
+    // 週均分 = round((84 + 72 + 76) / 3) = 77
+    expect(res.week?.[0]?.score).toBe(77)
+    // 副標寫「幸福指數平均」，且 12-22 在最早有報告日 (12-23) 之前不計入「沒有報告」
+    const daySub = timeRiverSummary(res, 'day')
+    expect(daySub).toContain('幸福指數平均 77')
+    expect(daySub).toContain('1 天沒有報告')
+    expect(daySub).not.toContain('2 天沒有報告')
+  })
+
+  it('缺目前月份與第 4 季時自動用現有日子合成，並於副標誠實說明', () => {
+    const dayItems: TimelineItem[] = [
+      { level: 'day', periodKey: '2026-12-25', startDate: '2026-12-25', endDate: '2026-12-25', title: '核對圖層', summary: '完成核對。', hasReport: true, rangeInferred: false, periodNote: null, generation: 1, eventCount: 0, events: [], reportScore: null },
+    ]
+    const monthItems: TimelineItem[] = [
+      { level: 'month', periodKey: '2026-11', startDate: '2026-11-01', endDate: '2026-11-30', title: '十一月節奏穩定', summary: '穩定推進。', hasReport: true, rangeInferred: false, periodNote: null, generation: 1, eventCount: 0, events: [], reportScore: null },
+    ]
+    const quarterItems: TimelineItem[] = [
+      { level: 'quarter', periodKey: '2026-Q3', startDate: '2026-07-01', endDate: '2026-09-30', title: '第三季打底', summary: '打底完成。', hasReport: true, rangeInferred: false, periodNote: null, generation: 1, eventCount: 0, events: [], reportScore: null },
+    ]
+    const history: HappinessHistoryPoint[] = [
+      { date: '2026-12-25', finalScore: 82, displayedScore: 82, weakestComponent: null },
+      { date: '2026-11-15', finalScore: 76, displayedScore: 76, weakestComponent: null },
+      { date: '2026-11-10', finalScore: 74, displayedScore: 74, weakestComponent: null },
+    ]
+    const res = buildSeaPeriodsFromLists({ day: dayItems, month: monthItems, quarter: quarterItems }, null, history, '2026-12-25')
+    expect(res.month?.[0]).toMatchObject({ id: '2026-12', label: '12 月', noReportYet: true, score: 82 })
+    expect(res.month?.[0]?.stops?.length).toBe(1)
+    expect(res.quarter?.[0]).toMatchObject({ id: '2026-Q4', label: '第 4 季', noReportYet: true })
+    expect(timeRiverSummary(res, 'month')).toContain('12 月還沒有月報')
+    expect(timeRiverSummary(res, 'quarter')).toContain('第 4 季還沒有季報')
+    // applyHappinessScores 套用 365 天背景資料
+    const updated = applyHappinessScores(res, [...history, { date: '2026-08-01', finalScore: 80, displayedScore: 80, weakestComponent: null }], '2026-12-25')
+    expect(updated.dailyScores?.length).toBe(4)
   })
 
   it('buildDayStops 逐字取自報告、沒有的段落不造站、只在真有對應案件時畫連結', () => {
@@ -220,13 +269,151 @@ describe('時間光河資料組裝（不造假、無段落不造站、排除本�
     expect(personStops[0]!.links?.[0]?.to).toBe(`#sea/people/${encodeURIComponent('虛構同事甲')}`)
   })
 
-  it('buildRawSectionStops 把長文拆成緊湊站點（每站最多 4 行）', () => {
-    const md = '## 第一節\n甲句\n乙句\n丙句\n丁句\n戊句\n## 第二節\n己句'
+  it('buildRawSectionStops 同一段落併成一站多句，絕不另立「續 2」「續 3」站', () => {
+    const md = '## 🧭 第一節\n甲句\n乙句\n丙句\n丁句\n戊句\n## 第二節\n己句'
     const stops = buildRawSectionStops(md, '2026-12-25')
-    expect(stops).toHaveLength(3)
-    expect(stops[0]!.say).toHaveLength(4)
-    expect(stops[1]!.say).toHaveLength(1)
-    expect(stops[2]!.title).toBe('第二節')
+    expect(stops).toHaveLength(2)
+    expect(stops[0]!.title).toBe('第一節')
+    expect(stops[0]!.say).toHaveLength(5)
+    expect(stops[1]!.title).toBe('第二節')
+    expect(stops.some((s) => /（續/.test(s.title))).toBe(false)
+  })
+
+  it('buildPeriodStops 週裡每天有內容短標、不留純時間與 emoji 檔頭、轉折站名取自內容', () => {
+    const detail: TimelineDetail = {
+      level: 'week',
+      periodKey: '2026-W51',
+      startDate: '2026-12-14',
+      endDate: '2026-12-20',
+      title: '收斂節奏的一週',
+      summary: '整理主線。',
+      hasReport: true,
+      rangeInferred: false,
+      periodNote: null,
+      generation: 1,
+      eventCount: 0,
+      events: [],
+      reportScore: null,
+      children: [],
+      bodyMd: [
+        '## 本週逐日',
+        '- 12/15：早上 08:03 核對圖層清單。',
+        '- 12/17：完成外業點位複查。',
+        '## 關鍵轉折',
+        '- 決定把支線工項延後到下個月處理。',
+        '- 改用自動化腳本取代手動彙整。',
+        '- 確認跨單位資料格式統一。',
+      ].join('\n'),
+    }
+    const stops = buildPeriodStops('week', detail, {
+      today: '2026-12-25',
+      children: [
+        { level: 'day', periodKey: '2026-12-15', startDate: '2026-12-15', endDate: '2026-12-15', title: '早上 08:03 核對圖層清單', summary: '核對完成', hasReport: true },
+        { level: 'day', periodKey: '2026-12-17', startDate: '2026-12-17', endDate: '2026-12-17', title: '', summary: '完成外業點位複查', hasReport: true },
+      ],
+    })
+    const phases = stops.filter((s) => s.chapter === '每一天')
+    for (const ph of phases) {
+      expect(ph.title).not.toMatch(/早上|08:03|🗓/)
+      expect(ph.title).not.toMatch(/^\d{1,2}\s*月\s*\d{1,2}\s*日$/)
+    }
+    const turns = stops.filter((s) => s.chapter === '轉折')
+    if (turns.length >= 2) {
+      expect(new Set(turns.map((t) => t.title)).size).toBe(turns.length)
+      expect(turns.every((t) => t.title !== '轉折')).toBe(true)
+    }
+  })
+})
+
+describe('標題清理 periodHeadline、shortSeaHeadline、pickBriefSentences（虛構資料涵蓋所有壞例子）', () => {
+  it('去掉開頭 >、#、emoji、markdown，略過檔頭與資料範圍警語，優先找重點段落第一句', () => {
+    // 去掉開頭 > 與 markdown
+    expect(periodHeadline('year', {
+      periodKey: '2026',
+      title: '> **在系統化整理中建立穩定節奏**，把重心收斂回主線。',
+    })).toBe('在系統化整理中建立穩定節奏，把重心收斂回主線。')
+
+    // 去掉開頭 # 與 emoji
+    expect(periodHeadline('month', {
+      periodKey: '2026-09',
+      title: '# 📌 九月是減法落地的起點',
+    })).toBe('九月是減法落地的起點')
+
+    // 檔頭（「季報｜2026 年 Q3（…）」）不能當標題，往後找「季度主題」第一句（逐字取自原文）
+    expect(periodHeadline('quarter', {
+      periodKey: '2026-Q3',
+      title: '🗓️ 季報｜2026 年 Q3（7 月 — 9 月）',
+      bodyMd: [
+        '# 🗓️ 季報｜2026 年 Q3（7 月 — 9 月）',
+        '> ⚠️ 資料範圍：本季部分週次缺紀錄',
+        '## 季度主題',
+        '從多線並進轉為單點收斂。其餘支線暫緩。',
+      ].join('\n'),
+    })).toBe('從多線並進轉為單點收斂。')
+
+    // 優先「終極濃縮一句話」段落
+    expect(periodHeadline('week', {
+      periodKey: '2026-W40',
+      title: '週報｜2026-W40',
+      bodyMd: [
+        '## 其他雜記',
+        '這週天氣不錯。',
+        '## 終極濃縮一句話',
+        '把零散流程收攏成同一條主幹。',
+      ].join('\n'),
+    })).toBe('把零散流程收攏成同一條主幹。')
+
+    // 「月報 2026-06」與「⚠️ 資料範圍」警語不能當標題；真的找不到只寫「第 2 季」不加字
+    expect(periodHeadline('quarter', {
+      periodKey: '2026-Q2',
+      title: '⚠️ 資料範圍：僅含五六兩月',
+      summary: '資料範圍：僅含五六兩月',
+    })).toBe('第 2 季')
+    expect(periodHeadline('month', {
+      periodKey: '2026-06',
+      title: '月報 2026-06',
+      summary: '⚠️ 資料範圍：缺前兩週',
+    })).toBe('6 月')
+
+    // 日報開頭純時間字樣剝除，取時間後面的事
+    expect(periodHeadline('day', {
+      periodKey: '2026-12-22',
+      title: '早上 08:03 整理專案進度表',
+    })).toBe('整理專案進度表')
+    expect(stripLeadingTime('早上 08:03')).toBe('')
+    expect(stripLeadingTime('早上')).toBe('')
+  })
+
+  it('shortSeaHeadline 取到第一個標點、上限 16 字、超過才加「…」、不停在半句或未關閉引號', () => {
+    // 16 字內有標點：取到第一個標點，不加「…」
+    expect(shortSeaHeadline('九月是減法落地，十月開始收尾。', 16)).toBe('九月是減法落地')
+    // 超過 16 字：加「…」且不超過 16 字
+    const longRes = shortSeaHeadline('這是超過十六個字而且沒有任何標點符號的虛構長句子測試', 16)
+    expect(longRes.endsWith('…')).toBe(true)
+    expect([...longRes].length).toBeLessThanOrEqual(16)
+    // 不可停在「在」「是」「把」這種半句
+    const half1 = shortSeaHeadline('北岸圖層更新案與南區專案同時在年底前完成驗收', 16)
+    expect(half1).not.toMatch(/[在是把將被讓的]…$/)
+    const half2 = shortSeaHeadline('十一月把所有外業與內業的流程全部重新整理', 16)
+    expect(half2).not.toMatch(/[在是把將被讓的]…$/)
+    // 不可停在未關閉的引號
+    const quoted = shortSeaHeadline('十一月是「判斷權大規模讓渡與重新分工」的一個月', 16)
+    const openCount = (quoted.match(/「/g) ?? []).length
+    const closeCount = (quoted.match(/」/g) ?? []).length
+    expect(openCount).toBe(closeCount)
+  })
+
+  it('pickBriefSentences 只取 1 到 2 句完整句子，絕不在句中腰斬', () => {
+    const res = pickBriefSentences([
+      '第一句交代核心進度。第二句補充後續安排。第三句應留到讀原文再看。',
+    ], 2, 100)
+    expect(res).toEqual(['第一句交代核心進度。', '第二句補充後續安排。'])
+    // 第一句很長時仍保留完整第一句（不在句中斷），不再加第二句
+    const longOne = pickBriefSentences([
+      '這是一段特別長但是必須完整保留到句號為止的虛構測試句子，用來確認不會在句中切斷。第二句不應出現。',
+    ], 2, 30)
+    expect(longOne).toHaveLength(1)
+    expect(longOne[0]!.endsWith('。')).toBe(true)
   })
 })
 

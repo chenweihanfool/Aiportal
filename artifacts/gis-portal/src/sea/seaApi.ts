@@ -2,7 +2,7 @@
 import type { PeriodChildInfo, PeriodLevel } from '../dimscene/period'
 import { apiFetchHermesRaw } from '../hermesDocApi'
 import { apiFetchTasksDone, type TasksDone } from '../milestones'
-import { apiFetchHappinessHistory, type DashboardSummary } from '../portalApi'
+import { apiFetchHappinessHistory, type DashboardSummary, type HappinessHistoryPoint } from '../portalApi'
 import { apiFetchCalendarToday } from '../pushTriggersApi'
 import { apiFetchGantt } from '../taskGanttModel'
 import { apiFetchTemplateFile, saveBlob } from '../templateApi'
@@ -11,7 +11,7 @@ import type { TimelineItem } from '../timelineApi'
 import { fetchTimelineDetailCached, fetchTimelineListCached } from '../timelineCache'
 import { apiFetchTrips } from '../tripsApi'
 import { dimsOf, ideasOf, parseSeaWorld, tripsOf, type SeaFile, type SeaLife, type SeaPeriodItem, type SeaPeriods, type SeaPlan, type SeaWorldData, type TimeLevel } from './seaData'
-import { buildDayStops, buildPeriodStops, buildSeaPlan, buildSeaPeriodsFromLists, initialPeriodsFromSeaWorld, taipeiToday } from './seaTimeData'
+import { buildDayStops, buildPeriodStops, buildSeaPlan, buildSeaPeriodsFromLists, initialPeriodsFromSeaWorld, periodHeadline, stripMarkdownAndEmoji, taipeiToday } from './seaTimeData'
 
 const API_BASE = import.meta.env.BASE_URL ?? '/'
 
@@ -29,8 +29,9 @@ export async function loadSea(pw: string, signal: AbortSignal, whole = false): P
   }
   const [sea, thought, trips, history] = await Promise.all([chart(), soft(apiFetchThought(pw, signal)), soft(apiFetchTrips(pw)), soft(apiFetchHappinessHistory(pw, 90))])
   if (!sea) return null
-  const periods = initialPeriodsFromSeaWorld(sea.life)
-  return { world: sea.world, life: { ...sea.life, periods, ...ideasOf(thought), trips: tripsOf(trips?.trips ?? []) }, history: history ?? [] }
+  const hist = history ?? []
+  const periods = initialPeriodsFromSeaWorld(sea.life, hist)
+  return { world: sea.world, life: { ...sea.life, periods, ...ideasOf(thought), trips: tripsOf(trips?.trips ?? []) }, history: hist }
 }
 
 export const seaLife = (b: SeaBase, dashboard: readonly DashboardSummary[]): SeaLife => ({ ...b.life, dims: dimsOf(dashboard, b.history) })
@@ -52,16 +53,22 @@ export async function loadSeaAhead(
   }
 }
 
+/** 背景補抓 365 天幸福指數歷史，點滿月／季／年光河（不擋首屏 90 天） */
+export async function loadSeaHappiness365(pw: string): Promise<HappinessHistoryPoint[] | null> {
+  return apiFetchHappinessHistory(pw, 365).catch(() => null)
+}
+
 /** 背景平行抓五層時間軸列表，不擋首屏 */
 export async function loadSeaTimelineLists(
   pw: string,
   fallback?: SeaPeriods | null,
+  history?: readonly HappinessHistoryPoint[] | null,
 ): Promise<{ periods: SeaPeriods; lists: Partial<Record<TimeLevel, TimelineItem[]>> }> {
   const levels: readonly TimeLevel[] = ['day', 'week', 'month', 'quarter', 'year']
   const results = await Promise.all(levels.map((lv) => fetchTimelineListCached(pw, lv).catch(() => [] as TimelineItem[])))
   const lists: Partial<Record<TimeLevel, TimelineItem[]>> = {}
   levels.forEach((lv, i) => { lists[lv] = results[i]! })
-  return { periods: buildSeaPeriodsFromLists(lists, fallback), lists }
+  return { periods: buildSeaPeriodsFromLists(lists, fallback, history, taipeiToday()), lists }
 }
 
 /** 點進單期才抓報告詳情；失敗回帶 loadError 的物件，供畫面顯示說明與「再試一次」 */
@@ -83,7 +90,7 @@ export async function loadSeaPeriodDetail(
     return { ...baseItem, loading: false, loadError: '這份報告暫時讀不到。' }
   }
   if (!detail || !detail.hasReport) {
-    return { ...baseItem, missing: true, title: '沒有報告', summary: '', loading: false, loadError: null, detailLoaded: true, stops: [] }
+    return { ...baseItem, missing: true, title: '', summary: '', loading: false, loadError: null, detailLoaded: true, stops: [] }
   }
   const today = taipeiToday()
   const knownDays = new Set((ctx.periods?.day ?? []).map((d) => d.id))
@@ -127,11 +134,14 @@ export async function loadSeaPeriodDetail(
     })
   }
 
+  const cleanTitle = periodHeadline(level, detail) || baseItem.title
+  const cleanSummary = stripMarkdownAndEmoji(detail.summary || '') || baseItem.summary
   return {
     ...baseItem,
-    title: detail.title || baseItem.title,
-    summary: detail.summary || baseItem.summary,
-    score: level === 'day' ? (detail.reportScore?.total ?? baseItem.score ?? null) : (baseItem.score ?? null),
+    title: cleanTitle,
+    summary: cleanSummary,
+    // 一律保留幸福指數分數，絕不拿 reportScore 蓋掉
+    score: baseItem.score ?? null,
     missing: false,
     loading: false,
     loadError: null,

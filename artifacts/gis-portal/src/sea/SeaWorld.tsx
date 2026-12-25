@@ -4,10 +4,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { openOmni, SEA_OPEN } from '../horizonActions'
 import type { TasksDone } from '../milestones'
 import { goto } from '../navBack'
-import type { DashboardSummary } from '../portalApi'
+import type { DashboardSummary, HappinessHistoryPoint } from '../portalApi'
 import { mountSea, type SeaApi } from './sea.js'
-import { loadPhoto, loadSea, loadSeaAhead, loadSeaPeriodDetail, loadSeaTimelineLists, openSeaFile, seaLife, type SeaBase } from './seaApi'
+import { loadPhoto, loadSea, loadSeaAhead, loadSeaHappiness365, loadSeaPeriodDetail, loadSeaTimelineLists, openSeaFile, seaLife, type SeaBase } from './seaApi'
 import { fullPageOf, type SeaPeriodItem, type SeaPeriods, type TimeLevel } from './seaData'
+import { applyHappinessScores, taipeiToday } from './seaTimeData'
 import { SEA_MARKUP } from './seaMarkup'
 import { isSeaHash } from './seaRoute'
 import './sea.css'
@@ -30,6 +31,7 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
 
   // 背景增補狀態（不觸發整頁重掛，直接 patch 進引擎）
   const periodsRef = useRef<SeaPeriods | null>(null)
+  const happinessRef = useRef<HappinessHistoryPoint[]>([])
   const tasksDoneRef = useRef<TasksDone | null>(null)
   const detailReqSeq = useRef<Map<string, number>>(new Map())
 
@@ -37,7 +39,7 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
     if (!wanted) return
     const ctl = new AbortController()
     const t = window.setTimeout(() => setWaited(true), DASH_WAIT_MS)
-    loadSea(pw, ctl.signal).then((b) => { if (ctl.signal.aborted) return; if (b) { checked.current = Date.now(); shown.current = JSON.stringify(b); periodsRef.current = b.life.periods ?? null; setBase(b) } else fail.current() }, () => { if (!ctl.signal.aborted) fail.current() })
+    loadSea(pw, ctl.signal).then((b) => { if (ctl.signal.aborted) return; if (b) { checked.current = Date.now(); shown.current = JSON.stringify(b); periodsRef.current = b.life.periods ?? null; happinessRef.current = b.history; setBase(b) } else fail.current() }, () => { if (!ctl.signal.aborted) fail.current() })
     return () => { ctl.abort(); window.clearTimeout(t) }
   }, [pw, wanted])
 
@@ -146,16 +148,26 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
     }
     api.current = a
 
-    // 列表與甘特圖平行、不擋首屏地補進來（不重建場景、不閃、不彈鏡頭）
+    // 列表、甘特圖、365 天幸福指數平行背景補進來（不重建場景、不閃、不彈鏡頭）
     void loadSeaAhead(pw, base.world).then(({ plan, tasksDone }) => {
       if (!alive) return
       tasksDoneRef.current = tasksDone
       if (plan) api.current?.patchTimeData({ plan })
     })
-    void loadSeaTimelineLists(pw, periodsRef.current).then(({ periods }) => {
+    void loadSeaTimelineLists(pw, periodsRef.current, happinessRef.current).then(({ periods }) => {
       if (!alive) return
-      periodsRef.current = periods
-      api.current?.patchTimeData({ periods })
+      periodsRef.current = happinessRef.current.length > 0
+        ? applyHappinessScores(periods, happinessRef.current, taipeiToday())
+        : periods
+      api.current?.patchTimeData({ periods: periodsRef.current })
+    })
+    void loadSeaHappiness365(pw).then((hist365) => {
+      if (!alive || !hist365 || hist365.length === 0) return
+      happinessRef.current = hist365
+      if (periodsRef.current) {
+        periodsRef.current = applyHappinessScores(periodsRef.current, hist365, taipeiToday())
+        api.current?.patchTimeData({ periods: periodsRef.current })
+      }
     })
 
     return () => { alive = false; api.current = null; a?.destroy() }

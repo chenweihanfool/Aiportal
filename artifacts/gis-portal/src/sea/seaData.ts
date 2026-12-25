@@ -36,6 +36,7 @@ export interface SeaPeriodItem {
   summary?: string
   score?: number | null
   missing?: boolean
+  noReportYet?: boolean
   loading?: boolean
   loadError?: string | null
   detailLoaded?: boolean

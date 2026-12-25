@@ -4,7 +4,7 @@ import { Ridges, placeRidges, DIMS_C } from './ridge.js';
 import { SkyLife, EYE, STAR_YAW, STAR_EL, dirOf, lookCam } from './sky.js';
 import { GLSL_COMMON } from './scene3d.js';
 import { AheadRenderer, aheadPlaceCam, buildAheadThings } from './ahead.js';
-import { TimeRiverController, buildTimeRiverThings, makeStopThings } from './timeRiver.js';
+import { TimeRiverController, buildTimeRiverThings, formatPeriodSeaText, makeStopThings, scoreVisual } from './timeRiver.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ATLAS = 4096, ROW = 64, FONT = 42, PAD = 14;
 const SANS = '"Noto Sans TC","Noto Sans CJK TC","PingFang TC","Microsoft JhengHei",sans-serif';
@@ -290,12 +290,17 @@ export class World3D {
     else this.timeRiver = new TimeRiverController(this.gl, tr, riverAt);
     return this.things;
   }
-  /** 點進單期抓到詳情後，增補該期支流各站到現有圖集與場景 */
+  /** 點進單期抓到詳情後，增補該期支流各站到現有圖集與場景，並更新該期清理後的標題 */
   updatePeriodStops(level, periodId, updatedRaw) {
     const pThing = this.timeRiver?.meta.periodMap.get(`${level}/${periodId}`);
     if (!pThing) return null;
     pThing.raw = updatedRaw;
     pThing.missing = !!updatedRaw.missing;
+    const vis = scoreVisual(updatedRaw);
+    pThing.baseCol = vis.col;
+    pThing.baseLamp = vis.lamp;
+    pThing.text = formatPeriodSeaText(updatedRaw);
+    pThing.full = updatedRaw.missing ? `${updatedRaw.label} 沒有報告` : (updatedRaw.title || updatedRaw.label);
     if (pThing.stops?.length) {
       const oldSet = new Set(pThing.stops);
       this.things = this.things.filter((t) => !oldSet.has(t));
@@ -308,7 +313,7 @@ export class World3D {
       this.byKey.set(st.key, st);
       pThing.stops.push(st);
     }
-    this.appendAtlas(newStops);
+    this.appendAtlas([pThing, ...newStops]);
     if (this.timeRiver?.activePeriod === pThing) {
       this.timeRiver._placeBranchStops(pThing);
     }
@@ -346,14 +351,26 @@ export class World3D {
     const mobile = W <= 768, minPx = mobile ? 21 : 23, maxPx = mobile ? 34 : 42, overview = !this.place;
     const padRatio = this._padRatio ?? (PAD / ROW);
     for (const t of this.things) {
-      t.box = null; t.want = 0;
+      t.box = null; t.ripBox = null; t.want = 0;
       const sel = this.sel === t, hit = this.match?.has(t.key);
       if (t.timeAlpha !== undefined && t.timeAlpha <= 0.01 && !sel && !hit) continue;
       const dx = t.x - e[0], dz = t.z - e[2], D2 = dx * dx + dz * dz;
       const maxD = t.ridge || t.star || t.star0 ? 420 : (t.place === 'days' || t.place === 'ahead') ? 260 : 190;
-      if (D2 > maxD * maxD || !t.uv) continue;
+      if (D2 > maxD * maxD) continue;
       const p = s.project(t.x, t.y, t.z); if (!p || p.depth < 1.2) continue;
       const D = Math.sqrt(D2), pxPer = k0 / p.depth;
+      // 沒有報告的日子在河上不放字，只留淡漣漪，但保留漣漪的可點擊範圍
+      if (!t.uv) {
+        if (t.isPeriod && t.missing && this.place === 'days' && !this.timeRiver?.activePeriod && p.x > 10 && p.x < W - 10 && p.y > 10 && p.y < H - 10) {
+          const rr = clamp(2.4 * pxPer, 14, 34);
+          t.D = D; t.sx = p.x; t.sy = p.y;
+          t.ripBox = { left: p.x - rr, right: p.x + rr, top: p.y - rr, bottom: p.y + rr };
+          t.box = t.ripBox;
+          t.pri = 400 + D;
+          list.push(t);
+        }
+        continue;
+      }
       const nat = t.h * pxPer, vis = sel || hit ? 1 : clamp((nat - (t.sign ? 5 : 6.5)) / 3, 0, 1);
       let loPx = minPx * (t.sign ? 1.15 : 1), hiPx = maxPx * (t.sign ? 1.25 : 1);
       if (t.place === 'days' && this.timeRiver) {
@@ -363,7 +380,7 @@ export class World3D {
         else if (t.isPeriod || t.isStop) { loPx = mobile ? 24 : 30; hiPx = mobile ? 31 : 40; }
       }
       t.hs = clamp(nat, loPx, hiPx) / pxPer; t.ws = t.hs * t.asp;
-      const fit = (W - 30) / (t.ws * pxPer); if (fit < 1 && fit > .5) { t.hs *= fit; t.ws *= fit; }
+      const fit = (W - 30) / (t.ws * pxPer); if (fit < 1 && fit > .35) { t.hs *= fit; t.ws *= fit; }
       const photoH = t.photo ? t.ph * pxPer : 0;
       const top = s.project(t.x, t.y + (t.photo ? t.ph + 0.12 : 0) + t.hs, t.z), w = t.ws * pxPer, h = t.hs * pxPer;
       if (!top) continue;
@@ -494,7 +511,7 @@ export class World3D {
     let best = null, bs = 1e9;
     for (const t of this.list || []) {
       if (t.sign || (t.timeAlpha !== undefined && t.timeAlpha <= 0.2)) continue;
-      const boxes = [t.a > .35 && t.box, t.photo && t.ready && t.D < 120 && t.pbox, t.ridge && this.place === 'dims' && t.pbox, t.bird && this.place === 'today' && t.sx !== undefined && { left: t.sx - 3.4 * t.size * t.pxPer, right: t.sx + 3.4 * t.size * t.pxPer, top: t.sy - 10, bottom: t.sy + 3 * t.size * t.pxPer }, t.star && this.place === 'stars' && { left: t.sx - 12, right: t.sx + 12, top: t.sy - 12, bottom: t.sy + 16 }, t.reef && this.reefOf === t.raw.h && { left: t.sx - t.rad * t.pxPer, right: t.sx + t.rad * t.pxPer, top: t.sy - t.rad * t.pxPer * .5, bottom: t.sy + t.rad * t.pxPer * .6 }].filter(Boolean);
+      const boxes = [t.a > .35 && t.box, t.ripBox, t.photo && t.ready && t.D < 120 && t.pbox, t.ridge && this.place === 'dims' && t.pbox, t.bird && this.place === 'today' && t.sx !== undefined && { left: t.sx - 3.4 * t.size * t.pxPer, right: t.sx + 3.4 * t.size * t.pxPer, top: t.sy - 10, bottom: t.sy + 3 * t.size * t.pxPer }, t.star && this.place === 'stars' && { left: t.sx - 12, right: t.sx + 12, top: t.sy - 12, bottom: t.sy + 16 }, t.reef && this.reefOf === t.raw.h && { left: t.sx - t.rad * t.pxPer, right: t.sx + t.rad * t.pxPer, top: t.sy - t.rad * t.pxPer * .5, bottom: t.sy + t.rad * t.pxPer * .6 }].filter(Boolean);
       for (const b of boxes) { const g = prev === t ? 9 : 5; if (x > b.left - g && x < b.right + g && y > b.top - g && y < b.bottom + g && t.D < bs) { best = t; bs = t.D; } }
     }
     return best;

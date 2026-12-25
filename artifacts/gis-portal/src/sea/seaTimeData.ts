@@ -1,19 +1,24 @@
-// 一片海第 1 批（時間）：把真實推送與時間軸 API（hermes-timeline、tasks-done、vikunja-gantt、calendar-today）
+// 一片海第 1 批（時間）：把真實推送與時間軸 API（hermes-timeline、tasks-done、vikunja-gantt、calendar-today、happiness/history）
 // 組裝成引擎要的 life.periods 與 life.plan。全部純函式，沿用 day.ts、period.ts、taskGanttModel.ts、pushTriggers.ts 解析。
 import { parseDay } from '../dimscene/day'
 import { parsePeriod, plainPeriodLabel, type PeriodChildInfo, type PeriodLevel } from '../dimscene/period'
 import type { TasksDone } from '../milestones'
 import { eachDay } from '../periodStats'
+import type { HappinessHistoryPoint } from '../portalApi'
 import { taipeiDate, taipeiHm, type CalendarFeed } from '../pushTriggers'
 import { parseReportSections } from '../reportSections'
 import { isSelf } from '../selfModel'
 import { normalizeTaskDates, taskUrl, type GanttData } from '../taskGanttModel'
-import type { TimelineDetail, TimelineItem, TimelineLevel } from '../timelineApi'
+import type { TimelineDetail, TimelineItem } from '../timelineApi'
 import type { SeaDoneToday, SeaLife, SeaPeriodItem, SeaPeriodStop, SeaPeriods, SeaPlan, SeaPlanEvent, SeaPlanTask, SeaVoyage, TimeLevel } from './seaData'
 import { normalizePeriodKey } from './seaRoute'
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
 const DAY_MS = 86_400_000
+
+const wordSegmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl
+  ? new Intl.Segmenter('zh-Hant', { granularity: 'word' })
+  : null
 
 /** 台北時區今天（YYYY-MM-DD） */
 export function taipeiToday(nowMs = Date.now()): string {
@@ -37,15 +42,324 @@ export function isoWeekRange(weekKey: string): [string, string] | null {
   return [start, end]
 }
 
+/** 去掉 markdown 語法、開頭的 >、#、清單符號與 emoji，保留原文內容 */
+export function stripMarkdownAndEmoji(s: string): string {
+  let out = String(s ?? '')
+    .replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, '$2')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\*\*/g, '')
+    .replace(/__/g, '')
+    .replace(/`/g, '')
+    .replace(/\r/g, '')
+    .trim()
+  // 反覆剝除開頭的引用 >、標題 #、清單符號與 emoji
+  let prev = ''
+  while (out !== prev) {
+    prev = out
+    out = out
+      .replace(/^>+\s*/, '')
+      .replace(/^#{1,6}\s*/, '')
+      .replace(/^[-*•▪▸►]\s+/, '')
+      .replace(/^\d+\.\s+/, '')
+      .replace(/^[\p{Extended_Pictographic}\p{Emoji_Presentation}\uFE0F\u200D\u20E3]+[\s｜|：:—–\-]*/u, '')
+      .replace(/^[｜|—–]\s*/, '')
+      .trim()
+  }
+  return out.replace(/\s+/g, ' ').trim()
+}
+
 /** 清理 markdown 語法，保留報告原句（不改寫） */
 function cleanVerbatim(s: string): string {
+  return stripMarkdownAndEmoji(s)
+}
+
+/** 剝除開頭純時間字樣（「早上 08:03 勾報差」→「勾報差」；若整段只有時間則回空字串） */
+export function stripLeadingTime(raw: string): string {
+  let s = stripMarkdownAndEmoji(raw)
+  if (!s) return ''
+  // 整段只有時段或時間（如「早上」「早上 08:03」「08:03」）
+  if (/^(?:清晨|早上|上午|中午|下午|傍晚|晚上|深夜|夜間|凌晨|全天)?\s*(?:\d{1,2}[:：]\d{2}(?:\s*[-–~～]\s*\d{1,2}[:：]\d{2})?)?$/.test(s)) {
+    return ''
+  }
+  let prev = ''
+  while (s !== prev) {
+    prev = s
+    const stripped = s
+      .replace(/^(?:清晨|早上|上午|中午|下午|傍晚|晚上|深夜|夜間|凌晨|全天)\s*(?:\d{1,2}[:：]\d{2}(?:\s*[-–~～]\s*\d{1,2}[:：]\d{2})?)?(?:\s*[｜|:：—–\-・]\s*|\s+)/, '')
+      .replace(/^\d{1,2}[:：]\d{2}(?:\s*[-–~～]\s*\d{1,2}[:：]\d{2})?(?:\s*[｜|:：—–\-・]\s*|\s+)/, '')
+      .trim()
+    if (stripped.length >= 2) s = stripped
+    else break
+  }
   return s
-    .replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, '$2')
-    .replace(/\*\*/g, '')
-    .replace(/^[-*•]\s+/, '')
-    .replace(/^>\s*/, '')
-    .replace(/\s+/g, ' ')
-    .trim()
+}
+
+/** 判斷這句是不是不能當標題的檔頭、警語、元資料或純時間 */
+function isNoiseHeadline(raw: string): boolean {
+  const orig = String(raw ?? '').trim()
+  if (!orig) return true
+  if (/(?:^|\s)⚠️/.test(orig)) return true
+  const s = stripMarkdownAndEmoji(orig)
+  if (s.length < 2) return true
+  if (/^[-=*_]{3,}$/.test(s)) return true
+  if (/^\|.*\|$/.test(s)) return true
+  // 資料範圍／警語／元資料
+  if (/^(?:資料範圍|資料來源|涵蓋範圍|涵蓋順延|資料缺口|資料不足|統計區間|生成時間|報告版本|版本|注意|警語|備註|免責)(?:[：:｜|\s]|$)/.test(s)) return true
+  if (/資料範圍[：:]/.test(s)) return true
+  // 檔頭（「季報｜2026 年 Q3（…）」「月報 2026-06」「週報｜2026-W52」「2026 年 Q3 季報」）
+  if (/^(?:日|週|周|月|季|年)報(?:\s*[｜|:：—–\-]|\s+\d{4}|\s*[（(]|\s*$)/.test(s)) return true
+  if (/^\d{4}\s*年?(?:\s*Q[1-4]|\s*第\s*\d+\s*[週周季]|\s*\d{1,2}\s*月|\s*-\s*\d{1,2}(?:-\d{1,2})?)?\s*(?:日|週|周|月|季|年)報(?:\s*[｜|:：—–\-（(]|$)/.test(s)) return true
+  // 純日期或期別代號
+  if (/^(?:\d{4}[-/年]\d{1,2}(?:[-/月]\d{1,2}日?)?|\d{4}-?Q[1-4]|\d{4}-?W\d{1,2}|\d{4}\s*年(?:\s*Q[1-4])?|第\s*\d+\s*[週周季]|\d{1,2}\s*月(?:\s*\d{1,2}\s*日)?)(?:\s*[（(][^）)]*[）)])?$/i.test(s)) return true
+  // 空白／無報告占位
+  if (/^(?:尚?無(?:報告|月報|季報|週報|日報|年報|資料)|沒有報告|無紀錄|無內容)$/.test(s)) return true
+  // 純時段或時間
+  if (/^(?:清晨|早上|上午|中午|下午|傍晚|晚上|深夜|夜間|凌晨|全天)(?:\s*\d{1,2}[:：]\d{2})?$/.test(s)) return true
+  return false
+}
+
+/** 從一段文字中取第一句真正的非雜訊內容（逐字取自原文） */
+function firstRealSentence(block: string, level: TimeLevel): string {
+  const lines = String(block ?? '').split('\n')
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim()
+    if (!trimmed) continue
+    if (/^#{1,6}\s/.test(trimmed)) continue // 略過標題列，找內容句
+    if (isNoiseHeadline(trimmed)) continue
+    let clean = stripMarkdownAndEmoji(trimmed)
+    // 若開頭是「本週主軸：」「一句話：」這類欄位前綴，取冒號後面的正文
+    const labelMatch = /^(?:終極濃縮一句話|一句話|本[日週周月季年]主軸|本[日週周月季年]概覽|[週周月季年]度?主題|核心主題|主題|摘要)[：:]\s*(.+)$/.exec(clean)
+    if (labelMatch?.[1]) clean = labelMatch[1].trim()
+    if (level === 'day') {
+      const noTime = stripLeadingTime(clean)
+      if (!noTime) continue
+      clean = noTime
+    }
+    if (isNoiseHeadline(clean)) continue
+    // 取到第一個句尾標點（保留原文，不改寫）
+    const sentMatch = /^(.+?[。！？!?])/.exec(clean)
+    return (sentMatch?.[1] ?? clean).trim()
+  }
+  return ''
+}
+
+const PRIORITY_SECTION_PATTERNS: readonly RegExp[] = [
+  /終極濃縮|一句話|核心一句|總結一句/,
+  /本[日週周月季年]概覽|整[週周月季年]總覽|概覽|總覽|核心摘要|摘要|本[日週周月季年]主軸/,
+  /[週周月季年]度?主題|核心主題|關鍵詞|定調/,
+]
+const SKIP_SECTION_PATTERN = /資料範圍|資料來源|評分|分數|指標|附錄|目錄|元資料|統計/
+
+export interface PeriodHeadlineInput {
+  periodKey?: string
+  id?: string
+  title?: string | null
+  summary?: string | null
+  bodyMd?: string | null
+  hasReport?: boolean
+  missing?: boolean
+}
+
+/**
+ * 純函式：清理並提取日／週／月／季／年報的乾淨標題（逐字取自原文）。
+ * - 去掉開頭 >、#、emoji、markdown。
+ * - 檔頭（「季報｜2026 年 Q3（…）」「月報 2026-06」）與「資料範圍／⚠️」警語絕不當標題。
+ * - 優先往後找「終極濃縮一句話」「本週概覽」「季度主題」等段落第一句。
+ * - 真的找不到就只回傳期別標籤（如「第 2 季」），不加多餘字。
+ */
+export function periodHeadline(level: TimeLevel, item: PeriodHeadlineInput): string {
+  const key = item.periodKey || item.id || ''
+  const fallback = key ? plainPeriodLabel(level, key) : ''
+  if (item.hasReport === false || item.missing) return fallback
+
+  // 1. 先檢視 title（若乾淨且非檔頭／警語，優先保留逐字原文）
+  const rawTitle = (item.title ?? '').trim()
+  if (rawTitle && !isNoiseHeadline(rawTitle)) {
+    let clean = stripMarkdownAndEmoji(rawTitle)
+    if (level === 'day') clean = stripLeadingTime(clean)
+    if (clean && !isNoiseHeadline(clean)) return clean
+  }
+
+  // 2. title 是檔頭／警語／空的 → 從 bodyMd 依優先段落找第一句真正內容
+  const bodyMd = (item.bodyMd ?? '').trim()
+  if (bodyMd) {
+    const { intro, sections } = parseReportSections(bodyMd)
+    for (const pat of PRIORITY_SECTION_PATTERNS) {
+      for (const sec of sections) {
+        const secTitle = stripMarkdownAndEmoji(sec.title)
+        if (!pat.test(secTitle)) continue
+        const found = firstRealSentence(sec.body, level)
+        if (found) return found
+      }
+    }
+    for (const sec of sections) {
+      const secTitle = stripMarkdownAndEmoji(sec.title)
+      if (SKIP_SECTION_PATTERN.test(secTitle)) continue
+      const found = firstRealSentence(sec.body, level)
+      if (found) return found
+    }
+    if (intro) {
+      const found = firstRealSentence(intro, level)
+      if (found) return found
+    }
+  }
+
+  // 3. 列表只有 summary 時，從 summary 找第一句乾淨內容
+  const rawSummary = (item.summary ?? '').trim()
+  if (rawSummary) {
+    const found = firstRealSentence(rawSummary, level)
+    if (found) return found
+  }
+
+  // 4. 真的找不到就只寫期別標籤（如「第 2 季」），不加字
+  return fallback
+}
+
+const HANGING_END_CHARS = new Set([
+  '在', '是', '把', '將', '被', '讓', '從', '對', '向', '跟', '與', '和', '及', '或', '而', '但', '卻',
+  '也', '都', '就', '才', '的', '得', '了', '著', '過', '於', '為', '以', '之', '不', '沒', '未',
+  '很', '最', '更', '正', '要', '會', '能', '可', '這', '那', '一', '個', '第', '並', '且', '又', '再',
+  '仍', '還', '已', '剛', '只', '先', '往', '到', '給', '由', '因', '如', '若', '雖', '然', '其',
+])
+const QUOTE_PAIRS: ReadonlyArray<[string, string]> = [['「', '」'], ['『', '』'], ['（', '）'], ['(', ')']]
+const CLAUSE_PUNCTS = new Set(['。', '！', '？', '!', '?', '；', ';', '，', ',', '、', '：', '—', '–', '\n'])
+const ASCII_WORD = /[A-Za-z0-9._#\-/]/
+
+function wordBoundaryAt(s: string, limitChars: number): number {
+  if (!wordSegmenter) return limitChars
+  let pos = 0
+  let lastGood = 0
+  for (const seg of wordSegmenter.segment(s)) {
+    const next = pos + [...seg.segment].length
+    if (next > limitChars) break
+    lastGood = next
+    pos = next
+  }
+  return lastGood >= 3 ? lastGood : limitChars
+}
+
+function fixUnclosedQuotes(piece: string, full: string, maxLen: number): string {
+  let out = piece
+  for (const [open, close] of QUOTE_PAIRS) {
+    const oi = out.lastIndexOf(open)
+    if (oi >= 0 && out.indexOf(close, oi) < 0) {
+      // 如果完整句裡收引號就在上限內，直接收完整對引號
+      const ci = full.indexOf(close, oi)
+      if (ci > oi && [...full.slice(0, ci + 1)].length <= maxLen) {
+        out = full.slice(0, ci + 1)
+      } else {
+        const before = out.slice(0, oi).replace(/[，、：；—–\s]+$/, '').trim()
+        if ([...before].length >= 4 && !HANGING_END_CHARS.has([...before][before.length - 1] ?? '')) {
+          out = before
+        } else {
+          // 引號開在很前面（如「這是「很長的...」），拿掉未關閉的開引號
+          out = out.slice(0, oi) + out.slice(oi + 1)
+        }
+      }
+    }
+  }
+  return out
+}
+
+function trimHangingTail(piece: string): string {
+  let chars = [...piece.replace(/[，、：；—–\s]+$/, '').trim()]
+  // 去掉結尾孤立數字（避免「日記也在 3」）與半句虛詞（「在」「是」「把」等）
+  while (chars.length > 2) {
+    const last = chars[chars.length - 1]!
+    const prev = chars[chars.length - 2]!
+    if (/[，、：；—–\s]/.test(last)) { chars.pop(); continue }
+    if (/\d/.test(last) && (prev === ' ' || HANGING_END_CHARS.has(prev))) { chars.pop(); continue }
+    if (HANGING_END_CHARS.has(last)) { chars.pop(); continue }
+    break
+  }
+  return chars.join('').replace(/[，、：；—–\s]+$/, '').trim()
+}
+
+/**
+ * 海上短標：取到第一個標點為止、上限 16 字，超過才加「…」；
+ * 不可停在「在」「是」「把」這種半句或未關閉的引號。
+ */
+export function shortSeaHeadline(raw: string, maxLen = 16): string {
+  const s = stripMarkdownAndEmoji(raw)
+  if (!s) return ''
+  const chars = [...s]
+
+  // 1. 找第一個不在未閉合引號內的子句標點
+  let depth = 0
+  let firstPunc = -1
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i]!
+    if (ch === '「' || ch === '『' || ch === '（' || ch === '(') { depth++; continue }
+    if (ch === '」' || ch === '』' || ch === '）' || ch === ')') { depth = Math.max(0, depth - 1); continue }
+    if (depth > 0) continue
+    // 不把「08:03」的半形冒號當標點
+    if (ch === ':' && i > 0 && /\d/.test(chars[i - 1]!) && /\d/.test(chars[i + 1] ?? '')) continue
+    if (CLAUSE_PUNCTS.has(ch)) {
+      firstPunc = i
+      break
+    }
+  }
+
+  if (firstPunc >= 2 && firstPunc <= maxLen) {
+    const head = chars.slice(0, firstPunc).join('').trim()
+    const fixed = fixUnclosedQuotes(head, s, maxLen)
+    if (fixed.length >= 2) return fixed
+  }
+
+  // 整段就在上限內且沒有超出
+  if (chars.length <= maxLen) {
+    const noEndPunc = s.replace(/[。！？!?]+$/, '').trim()
+    return fixUnclosedQuotes(noEndPunc, s, maxLen)
+  }
+
+  // 2. 超過上限：先切到 maxLen - 1（留位置給「…」），對齊詞邊界、收好引號、不留半句
+  const cap = Math.max(4, maxLen - 1)
+  let cutAt = wordBoundaryAt(s, cap)
+  // 避免切在英數 token 或「3 月」中間
+  while (cutAt > 3 && ASCII_WORD.test(chars[cutAt - 1] ?? '') && ASCII_WORD.test(chars[cutAt] ?? '')) {
+    cutAt--
+  }
+  if (cutAt > 3 && /\d/.test(chars[cutAt - 1] ?? '') && /^[月日年週周季天次件個點分]$/.test(chars[cutAt] ?? '')) {
+    cutAt--
+  }
+  let piece = chars.slice(0, cutAt).join('').trim()
+  piece = fixUnclosedQuotes(piece, s, maxLen)
+  piece = trimHangingTail(piece)
+  if (!piece) piece = chars.slice(0, cap).join('').trim()
+  // 如果修完剛好等於原文（極少數），不加「…」
+  const plainOrig = s.replace(/[。！？!?]+$/, '').trim()
+  if (piece === plainOrig) return piece
+  return `${piece}…`
+}
+
+/**
+ * 浮字內文精簡：只取 1 到 2 句完整句子（到句號／問號／驚嘆號為止，絕不在句中斷）。
+ * 若第一句本身已超過 maxChars，仍保留完整第一句（不在句中腰斬），不再加第二句。
+ */
+export function pickBriefSentences(lines: readonly string[], maxSentences = 2, maxChars = 110): string[] {
+  const sentences: string[] = []
+  for (const line of lines) {
+    const clean = stripMarkdownAndEmoji(line)
+    if (!clean) continue
+    const parts = clean.split(/(?<=[。！？!?])/).map((x) => x.trim()).filter(Boolean)
+    for (const part of parts) {
+      sentences.push(part)
+    }
+  }
+  if (sentences.length === 0) return []
+  const picked: string[] = [sentences[0]!]
+  let total = [...sentences[0]!].length
+  for (let i = 1; i < sentences.length && picked.length < maxSentences; i++) {
+    const next = sentences[i]!
+    const nextLen = [...next].length
+    if (total + nextLen <= maxChars) {
+      picked.push(next)
+      total += nextLen
+    } else {
+      break
+    }
+  }
+  return picked
 }
 
 /** 依句號或換行把長段拆成最多 maxLines 句原句（不截斷原意） */
@@ -60,7 +374,7 @@ function splitVerbatimLines(text: string, maxLines = 4): string[] {
   return out
 }
 
-/** 把報告原文拆成「讀原文」各站：每段一至四句，不建立浮在海上的長文面板 */
+/** 把報告原文拆成「讀原文」各站：同一段落併成一站多句，不另立「（續 2）」「（續 3）」站 */
 export function buildRawSectionStops(bodyMd: string, dateHint: string): SeaPeriodStop[] {
   const trimmed = (bodyMd || '').trim()
   if (!trimmed) return []
@@ -73,18 +387,14 @@ export function buildRawSectionStops(bodyMd: string, dateHint: string): SeaPerio
         .map((l) => cleanVerbatim(l))
         .filter((l) => l && !/^[-*_]{3,}$/.test(l))
       if (!lines.length) return
-      // 每站最多 4 行，超過就分站，避免單一浮字過長
-      for (let offset = 0; offset < lines.length; offset += 4) {
-        const chunk = lines.slice(offset, offset + 4)
-        const part = offset === 0 ? '' : `（續 ${Math.floor(offset / 4) + 1}）`
-        stops.push({
-          id: `raw-${idx}-${offset}`,
-          chapter: '讀原文',
-          title: `${sec.title || '原文'}${part}`,
-          d: dateHint,
-          say: chunk,
-        })
-      }
+      const cleanTitle = stripMarkdownAndEmoji(sec.title) || '原文'
+      stops.push({
+        id: `raw-${idx}`,
+        chapter: '讀原文',
+        title: cleanTitle,
+        d: dateHint,
+        say: lines,
+      })
     })
   }
   if (stops.length > 0) return stops
@@ -92,46 +402,89 @@ export function buildRawSectionStops(bodyMd: string, dateHint: string): SeaPerio
     .split('\n')
     .map((l) => cleanVerbatim(l))
     .filter((l) => l && !/^[-*_]{3,}$/.test(l))
-  for (let offset = 0; offset < plain.length; offset += 4) {
+  if (plain.length > 0) {
     stops.push({
-      id: `raw-p-${offset}`,
+      id: 'raw-0',
       chapter: '讀原文',
-      title: offset === 0 ? '報告原文' : `報告原文（續 ${Math.floor(offset / 4) + 1}）`,
+      title: '報告原文',
       d: dateHint,
-      say: plain.slice(offset, offset + 4),
+      say: plain,
     })
   }
   return stops
 }
 
-/** 首屏立即用 sea-world 的既有欄位組出初始 periods，不擋首屏；詳情待點進再抓 */
+/** 把 /api/happiness/history 整理成 dailyScores 與 date→score 對照表（無分數留空，絕不算 0） */
+function buildHappinessMap(history?: readonly HappinessHistoryPoint[] | null): {
+  scoreByDate: Map<string, number>
+  dailyScores: Array<{ d: string; score: number }>
+} {
+  const scoreByDate = new Map<string, number>()
+  if (Array.isArray(history)) {
+    for (const pt of history) {
+      if (!pt || !ISO_DAY.test(pt.date)) continue
+      if (typeof pt.displayedScore === 'number' && Number.isFinite(pt.displayedScore)) {
+        scoreByDate.set(pt.date, pt.displayedScore)
+      }
+    }
+  }
+  const dailyScores = [...scoreByDate.entries()]
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([d, score]) => ({ d, score }))
+  return { scoreByDate, dailyScores }
+}
+
+/** 算出某段期間 [start, end] 的真實幸福指數平均分；沒有足夠分數就回 null，絕不造假、不算 0 */
+function avgDailyScore(
+  dailyScores: ReadonlyArray<{ d: string; score: number | null }>,
+  start: string,
+  end: string,
+  minDays: number,
+): number | null {
+  if (!start || !end) return null
+  let sum = 0, cnt = 0
+  for (const item of dailyScores) {
+    if (typeof item.score !== 'number' || !Number.isFinite(item.score)) continue
+    if (item.d >= start && item.d <= end) {
+      sum += item.score
+      cnt++
+    }
+  }
+  return cnt >= minDays ? Math.round(sum / cnt) : null
+}
+
+/** 首屏立即用 sea-world 的既有欄位與 90 天幸福指數組出初始 periods，不擋首屏；詳情待點進再抓 */
 export function initialPeriodsFromSeaWorld(
   life: Pick<SeaLife, 'now' | 'days' | 'weeks' | 'months'>,
+  history?: readonly HappinessHistoryPoint[] | null,
 ): SeaPeriods {
+  const { scoreByDate, dailyScores } = buildHappinessMap(history)
   const day: SeaPeriodItem[] = life.days.map((d) => ({
     id: d.id,
     level: 'day',
     label: ISO_DAY.test(d.id) ? d.id.slice(5) : d.id,
     start: d.id,
     end: d.id,
-    title: d.t || d.id,
-    summary: d.full || '',
-    score: null,
+    title: periodHeadline('day', { id: d.id, title: d.t, summary: d.full }),
+    summary: cleanVerbatim(d.full || ''),
+    score: scoreByDate.get(d.id) ?? null,
     missing: false,
     detailLoaded: false,
   }))
   const week: SeaPeriodItem[] = life.weeks.map((w) => {
     const id = normalizePeriodKey('week', w.id)
     const range = isoWeekRange(id)
+    const start = range?.[0] ?? w.end
+    const end = range?.[1] ?? w.end
     return {
       id,
       level: 'week',
       label: plainPeriodLabel('week', id),
-      start: range?.[0] ?? w.end,
-      end: range?.[1] ?? w.end,
-      title: w.t || id,
-      summary: w.full || '',
-      score: null,
+      start,
+      end,
+      title: periodHeadline('week', { id, title: w.t, summary: w.full }),
+      summary: cleanVerbatim(w.full || ''),
+      score: avgDailyScore(dailyScores, start, end, 1),
       missing: false,
       detailLoaded: false,
     }
@@ -139,15 +492,16 @@ export function initialPeriodsFromSeaWorld(
   const month: SeaPeriodItem[] = life.months.map((m) => {
     const id = normalizePeriodKey('month', m.id)
     const start = /^\d{4}-\d{2}$/.test(id) ? `${id}-01` : m.end
+    const end = m.end || start
     return {
       id,
       level: 'month',
       label: plainPeriodLabel('month', id),
       start,
-      end: m.end || start,
-      title: m.t || id,
-      summary: m.full || '',
-      score: null,
+      end,
+      title: periodHeadline('month', { id, title: m.t, summary: m.full }),
+      summary: cleanVerbatim(m.full || ''),
+      score: avgDailyScore(dailyScores, start, end, 2),
       missing: false,
       detailLoaded: false,
     }
@@ -158,33 +512,152 @@ export function initialPeriodsFromSeaWorld(
     month,
     quarter: [],
     year: [],
-    dailyScores: [],
+    dailyScores,
   }
 }
 
-/** 算出某段期間 [start, end] 的真實日報平均分；沒有足夠日報分數就回 null，絕不造假 */
-function avgDailyScore(
+/** 當目前月份或目前季度還沒有月報／季報時，用現有的日子／週／月合成可瀏覽的該期項目 */
+function ensureCurrentPeriods(
+  periods: SeaPeriods,
+  today: string,
   dailyScores: ReadonlyArray<{ d: string; score: number | null }>,
-  start: string,
-  end: string,
-  minDays: number,
-): number | null {
-  if (!start || !end) return null
-  let sum = 0, cnt = 0
-  for (const item of dailyScores) {
-    if (item.score === null) continue
-    if (item.d >= start && item.d <= end) {
-      sum += item.score
-      cnt++
+): SeaPeriods {
+  if (!ISO_DAY.test(today)) return periods
+  const yr = today.slice(0, 4)
+  const curMonthId = today.slice(0, 7)
+  const curMonthNum = Number(today.slice(5, 7))
+  const curQNum = Math.floor((curMonthNum - 1) / 3) + 1
+  const curQuarterId = `${yr}-Q${curQNum}`
+  const qStartMonth = String((curQNum - 1) * 3 + 1).padStart(2, '0')
+  const qStart = `${yr}-${qStartMonth}-01`
+
+  const days = periods.day ?? []
+  const weeks = periods.week ?? []
+  let months = [...(periods.month ?? [])]
+  let quarters = [...(periods.quarter ?? [])]
+
+  // 1. 缺目前月份時，只要這個月有現有日子或分數就補上
+  const hasCurMonth = months.some((m) => m.id === curMonthId && !m.missing)
+  const monthDays = days.filter((d) => d.id.startsWith(curMonthId))
+  const monthScores = dailyScores.filter((s) => s.d.startsWith(curMonthId) && typeof s.score === 'number')
+  if (!hasCurMonth && (monthDays.length > 0 || monthScores.length > 0)) {
+    const reportedDays = monthDays.filter((d) => !d.missing).sort((a, b) => a.start.localeCompare(b.start))
+    const monthWeeks = weeks
+      .filter((w) => !w.missing && w.end >= `${curMonthId}-01` && w.start <= today)
+      .sort((a, b) => a.start.localeCompare(b.start))
+    const stops: SeaPeriodStop[] = reportedDays.length > 0
+      ? reportedDays.map((d, idx) => ({
+          id: `cur-day-${idx}`,
+          chapter: '現有日子',
+          title: d.title && d.title !== d.label ? `${plainPeriodLabel('day', d.id)}・${shortSeaHeadline(d.title, 10)}` : plainPeriodLabel('day', d.id),
+          d: d.id,
+          say: pickBriefSentences([d.summary || d.title].filter(Boolean), 2, 100),
+          links: [{ t: `看 ${plainPeriodLabel('day', d.id)} ›`, to: `#time/day/${d.id}` }],
+        }))
+      : monthWeeks.map((w, idx) => ({
+          id: `cur-wk-${idx}`,
+          chapter: '現有週報',
+          title: w.title && w.title !== w.label ? `${w.label}・${shortSeaHeadline(w.title, 10)}` : w.label,
+          d: w.end,
+          say: pickBriefSentences([w.summary || w.title].filter(Boolean), 2, 100),
+          links: [{ t: `看 ${w.label} ›`, to: `#time/week/${w.id}` }],
+        }))
+    const score = avgDailyScore(dailyScores, `${curMonthId}-01`, today, 1)
+    const curMonthItem: SeaPeriodItem = {
+      id: curMonthId,
+      level: 'month',
+      label: `${curMonthNum} 月`,
+      start: `${curMonthId}-01`,
+      end: today,
+      title: `${curMonthNum} 月還沒有月報`,
+      summary: reportedDays.length > 0
+        ? `目前累積 ${reportedDays.length} 天日報紀錄，可先看現有日子。`
+        : `目前已有 ${monthScores.length} 天幸福指數紀錄，月報尚未產出。`,
+      score,
+      missing: false,
+      noReportYet: true,
+      detailLoaded: true,
+      stops,
     }
+    months = [curMonthItem, ...months.filter((m) => m.id !== curMonthId)]
   }
-  return cnt >= minDays ? Math.round(sum / cnt) : null
+
+  // 2. 缺目前季度（如第 4 季）時，只要本季有現有月份／日子／分數就補上
+  const hasCurQuarter = quarters.some((q) => q.id === curQuarterId && !q.missing)
+  const qMonths = months
+    .filter((m) => m.start >= qStart && m.start <= today)
+    .sort((a, b) => a.start.localeCompare(b.start))
+  const qScores = dailyScores.filter((s) => s.d >= qStart && s.d <= today && typeof s.score === 'number')
+  if (!hasCurQuarter && (qMonths.length > 0 || qScores.length > 0)) {
+    const stops: SeaPeriodStop[] = qMonths.map((m, idx) => ({
+      id: `cur-m-${idx}`,
+      chapter: '現有月份',
+      title: m.noReportYet
+        ? `${m.label}（尚無月報）`
+        : (m.title && m.title !== m.label ? `${m.label}・${shortSeaHeadline(m.title, 10)}` : m.label),
+      d: m.end,
+      say: pickBriefSentences([m.summary || m.title].filter(Boolean), 2, 100),
+      links: [{ t: `看 ${m.label} ›`, to: `#time/month/${m.id}` }],
+    }))
+    const score = avgDailyScore(dailyScores, qStart, today, 1)
+    const curQuarterItem: SeaPeriodItem = {
+      id: curQuarterId,
+      level: 'quarter',
+      label: `第 ${curQNum} 季`,
+      start: qStart,
+      end: today,
+      title: `第 ${curQNum} 季還沒有季報`,
+      summary: qMonths.length > 0
+        ? `目前有 ${qMonths.map((m) => m.label).join('、')} 的紀錄，可先看現有月份。`
+        : `目前已有 ${qScores.length} 天幸福指數紀錄，季報尚未產出。`,
+      score,
+      missing: false,
+      noReportYet: true,
+      detailLoaded: true,
+      stops,
+    }
+    quarters = [curQuarterItem, ...quarters.filter((q) => q.id !== curQuarterId)]
+  }
+
+  return { ...periods, month: months, quarter: quarters }
 }
 
-/** 把 /api/hermes-timeline 五層列表組成引擎的 SeaPeriods（保留已載入的單期 stops） */
+/** 背景 365 天幸福指數回來後，套用到既有 periods（保留已載入的單期 stops） */
+export function applyHappinessScores(
+  periods: SeaPeriods,
+  history: readonly HappinessHistoryPoint[],
+  today?: string,
+): SeaPeriods {
+  const { scoreByDate, dailyScores } = buildHappinessMap(history)
+  if (dailyScores.length === 0) return periods
+  const updateList = (lv: TimeLevel, list: readonly SeaPeriodItem[] | undefined): SeaPeriodItem[] => {
+    if (!list) return []
+    const minAvgDays = lv === 'week' ? 1 : lv === 'month' ? 2 : 4
+    return list.map((item) => {
+      const score = lv === 'day'
+        ? (scoreByDate.get(item.id) ?? null)
+        : avgDailyScore(dailyScores, item.start, item.end, item.noReportYet ? 1 : minAvgDays)
+      return { ...item, score }
+    })
+  }
+  const updated: SeaPeriods = {
+    day: updateList('day', periods.day),
+    week: updateList('week', periods.week),
+    month: updateList('month', periods.month),
+    quarter: updateList('quarter', periods.quarter),
+    year: updateList('year', periods.year),
+    dailyScores,
+  }
+  const refToday = today || periods.day?.[0]?.id || dailyScores[0]?.d || taipeiToday()
+  return ensureCurrentPeriods(updated, refToday, dailyScores)
+}
+
+/** 把 /api/hermes-timeline 五層列表與幸福指數歷史組成引擎的 SeaPeriods（保留已載入的單期 stops） */
 export function buildSeaPeriodsFromLists(
   lists: Partial<Record<TimeLevel, readonly TimelineItem[]>>,
   fallback?: SeaPeriods | null,
+  history?: readonly HappinessHistoryPoint[] | null,
+  today?: string,
 ): SeaPeriods {
   const prevByKey = new Map<string, SeaPeriodItem>()
   if (fallback) {
@@ -195,12 +668,12 @@ export function buildSeaPeriodsFromLists(
     }
   }
 
-  const rawDays = lists.day ?? []
-  const dailyScores: Array<{ d: string; score: number | null }> = rawDays.map((item) => ({
-    d: item.startDate,
-    score: item.hasReport && item.reportScore ? item.reportScore.total : null,
-  }))
+  // 一律用 /api/happiness/history（displayedScore，0–100）；絕不用 reportScore
+  const { scoreByDate, dailyScores } = buildHappinessMap(history)
   const scoresForAvg = dailyScores.length > 0 ? dailyScores : (fallback?.dailyScores ?? [])
+  const effectiveScoreByDate = scoreByDate.size > 0
+    ? scoreByDate
+    : new Map(scoresForAvg.filter((x) => typeof x.score === 'number').map((x) => [x.d, x.score as number]))
 
   const mapLevel = (lv: TimeLevel, items: readonly TimelineItem[] | undefined): SeaPeriodItem[] => {
     if (!items || items.length === 0) return fallback?.[lv] ?? []
@@ -209,17 +682,25 @@ export function buildSeaPeriodsFromLists(
       const id = normalizePeriodKey(lv, item.periodKey)
       const prev = prevByKey.get(`${lv}/${id}`)
       const missing = !item.hasReport
+      // 有分數但沒有報告的日子照樣保留幸福指數（點亮燈），沒有分數才為 null
       const score = lv === 'day'
-        ? (item.hasReport && item.reportScore ? item.reportScore.total : null)
-        : (missing ? null : avgDailyScore(scoresForAvg, item.startDate, item.endDate, minAvgDays))
+        ? (effectiveScoreByDate.get(id) ?? null)
+        : avgDailyScore(scoresForAvg, item.startDate, item.endDate, minAvgDays)
+      const label = lv === 'day' ? (ISO_DAY.test(id) ? id.slice(5) : id) : plainPeriodLabel(lv, id)
+      const title = missing
+        ? ''
+        : (prev?.detailLoaded && prev.title ? prev.title : periodHeadline(lv, item))
+      const summary = missing
+        ? ''
+        : (prev?.detailLoaded && prev.summary ? prev.summary : cleanVerbatim(item.summary || ''))
       return {
         id,
         level: lv,
-        label: lv === 'day' ? (ISO_DAY.test(id) ? id.slice(5) : id) : plainPeriodLabel(lv, id),
+        label,
         start: item.startDate,
         end: item.endDate,
-        title: missing ? '沒有報告' : (item.title || id),
-        summary: missing ? '' : (item.summary || ''),
+        title,
+        summary,
         score,
         missing,
         detailLoaded: prev?.detailLoaded ?? false,
@@ -230,7 +711,7 @@ export function buildSeaPeriodsFromLists(
     })
   }
 
-  return {
+  const assembled: SeaPeriods = {
     day: mapLevel('day', lists.day),
     week: mapLevel('week', lists.week),
     month: mapLevel('month', lists.month),
@@ -238,6 +719,8 @@ export function buildSeaPeriodsFromLists(
     year: mapLevel('year', lists.year),
     dailyScores: scoresForAvg,
   }
+  const refToday = today || assembled.day?.[0]?.id || scoresForAvg[0]?.d || taipeiToday()
+  return ensureCurrentPeriods(assembled, refToday, scoresForAvg)
 }
 
 /** 找出與文字或日期真正對應的案件（只在真資料有對應時回傳，不編連結） */
@@ -283,7 +766,10 @@ export function buildDayStops(
     const vLinks = matchRealVoyages(slot.text, opts.voyages, date)
       .slice(0, 2)
       .map((v) => ({ t: `看 ${v.name} ›`, to: `#case/${encodeURIComponent(v.name)}/${v.legIdx}` }))
-    const title = slot.tag ? `${slot.slot}・${slot.tag}` : `${slot.slot}・${slot.short}`
+    const contentShort = shortSeaHeadline(stripLeadingTime(slot.short || slot.text), 10)
+    const title = slot.tag
+      ? `${slot.slot}・${stripMarkdownAndEmoji(slot.tag)}`
+      : (contentShort ? `${slot.slot}・${contentShort}` : slot.slot)
     stops.push({
       id: `slot-${idx}`,
       chapter: '這一天',
@@ -301,20 +787,24 @@ export function buildDayStops(
     stops.push({
       id: `trade-${idx}`,
       chapter: '取捨',
-      title: `${sp.left} ↔ ${sp.right}`,
+      title: `${stripMarkdownAndEmoji(sp.left)} ↔ ${stripMarkdownAndEmoji(sp.right)}`,
       d: date,
       say,
     })
   })
 
-  // 3. 懸著的事（盲點／卡點）
+  // 3. 懸著的事（盲點／卡點）— 用該站自己的內容取名，不全部重複叫「懸著的事」
   parsed.stucks.forEach((st, idx) => {
     const say = [cleanVerbatim(st.text)].filter(Boolean)
     if (!say.length) return
+    const contentShort = shortSeaHeadline(stripLeadingTime(say[0]!), 12)
+    const title = st.days
+      ? (contentShort ? `懸 ${st.days} 天・${shortSeaHeadline(contentShort, 9)}` : `懸著 ${st.days} 天`)
+      : (contentShort || '懸著的事')
     stops.push({
       id: `hang-${idx}`,
       chapter: '懸著的事',
-      title: st.days ? `懸著 ${st.days} 天` : '懸著的事',
+      title,
       d: date,
       say,
     })
@@ -344,7 +834,7 @@ export function buildDayStops(
       stops.push({
         id: 'next',
         chapter: '下一步',
-        title: '下一步',
+        title: shortSeaHeadline(say[0]!, 12) || '下一步',
         d: date,
         say,
       })
@@ -401,14 +891,14 @@ export function buildDayStops(
     if (!lines.length) return
     stops.push({
       id: `extra-${idx}`,
-      chapter: sec.title || '更多',
-      title: sec.title || '其他段落',
+      chapter: stripMarkdownAndEmoji(sec.title) || '更多',
+      title: stripMarkdownAndEmoji(sec.title) || '其他段落',
       d: date,
       say: lines,
     })
   })
 
-  // 10. 讀原文（分段站點，不做浮在海上的長文面板）
+  // 10. 讀原文（同一段落併成一站，不另立「續」站）
   stops.push(...buildRawSectionStops(detail.bodyMd, date))
 
   return stops
@@ -419,6 +909,49 @@ const PHASE_CHAPTER: Record<PeriodLevel, string> = {
   month: '每一週',
   quarter: '每個月',
   year: '每一季',
+}
+
+/** 從 phase 的各欄位挑出乾淨、非純時間、非檔頭、非 emoji 的內容短標 */
+function phaseContentShort(
+  level: PeriodLevel,
+  ph: {
+    label: string
+    dayTitle: string | null
+    text: string
+    daySummary: string | null
+    child: PeriodChildInfo | null
+  },
+): string {
+  const childLv: TimeLevel = level === 'week' ? 'day' : level === 'month' ? 'week' : level === 'quarter' ? 'month' : 'quarter'
+  const candidates: string[] = []
+  if (ph.dayTitle) candidates.push(ph.dayTitle)
+  if (ph.child?.hasReport && ph.child.title) {
+    candidates.push(periodHeadline(childLv, {
+      periodKey: ph.child.periodKey,
+      title: ph.child.title,
+      summary: ph.child.summary,
+      hasReport: ph.child.hasReport,
+    }))
+  }
+  if (ph.text) candidates.push(ph.text)
+  if (ph.daySummary) candidates.push(ph.daySummary)
+  if (ph.child?.summary) candidates.push(ph.child.summary)
+
+  for (const raw of candidates) {
+    if (!raw || isNoiseHeadline(raw)) continue
+    let clean = stripMarkdownAndEmoji(raw)
+    if (level === 'week') clean = stripLeadingTime(clean)
+    if (!clean || isNoiseHeadline(clean)) continue
+    if (clean === ph.label) continue
+    // 去掉與 label 重複的開頭（例如 label=「7 月」而句子開頭是「7 月：...」）
+    const escLbl = ph.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    clean = clean.replace(new RegExp(`^${escLbl}\\s*[：:・—–\\-]\\s*`), '').trim()
+    if (!clean || isNoiseHeadline(clean)) continue
+    const maxPart = level === 'week' ? 9 : 11
+    const short = shortSeaHeadline(clean, maxPart)
+    if (short && short !== ph.label) return short
+  }
+  return ''
 }
 
 /** 週／月／季／年報 → 支流站點（逐字取自報告，無段落不造站，排除使用者本人） */
@@ -447,7 +980,7 @@ export function buildPeriodStops(
   const stops: SeaPeriodStop[] = []
   const endDate = detail.endDate || detail.startDate
 
-  // 1. 每一天／週／月／季
+  // 1. 每一天／週／月／季（每站必用自己乾淨的內容短標，不留空白、不留「早上」「早上 08:03」、不留 emoji 檔頭）
   const phaseChapter = PHASE_CHAPTER[level]
   parsed.phases.forEach((ph, idx) => {
     const say = [ph.text, ph.daySummary && ph.daySummary !== ph.text ? ph.daySummary : '']
@@ -461,27 +994,33 @@ export function buildPeriodStops(
         links.push({ t: `看 ${ph.label} ›`, to: `#time/${ph.child.level}/${encodeURIComponent(ck)}` })
       }
     }
+    const contentShort = phaseContentShort(level, ph)
+    const title = contentShort ? `${ph.label}・${contentShort}` : ph.label
     stops.push({
       id: `phase-${idx}`,
       chapter: phaseChapter,
-      title: ph.dayTitle ? `${ph.label}・${ph.dayTitle}` : ph.label,
+      title,
       d: ph.dateEnd || ph.dateStart || endDate,
-      say: say.length ? say : [ph.child?.title || ph.label],
+      say: say.length ? say : [contentShort || ph.label],
       ...(links.length ? { links } : {}),
     })
   })
 
-  // 2. 轉折
+  // 2. 轉折（用該站自己的內容取名，絕不連續三個都叫「轉折」）
   parsed.turns.forEach((tr, idx) => {
     const say = [cleanVerbatim(tr.text)].filter(Boolean)
     if (!say.length) return
     const links = tr.date && opts.knownDays?.has(tr.date)
       ? [{ t: `看 ${tr.date.slice(5)} 那天 ›`, to: `#time/day/${tr.date}` }]
       : undefined
+    const contentShort = shortSeaHeadline(stripLeadingTime(say[0]!), tr.date ? 9 : 13)
+    const title = tr.date
+      ? (contentShort ? `${tr.date.slice(5)}・${contentShort}` : `${tr.date.slice(5)} 轉折`)
+      : (contentShort || '轉折')
     stops.push({
       id: `turn-${idx}`,
       chapter: '轉折',
-      title: tr.date ? `${tr.date.slice(5)} 轉折` : '轉折',
+      title,
       d: tr.date || endDate,
       say,
       ...(links ? { links } : {}),
@@ -495,7 +1034,7 @@ export function buildPeriodStops(
     stops.push({
       id: `trade-${idx}`,
       chapter: '取捨',
-      title: `${sp.left} ↔ ${sp.right}`,
+      title: `${stripMarkdownAndEmoji(sp.left)} ↔ ${stripMarkdownAndEmoji(sp.right)}`,
       d: endDate,
       say,
     })
@@ -508,12 +1047,13 @@ export function buildPeriodStops(
       .map(cleanVerbatim)
       .slice(0, 4)
     if (!say.length) return
-    const matched = opts.voyages?.find((v) => v.name === c.name || c.name.includes(v.name) || v.name.includes(c.name))
+    const cleanName = stripMarkdownAndEmoji(c.name) || c.name
+    const matched = opts.voyages?.find((v) => v.name === cleanName || cleanName.includes(v.name) || v.name.includes(cleanName))
     const links = matched ? [{ t: `看 ${matched.name} ›`, to: `#case/${encodeURIComponent(matched.name)}/0` }] : undefined
     stops.push({
       id: `case-${idx}`,
       chapter: '案件',
-      title: c.name,
+      title: cleanName,
       d: endDate,
       say,
       ...(links ? { links } : {}),
@@ -530,13 +1070,14 @@ export function buildPeriodStops(
         .map(cleanVerbatim)
         .slice(0, 4)
       if (!say.length) return
-      const links = peopleIds.has(p.name)
-        ? [{ t: `看 ${p.name} 的往來 ›`, to: `#sea/people/${encodeURIComponent(p.name)}` }]
+      const cleanName = stripMarkdownAndEmoji(p.name) || p.name
+      const links = peopleIds.has(cleanName)
+        ? [{ t: `看 ${cleanName} 的往來 ›`, to: `#sea/people/${encodeURIComponent(cleanName)}` }]
         : undefined
       stops.push({
         id: `person-${idx}`,
         chapter: '人',
-        title: p.name,
+        title: cleanName,
         d: endDate,
         say,
         ...(links ? { links } : {}),
@@ -545,11 +1086,11 @@ export function buildPeriodStops(
 
   // 6. 起落／脈絡
   if (parsed.lanes.length > 0) {
-    const say = parsed.lanes.map((l) => `${l.lane}：${cleanVerbatim(l.text)}`).slice(0, 4)
+    const say = parsed.lanes.map((l) => `${stripMarkdownAndEmoji(l.lane)}：${cleanVerbatim(l.text)}`).slice(0, 4)
     stops.push({ id: 'lanes', chapter: '起落', title: '各面起落', d: endDate, say })
   }
   if (parsed.threads.length > 0) {
-    const say = parsed.threads.map((th) => `${th.name}：${cleanVerbatim(th.text)}`).slice(0, 4)
+    const say = parsed.threads.map((th) => `${stripMarkdownAndEmoji(th.name)}：${cleanVerbatim(th.text)}`).slice(0, 4)
     stops.push({ id: 'threads', chapter: '脈絡', title: '延續脈絡', d: endDate, say })
   }
 
@@ -590,10 +1131,11 @@ export function buildPeriodStops(
   parsed.topics.forEach((tp, idx) => {
     const say = [tp.lead, ...tp.bullets].map(cleanVerbatim).filter(Boolean).slice(0, 4)
     if (!say.length) return
+    const cleanTitle = stripMarkdownAndEmoji(tp.title) || shortSeaHeadline(say[0]!, 12) || '主題'
     stops.push({
       id: `topic-${idx}`,
       chapter: '主題',
-      title: tp.title,
+      title: cleanTitle,
       d: endDate,
       say,
     })
@@ -605,7 +1147,7 @@ export function buildPeriodStops(
     stops.push({
       id: 'next',
       chapter: '接下來',
-      title: parsed.nextTitle || '接下來',
+      title: stripMarkdownAndEmoji(parsed.nextTitle) || '接下來',
       d: endDate,
       say: nextLines,
     })
@@ -623,7 +1165,7 @@ export function buildPeriodStops(
     })
   }
 
-  // 11. 讀原文
+  // 11. 讀原文（同一段落併成一站，不另立「續」站）
   stops.push(...buildRawSectionStops(detail.bodyMd, endDate))
 
   return stops
