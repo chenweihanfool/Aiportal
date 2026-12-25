@@ -1811,6 +1811,12 @@ function applyMode({ immediate = false, preserveCamera = false } = {}) {
   syncCameraUI();
 }
 
+/** 網址指定了哪一站：資料分批補齊時每次都重新對到那一站，直到使用者自己換站為止 */
+function keepRouteStop(parsed) {
+  state._routeStop = parsed.routeStop || null;
+  state._userSteppedStop = !!parsed.explicitStop;
+}
+
 function resolveStopIndex(stops, rawStop) {
   if (!Array.isArray(stops) || !stops.length || rawStop === undefined || rawStop === null || rawStop === '') return 0;
   const s = String(rawStop).trim();
@@ -1847,9 +1853,9 @@ function parseHash(rawInput) {
     }
     if (pThing.stops?.length) {
       const idx = resolveStopIndex(pThing.stops, stopRef);
-      return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: pThing, timeStopIdx: idx, thing: pThing.stops[idx], canonicalTime, explicitStop: !!stopRef };
+      return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: pThing, timeStopIdx: idx, thing: pThing.stops[idx], canonicalTime, explicitStop: !!stopRef, routeStop: stopRef || null };
     }
-    return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: pThing, canonicalTime, pendingAnchor: stopRef || null, explicitStop: !!stopRef };
+    return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: pThing, canonicalTime, pendingAnchor: stopRef || null, explicitStop: !!stopRef, routeStop: stopRef || null };
   }
   if (parts[0] === 'sea' && (!Object.hasOwn(PLACES, parts[1] || '') || !hasPlace(parts[1]))) {
     return { mode: 'place', place: 'today', thing: null, pendingTimeHash: parts[1] === 'ahead' ? inputStr : null };
@@ -2394,7 +2400,7 @@ function bindEvents() {
     state.timeStopIdx = parsed.timeStopIdx || 0;
     state._pendingTimeAnchor = parsed.pendingAnchor || null;
     state._pendingTimeHash = parsed.pendingTimeHash || null;
-    state._userSteppedStop = !!parsed.explicitStop;
+    keepRouteStop(parsed);
     state._invalidPeriodNotice = parsed.invalidPeriodLevel ? '沒有這一期' : null;
     if (parsed.canonicalTime && window.location.hash !== parsed.canonicalTime) {
       history.replaceState(history.state, '', parsed.canonicalTime);
@@ -2587,6 +2593,7 @@ function enterPlace(immediate, keep) {
 function goPlace(k) {
   stopAutoSail(); clearSearch();
   state._invalidPeriodNotice = null;
+  state._routeStop = null;
   state.allCasesOpen = false; state.caseName = state.isleHarbourId = state.isleStopId = null;
   state.mode = 'place'; state.place = k; state.thing = null; state.timePeriod = null; state.timeStopIdx = 0;
   pushHash(k === 'today' ? '#' : (k === 'days' && LIFE.periods ? `#time/${state.timeLevel || 'day'}` : `#sea/${k}`));
@@ -2634,6 +2641,7 @@ function navigateSeaHash(hash) {
   state.timeStopIdx = parsed.timeStopIdx || 0;
   state._pendingTimeAnchor = parsed.pendingAnchor || null;
   state._pendingTimeHash = parsed.pendingTimeHash || null;
+  keepRouteStop(parsed);
   state._invalidPeriodNotice = parsed.invalidPeriodLevel ? '沒有這一期' : null;
   const targetHash = parsed.canonicalTime || hash;
   pushHash(targetHash);
@@ -2667,6 +2675,7 @@ function goThing(t, replace = false) {
   }
   stopAutoSail();
   state._invalidPeriodNotice = null;
+  state._routeStop = null;
   state.allCasesOpen = false; state.caseName = state.isleHarbourId = state.isleStopId = null;
   state.mode = 'place'; state.place = t.place;
   let h;
@@ -3067,6 +3076,7 @@ function init() {
   state.timeStopIdx = parsed.timeStopIdx || 0;
   state._pendingTimeAnchor = parsed.pendingAnchor || null;
   state._pendingTimeHash = parsed.pendingTimeHash || null;
+  keepRouteStop(parsed);
   if (parsed.canonicalTime && window.location.hash !== parsed.canonicalTime) {
     history.replaceState(history.state, '', parsed.canonicalTime);
   }
@@ -3106,10 +3116,16 @@ const api = {
           const matchedById = (state._userSteppedStop && prevStopId)
             ? np.stops.findIndex((s) => s.raw?.id === prevStopId)
             : -1;
-          const nextIdx = matchedById >= 0 ? matchedById : (state._userSteppedStop ? clamp(prevStopIdx, 0, np.stops.length - 1) : 0);
+          const nextIdx = state._routeStop ? resolveStopIndex(np.stops, state._routeStop)
+            : matchedById >= 0 ? matchedById : (state._userSteppedStop ? clamp(prevStopIdx, 0, np.stops.length - 1) : 0);
           state.timeStopIdx = nextIdx;
           state.thing = np.stops[nextIdx];
           WORLD.timeRiver?.setBranch(np, nextIdx);
+          if (state._routeStop && nextIdx !== prevStopIdx) {
+            const cam = thingCamera(state.thing);
+            scene3d.placeCam = cam;
+            flyFar(cam, 650);
+          }
         } else {
           state.thing = np;
         }
@@ -3164,6 +3180,7 @@ const api = {
         state.timePeriod = parsed.timePeriod || null;
         state.timeStopIdx = parsed.timeStopIdx || 0;
         state._pendingTimeAnchor = parsed.pendingAnchor || null;
+        keepRouteStop(parsed);
         if (state.thing?.isPeriod && !state.thing.missing && !state.thing.raw.detailLoaded && !state.thing.raw.loading) {
           env.loadPeriodDetail?.(state.thing.periodLevel, state.thing.periodId, false);
         }
@@ -3193,8 +3210,9 @@ const api = {
     if (viewingThis) {
       if (pThing.stops?.length) {
         let idx = 0;
-        if (state._pendingTimeAnchor) {
-          idx = resolveStopIndex(pThing.stops, state._pendingTimeAnchor);
+        const anchor = state._routeStop || state._pendingTimeAnchor;
+        if (anchor) {
+          idx = resolveStopIndex(pThing.stops, anchor);
         } else if (wasOnStop && prevStopId) {
           const matched = pThing.stops.findIndex((s) => s.raw?.id === prevStopId);
           idx = matched >= 0 ? matched : clamp(state.timeStopIdx, 0, pThing.stops.length - 1);

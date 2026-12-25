@@ -93,7 +93,7 @@ export function AheadFlat({
   const loading = ganttRes.loading && !ganttRes.data && !ganttRes.error
 
   return (
-    <div className="hsk-in ds-day-flat" data-testid="ahead-flat">
+    <div className="hsk-in ds-day-flat ds-ahead-flat" data-testid="ahead-flat">
       <div className="ds-day-flat-bar">
         <div className="ds-day-nav">
           <span className="ds-day-flat-date">往前・{today}</span>

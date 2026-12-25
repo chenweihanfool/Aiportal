@@ -83,6 +83,11 @@ function cleanVerbatim(s: string): string {
   return stripMarkdownAndEmoji(s)
 }
 
+/** 摘要逐行清理：檔頭、警語、表格列整行拿掉，其餘逐字保留 */
+export function cleanPeriodSummary(raw: string): string {
+  return stripHtmlComments(raw).split('\n').filter((l) => !isNoiseHeadline(l)).map(stripMarkdownAndEmoji).filter(Boolean).join(' ')
+}
+
 /** 判斷一段文字是否有實質內容（非空、非純數字、非純標點、非檔頭／警語） */
 export function hasSubstantiveText(raw: string): boolean {
   const s = stripTableSerial(stripMarkdownAndEmoji(raw))
@@ -124,7 +129,8 @@ function isNoiseHeadline(raw: string): boolean {
   const s = stripMarkdownAndEmoji(orig)
   if (s.length < 2) return true
   if (/^[-=*_]{3,}$/.test(s)) return true
-  if (/^\|.*\|$/.test(s)) return true
+  // 表格列（含開頭 | 已被剝掉的「項目 | 本季 | 變動 |」）
+  if (/^\|.*\|$/.test(orig) || /\|\s*$/.test(s) || (s.match(/ \| /g)?.length ?? 0) >= 2) return true
   // 資料範圍／警語／元資料
   if (/^(?:資料範圍|資料來源|涵蓋範圍|涵蓋順延|資料缺口|資料不足|統計區間|生成時間|報告版本|版本|注意|警語|備註|免責)(?:[：:｜|\s]|$)/.test(s)) return true
   if (/資料範圍[：:]/.test(s)) return true
@@ -289,7 +295,7 @@ function trimHangingTail(piece: string): string {
   while (chars.length > 2) {
     const last = chars[chars.length - 1]!
     const prev = chars[chars.length - 2]!
-    if (/[，、：；—–\s]/.test(last)) { chars.pop(); continue }
+    if (/[，、：；—–\s/|]/.test(last)) { chars.pop(); continue }
     if (/\d/.test(last) && (prev === ' ' || HANGING_END_CHARS.has(prev))) { chars.pop(); continue }
     if (HANGING_END_CHARS.has(last)) { chars.pop(); continue }
     break
@@ -741,7 +747,7 @@ export function buildSeaPeriodsFromLists(
   const mapLevel = (lv: TimeLevel, items: readonly TimelineItem[] | undefined): SeaPeriodItem[] => {
     if (!items || items.length === 0) return fallback?.[lv] ?? []
     const minAvgDays = lv === 'week' ? 1 : lv === 'month' ? 2 : 4
-    return items.map((item): SeaPeriodItem => {
+    const mapped = items.map((item): SeaPeriodItem => {
       const id = normalizePeriodKey(lv, item.periodKey)
       const prev = prevByKey.get(`${lv}/${id}`)
       const missing = !item.hasReport
@@ -755,7 +761,7 @@ export function buildSeaPeriodsFromLists(
         : (prev?.detailLoaded && prev.title ? prev.title : periodHeadline(lv, item))
       const summary = missing
         ? ''
-        : (prev?.detailLoaded && prev.summary ? prev.summary : cleanVerbatim(item.summary || ''))
+        : (prev?.detailLoaded && prev.summary ? prev.summary : cleanPeriodSummary(item.summary || ''))
       return {
         id,
         level: lv,
@@ -772,6 +778,10 @@ export function buildSeaPeriodsFromLists(
         stops: missing ? [] : prev?.stops,
       }
     })
+    // 海圖有、列表還沒有的期別（例如剛寫好的最新一天）留著，不讓它在使用者眼前消失
+    const known = new Set(mapped.map((p) => p.id))
+    const extra = (fallback?.[lv] ?? []).filter((p) => !p.noReportYet && !known.has(p.id))
+    return extra.length ? [...mapped, ...extra].sort((a, b) => b.start.localeCompare(a.start)) : mapped
   }
 
   const assembled: SeaPeriods = {

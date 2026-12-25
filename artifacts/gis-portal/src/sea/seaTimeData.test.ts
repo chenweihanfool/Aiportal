@@ -18,6 +18,7 @@ import {
   buildRawSectionStops,
   buildSeaPeriodsFromLists,
   buildSeaPlan,
+  cleanPeriodSummary,
   groupAheadForText,
   hasSubstantiveText,
   initialPeriodsFromSeaWorld,
@@ -810,5 +811,18 @@ describe('擋上線與小問題回歸測試（皆以虛構資料驗證）', () =
     // 5. >時間軸 指令直接對應 #time/day
     const cmds = filterCommands('時間軸')
     expect(cmds[0]?.action).toEqual({ type: 'hash', hash: 'time/day' })
+  })
+
+  it('摘要去掉檔頭與表格列、標題不用表格表頭、短標不留孤立斜線', () => {
+    expect(cleanPeriodSummary('🗓️ 季報｜2026 年 Q3（7 月 — 9 月）\n| 項目 | 本季 | 變動 |\n先把外業流程收乾淨。')).toBe('先把外業流程收乾淨。')
+    expect(periodHeadline('quarter', { periodKey: '2026-Q2', title: '| 項目 | 本季 | 近4季平均 | 變動 |', hasReport: true })).toBe('第 2 季')
+    expect(shortSeaHeadline('demo-tool / 另一個很長很長的虛構工具名稱', 13)).not.toMatch(/\/\s*…$/)
+  })
+
+  it('海圖有、列表還沒有的最新一天不會在列表補齊時消失', () => {
+    const fallback = initialPeriodsFromSeaWorld({ now: '2026-12-24', days: [{ id: '2026-12-24', t: '虛構的最新一天', full: '虛構內容一句。' }], weeks: [], months: [] } as never, [])
+    const listed: TimelineItem = { level: 'day', periodKey: '2026-12-23', startDate: '2026-12-23', endDate: '2026-12-23', title: '虛構前一天', summary: '', hasReport: true } as TimelineItem
+    const res = buildSeaPeriodsFromLists({ day: [listed] }, fallback, [], '2026-12-24')
+    expect(res.day?.map((d) => d.id)).toEqual(['2026-12-24', '2026-12-23'])
   })
 })

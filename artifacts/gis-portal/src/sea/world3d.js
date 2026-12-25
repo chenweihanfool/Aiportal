@@ -435,7 +435,7 @@ export class World3D {
         const far = clamp((170 - q.D) / 40, 0, 1), dim = this.sel && this.sel !== q ? .42 : .88 + q.hw * .3;
         put(q.x, q.y, q.z, q.pw, q.puv, [dim, dim, dim], q.fade * far, q.ph, 1);
       }
-      if (q.a > .01) put(q.x + s.basis[0][0] * (q.ox || 0), q.y + (q.photo ? q.ph + .12 : 0), q.z + s.basis[0][2] * (q.ox || 0), q.ws, q.uv, q.col.map((v) => Math.min(1.25, v * b)), q.a, q.hs, 0);
+      if (q.a > .01 && q.uv) put(q.x + s.basis[0][0] * (q.ox || 0), q.y + (q.photo ? q.ph + .12 : 0), q.z + s.basis[0][2] * (q.ox || 0), q.ws, q.uv, q.col.map((v) => Math.min(1.25, v * b)), q.a, q.hs, 0);
     }
     if (!n) return;
     gl.useProgram(this.p); gl.bindVertexArray(this.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, D, 0, n * 14);

@@ -11,7 +11,7 @@ import type { TimelineDetail, TimelineItem } from '../timelineApi'
 import { fetchTimelineDetailCached, fetchTimelineListCached } from '../timelineCache'
 import { apiFetchTrips } from '../tripsApi'
 import { dimsOf, ideasOf, parseSeaWorld, tripsOf, type SeaFile, type SeaLife, type SeaPeriodItem, type SeaPeriods, type SeaPlan, type SeaWorldData, type TimeLevel } from './seaData'
-import { buildDayStops, buildPeriodStops, buildSeaPlan, buildSeaPeriodsFromLists, initialPeriodsFromSeaWorld, periodHeadline, stripMarkdownAndEmoji, taipeiToday } from './seaTimeData'
+import { buildDayStops, buildPeriodStops, buildSeaPlan, buildSeaPeriodsFromLists, cleanPeriodSummary, initialPeriodsFromSeaWorld, periodHeadline, taipeiToday } from './seaTimeData'
 
 const API_BASE = import.meta.env.BASE_URL ?? '/'
 
@@ -133,7 +133,7 @@ export function assembleSeaPeriodDetail(
   }
 
   const cleanTitle = periodHeadline(level, detail) || baseItem.title
-  const cleanSummary = stripMarkdownAndEmoji(detail.summary || '') || baseItem.summary
+  const cleanSummary = cleanPeriodSummary(detail.summary || '') || baseItem.summary
   return {
     ...baseItem,
     title: cleanTitle,
