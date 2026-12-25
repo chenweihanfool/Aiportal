@@ -351,7 +351,7 @@ export function MeridianShell({
               <>
                 {sysTab === 'ops' && (
                   <div className="m-drawer-section">
-                    <PushHealthPanel pw={pw} status={status.data} />
+                    <PushHealthPanel pw={pw} status={status.data} onLeave={() => setSysOpen(false)} />
                     <HermesWarRoomSection unlocked={unlocked} unlockedPassword={unlockedPassword} onRequestUnlock={onRequestUnlock} />
                   </div>
                 )}

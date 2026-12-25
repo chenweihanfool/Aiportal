@@ -967,7 +967,7 @@ export function DesktopBoard({ unlocked, unlockedPassword, hhiData, toneOf, onRe
       {drawer === 'hhi' && <Drawer title="幸福指數詳情：雷達・30 天洞察・趨勢・六維度子系統" onClose={close}>{hhiDetail}</Drawer>}
       {drawer === 'ideas' && <Drawer title="想法庫：全部想法・類別・狀態・優先分怎麼算" onClose={close}><IdeasPanel pw={unlockedPassword} /></Drawer>}
       {drawer === 'oll' && <Drawer title="Ollama 雲端用量：餘額走勢・每日請求・更新餘額" onClose={close}><OllamaPanel pw={unlockedPassword} /></Drawer>}
-      {drawer === 'ops' && <Drawer title="HERMES 戰情室：推送健康・關係網路・管線・硬碟・排程・活動・容器・趨勢" onClose={close}><PushHealthPanel pw={unlockedPassword} />{opsDetail}</Drawer>}
+      {drawer === 'ops' && <Drawer title="HERMES 戰情室：推送健康・關係網路・管線・硬碟・排程・活動・容器・趨勢" onClose={close}><PushHealthPanel pw={unlockedPassword} onLeave={close} />{opsDetail}</Drawer>}
     </DrawerCtx.Provider>
   )
 }

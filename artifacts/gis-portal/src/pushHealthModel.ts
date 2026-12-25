@@ -80,7 +80,9 @@ const ERROR_TRANSLATIONS: Array<[RegExp, string]> = [
   [/connection\s*refused|econnrefused/i, '連不上入口網伺服器'],
   [/timed?\s*out|timeout|etimedout/i, '送出資料時逾時，沒有收到回應'],
   [/connection\s*reset|econnreset|remotedisconnected/i, '傳送途中連線中斷'],
-  [/name or service not known|enotfound|getaddrinfo/i, '找不到入口網位址，請檢查網路連線'],
+  [/\bHTTP\s*429\b/i, '入口網說送得太頻繁'],
+  [/\bHTTP\s*4\d\d\b/i, '入口網沒有收下'],
+  [/name or service not known|name resolution|enotfound|getaddrinfo|gaierror|errno -[235]\b/i, '找不到入口網位址，請檢查網路連線'],
 ]
 
 /** 把英文技術錯誤翻成白話，並保留原文放 title；沒有訊息時給預設說明。 */
@@ -185,6 +187,7 @@ export function buildPushHealthView(
   rows: PusherHealth[] | null | undefined,
   computedAt: string | null | undefined,
   nowMs: number,
+  stale = false,
 ): PushHealthView | null {
   if (!rows || rows.length === 0) return null
 
@@ -212,13 +215,15 @@ export function buildPushHealthView(
       }
     })
 
-  const headline = issues.length > 0 ? `${issues.length} 件事要看一下` : '每一份都是最新的'
+  // 主機太久沒回報：手上這份狀況已經不能代表現在，不可說「都是最新的」
+  const age = refMs !== null ? formatRelativeTime(refMs, nowMs) : null
+  const headline = stale ? '主機太久沒有回報，現在的狀況不明' : issues.length > 0 ? `${issues.length} 件事要看一下` : '每一份都是最新的'
 
   const subParts: string[] = [`${rows.length} 種資料`]
   if (refMs !== null) subParts.push(`${formatRelativeTime(refMs, nowMs)}全部檢查過`)
   const updated = countUpdatedThisRound(rows, refMs)
   if (updated !== null) subParts.push(updated ? `這一輪有 ${updated} 種內容更新` : '這一輪內容都沒有變')
-  const subtitle = subParts.join('，')
+  const subtitle = stale ? `${rows.length} 種資料，下面是${age ? ` ${age}` : '上次'}的狀況` : subParts.join('，')
 
   // 依頁面分組
   const buckets = new Map<string, PusherHealth[]>()

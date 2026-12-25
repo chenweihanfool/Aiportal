@@ -5,7 +5,7 @@ import { goto } from './navBack'
 import { buildPushHealthView } from './pushHealthModel'
 import { CV } from './theme'
 
-export function PushHealthPanel({ pw, status }: { pw: string; status?: BoardStatus | null }) {
+export function PushHealthPanel({ pw, status, onLeave }: { pw: string; status?: BoardStatus | null; onLeave?: () => void }) {
   const [fetched, setFetched] = useState<BoardStatus | null>(null)
   const useProp = status !== undefined
 
@@ -20,8 +20,8 @@ export function PushHealthPanel({ pw, status }: { pw: string; status?: BoardStat
 
   const data = useProp ? status : fetched
   const view = useMemo(
-    () => buildPushHealthView(data?.pushers, data?.computedAt, Date.now()),
-    [data?.pushers, data?.computedAt],
+    () => buildPushHealthView(data?.pushers, data?.computedAt, Date.now(), data?.stale),
+    [data?.pushers, data?.computedAt, data?.stale],
   )
 
   if (!view) return null
@@ -45,7 +45,7 @@ export function PushHealthPanel({ pw, status }: { pw: string; status?: BoardStat
                 <span className={`ph-lv${it.level === 'crit' ? ' is-crit' : ' is-warn'}`}>{it.levelText}</span>
               </div>
               {it.pageHash ? (
-                <button type="button" className="ph-pg" onClick={() => goto(it.pageHash!)}>
+                <button type="button" className="ph-pg" onClick={() => { onLeave?.(); goto(it.pageHash!) }}>
                   看{it.page}
                 </button>
               ) : (

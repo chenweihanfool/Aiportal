@@ -203,4 +203,14 @@ describe('不誤導', () => {
     expect(buildActionHint(row, Date.parse('2026-01-02T00:05:00Z'))).toBeNull()
     expect(buildActionHint({ ...(row as object), lastFail: '2026-01-02T00:30:00Z' } as never, Date.parse('2026-01-02T01:00:00Z'))).toContain('會自動重試')
   })
+  it('主機停更時不說都是最新的', () => {
+    const v = buildPushHealthView([{ ...(row as object), level: 'ok' } as never], '2026-01-02T00:00:00Z', Date.parse('2026-01-04T00:00:00Z'), true)
+    expect(v?.headline).toContain('太久沒有回報')
+    expect(v?.subtitle).toBe('1 種資料，下面是 2 天前的狀況')
+  })
+  it('找不到網址、被限流也翻成白話', () => {
+    expect(translateReason(null, 'URLError <urlopen error [Errno -3] Temporary failure in name resolution>').text).toContain('找不到入口網位址')
+    expect(translateReason(null, 'HTTP 429').text).toBe('入口網說送得太頻繁')
+    expect(translateReason(null, 'HTTP 422').text).toBe('入口網沒有收下')
+  })
 })
