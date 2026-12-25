@@ -11,7 +11,7 @@ const PAGE_HASH: Partial<Record<string, string>> = {
   一片海: '#',
   知識: '#knowledge',
   想法: '#ideas',
-  心得: '#past',
+  心得: '#past/islands',
   時間: '#timeline',
   生活: '#present',
   工作: '#dim/calm',
