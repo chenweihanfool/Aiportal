@@ -132,7 +132,7 @@ describe('boostCard', () => {
     for (const key of ['fitness', 'calm', 'travel'] as const) {
       const c = boostCard(input({ rows: rows({ [key]: 55 }) }))!
       expect(c.title).toBe(MOVES[key])
-      expect(c.href).toMatch(new RegExp(`^#dim/${key}`))
+      expect(c.href).toBe(key === 'travel' ? '#sea/trips/want' : `#dim/${key}`)
       expect(c.person).toBeUndefined()
       expect(c.point).toBe('')
     }

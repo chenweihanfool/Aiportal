@@ -1,9 +1,12 @@
 // 一片海的資料：把 feed sea-world、想法（feed thought-context）、遊記、六維整理成引擎要的形狀。純邏輯，抓資料在 seaApi.ts。
 import { DIMENSIONS } from '../dimensions'
 import { factsOf } from '../dimFacts'
+import type { FoodPlace } from '../foodMap'
 import type { DashboardSummary, HappinessHistoryPoint } from '../portalApi'
+import { isSelf } from '../selfModel'
 import type { ThoughtPayload } from '../thoughtModel'
 import type { Trip } from '../tripsApi'
+import { abroadIdOf, inTaiwanTerrain, normalizeCounty } from './seaLifeData'
 
 type Rec = Record<string, unknown>
 export interface SeaNote { t: string; from: string }
@@ -85,6 +88,107 @@ export interface SeaPlan {
   loadError?: string
 }
 export interface SeaDim { id: string; t: string; color: string; score: number; figs: Array<[string, string]>; series: Array<[string, number | null]> }
+export interface SeaTaiwanPlace {
+  id: string
+  name: string
+  lng: number
+  lat: number
+  kind: 'food' | 'spot'
+  visits?: number
+  lastDate?: string
+  want?: boolean
+  county?: string
+  why?: string
+  mustTry?: string[]
+  rating?: number
+  mapUrl?: string
+}
+export interface SeaTaiwanWork {
+  id: string
+  title: string
+  kind: 'game' | 'movie' | 'series' | 'book' | 'show' | 'other' | 'exhibit' | string
+  stars?: number
+  quote?: string
+  date?: string
+}
+export interface SeaTaiwanWish {
+  id: string
+  title: string
+  kind: 'game' | 'movie' | 'series' | 'book' | 'show' | 'other' | 'exhibit' | string
+  releaseDate?: string
+  note?: string
+}
+export interface SeaTaiwanAbroad {
+  id: string
+  name: string
+  dir: number
+  dist: number
+  places?: string[]
+}
+export interface SeaTaiwan {
+  places: SeaTaiwanPlace[]
+  works: SeaTaiwanWork[]
+  wishes: SeaTaiwanWish[]
+  abroad?: SeaTaiwanAbroad[]
+}
+export interface SeaBodyPart {
+  name: string
+  lastDate?: string
+  days?: number
+  level?: number
+  /** 有逐日紀錄，但最近 60 天都沒練到 */
+  over60?: boolean
+  note?: string
+  sessions28?: number
+  moves?: Array<{ date: string; text: string }>
+}
+export interface SeaBody {
+  parts: SeaBodyPart[]
+  /** 上週有氧分鐘；沒有週報就沒有這欄 */
+  cardio7?: number
+  week?: {
+    score?: number
+    trainingDays?: number
+    sets?: number
+    steps?: number
+    weekStart?: string
+    weekEnd?: string
+    note?: string[]
+  }
+}
+export interface SeaMoney {
+  level: number
+  pace?: 'slow' | 'steady' | 'fast' | '慢' | '剛好' | '偏快' | null
+  paceNote?: string
+  series: Array<[string, number | null]>
+}
+export interface SeaBond {
+  id: string
+  days: number
+  usual?: number | null
+  recent?: string
+  lastDate?: string
+  muted?: boolean
+}
+export interface SeaTripStop {
+  id: string
+  d: string
+  tm: string
+  t: string
+  q: string
+  img: string
+  lng?: number
+  lat?: number
+}
+export interface SeaTrip {
+  id: string
+  name: string
+  start: string
+  end: string
+  county?: string
+  abroad?: string
+  stops: SeaTripStop[]
+}
 export interface SeaLife {
   now: string
   src: Record<string, string>
@@ -94,13 +198,17 @@ export interface SeaLife {
   months: Period[]
   periods?: SeaPeriods
   plan?: SeaPlan
-  trips: Array<{ id: string; name: string; start: string; end: string; stops: Array<{ id: string; d: string; tm: string; t: string; q: string; img: string }> }>
+  trips: SeaTrip[]
   people: Array<{ id: string; t: string; n: number; last: string; ev: Array<{ d: string; t: string }> }>
   goal: Array<{ d: string; g: string; t: string }>
   stars: Array<{ id: string; t: string; n: number; u: string; w: string; one: string; judge: string[]; h: string | null }>
   reefs: Array<{ id: string; t: string; h: string; pits: string[] }>
   birds: Array<{ id: string; t: string; src: string }>
   dims: { total: number; list: SeaDim[] } | null
+  taiwan?: SeaTaiwan
+  body?: SeaBody
+  money?: SeaMoney
+  bonds?: SeaBond[]
 }
 
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -115,21 +223,39 @@ const periods = (v: unknown): Period[] => recs(v).map((o) => ({ id: str(o.id), e
 /** 沒整理出短標題的日子，用當天第一句切短句頂著，海面不會空著 */
 const words = (ph: string[], first: string): string[] => (ph.length ? ph : first.split(/[，、；：]/).map((x) => x.trim()).filter((x) => x.length >= 2 && x.length <= 14).slice(0, 5))
 
+const fileKey = (f: SeaFile): string => f.id || f.tpl || f.raw || f.href || f.where || f.name
+
 /** feed 的 payload → 海圖與生活兩份；沒有業務就當作還沒有這片海 */
 export function parseSeaWorld(raw: unknown): { world: SeaWorldData; life: Omit<SeaLife, 'ideas' | 'src' | 'trips' | 'dims'> } | null {
   if (!isRec(raw) || recs(raw.harbours).length === 0) return null
   const harbours = recs(raw.harbours).map((h): SeaHarbour => {
     const route = isRec(h.route) ? h.route : {}
+    const rawStops = recs(route.stops).map((s) => ({
+      id: str(s.id), name: str(s.name), kind: str(s.kind), ...(typeof s.x === 'number' ? { x: s.x } : {}), ...(typeof s.y === 'number' ? { y: s.y } : {}),
+      how: notes(s.how), watch: notes(s.watch), law: notes(s.law), files: recs(s.files).map(file), heads: strs(s.heads), cases: [],
+    }))
+    // 拿掉範本碼頭：濾掉 kind==='pier' 的站與碰到它的 edges；pier 上的檔案併進 shelf（去重），再扣掉已在步驟上的
+    const pierIds = new Set(rawStops.filter((s) => s.kind === 'pier').map((s) => s.id))
+    const pierFiles = rawStops.filter((s) => s.kind === 'pier').flatMap((s) => s.files)
+    const stops = rawStops.filter((s) => s.kind !== 'pier')
+    const stepFileKeys = new Set<string>()
+    for (const s of stops) for (const f of s.files) stepFileKeys.add(fileKey(f))
+    const seenShelf = new Set<string>()
+    const shelf: SeaFile[] = []
+    for (const f of [...recs(h.shelf).map(file), ...pierFiles]) {
+      const k = fileKey(f)
+      if (!k || seenShelf.has(k) || stepFileKeys.has(k)) continue
+      seenShelf.add(k)
+      shelf.push(f)
+    }
+    const edges = (Array.isArray(route.edges) ? route.edges : [])
+      .map(strs)
+      .filter((e) => e.length >= 2 && !pierIds.has(e[0]!) && !pierIds.has(e[1]!))
+      .map((e) => [e[0]!, e[1]!, e[2] ?? ''])
     return {
-      id: str(h.id), name: str(h.name), area: str(h.area), x: num(h.x), y: num(h.y), last: str(h.last), cases: strs(h.cases), shelf: recs(h.shelf).map(file),
+      id: str(h.id), name: str(h.name), area: str(h.area), x: num(h.x), y: num(h.y), last: str(h.last), cases: strs(h.cases), shelf,
       topics: recs(h.topics).map((t) => ({ id: str(t.id), name: str(t.name), why: str(t.why), updated: str(t.updated), docs: num(t.docs) })),
-      route: {
-        stops: recs(route.stops).map((s) => ({
-          id: str(s.id), name: str(s.name), kind: str(s.kind), ...(typeof s.x === 'number' ? { x: s.x } : {}), ...(typeof s.y === 'number' ? { y: s.y } : {}),
-          how: notes(s.how), watch: notes(s.watch), law: notes(s.law), files: recs(s.files).map(file), heads: strs(s.heads), cases: [],
-        })),
-        edges: (Array.isArray(route.edges) ? route.edges : []).map(strs).filter((e) => e.length >= 2).map((e) => [e[0]!, e[1]!, e[2] ?? '']),
-      },
+      route: { stops, edges },
     }
   })
   const ids = new Set(harbours.map((h) => h.id))
@@ -147,7 +273,9 @@ export function parseSeaWorld(raw: unknown): { world: SeaWorldData; life: Omit<S
       now: today,
       days: recs(raw.days).map((d) => ({ id: str(d.id), t: str(d.t), full: str(d.full), ph: words(strs(d.ph), str(d.t)) })),
       weeks: periods(raw.weeks), months: periods(raw.months),
-      people: recs(raw.people).map((p) => ({ id: str(p.id), t: str(p.t), n: num(p.n), last: str(p.last), ev: recs(p.ev).map((e) => ({ d: str(e.d), t: str(e.t) })) })),
+      people: recs(raw.people)
+        .map((p) => ({ id: str(p.id), t: str(p.t), n: num(p.n), last: str(p.last), ev: recs(p.ev).map((e) => ({ d: str(e.d), t: str(e.t) })) }))
+        .filter((p) => !isSelf(p.id) && !isSelf(p.t)),
       goal: recs(raw.goals).map((g) => ({ d: str(g.d), g: str(g.g), t: str(g.t) })),
       stars: recs(raw.stars).map((s) => ({ id: str(s.id), t: str(s.t), n: num(s.n), u: str(s.u), w: str(s.w), one: str(s.one), judge: strs(s.judge), h: ids.has(str(s.h)) ? str(s.h) : null })),
       reefs: recs(raw.reefs).filter((r) => ids.has(str(r.h)) && strs(r.pits).length > 0).map((r) => ({ id: str(r.id), t: str(r.t), h: str(r.h), pits: strs(r.pits) })),
@@ -167,20 +295,65 @@ export function ideasOf(p: ThoughtPayload | null): Pick<SeaLife, 'ideas' | 'src'
 const quote = (s: string): string => /(?:使用者原話|使用者訊息原文|使用者訊息)[^「\n]{0,8}「([^」]+)」/.exec(s)?.[1]?.trim() ?? ''
 /** 照片合成一張貼圖，再多顯示卡放不下；最近的旅途優先 */
 const MAX_PHOTOS = 90
-/** 遊記：每一筆有照片的紀錄立一張在水上；同一張照片只立一次 */
-export function tripsOf(trips: readonly Trip[]): SeaLife['trips'] {
+/** 遊記：每一筆有照片的紀錄立一張在水上；同一張照片只立一次。有 places 時補上座標與縣市／離島歸屬 */
+export function tripsOf(trips: readonly Trip[], places: readonly FoodPlace[] = []): SeaLife['trips'] {
+  const byId = new Map(places.map((p) => [p.id, p]))
   let left = MAX_PHOTOS
-  return trips.filter((t) => t.status !== 'planned').sort((a, b) => (a.start < b.start ? 1 : -1)).map((t) => {
+  return trips.filter((t) => t.status !== 'planned').sort((a, b) => b.start.localeCompare(a.start)).map((t) => {
     const seen = new Set<string>(), stops: SeaLife['trips'][number]['stops'] = []
-    for (const day of t.days) for (const e of day.entries) {
-      const first = e.text.split('\n')[0] ?? '', url = e.photos.find((p) => !seen.has(p.url))?.url
-      if (!url || left <= 0 || /保險箱|密碼/.test(e.text)) continue
-      seen.add(url)
-      left--
-      const head = first.replace(/^\d{4}-\d{2}-\d{2}\s*/, '').replace(/（[^）]*）/g, '').replace(/[*_`#]/g, ''), cut = head.split(/\s*[—–]\s*/)
-      stops.push({ id: `${t.id}-${stops.length}`, d: day.date, tm: e.time, t: (cut.length > 1 ? cut.slice(1).join(' ') : head).trim().slice(0, 26) || day.title || t.name, q: quote(e.text), img: url })
+    let county: string | undefined = normalizeCounty(t.area)
+    let abroad: string | undefined
+    const allTripPlaces: FoodPlace[] = []
+    for (const pid of t.placeIds) { const p = byId.get(pid); if (p) allTripPlaces.push(p) }
+    for (const day of t.days) {
+      const dayTwPlaces: Array<{ lng: number; lat: number; p: FoodPlace }> = []
+      for (const pid of day.placeIds) {
+        const p = byId.get(pid)
+        if (!p) continue
+        allTripPlaces.push(p)
+        if (typeof p.lng === 'number' && typeof p.lat === 'number' && Number.isFinite(p.lng) && Number.isFinite(p.lat)) {
+          if (inTaiwanTerrain(p.lng, p.lat)) dayTwPlaces.push({ lng: p.lng, lat: p.lat, p })
+          else if (!abroad) abroad = abroadIdOf(p.area || t.area)
+        }
+      }
+      const dayEntries: Array<{ e: Trip['days'][number]['entries'][number]; url: string }> = []
+      for (const e of day.entries) {
+        const url = e.photos.find((p) => !seen.has(p.url))?.url
+        if (!url || left <= 0 || /保險箱|密碼/.test(e.text)) continue
+        seen.add(url)
+        left--
+        dayEntries.push({ e, url })
+      }
+      const m = dayEntries.length
+      const k = dayTwPlaces.length
+      for (let idx = 0; idx < m; idx++) {
+        const { e, url } = dayEntries[idx]!
+        const first = e.text.split('\n')[0] ?? ''
+        const head = first.replace(/^\d{4}-\d{2}-\d{2}\s*/, '').replace(/（[^）]*）/g, '').replace(/[*_`#]/g, ''), cut = head.split(/\s*[—–]\s*/)
+        const coord = k > 0 ? dayTwPlaces[Math.min(k - 1, Math.floor((idx * k) / Math.max(1, m)))] : undefined
+        stops.push({
+          id: `${t.id}-${stops.length}`,
+          d: day.date,
+          tm: e.time,
+          t: (cut.length > 1 ? cut.slice(1).join(' ') : head).trim().slice(0, 26) || day.title || t.name,
+          q: quote(e.text),
+          img: url,
+          ...(coord ? { lng: coord.lng, lat: coord.lat } : {}),
+        })
+      }
     }
-    return { id: t.id, name: t.name, start: t.start, end: t.end, stops }
+    if (!county) {
+      for (const p of allTripPlaces) {
+        const c = normalizeCounty(p.area)
+        if (c) { county = c; break }
+      }
+    }
+    if (!abroad && !county && t.area) {
+      // 沒對應到台灣縣市但有寫地區時，視為外島／海外
+      const hasTwCoord = allTripPlaces.some((p) => typeof p.lng === 'number' && typeof p.lat === 'number' && inTaiwanTerrain(p.lng, p.lat))
+      if (!hasTwCoord) abroad = abroadIdOf(t.area)
+    }
+    return { id: t.id, name: t.name, start: t.start, end: t.end, ...(county ? { county } : {}), ...(abroad ? { abroad } : {}), stops }
   }).filter((t) => t.stops.length > 0)
 }
 
@@ -201,6 +374,15 @@ export function dimsOf(summaries: readonly DashboardSummary[], history: readonly
   return list.length ? { total: Math.round(num(total)), list } : null
 }
 
+const DIM_SEA_LINK: Readonly<Record<string, { text: string; hash: string }>> = {
+  lifeFreedom: { text: '走近水庫 ›', hash: '#sea/money' },
+  fitness: { text: '走進珊瑚園 ›', hash: '#sea/body' },
+  travel: { text: '到台灣島 ›', hash: '#sea/trips' },
+  social: { text: '去看人 ›', hash: '#sea/people' },
+  calm: { text: '看往前的航道 ›', hash: '#sea/ahead' },
+  mind: { text: '去看想法 ›', hash: '#sea/ideas' },
+}
+
 /** 這一件的完整內容頁 */
 export function fullPageOf(t: { place: string; id: string; star?: boolean; reef?: boolean; bird?: boolean; trip?: { id: string }; raw: { id: string } }): { text: string; hash: string } | null {
   const id = encodeURIComponent(t.raw.id)
@@ -211,8 +393,8 @@ export function fullPageOf(t: { place: string; id: string; star?: boolean; reef?
   const week = /^(\d{4})-第(\d+)週$/.exec(t.raw.id)
   if (t.place === 'days' && week) return { text: '看這週的週報 ›', hash: `#time/week/${week[1]}-W${week[2]!.padStart(2, '0')}` }
   if (t.place === 'days') return { text: ISO.test(t.raw.id) ? '看這天的日報 ›' : '看這個月的月報 ›', hash: `#time/${ISO.test(t.raw.id) ? 'day' : 'month'}/${id}` }
-  if (t.place === 'trips' && t.trip) return { text: '看整趟遊記 ›', hash: `#trips/${encodeURIComponent(t.trip.id)}` }
+  if (t.place === 'trips') return null
   if (t.place === 'people') return { text: '看往來的每件事 ›', hash: `#dossier/person/${id}` }
-  if (t.place === 'dims') return { text: '看這個面向的全部 ›', hash: `#dim/${id}` }
+  if (t.place === 'dims') return DIM_SEA_LINK[t.raw.id] ?? null
   return null
 }

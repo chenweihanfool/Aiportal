@@ -95,8 +95,8 @@ export const COMMANDS: readonly OmniCommand[] = [
   { id: 'relations', label: '卷宗', hint: '案件／人物卷宗', keywords: ['關係', '人', '案件', '卷宗'], action: { type: 'hash', hash: 'dossier' } },
   { id: 'knowledge', label: '知識', hint: '知識頁與全樹', keywords: ['知識', '知識頁', 'knowledge'], action: { type: 'hash', hash: 'knowledge' } },
   { id: 'repos', label: '倉庫', hint: '最近更新的 10 個 GitHub 倉庫', keywords: ['倉庫', 'github', 'gh', 'repo', 'repos'], action: { type: 'repoList' } },
-  { id: 'food', label: '美食地圖', hint: '口袋名單與地圖', keywords: ['美食', '吃', '餐廳', '地圖', '附近', 'food'], action: { type: 'hash', hash: 'food' } },
-  { id: 'trips', label: '遊記', hint: '每趟旅行的紀錄', keywords: ['遊記', '旅遊', '行程', 'trip', 'trips'], action: { type: 'hash', hash: 'trips' } },
+  { id: 'food', label: '美食地圖', hint: '台灣島口袋名單與地點', keywords: ['美食', '吃', '餐廳', '地圖', '附近', 'food'], action: { type: 'hash', hash: 'sea/trips' } },
+  { id: 'trips', label: '遊記', hint: '台灣島與每趟旅行的紀錄', keywords: ['遊記', '旅遊', '行程', 'trip', 'trips'], action: { type: 'hash', hash: 'sea/trips' } },
   { id: 'past', label: '過去', hint: '人生觀、心得島、判準、卷宗、思想脈絡', keywords: ['過去', '人生觀', '心得', '判準', 'past'], action: { type: 'hash', hash: 'past' } },
   { id: 'present', label: '此刻', hint: '六面向、遊記、美食地圖、玩樂', keywords: ['現在', '此刻', '六面向', 'present'], action: { type: 'hash', hash: 'present' } },
   { id: 'future', label: '未來與目標', hint: '總體目標、想法庫、可能的想法', keywords: ['未來', '目標', 'future', 'goal', 'goals'], action: { type: 'hash', hash: 'future' } },
@@ -151,8 +151,8 @@ export function openAction(kind: SearchKind, id: string): OpenAction {
     case 'template': return { type: 'templateDownload', id }
     case 'topic': return { type: 'hash', hash: `knowledge/${encodeURIComponent(id)}` }
     case 'idea': return { type: 'ideas' }
-    case 'place': return { type: 'hash', hash: 'food' }
-    case 'trip': return { type: 'hash', hash: `trips/${encodeURIComponent(id)}` }
+    case 'place': return { type: 'hash', hash: 'sea/trips' }
+    case 'trip': return { type: 'hash', hash: `sea/trips/trip-${encodeURIComponent(id)}` }
     case 'tool': return { type: 'tool', id }
     case 'case': return { type: 'dossier', kind: 'case', name: id }
     case 'person': return { type: 'dossier', kind: 'person', name: id }

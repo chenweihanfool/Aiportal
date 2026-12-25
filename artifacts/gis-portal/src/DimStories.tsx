@@ -180,7 +180,7 @@ function PlayStory(p: StoryProps) {
           </Sec>
           <section className="hsk-sec" data-testid="play-wants">
             <h2>放最久還沒去的</h2>
-            {food.error && !food.data ? <Quiet>美食地圖暫時讀不到。</Quiet> : <Rows empty="想吃、想去的都去過了。" items={wants.map((w) => ({ key: w.g, title: w.place.name, sub: `${w.g === 'eat' ? '想吃' : '想去'} ${w.days} 天了${w.place.area ? `，${w.place.area}` : ''}`, go: () => goto('#present/food') }))} />}
+            {food.error && !food.data ? <Quiet>美食地圖暫時讀不到。</Quiet> : <Rows empty="想吃、想去的都去過了。" items={wants.map((w) => ({ key: w.g, title: w.place.name, sub: `${w.g === 'eat' ? '想吃' : '想去'} ${w.days} 天了${w.place.area ? `，${w.place.area}` : ''}`, go: () => goto('#sea/trips') }))} />}
           </section>
         </div>
       </div>

@@ -1,4 +1,4 @@
-// 群島海圖 3D WebGL2 引擎（沿用 v20 山海日蝕與攝影機核心，升級合併群島＋Instanced 燈塔／碼頭／船隊＋開船航跡與船首浪）
+// 群島海圖 3D WebGL2 引擎（沿用 v20 山海日蝕與攝影機核心，升級合併群島＋Instanced 燈塔／船隊＋開船航跡與船首浪）
 // 純原生 WebGL2，零外部函式庫
 
 import { LAND_R, landAt, hashStr, SPREAD } from './chart.js';
@@ -201,7 +201,6 @@ export class Scene3D {
     // 靜態網格計數
     this.mergedIslIdxCount = 0;
     this.lhCount = 0;
-    this.pierCount = 0;
     this.shipCount = 0;
     this.staticChanVertCount = 0;
     this.staticChanDirty = true;
@@ -711,19 +710,18 @@ export class Scene3D {
       }`
     );
 
-    // 4. Instanced 結構物（燈塔／碼頭，共享同一簡潔 shader）
+    // 4. Instanced 結構物（燈塔）
     this.pProp = link(
       `#version 300 es
       layout(location = 0) in vec3 a_pos;
       layout(location = 1) in vec3 a_norm;
       layout(location = 2) in float a_mat;
       layout(location = 3) in vec4 i_posYaw; // xyz=worldPos, w=yaw
-      layout(location = 4) in vec2 i_meta;   // x=scale, y=kind (0=lighthouse, 1=pier)
+      layout(location = 4) in vec2 i_meta;   // x=scale
       uniform mat4 u_VP;
       out vec3 v_w;
       out vec3 v_n;
       out float v_mat;
-      out float v_kind;
       void main() {
         float cs = cos(i_posYaw.w), sn = sin(i_posYaw.w);
         vec3 p = a_pos * i_meta.x;
@@ -732,14 +730,12 @@ export class Scene3D {
         v_w = rp + i_posYaw.xyz;
         v_n = rn;
         v_mat = a_mat;
-        v_kind = i_meta.y;
         gl_Position = u_VP * vec4(v_w, 1.0);
       }`,
       GLSL_COMMON + `
       in vec3 v_w;
       in vec3 v_n;
       in float v_mat;
-      in float v_kind;
       uniform vec3 u_cam;
       uniform float u_t;
       out vec4 o;
@@ -751,18 +747,15 @@ export class Scene3D {
         float rim = pow(1.0 - max(dot(N, V), 0.0), 2.5);
         vec3 col;
         if (v_mat > 1.5) {
-          // 發光燈室（燈塔暖金／碼頭青藍）
+          // 燈塔暖金發光燈室
           float pulse = 0.85 + 0.15 * sin(u_t * 2.2 + v_w.x * 0.5);
-          vec3 glow = v_kind > 0.5 ? vec3(0.50, 0.90, 1.0) : vec3(1.0, 0.84, 0.52);
-          col = glow * 1.9 * pulse;
+          col = vec3(1.0, 0.84, 0.52) * 1.9 * pulse;
         } else if (v_mat > 0.5) {
-          // 屋頂／棧橋木板
-          vec3 wood = v_kind > 0.5 ? vec3(0.08, 0.06, 0.045) : vec3(0.09, 0.045, 0.035);
-          col = wood * (0.45 + 0.55 * max(N.y, 0.0) + 1.2 * ndl) + vec3(0.35, 0.24, 0.14) * rim * 0.35;
+          // 燈塔屋頂
+          col = vec3(0.09, 0.045, 0.035) * (0.45 + 0.55 * max(N.y, 0.0) + 1.2 * ndl) + vec3(0.35, 0.24, 0.14) * rim * 0.35;
         } else {
-          // 燈塔石白塔身／碼頭石柱
-          vec3 stone = v_kind > 0.5 ? vec3(0.045, 0.055, 0.065) : vec3(0.18, 0.19, 0.21);
-          col = stone * (0.40 + 0.55 * max(N.y, 0.0) + 1.3 * ndl) + vec3(0.55, 0.44, 0.30) * rim * 0.3;
+          // 燈塔石白塔身
+          col = vec3(0.18, 0.19, 0.21) * (0.40 + 0.55 * max(N.y, 0.0) + 1.3 * ndl) + vec3(0.55, 0.44, 0.30) * rim * 0.3;
         }
         float fog = 1.0 - exp(-D * D * ${(0.000018 / (SPREAD * SPREAD)).toFixed(9)});
         col = mix(col, hazeCol(-V), clamp(fog, 0.0, 1.0));
@@ -1233,7 +1226,7 @@ export class Scene3D {
     gl.bindVertexArray(null);
   }
 
-  // 建立 Instanced 燈塔與碼頭幾何
+  // 建立 Instanced 燈塔幾何
   _buildPropMeshes() {
     const gl = this.gl;
     const makeFrustum = (verts, idx, y0, r0, y1, r1, mat, segs = 12) => {
@@ -1252,22 +1245,8 @@ export class Scene3D {
         idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
       }
     };
-    const addBox = (verts, idx, x0, y0, z0, x1, y1, z1, mat) => {
-      const faces = [
-        { n: [0, 1, 0], pts: [[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]] },
-        { n: [0, 0, 1], pts: [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]] },
-        { n: [0, 0, -1], pts: [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]] },
-        { n: [1, 0, 0], pts: [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]] },
-        { n: [-1, 0, 0], pts: [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]] },
-      ];
-      for (const f of faces) {
-        const base = verts.length / 7;
-        for (const p of f.pts) verts.push(p[0], p[1], p[2], f.n[0], f.n[1], f.n[2], mat);
-        idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-      }
-    };
 
-    // 1. 燈塔網格（基座＋錐塔＋觀景台＋發光燈室＋尖帽頂）
+    // 燈塔網格（基座＋錐塔＋觀景台＋發光燈室＋尖帽頂）
     const lhV = [], lhI = [];
     makeFrustum(lhV, lhI, 0.0, 0.24, 0.12, 0.21, 0.0);
     makeFrustum(lhV, lhI, 0.12, 0.19, 0.72, 0.12, 0.0);
@@ -1289,35 +1268,6 @@ export class Scene3D {
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(lhI), gl.STATIC_DRAW);
     this.bufLhInst = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, this.bufLhInst);
-    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 24, 0); gl.vertexAttribDivisor(3, 1);
-    gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 2, gl.FLOAT, false, 24, 16); gl.vertexAttribDivisor(4, 1);
-
-    // 2. 碼頭網格（沿 +X 伸出之木棧橋＋支柱＋末端碼頭燈柱）
-    const prV = [], prI = [];
-    addBox(prV, prI, -0.05, 0.10, -0.16, 0.85, 0.17, 0.16, 1.0); // 主棧橋
-    addBox(prV, prI, 0.65, 0.10, -0.28, 0.88, 0.17, 0.28, 1.0);  // T 字末端
-    for (const px of [0.12, 0.44, 0.76]) {
-      for (const pz of [-0.13, 0.13]) {
-        addBox(prV, prI, px - 0.03, -0.22, pz - 0.03, px + 0.03, 0.22, pz + 0.03, 0.0);
-      }
-    }
-    addBox(prV, prI, 0.74, 0.17, -0.03, 0.80, 0.42, 0.03, 0.0); // 燈柱
-    addBox(prV, prI, 0.72, 0.42, -0.05, 0.82, 0.52, 0.05, 2.0); // 碼頭青燈
-    this.pierIdxCount = prI.length;
-
-    this.vaoPier = gl.createVertexArray();
-    gl.bindVertexArray(this.vaoPier);
-    const pvb = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, pvb);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(prV), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
-    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 28, 12);
-    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 28, 24);
-    const pib = gl.createBuffer();
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, pib);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(prI), gl.STATIC_DRAW);
-    this.bufPierInst = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.bufPierInst);
     gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 24, 0); gl.vertexAttribDivisor(3, 1);
     gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 2, gl.FLOAT, false, 24, 16); gl.vertexAttribDivisor(4, 1);
 
@@ -1483,22 +1433,14 @@ export class Scene3D {
 
     // 2. 燈塔實例緩衝
     const lhData = [];
-    const pierData = [];
     for (const isl of arch.islands) {
       if (isl.lighthouse) {
         lhData.push(isl.lighthouse[0], isl.lighthouse[1], isl.lighthouse[2], 0, 1.0, 0.0);
-      }
-      if (isl.pierPos) {
-        pierData.push(isl.pierPos[0], isl.pierPos[1], isl.pierPos[2], isl.pierAngle || 0, 1.0, 1.0);
       }
     }
     this.lhCount = lhData.length / 6;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.bufLhInst);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lhData), gl.STATIC_DRAW);
-
-    this.pierCount = pierData.length / 6;
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.bufPierInst);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pierData), gl.STATIC_DRAW);
 
     this.shipCount = arch.ships.length;
     this.shipInstBuf = new Float32Array(this.shipCount * 10);
@@ -2358,26 +2300,7 @@ export class Scene3D {
         }
       }
 
-      // 2b. 碼頭棧橋判定
-      if (isl.pierPos) {
-        const ang = isl.pierAngle || 0;
-        const pp = this.project(
-          isl.pierPos[0] + Math.cos(ang) * 0.42,
-          0.22,
-          isl.pierPos[2] + Math.sin(ang) * 0.42
-        );
-        if (pp && pp.inView) {
-          const pr = clamp((0.52 * projScaleBase) / Math.max(1, pp.depth), 6, 26);
-          const d = Math.hypot(pp.x - clientX, pp.y - clientY);
-          if (d <= pr + PAD + extra) {
-            matched = true;
-            score = Math.min(score, d - 5);
-            sub = 'pier';
-          }
-        }
-      }
-
-      // 2c. 島嶼水面輪廓（直接命中海岸內）
+      // 2b. 島嶼水面輪廓（直接命中海岸內）
       if (hitWater) {
         const wd = Math.hypot(hitWater[0] - isl.wx, hitWater[2] - isl.wz);
         if (wd <= isl.coastR + 0.18) {
@@ -2963,20 +2886,14 @@ export class Scene3D {
     // 3b. 六維的山稜
     this.world?.drawRidges(t);
 
-    // 4. Instanced 燈塔與碼頭（2 次 Draw Call）
-    if (this.lhCount > 0 || this.pierCount > 0) {
+    // 4. Instanced 燈塔（1 次 Draw Call）
+    if (this.lhCount > 0) {
       gl.useProgram(this.pProp.p);
       gl.uniformMatrix4fv(this.pProp.u('u_VP'), false, this.VP);
       gl.uniform3fv(this.pProp.u('u_cam'), this.eye);
       gl.uniform1f(this.pProp.u('u_t'), t);
-      if (this.lhCount > 0) {
-        gl.bindVertexArray(this.vaoLighthouse);
-        gl.drawElementsInstanced(gl.TRIANGLES, this.lhIdxCount, gl.UNSIGNED_SHORT, 0, this.lhCount);
-      }
-      if (this.pierCount > 0) {
-        gl.bindVertexArray(this.vaoPier);
-        gl.drawElementsInstanced(gl.TRIANGLES, this.pierIdxCount, gl.UNSIGNED_SHORT, 0, this.pierCount);
-      }
+      gl.bindVertexArray(this.vaoLighthouse);
+      gl.drawElementsInstanced(gl.TRIANGLES, this.lhIdxCount, gl.UNSIGNED_SHORT, 0, this.lhCount);
     }
 
     // 5. Instanced 95 艘船（1 次 Draw Call）
@@ -3301,7 +3218,7 @@ export class Scene3D {
     const searchShips = this.searchMatchedShips;
     const searchOn = !!((searchIslands && searchIslands.size > 0) || (searchShips && searchShips.size > 0));
 
-    // 島嶼燈火（主峰燈火、燈塔亮點、碼頭青燈、活躍步驟點＋滑過微亮）
+    // 島嶼燈火（主峰燈火、燈塔亮點、活躍步驟點＋滑過微亮）
     for (const isl of this.arch.islands) {
       if (!isl.lamps.length) continue;
       const hw = this.hoverIslandWeights.get(isl.key) || 0;
@@ -3314,8 +3231,6 @@ export class Scene3D {
         if (isl.kind === 'end') {
           const pulse = this.reducedMotion ? 1 : (0.82 + 0.18 * Math.sin(t * 2.4 + isl.index));
           pts.push(lx, ly, lz, (26 + 8 * hw) * pulse, 1.0, 0.86, 0.56, Math.min(1, 0.95 * dim + 0.15 * hw));
-        } else if (isl.kind === 'pier') {
-          pts.push(lx, ly, lz, 18 + 7 * hw, 0.55, 0.92, 1.0, Math.min(1, 0.88 * dim + 0.18 * hw));
         } else if (isl.isMain) {
           const sz = (isLit ? 19 : 13) + 5 * hw;
           pts.push(lx, ly, lz, sz, 1.0, 0.78, 0.44, Math.min(1, 0.80 * dim + 0.20 * hw));

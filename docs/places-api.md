@@ -1,6 +1,6 @@
 # 美食及旅遊地圖：地點 API
 
-入口網「🍜🧭 美食及旅遊地圖」（`#food`）的資料來源。比照想法庫（`/api/hermes-ideas`）：**整份覆寫、只存一列 `latest`**，入口網只讀，權威資料在 HERMES（kb-pipeline）。
+入口網「台灣島」（`#sea/trips`，7.3.0 起為主入口；不支援立體畫面時退回「🍜🧭 美食及旅遊地圖」`#food`）的資料來源。比照想法庫（`/api/hermes-ideas`）：**整份覆寫、只存一列 `latest`**，入口網只讀，權威資料在 HERMES（kb-pipeline）。
 
 - 寫入：`POST /api/admin/hermes-places`，由 HERMES 管線推上來。
 - 讀取：`GET /api/hermes-places`，入口網解鎖後呼叫；沒解鎖、沒有資料時前端退回示範資料。

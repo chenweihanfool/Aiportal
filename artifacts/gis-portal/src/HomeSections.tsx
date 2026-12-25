@@ -358,18 +358,18 @@ export function FunSection({ ideasSt, ideasCount, topIdeas, foodSt, food, tripsS
           <div className="hm-tile">
             <div className="hm-sub">🔖 想吃／想去</div>
             <StateFrame status={foodSt} source="地點" onRequestUnlock={onRequestUnlock} onRetry={onRetryFood}
-              empty={<a href="#food" className="hm-link">還沒有想吃的紀錄 →</a>}>
+              empty={<a href="#sea/trips" className="hm-link">還沒有想吃的紀錄 →</a>}>
               {food.wantEat || food.wantGo ? (
                 <>
                   {[food.wantEat, food.wantGo].map((w) => w && (
-                    <a key={w.kind === 'food' ? 'eat' : 'go'} href="#food" className="hm-tile-link" data-testid={w.kind === 'food' ? 'hm-want-eat' : 'hm-want-go'}>
+                    <a key={w.kind === 'food' ? 'eat' : 'go'} href="#sea/trips" className="hm-tile-link" data-testid={w.kind === 'food' ? 'hm-want-eat' : 'hm-want-go'}>
                       <b>{KIND_ICON[w.kind]} {w.name}</b>
                       <span>{w.area ? `${w.area}・` : ''}{statusLabelFor(w.kind, 'want')} {w.days} 天了</span>
                     </a>
                   ))}
                 </>
               ) : (
-                <a href="#food" className="hm-tile-link">
+                <a href="#sea/trips" className="hm-tile-link">
                   <b>還沒有想吃的紀錄</b>
                   <span>已去過 {food.been} / {food.total} 個地點 →</span>
                 </a>
@@ -379,9 +379,9 @@ export function FunSection({ ideasSt, ideasCount, topIdeas, foodSt, food, tripsS
           <div className="hm-tile">
             <div className="hm-sub">🧳 最新一趟</div>
             <StateFrame status={tripsSt} source="遊記" onRequestUnlock={onRequestUnlock} onRetry={onRetryTrips}
-              empty={<a href="#trips" className="hm-link">還沒有遊記 →</a>}>
+              empty={<a href="#sea/trips" className="hm-link">還沒有遊記 →</a>}>
               {trip && (
-                <a href={`#trips/${encodeURIComponent(trip.trip.id)}`} className="hm-tile-link">
+                <a href={`#sea/trips/trip-${encodeURIComponent(trip.trip.id)}`} className="hm-tile-link">
                   <b>{trip.trip.name}</b>
                   <span>{trip.trip.start.slice(5).replace('-', '/')}{trip.trip.end !== trip.trip.start ? `–${trip.trip.end.slice(5).replace('-', '/')}` : ''}・{trip.days} 天・{TRIP_STATUS_LABEL[trip.trip.status]}</span>
                 </a>

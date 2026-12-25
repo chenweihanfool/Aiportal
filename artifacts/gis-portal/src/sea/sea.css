@@ -524,8 +524,13 @@ a:focus-visible {
   color: var(--gold);
 }
 
-.step-lbl.is-pier .step-title-btn {
-  color: var(--cyan);
+.step-sub {
+  font-size: 13px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  text-shadow: var(--shadow);
+  line-height: 1.2;
+  pointer-events: none;
 }
 
 .step-lbl.is-lit .step-title-btn,
@@ -1313,6 +1318,16 @@ button, a, .cr-name, .ac-name, .s-title { transition: color 0.16s, text-shadow 0
 #time-chapters button { font-size: 15px; padding: 3px 8px; }
 #time-levels button:hover, #time-chapters button:hover { color: var(--ink); }
 #time-levels button[aria-current="true"], #time-chapters button[aria-current="true"] { color: var(--gold); font-weight: 700; }
+
+/* 台灣島底部篩選列（沿用 #time-levels 無底框字樣）與珊瑚園／水庫回到六維鈕 */
+#taiwan-bars { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 15; display: flex; flex-wrap: nowrap; justify-content: center; gap: 4px 12px; max-width: calc(100vw - 24px); }
+#taiwan-bars[hidden] { display: none; }
+#taiwan-bars button { padding: 4px 10px; font-size: 16px; color: var(--ink-muted); text-shadow: var(--shadow-strong); transition: color .16s; white-space: nowrap; }
+#taiwan-bars button:hover { color: var(--ink); }
+#taiwan-bars button[aria-current="true"] { color: var(--gold); font-weight: 700; }
+#btn-back-dims { padding: 2px 10px 2px 0; font-size: 15px; color: var(--cyan); text-shadow: var(--shadow-strong); white-space: nowrap; flex-shrink: 0; }
+#btn-back-dims[hidden] { display: none; }
+#btn-back-dims:hover { color: #fff; }
 .tn-goal { font-size: 16px; line-height: 1.6; text-align: left; display: inline; text-shadow: inherit; } .tn-goal:disabled { cursor: default; }
 @media (max-width: 768px) {
   #places { left: 0; right: 0; transform: none; top: 6px; justify-content: space-between; gap: 0; padding: 0 6px; flex-wrap: nowrap; }
@@ -1324,6 +1339,9 @@ button, a, .cr-name, .ac-name, .s-title { transition: color 0.16s, text-shadow 0
   #time-levels button { padding: 4px 8px; font-size: 14px; }
   #time-chapters { gap: 2px 4px; }
   #time-chapters button { padding: 2px 6px; font-size: 14px; }
+  #taiwan-bars { bottom: 38px; gap: 2px 6px; }
+  #taiwan-bars button { padding: 4px 8px; font-size: 14px; }
+  #btn-back-dims { font-size: 14px; }
   &:has(#places button[data-place="today"][aria-current]) #cam-hint { visibility: hidden; }
 }
 @media (min-width: 769px) and (max-width: 1100px) { #places { left: auto; right: 24px; transform: none; } #cam-controls { top: 52px; } }

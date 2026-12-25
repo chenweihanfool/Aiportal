@@ -400,7 +400,7 @@ export function MeridianShell({
                       <button type="button" className="hair-btn sm" onClick={() => goto('#architecture')}>知識庫架構</button>
                       <button type="button" className="hair-btn sm" onClick={() => goto('#repos')}>倉庫問題樹</button>
                       <button type="button" className="hair-btn sm" onClick={() => goto('#year')}>年度回顧</button>
-                      <button type="button" className="hair-btn sm" onClick={() => goto('#food/nearby')}>📍 附近美食</button>
+                      <button type="button" className="hair-btn sm" onClick={() => goto('#sea/trips/nearby')}>📍 附近美食</button>
                       <button type="button" className="hair-btn sm" onClick={() => { setSysOpen(false); onOpenAdmin() }}>⚙ 管理後台</button>
                     </div>
 

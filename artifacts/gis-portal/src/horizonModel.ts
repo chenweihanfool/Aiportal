@@ -198,7 +198,7 @@ export function buildNotes(s: NoteSources): Note[] {
   const play = dimIndex('travel'), body = dimIndex('fitness'), close = dimIndex('social')
   for (const t of s.trips) {
     if (t.status === 'planned') continue
-    add({ id: `tr:${t.id}`, date: t.start, from: '遊記', title: t.name, body: t.summary ?? t.name, dim: play, href: `#trips/${encodeURIComponent(t.id)}`, kin: [] })
+    add({ id: `tr:${t.id}`, date: t.start, from: '遊記', title: t.name, body: t.summary ?? t.name, dim: play, href: `#sea/trips/trip-${encodeURIComponent(t.id)}`, kin: [] })
   }
   for (const d of Object.values(s.life ?? {})) {
     const day = `#time/day/${d.date}`
@@ -206,7 +206,7 @@ export function buildNotes(s: NoteSources): Note[] {
     const met = [...new Set([...d.coreNames, ...d.reconnected])]
     if (met.length > 0) add({ id: `so:${d.date}`, date: d.date, from: '日記', title: `跟${met.slice(0, 3).join('、')}在一起`, body: d.reconnected.length > 0 ? `久違地跟${d.reconnected.join('、')}碰面。` : `這天好好陪了${met.join('、')}。`, dim: close, href: day, kin: [] })
     for (const w of d.works) add({ id: `wo:${d.date}:${w.title}`, date: d.date, from: '看過玩過的', title: `《${w.title}》`, body: `《${w.title}》，你給 ${w.stars} 顆星。`, dim: play, href: day, kin: [] })
-    if (d.newPlaces.length > 0) add({ id: `pl:${d.date}`, date: d.date, from: '新店', title: `第一次去${d.newPlaces[0]}`, body: `這天去了新的地方：${d.newPlaces.join('、')}。`, dim: play, href: '#food', kin: [] })
+    if (d.newPlaces.length > 0) add({ id: `pl:${d.date}`, date: d.date, from: '新店', title: `第一次去${d.newPlaces[0]}`, body: `這天去了新的地方：${d.newPlaces.join('、')}。`, dim: play, href: '#sea/trips', kin: [] })
   }
   for (const e of s.graph?.graph?.events ?? []) {
     if (e.domain === 'system') continue

@@ -42,12 +42,12 @@ describe('核心圈', () => {
 })
 
 describe('進出圈推播', () => {
-  it('都空沒有卡；有就連到 #dim/social，key 含當天日期與名單', () => {
+  it('都空沒有卡；有就連到 #sea/dims/social，key 含當天日期與名單', () => {
     expect(circleChangeCard({ joined: [], left: [], reconnected: [] })).toBeNull()
     expect(circleChangeNowCard({ relation: null, today: '2026-11-29' })).toBeNull()
     const rel = { joined: ['乙'], left: [], reconnected: ['丙'] }
     const c = circleChangeNowCard({ relation: rel, today: '2026-11-29' })!
-    expect(c.href).toBe('#dim/social')
+    expect(c.href).toBe('#sea/dims/social')
     expect(c.lines).toEqual(['新進核心圈：乙', '久違重聯：丙'])
     expect(circleChangeNowCard({ relation: rel, today: '2026-11-29' })!.key).toBe(c.key)
     expect(circleChangeNowCard({ relation: { ...rel, reconnected: [] }, today: '2026-11-29' })!.key).not.toBe(c.key)

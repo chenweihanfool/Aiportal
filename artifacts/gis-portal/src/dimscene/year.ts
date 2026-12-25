@@ -38,7 +38,7 @@ function oneYear(today: string, year: number, bag: YearBag): Story {
     const from = ms(t.start) < jan ? iso(0) : t.start.slice(0, 10)
     if (!inYear(from) || ms(t.end) < jan) continue
     const said = t.days.flatMap((d) => [d.title, ...d.entries.map((e) => e.text)]).find((x) => !!x), days = Math.round((Math.min(ms(t.end), jan + (n - 1) * DAY) - ms(from)) / DAY) + 1, photo = t.cover ?? t.days.flatMap((d) => d.entries.flatMap((e) => e.photos))[0]?.url
-    put(from, { icon: iconFor(t.name).icon ?? 'hill', name: t.name, what: `出門 ${days} 天${t.area ? `，${t.area}` : ''}`, ...(t.summary || said ? { say: cut(t.summary ?? said!, 70) } : {}), ...(photo ? { photo } : {}), links: [{ label: '看這一趟', hash: `#trips/${encodeURIComponent(t.id)}` }], rank: 0 })
+    put(from, { icon: iconFor(t.name).icon ?? 'hill', name: t.name, what: `出門 ${days} 天${t.area ? `，${t.area}` : ''}`, ...(t.summary || said ? { say: cut(t.summary ?? said!, 70) } : {}), ...(photo ? { photo } : {}), links: [{ label: '看這一趟', hash: `#sea/trips/trip-${encodeURIComponent(t.id)}` }], rank: 0 })
   }
   for (const p of places) { const photo = coverPhoto(p); put(p.visitedAt!, { icon: iconFor(`${p.cuisine ?? ''}${p.name}`).icon ?? (p.kind === 'food' ? 'meal' : 'hill'), name: p.name, what: `${p.status === 'favorite' ? '成了愛店' : '去過'}${p.area ? `，${p.area}` : ''}`, ...(p.why ? { say: cut(p.why, 70) } : {}), ...(photo ? { photo } : {}), links: [], rank: p.status === 'favorite' ? 1 : 3 }) }
   if (whole.best && whole.worst && whole.count > 1) for (const [x, w] of [[whole.best, '這一年最好的一天'], [whole.worst, '這一年最低的一天']] as const) put(x.date, { icon: null, name: `${Math.round(x.value)} 分`, what: w, links: [dayLink(x.date)], rank: 0 })

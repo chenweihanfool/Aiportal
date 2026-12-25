@@ -177,7 +177,7 @@ export function dimensionLinks(dimKey: string, sites: readonly SiteData[], open:
   const def = dimensionOf(dimKey), out: DimLink[] = []
   const site = def?.detail === 'subsystem' ? sites.find((s) => s.subsystemId === def.subsystemId) : undefined
   if (site?.links[0]?.url) out.push({ label: site.name, sub: '開啟來源系統', onClick: () => open(site) })
-  if (dimKey === 'travel') out.push({ label: '遊記', hash: '#present/trips' }, { label: '美食地圖', hash: '#present/food' })
+  if (dimKey === 'travel') out.push({ label: '台灣島', hash: '#sea/trips' })
   if (dimKey === 'mind') out.push({ label: '思想脈絡', sub: '想法從哪來、哪些會落地', hash: '#thought' }, { label: '時間軸', sub: '每天的日報分數', hash: '#time/day' })
   if (dimKey === 'social') out.push({ label: '卷宗', sub: '每個人的來往', hash: '#dossier' })
   return out

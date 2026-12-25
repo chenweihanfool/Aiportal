@@ -111,7 +111,7 @@ describe('travelFreshCard', () => {
     expect(card?.forDate).toBe(TODAY)
     expect(card?.at).toBeNull()
     expect(card?.rank).toBe(RANK.travelFresh)
-    expect(card?.href).toBe('#food')
+    expect(card?.href).toBe('#sea/trips')
   })
 
   it('有 food：0.4／0.4／0.2；有 travelScore 就用它當現在分數', () => {

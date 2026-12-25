@@ -10,8 +10,12 @@ import { World3D, buildThings, PLACES, riverAt } from './world3d.js';
 import { EYE, lookCam } from './sky.js';
 import { aheadSummary } from './ahead.js';
 import { TIME_LEVELS, LEVEL_BY_ID, levelCamera, branchStopCamera, timeRiverSummary } from './timeRiver.js';
-import { canonicalSeaTimeHash } from './seaRoute';
+import { TAIWAN_FILTERS, TAIWAN_PLACE_CAM, WORK_KIND_ZH, isTaiwanTerrainBlocked, twToWorld } from './taiwanSea.js';
+import { bodySummary } from './coral.js';
+import { canonicalSeaPlaceHash, canonicalSeaTimeHash } from './seaRoute';
 import { pickBriefSentences } from './seaTimeData';
+import { inTaiwanTerrain } from './seaLifeData';
+import { distanceM } from '../foodMap';
 import { filterCommands } from '../omniSearchModel';
 
 const ISLES = '#isles';
@@ -28,7 +32,7 @@ const shellTakes = (e) => {
   return e.key === 'Escape' && [...document.querySelectorAll('[role="dialog"]')].some((d) => d.getClientRects().length > 0);
 };
 /** 這份資料這次有沒有拿到；沒有的地方不列出來，網址指到就回今天 */
-const hasPlace = (k) => (k === 'dims' ? !!LIFE.dims : k === 'ahead' ? !!LIFE.plan : k === 'days' ? !!(LIFE.periods || (Array.isArray(LIFE.days) && LIFE.days.length > 0)) : k === 'reefs' || !Array.isArray(LIFE[k]) || LIFE[k].length > 0);
+const hasPlace = (k) => (k === 'dims' ? !!LIFE.dims : k === 'body' ? !!LIFE.body : k === 'money' ? !!LIFE.money : k === 'ahead' ? !!LIFE.plan : k === 'trips' ? !!(LIFE.taiwan || (Array.isArray(LIFE.trips) && LIFE.trips.length > 0)) : k === 'days' ? !!(LIFE.periods || (Array.isArray(LIFE.days) && LIFE.days.length > 0)) : k === 'reefs' || !Array.isArray(LIFE[k]) || LIFE[k].length > 0);
 /** 全域事件：頁面不在這片海時不理，拆掉時一起移除 */
 const on = (target, type, fn, opts) => target.addEventListener(type, (e) => { if (active && !(type === 'keydown' && shellTakes(e))) fn(e); }, { ...(typeof opts === 'object' ? opts : { capture: !!opts }), signal: ctl.signal });
 const $ = (id) => root.querySelector('#' + id);
@@ -185,6 +189,19 @@ function getVoyageRoute(voyage) {
 function buildSearchIndex() {
   SEARCH_INDEX = [];
   for (const h of DATA.harbours) {
+    for (const f of h.shelf || []) {
+      SEARCH_INDEX.push({
+        rank: 0,
+        type: 'file',
+        harbourId: h.id,
+        stopId: null,
+        islKey: h.id,
+        path: `${h.name}・未歸步驟`,
+        title: f.name,
+        file: f,
+        hay: [h.name, f.name, f.kind, f.note, f.cat, ...(f.alias || [])].filter(Boolean).join(' ').toLowerCase(),
+      });
+    }
     for (const s of h.route?.stops || []) {
       const key = `${h.id}/${s.id}`;
       for (const f of s.files || []) {
@@ -194,7 +211,7 @@ function buildSearchIndex() {
           harbourId: h.id,
           stopId: s.id,
           islKey: key,
-          path: `${h.name} › ${s.name}`,
+          path: `${h.name}・${s.name}`,
           title: f.name,
           file: f,
           hay: [h.name, s.name, f.name, f.kind, f.note, f.cat, ...(f.alias || [])].filter(Boolean).join(' ').toLowerCase(),
@@ -337,8 +354,7 @@ function buildWorldLabelDOM() {
       // 2. 步驟小島標籤（近景直接浮出檔案清單，兩下內拿到檔案）
       const node = document.createElement('div');
       node.className = 'map-label step-lbl is-files-hidden'
-        + (isl.kind === 'end' ? ' is-end' : '')
-        + (isl.kind === 'pier' ? ' is-pier' : '');
+        + (isl.kind === 'end' ? ' is-end' : '');
       node.style.opacity = '0';
       node.style.pointerEvents = 'none';
 
@@ -349,6 +365,18 @@ function buildWorldLabelDOM() {
       markHover(btn, 'isle', isl.key);
       btn.addEventListener('click', () => navigateToIsle(isl.harbourId, isl.stopId));
       node.appendChild(btn);
+
+      const tplCnt = isl.tplCount || 0;
+      const vCnt = visitedCount(isl);
+      const subParts = [];
+      if (tplCnt > 0) subParts.push(`範本 ${tplCnt}`);
+      if (vCnt > 0) subParts.push(`${vCnt} 案來過`);
+      if (subParts.length) {
+        const sub = document.createElement('div');
+        sub.className = 'step-sub';
+        sub.textContent = subParts.join('・');
+        node.appendChild(sub);
+      }
 
       const files = isl.stop?.files || [];
       if (files.length) {
@@ -398,7 +426,7 @@ function buildWorldLabelDOM() {
 // ── 快取 HUD 障礙物與標籤尺寸（絕不在每幀讀 DOM layout！） ──
 function refreshCachedMetrics() {
   const obs = [{ left: 0, top: 0, right: window.innerWidth, bottom: 56 }]; // 全站頂欄
-  const ids = ['hud-top', 'case-dock', 'all-cases-panel', 'voyage-float', 'isle-float', 'timeline-bar', 'cam-controls', 'btn-toggle-text', 'places', 'time-bars'];
+  const ids = ['hud-top', 'case-dock', 'all-cases-panel', 'voyage-float', 'isle-float', 'timeline-bar', 'cam-controls', 'btn-toggle-text', 'places', 'time-bars', 'taiwan-bars'];
   for (const id of ids) {
     const el = $(id);
     if (!el || el.hidden) continue;
@@ -477,7 +505,7 @@ function hoverNoteText(h) {
     return [n ? `${n} 份檔案` : '還沒有檔案'];
   }
   const files = isl.fileCount ? `${isl.fileCount} 份檔案` : '沒有檔案';
-  return [isl.kind === 'pier' ? files : `${files}・${visitedCount(isl)} 案來過`];
+  return [`${files}・${visitedCount(isl)} 案來過`];
 }
 
 function syncHoverNote() {
@@ -1054,7 +1082,7 @@ function renderSearchResults() {
       } else if (item.type === 'case') {
         tag = '<span class="s-tag is-cyan">船</span>';
       } else if (item.type === 'thing') {
-        tag = `<span class="s-tag is-cyan">${{ ideas: '想', days: '日', ahead: '待', trips: '旅', people: '人', dims: '維', stars: '法', reefs: '礁', today: '候' }[item.thing.place] || '海'}</span>`;
+        tag = `<span class="s-tag is-cyan">${{ ideas: '想', days: '日', ahead: '待', trips: LIFE.taiwan ? '台' : '旅', people: '人', dims: '維', body: '身', money: '財', stars: '法', reefs: '礁', today: '候' }[item.thing.place] || '海'}</span>`;
       } else if (item.type === 'stop') {
         tag = '<span class="s-tag">島</span>';
       } else {
@@ -1134,7 +1162,6 @@ function computeVoyageSummary(voyage) {
   const harbour = ARCH.harbourById.get(voyage.harbour);
   const unvisited = [];
   for (const s of harbour?.route?.stops || []) {
-    if (s.kind === 'pier') continue;
     const key = `${harbour.id}/${s.id}`;
     if (!visitCounts.has(key)) {
       unvisited.push({ harbourId: harbour.id, stopId: s.id, name: s.name });
@@ -1506,6 +1533,18 @@ function renderIsleFloat(harbourId, stopId) {
       box.appendChild(sec);
     }
 
+    const shelfFiles = h.shelf || [];
+    if (shelfFiles.length) {
+      const sec = document.createElement('div');
+      sec.className = 'flt-sec';
+      sec.innerHTML = `<h3 class="flt-sec-title">還沒歸到步驟的範本（${shelfFiles.length}）</h3>`;
+      const fw = document.createElement('div');
+      fw.className = 'flt-files';
+      for (const f of shelfFiles) fw.appendChild(createFileAnchor(f, { compact: false }));
+      sec.appendChild(fw);
+      box.appendChild(sec);
+    }
+
     const vList = (DATA.voyages || []).filter((v) => v.harbour === h.id);
     if (vList.length) {
       const sec = document.createElement('div');
@@ -1533,7 +1572,7 @@ function renderIsleFloat(harbourId, stopId) {
   const stop = isl?.stop;
   if (!stop) { box.hidden = true; return; }
 
-  const kindLabel = stop.kind === 'end' ? '結案燈塔' : stop.kind === 'pier' ? '範本碼頭' : '步驟島';
+  const kindLabel = stop.kind === 'end' ? '結案燈塔' : '步驟島';
   head.innerHTML = `
     <div>
       <div class="flt-date">${esc(h.name)}・${kindLabel}</div>
@@ -1571,16 +1610,20 @@ function renderIsleFloat(harbourId, stopId) {
 
   const files = stop.files || [];
   if (files.length) {
-    const sec = document.createElement('div');
-    sec.className = 'flt-sec';
-    sec.innerHTML = `<h3 class="flt-sec-title">檔案（${files.length}）</h3>`;
-    const fw = document.createElement('div');
-    fw.className = 'flt-files';
-    for (const f of files) {
-      fw.appendChild(createFileAnchor(f, { compact: false }));
+    const tpls = files.filter((f) => f.kind === '範本');
+    const tools = files.filter((f) => f.kind === '工具');
+    const done = files.filter((f) => f.kind !== '範本' && f.kind !== '工具');
+    for (const [label, group] of [['這一步的範本', tpls], ['工具', tools], ['做過的', done]]) {
+      if (!group.length) continue;
+      const sec = document.createElement('div');
+      sec.className = 'flt-sec';
+      sec.innerHTML = `<h3 class="flt-sec-title">${esc(label)}（${group.length}）</h3>`;
+      const fw = document.createElement('div');
+      fw.className = 'flt-files';
+      for (const f of group) fw.appendChild(createFileAnchor(f, { compact: false }));
+      sec.appendChild(fw);
+      box.appendChild(sec);
     }
-    sec.appendChild(fw);
-    box.appendChild(sec);
   }
 
   // 哪些案件來過（點案名直接上船並停在該段！）
@@ -1834,7 +1877,9 @@ function resolveStopIndex(stops, rawStop) {
 function parseHash(rawInput) {
   const inputStr = rawInput !== undefined ? rawInput : window.location.hash;
   const canonicalTime = canonicalSeaTimeHash(inputStr);
-  const raw = (canonicalTime ?? inputStr).replace(/^#/, '').trim();
+  const canonicalPlace = canonicalTime ? null : canonicalSeaPlaceHash(inputStr);
+  const canonical = canonicalTime ?? canonicalPlace;
+  const raw = (canonical ?? inputStr).replace(/^#/, '').trim();
   if (!raw) return { mode: 'place', place: 'today', thing: null };
   const parts = raw.split('/');
   if (parts[0] === 'time' && LIFE.periods) {
@@ -1843,26 +1888,39 @@ function parseHash(rawInput) {
     try { pKey = decodeURIComponent(pKey); } catch (_) {}
     let stopRef = parts[3] !== undefined ? parts.slice(3).join('/') : '';
     try { stopRef = decodeURIComponent(stopRef); } catch (_) {}
-    if (!pKey) return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: null, canonicalTime };
+    if (!pKey) return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: null, canonicalTime: canonical };
     const pThing = THINGS.find((t) => t.isPeriod && t.periodLevel === lv && t.periodId === pKey) || null;
     if (!pThing) {
       if (state._listsReady) {
         return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: null, canonicalTime: `#time/${lv}`, invalidPeriodLevel: lv };
       }
-      return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: null, canonicalTime, pendingTimeHash: canonicalTime };
+      return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: null, canonicalTime: canonical, pendingTimeHash: canonical };
     }
     if (pThing.stops?.length) {
       const idx = resolveStopIndex(pThing.stops, stopRef);
-      return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: pThing, timeStopIdx: idx, thing: pThing.stops[idx], canonicalTime, explicitStop: !!stopRef, routeStop: stopRef || null };
+      return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: pThing, timeStopIdx: idx, thing: pThing.stops[idx], canonicalTime: canonical, explicitStop: !!stopRef, routeStop: stopRef || null };
     }
-    return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: pThing, canonicalTime, pendingAnchor: stopRef || null, explicitStop: !!stopRef, routeStop: stopRef || null };
+    return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: pThing, canonicalTime: canonical, pendingAnchor: stopRef || null, explicitStop: !!stopRef, routeStop: stopRef || null };
   }
   if (parts[0] === 'sea' && (!Object.hasOwn(PLACES, parts[1] || '') || !hasPlace(parts[1]))) {
     return { mode: 'place', place: 'today', thing: null, pendingTimeHash: parts[1] === 'ahead' ? inputStr : null };
   }
   if (parts[0] === 'sea') {
     let id = parts.slice(2).join('/'); try { id = decodeURIComponent(id); } catch (_) {}
-    return { mode: 'place', place: parts[1], thing: THINGS.find((t) => !t.sign && t.key === `${parts[1]}/${id}`) || null };
+    if (parts[1] === 'trips' && LIFE.taiwan && TAIWAN_FILTERS.some((f) => f.id === id)) {
+      return { mode: 'place', place: 'trips', thing: null, twFilter: id, canonicalTime: canonical };
+    }
+    if (parts[1] === 'trips' && id.startsWith('trip-')) {
+      const tripId = id.slice('trip-'.length);
+      const firstStop = THINGS.find((t) => (t.twStop || t.photo) && t.trip?.id === tripId) || null;
+      return {
+        mode: 'place',
+        place: 'trips',
+        thing: firstStop,
+        canonicalTime: firstStop ? `#sea/trips/${encodeURIComponent(firstStop.id)}` : '#sea/trips',
+      };
+    }
+    return { mode: 'place', place: parts[1], thing: THINGS.find((t) => !t.sign && t.key === `${parts[1]}/${id}`) || null, canonicalTime: canonical };
   }
   if (parts[0] === 'case' && parts[1]) {
     let name = parts[1];
@@ -1886,7 +1944,7 @@ function parseHash(rawInput) {
     const sId = parts[2] || null;
     if (ARCH?.harbourById.has(hId)) {
       const validS = sId && ARCH.islandByKey.has(`${hId}/${sId}`) ? sId : null;
-      return { mode: 'isle', isleHarbourId: hId, isleStopId: validS };
+      return { mode: 'isle', isleHarbourId: hId, isleStopId: validS, canonicalTime: canonical };
     }
   }
   return { mode: 'explore' };
@@ -1951,10 +2009,158 @@ function syncCameraUI() {
   if (resetBtn) resetBtn.hidden = !scene3d.isRotatedFromDefault();
 }
 
-// ── 文字版檢視（?nogl 與「用文字看」：群島大綱＋案件列表＋一站一站的文字版） ──
+// ── 文字版檢視（?nogl 與「用文字看」：站在台灣／珊瑚園／水庫／人時列同區完整內容，其餘列群島大綱＋案件航程） ──
+function renderPlaceTextView(tv, place) {
+  const mkHead = (title, meta) => {
+    const head = document.createElement('div');
+    head.className = 'tv-head';
+    head.innerHTML = `<h1>${esc(title)}・文字版</h1><span>${esc(meta)}</span>`;
+    tv.appendChild(head);
+  };
+  if (place === 'trips' && LIFE.taiwan) {
+    const tw = LIFE.taiwan;
+    mkHead('台灣', `${tw.places.length} 個地點・${tw.works.length} 部作品・${tw.wishes.length} 個想看／想玩・${(LIFE.trips || []).length} 趟遊記`);
+    const gone = tw.places.filter((p) => !p.want);
+    const wants = tw.places.filter((p) => p.want);
+    const addPlaces = (heading, list) => {
+      if (!list.length) return;
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">${esc(heading)}（${list.length}）</h2>`;
+      for (const p of list) {
+        const row = document.createElement('div');
+        row.className = 'tv-stop';
+        const meta = [p.county, p.kind === 'food' ? '吃的' : '景點', !p.want && p.visits ? `去過 ${p.visits} 次` : '', p.lastDate || '', p.rating ? '★'.repeat(Math.round(p.rating)) : ''].filter(Boolean).join('・');
+        const mapHref = p.mapUrl || `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`;
+        row.innerHTML = `<div class="tv-stop-name">${esc(p.name)}<span class="tv-case-meta">${esc(meta)}</span> <a class="file-link" href="${esc(mapHref)}" target="_blank" rel="noopener noreferrer">地圖 ↗</a></div>${p.why ? `<div class="flt-stat">「${esc(p.why)}」</div>` : ''}${p.mustTry?.length ? `<div class="flt-stat">必點：${esc(p.mustTry.join('、'))}</div>` : ''}`;
+        sec.appendChild(row);
+      }
+      tv.appendChild(sec);
+    };
+    addPlaces('吃過與去過', gone);
+    addPlaces('想吃與想去', wants);
+    if ((tw.abroad || []).length) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">離島與海外（${tw.abroad.length}）</h2>`;
+      for (const ab of tw.abroad) {
+        const row = document.createElement('div');
+        row.className = 'tv-stop';
+        row.innerHTML = `<div class="tv-stop-name">${esc(ab.name)}</div>${ab.places?.length ? `<div class="flt-stat">${esc(ab.places.join('、'))}</div>` : ''}`;
+        sec.appendChild(row);
+      }
+      tv.appendChild(sec);
+    }
+    if (tw.works.length) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">看過與玩過的作品（${tw.works.length}）</h2>`;
+      for (const w of tw.works) {
+        const row = document.createElement('div');
+        row.className = 'tv-stop';
+        const meta = [WORK_KIND_ZH[w.kind] || w.kind, w.date || '', w.stars ? '★'.repeat(Math.round(w.stars)) : ''].filter(Boolean).join('・');
+        row.innerHTML = `<div class="tv-stop-name">${esc(w.title)}<span class="tv-case-meta">${esc(meta)}</span></div>${w.quote ? `<div class="flt-stat">「${esc(w.quote)}」</div>` : ''}`;
+        sec.appendChild(row);
+      }
+      tv.appendChild(sec);
+    }
+    if (tw.wishes.length) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">想看與想玩（${tw.wishes.length}）</h2>`;
+      for (const w of tw.wishes) {
+        const row = document.createElement('div');
+        row.className = 'tv-stop';
+        const meta = [WORK_KIND_ZH[w.kind] || w.kind, w.releaseDate ? `預計 ${w.releaseDate}` : ''].filter(Boolean).join('・');
+        row.innerHTML = `<div class="tv-stop-name">${esc(w.title)}<span class="tv-case-meta">${esc(meta)}</span></div>${w.note ? `<div class="flt-stat">${esc(w.note)}</div>` : ''}`;
+        sec.appendChild(row);
+      }
+      tv.appendChild(sec);
+    }
+    if ((LIFE.trips || []).length) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">遊記（${LIFE.trips.length}）</h2>`;
+      for (const tr of LIFE.trips) {
+        const row = document.createElement('div');
+        row.className = 'tv-stop';
+        row.innerHTML = `<div class="tv-stop-name">${esc(tr.name)}<span class="tv-case-meta">${esc(tr.start)} ～ ${esc(tr.end)}・${tr.stops.length} 張相片</span></div>`;
+        sec.appendChild(row);
+      }
+      tv.appendChild(sec);
+    }
+    return true;
+  }
+  if (place === 'body' && LIFE.body) {
+    const b = LIFE.body;
+    const wk = b.week;
+    const range = wk?.weekStart && wk?.weekEnd ? `${wk.weekStart} ～ ${wk.weekEnd}` : '';
+    mkHead('珊瑚園', [range, typeof b.cardio7 === 'number' ? `上週有氧 ${b.cardio7} 分鐘` : '', wk?.trainingDays !== undefined ? `上週練了 ${wk.trainingDays} 天` : ''].filter(Boolean).join('・'));
+    if (wk) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      const stats = [wk.score !== undefined ? `週積分 ${wk.score}` : '', wk.trainingDays !== undefined ? `訓練 ${wk.trainingDays} 天` : '', wk.sets !== undefined ? `${wk.sets} 組` : '', wk.steps ? `日均 ${wk.steps.toLocaleString()} 步` : ''].filter(Boolean).join('・');
+      sec.innerHTML = `<h2 class="tv-harbour-name">上週週報${range ? `（${esc(range)}）` : ''}</h2>${stats ? `<p class="flt-stat">${esc(stats)}</p>` : ''}${(wk.note || []).map((x) => `<p class="flt-stat">${esc(x)}</p>`).join('')}`;
+      tv.appendChild(sec);
+    }
+    const sec = document.createElement('section');
+    sec.className = 'tv-harbour';
+    sec.innerHTML = `<h2 class="tv-harbour-name">八個部位</h2>`;
+    for (const p of b.parts) {
+      const row = document.createElement('div');
+      row.className = 'tv-stop';
+      const meta = typeof p.days === 'number'
+        ? `${p.days === 0 ? '今天剛練' : `${p.days} 天前練過`}${p.sessions28 ? `・近四週 ${p.sessions28} 次` : ''}`
+        : (p.note || '');
+      row.innerHTML = `<div class="tv-stop-name">${esc(p.name)}<span class="tv-case-meta">${esc(meta)}</span></div>${(p.moves || []).map((m) => `<div class="flt-stat">${esc(m.date)} ${esc(m.text)}</div>`).join('')}`;
+      sec.appendChild(row);
+    }
+    tv.appendChild(sec);
+    return true;
+  }
+  if (place === 'money' && LIFE.money) {
+    const m = LIFE.money;
+    const pct = Math.round(clamp(m.level, 0, 1) * 100);
+    const known = (m.series || []).filter((x) => typeof x?.[1] === 'number');
+    const hi = known.length ? known.reduce((a, b) => (b[1] > a[1] ? b : a)) : null;
+    const lo = known.length ? known.reduce((a, b) => (b[1] < a[1] ? b : a)) : null;
+    const paceLabel = m.pace === 'slow' || m.pace === '慢' ? '配速偏慢' : m.pace === 'fast' || m.pace === '偏快' ? '配速偏快' : m.pace === 'steady' || m.pace === '剛好' ? '配速剛好' : '';
+    mkHead('山間水庫', [`水位 ${pct}%`, paceLabel].filter(Boolean).join('・'));
+    const sec = document.createElement('section');
+    sec.className = 'tv-harbour';
+    sec.innerHTML = `<h2 class="tv-harbour-name">財務自由走勢（不顯示金額）</h2><p class="flt-stat">目前水位：${pct}%${paceLabel ? `・${esc(paceLabel)}` : ''}</p>${hi && lo ? `<p class="flt-stat">近 90 天最高 ${Math.round(hi[1])}（${esc(hi[0])}），最低 ${Math.round(lo[1])}（${esc(lo[0])}）</p>` : ''}`;
+    tv.appendChild(sec);
+    return true;
+  }
+  if (place === 'people' && (LIFE.people || []).length) {
+    const bondMap = new Map((LIFE.bonds || []).map((b) => [b.id, b]));
+    mkHead('人', peopleSummary(LIFE.bonds));
+    const sec = document.createElement('section');
+    sec.className = 'tv-harbour';
+    sec.innerHTML = `<h2 class="tv-harbour-name">往來的人（${LIFE.people.length}）</h2>`;
+    for (const p of LIFE.people) {
+      const b = bondMap.get(p.id);
+      const meta = b
+        ? (b.usual > 0 ? `平常約 ${b.usual} 天見一次，這次 ${b.days} 天` : `距離上次聯絡 ${b.days} 天`)
+        : `最近一次 ${p.last}・共 ${p.n} 件事`;
+      const row = document.createElement('div');
+      row.className = 'tv-stop';
+      row.innerHTML = `<div class="tv-stop-name">${esc(p.t)}<span class="tv-case-meta">${esc(meta)}</span></div>${b?.recent ? `<div class="flt-stat">${esc(b.recent)}</div>` : ''}`;
+      sec.appendChild(row);
+    }
+    tv.appendChild(sec);
+    return true;
+  }
+  return false;
+}
+
 function renderTextView() {
   const tv = $('text-view');
   tv.innerHTML = '';
+
+  if (state.mode === 'place' && ['trips', 'body', 'money', 'people'].includes(state.place)) {
+    if (renderPlaceTextView(tv, state.place)) return;
+  }
 
   const head = document.createElement('div');
   head.className = 'tv-head';
@@ -1987,7 +2193,7 @@ function renderTextView() {
       for (const s of h.route?.stops || []) {
         const st = document.createElement('div');
         st.className = 'tv-stop';
-        const kindTag = s.kind === 'end' ? '（結案燈塔）' : s.kind === 'pier' ? '（範本碼頭）' : '';
+        const kindTag = s.kind === 'end' ? '（結案燈塔）' : '';
         const sBtn = document.createElement('button');
         sBtn.type = 'button';
         sBtn.className = 'tv-stop-name';
@@ -2006,11 +2212,33 @@ function renderTextView() {
         }
         sec.appendChild(st);
       }
+      if ((h.shelf || []).length) {
+        const st = document.createElement('div');
+        st.className = 'tv-stop';
+        st.innerHTML = `<div class="tv-stop-name">還沒歸到步驟的範本（${h.shelf.length}）</div>`;
+        const fl = document.createElement('div');
+        fl.className = 'tv-stop-files';
+        for (const f of h.shelf) fl.appendChild(createFileAnchor(f, { compact: false }));
+        st.appendChild(fl);
+        sec.appendChild(st);
+      }
       tv.appendChild(sec);
     }
   } else {
     for (const h of DATA.harbours) {
-      const vList = (DATA.voyages || []).filter((v) => v.harbour === h.id);
+      const shelfFiles = h.shelf || [];
+    if (shelfFiles.length) {
+      const sec = document.createElement('div');
+      sec.className = 'flt-sec';
+      sec.innerHTML = `<h3 class="flt-sec-title">還沒歸到步驟的範本（${shelfFiles.length}）</h3>`;
+      const fw = document.createElement('div');
+      fw.className = 'flt-files';
+      for (const f of shelfFiles) fw.appendChild(createFileAnchor(f, { compact: false }));
+      sec.appendChild(fw);
+      box.appendChild(sec);
+    }
+
+    const vList = (DATA.voyages || []).filter((v) => v.harbour === h.id);
       if (!vList.length) continue;
       vList.sort((a, b) => (b.to || '').localeCompare(a.to || ''));
       const sec = document.createElement('section');
@@ -2056,6 +2284,14 @@ function renderTextView() {
       tv.appendChild(sec);
     }
   }
+}
+
+/** 沒有立體繪圖：文字版也要停在網址指的那一區 */
+function openTextFallback() {
+  const p = parseHash();
+  state.mode = p.mode;
+  state.place = p.place || null;
+  setTextView(true);
 }
 
 function setTextView(on) {
@@ -2139,6 +2375,39 @@ function computeOverlaps() {
       const dy = Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top);
       if (dx > 2 && dy > 2) {
         overlaps.push({ a: a.text, b: b.text, dx: Math.round(dx), dy: Math.round(dy) });
+      }
+    }
+  }
+
+  // 同時納入 3D 字對字、3D 字對 DOM、3D 字對照片 pbox、以及台灣字地形遮擋
+  if (!state.textView && WORLD?.list && scene3d) {
+    const labels3d = [];
+    const photos3d = [];
+    for (const t of WORLD.list) {
+      if (t.a > 0.35 && t.box) labels3d.push(t);
+      if (t.photo && t.ready && !t.away && t.pbox && t.D < 170) photos3d.push(t);
+    }
+    for (let i = 0; i < labels3d.length; i++) {
+      const a = labels3d[i];
+      for (let j = i + 1; j < labels3d.length; j++) {
+        const b = labels3d[j];
+        const dx = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+        const dy = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+        if (dx > 2 && dy > 2) overlaps.push({ a: a.text, b: b.text, kind: 'label-label', dx: Math.round(dx), dy: Math.round(dy) });
+      }
+      for (const p of photos3d) {
+        if (p === a) continue;
+        const dx = Math.min(a.box.right, p.pbox.right) - Math.max(a.box.left, p.pbox.left);
+        const dy = Math.min(a.box.bottom, p.pbox.bottom) - Math.max(a.box.top, p.pbox.top);
+        if (dx > 2 && dy > 2) overlaps.push({ a: a.text, b: `[photo:${p.id}]`, kind: 'label-photo', dx: Math.round(dx), dy: Math.round(dy) });
+      }
+      for (const d of items) {
+        const dx = Math.min(a.box.right, d.rect.right) - Math.max(a.box.left, d.rect.left);
+        const dy = Math.min(a.box.bottom, d.rect.bottom) - Math.max(a.box.top, d.rect.top);
+        if (dx > 2 && dy > 2) overlaps.push({ a: a.text, b: d.text, kind: 'label-dom', dx: Math.round(dx), dy: Math.round(dy) });
+      }
+      if (WORLD.taiwan && a.place === 'trips' && (a.twPlace || a.twStop) && isTaiwanTerrainBlocked(scene3d.eye, a.x, a.y + 0.3, a.z)) {
+        overlaps.push({ a: a.text, b: '[terrain]', kind: 'label-terrain', dx: 0, dy: 0 });
       }
     }
   }
@@ -2316,7 +2585,7 @@ function bindEvents() {
         input.value = '';
         renderSearchResults();
       } else if (state.mode === 'place') {
-        if (state.thing) leaveThing(); else if (state.place !== 'today') goPlace('today');
+        if (state.thing) leaveThing(); else if (state.place === 'body' || state.place === 'money') goPlace('dims'); else if (state.place !== 'today') goPlace('today');
       } else if (state.mode !== 'explore') {
         leaveToExplore({ isBack: true });
       }
@@ -2410,6 +2679,7 @@ function bindEvents() {
       env.loadPeriodDetail?.(state.thing.periodLevel, state.thing.periodId, false);
     }
     applyMode({ immediate: false, preserveCamera: preserve });
+    if (parsed.twFilter) setTaiwanFilter(parsed.twFilter);
   };
   routeNow = onRoutePop;
   on(window, 'popstate', onRoutePop);
@@ -2452,11 +2722,17 @@ function indexThingHay(list) {
       t.hay = [t.full, r.project, r.case, r.due, r.start, r.time, r.note].filter(Boolean).join(' ').toLowerCase();
       continue;
     }
-    t.hay = [t.full, t.d, r.w, t.place === 'days' ? r.full : '', t.ridge ? '六維 幸福指數' : '', r.one, ...(r.judge || []), ...(r.pits || []), r.q, t.trip?.name, ...(r.ev || []).map((e) => e.t)].filter(Boolean).join(' ').toLowerCase();
+    t.hay = [t.full, t.d, r.w, t.place === 'days' ? r.full : '', t.ridge ? '六維 幸福指數' : '', r.one, ...(r.judge || []), ...(r.pits || []), r.q, r.quote, r.county, t.trip?.name, ...(r.moves || []).map((m) => m.text), ...(r.ev || []).map((e) => e.t)].filter(Boolean).join(' ').toLowerCase();
   }
 }
 
 function rebuildPlacesNav() {
+  if (LIFE.taiwan) {
+    PLACES.trips.name = '台灣';
+    PLACES.trips.sub = '示意地形・吃過、去過與看過的都在這座島上';
+    PLACES.trips.cam = TAIWAN_PLACE_CAM.cam;
+    PLACES.trips.tall = TAIWAN_PLACE_CAM.tall;
+  }
   const nav = $('places');
   nav.innerHTML = '';
   for (const k of PLACE_ORDER.filter(hasPlace)) {
@@ -2474,6 +2750,92 @@ function rebuildPlacesNav() {
       lvNav.appendChild(b);
     }
   }
+  const twNav = $('taiwan-bars');
+  if (LIFE.taiwan && twNav && twNav.children.length === 0) {
+    for (const f of TAIWAN_FILTERS) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.dataset.filter = f.id; b.textContent = f.label;
+      b.addEventListener('click', () => setTaiwanFilter(f.id));
+      twNav.appendChild(b);
+    }
+  }
+}
+
+function requestTaiwanNearby() {
+  state._nearbyNotice = '正在取得你的位置…';
+  syncPlaces();
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    state._nearbyNotice = '這個瀏覽器不支援定位';
+    syncPlaces();
+    return;
+  }
+  if (typeof window !== 'undefined' && window.isSecureContext === false) {
+    state._nearbyNotice = '定位只能在 https 網址使用';
+    syncPlaces();
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(
+    (g) => {
+      if (state.taiwanFilter !== 'nearby' || state.place !== 'trips') return;
+      const here = { lat: g.coords.latitude, lng: g.coords.longitude };
+      if (!inTaiwanTerrain(here.lng, here.lat)) {
+        WORLD?.taiwan?.setNearby([]);
+        state._nearbyNotice = '你現在不在島上';
+        syncPlaces();
+        scene3d && (scene3d.lastInputTime = performance.now());
+        return;
+      }
+      const places = WORLD?.taiwan?.meta?.places || [];
+      const nearest = places
+        .filter((t) => typeof t.raw?.lat === 'number' && typeof t.raw?.lng === 'number')
+        .map((t) => ({ t, m: distanceM(here, { lat: t.raw.lat, lng: t.raw.lng }) }))
+        .sort((a, b) => a.m - b.m)
+        .slice(0, 5);
+      WORLD?.taiwan?.setNearby(nearest.map((x) => x.t.id));
+      state._nearbyNotice = nearest.length ? `離你最近：${nearest.slice(0, 2).map((x) => `${x.t.raw.name} ${x.m < 1000 ? `${Math.round(x.m)} 公尺` : `${(x.m / 1000).toFixed(1)} 公里`}`).join('・')}` : '島上還沒有記下有座標的地點';
+      syncPlaces();
+      if (scene3d) {
+        const [wx, wy, wz] = twToWorld(here.lng, here.lat, 0.4);
+        flyFar({ yaw: 0, pitch: state.mobile ? 36 : 32, dist: state.mobile ? 22 : 18, target: [wx, wy, wz] }, 850);
+        scene3d.lastInputTime = performance.now();
+      }
+    },
+    (e) => {
+      if (state.taiwanFilter !== 'nearby') return;
+      state._nearbyNotice = e.code === 1
+        ? '瀏覽器沒有允許定位，請在網站設定允許位置後再按一次'
+        : e.code === 2
+          ? '目前抓不到位置，移到訊號較好的地方再試'
+          : '定位逾時，請再按一次';
+      syncPlaces();
+    },
+    { enableHighAccuracy: true, maximumAge: 10_000, timeout: 15_000 },
+  );
+}
+
+function setTaiwanFilter(f) {
+  state.taiwanFilter = f;
+  if (f !== 'nearby') state._nearbyNotice = null;
+  if (WORLD?.taiwan) {
+    WORLD.taiwan.setFilter(f);
+    if (f !== 'nearby') WORLD.taiwan.setNearby(null);
+    if (state.thing && state.place === 'trips' && !WORLD.taiwan.matchesFilter(state.thing)) {
+      state.thing = null;
+      WORLD.sel = null;
+      renderThingNote();
+    }
+    if (f === 'nearby') {
+      requestTaiwanNearby();
+    } else if (f === 'works' && WORLD.taiwan.meta?.worksCenter && scene3d) {
+      const [wx, wz] = WORLD.taiwan.meta.worksCenter;
+      flyFar({ yaw: 12, pitch: state.mobile ? 24 : 20, dist: state.mobile ? 32 : 25, target: [wx, 0.8, wz + 1.8] }, 850);
+    } else if (f !== 'works' && state.place === 'trips' && !state.thing && scene3d) {
+      flyFar(placeCamera('trips'), 800);
+    }
+    scene3d && (scene3d.lastInputTime = performance.now());
+  }
+  syncPlaces();
+  syncTimeBars();
 }
 
 function prepareThings() {
@@ -2482,21 +2844,50 @@ function prepareThings() {
   rebuildPlacesNav();
   $('sun-spot').addEventListener('click', () => goPlace('sun'));
   $('isles-spot').addEventListener('click', goIsles);
+  $('btn-back-dims')?.addEventListener('click', () => goPlace('dims'));
+}
+
+function peopleSummary(bonds) {
+  const base = PLACES.people.sub;
+  if (!Array.isArray(bonds) || !bonds.length) return base;
+  // 摘要「幾個人比平常久沒聯絡」只能算有 usual 且沒被 person-actions 暫緩／略過的人
+  const overdue = bonds.filter((b) => !b.muted && typeof b.usual === 'number' && b.usual > 0 && b.days >= b.usual * 1.5).length;
+  if (overdue <= 0) return base;
+  const ZH = ['', '一', '兩', '三', '四', '五', '六', '七', '八', '九'];
+  const cnt = overdue < ZH.length ? ZH[overdue] : String(overdue);
+  return `${base}・${cnt}個人比平常久沒聯絡`;
 }
 
 function syncPlaces() {
   const cur = state.mode === 'place' ? state.place : 'isles';
-  for (const b of $('places').children) { if (b.dataset.place === (cur === 'reefs' ? 'isles' : cur)) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
+  const navCur = (cur === 'body' || cur === 'money') ? 'dims' : (cur === 'reefs' ? 'isles' : cur);
+  for (const b of $('places').children) { if (b.dataset.place === navCur) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
+  const backDims = $('btn-back-dims');
+  if (backDims) backDims.hidden = !(cur === 'body' || cur === 'money');
   $('overview-title').textContent = cur === 'isles' ? '業務群島' : PLACES[cur].name;
-  const baseSub = cur === 'isles' ? '' : cur === 'today' ? (LIFE.days.length ? `最新一天的紀錄：${longDate(THINGS.find((t) => t.place === 'today' && !t.bird)?.d || LIFE.days[0].id)}` : '') : cur === 'dims' && LIFE.dims ? `幸福指數 ${LIFE.dims.total}・稜線是這 90 天的起伏，右端是今天` : cur === 'ahead' && LIFE.plan ? aheadSummary(LIFE.plan, LIFE.now) : cur === 'days' && LIFE.periods ? timeRiverSummary(LIFE.periods, state.timeLevel) : PLACES[cur].sub;
+  const baseSub = cur === 'isles' ? '' : cur === 'today' ? (LIFE.days.length ? `最新一天的紀錄：${longDate(THINGS.find((t) => t.place === 'today' && !t.bird)?.d || LIFE.days[0].id)}` : '') : cur === 'dims' && LIFE.dims ? `幸福指數 ${LIFE.dims.total}・稜線是這 90 天的起伏，右端是今天` : cur === 'body' && LIFE.body ? bodySummary(LIFE.body) : cur === 'people' && LIFE.bonds ? peopleSummary(LIFE.bonds) : cur === 'ahead' && LIFE.plan ? aheadSummary(LIFE.plan, LIFE.now) : cur === 'days' && LIFE.periods ? timeRiverSummary(LIFE.periods, state.timeLevel) : PLACES[cur].sub;
   const sub = $('place-sub');
-  const text = (cur === 'days' && !state.thing && state._invalidPeriodNotice)
-    ? (baseSub ? `${state._invalidPeriodNotice}・${baseSub}` : state._invalidPeriodNotice)
-    : baseSub;
+  const text = (cur === 'trips' && state._nearbyNotice)
+    ? state._nearbyNotice
+    : (cur === 'days' && !state.thing && state._invalidPeriodNotice)
+      ? (baseSub ? `${state._invalidPeriodNotice}・${baseSub}` : state._invalidPeriodNotice)
+      : baseSub;
   sub.textContent = text; sub.hidden = !text;
 }
 
 function syncTimeBars() {
+  const twBar = $('taiwan-bars');
+  if (twBar) {
+    const showTw = state.mode === 'place' && state.place === 'trips' && !!LIFE.taiwan;
+    twBar.hidden = !showTw;
+    if (showTw) {
+      const curF = state.taiwanFilter || 'all';
+      for (const b of twBar.children) {
+        if (b.dataset.filter === curF) b.setAttribute('aria-current', 'true');
+        else b.removeAttribute('aria-current');
+      }
+    }
+  }
   const wrap = $('time-bars'), chNav = $('time-chapters'), lvNav = $('time-levels');
   if (!wrap) return;
   const show = state.mode === 'place' && state.place === 'days' && !!LIFE.periods;
@@ -2557,6 +2948,25 @@ function thingCamera(t) {
   if (t.reef) return { yaw: 0, pitch: wide ? 40 : 46, dist: wide ? 15 : 17, target: [t.x + (wide ? 3.4 : 0), 0.15, t.z + (wide ? 0 : 3)] };
   if (t.bird) return { ...base, pitch: 4, dist: 15 * Math.max(1, t.size / .42), target: [t.bx + (wide ? 4 * t.size / .42 : 0), t.by - (wide ? 1 : 3.4) * t.size / .42, t.bz ?? t.z] };
   if (t.ridge) return { yaw: -31.8, pitch: wide ? 6 : 9, dist: wide ? 72 : 78, target: [t.x + (wide ? 0.85 * 9 : 0), wide ? 2 : 3, t.z + (wide ? 0.526 * 9 : 0)] };
+  if (t.twPlace) {
+    const yaw = 10, r = yaw * Math.PI / 180, side = wide ? 3.2 : 0;
+    return { yaw, pitch: wide ? 22 : 28, dist: wide ? 15 : 19, target: [t.x + Math.cos(r) * side, Math.max(0.8, t.y + 0.5), t.z - Math.sin(r) * side] };
+  }
+  if (t.twStop) {
+    const yaw = 10, r = yaw * Math.PI / 180;
+    const side = wide ? 2.55 : 0;
+    const baseY = Math.max(0.45, t.y + 0.25);
+    const targetY = wide ? (baseY + 2.1) : (baseY + 1.25);
+    return { yaw, pitch: wide ? 8 : 9, dist: wide ? 12.2 : 11.8, target: [t.x + Math.cos(r) * side, targetY, t.z - Math.sin(r) * side] };
+  }
+  if (t.twWork || t.twWish) {
+    const yaw = 12, r = yaw * Math.PI / 180, side = wide ? 3.4 : 0;
+    return { yaw, pitch: wide ? 17 : 22, dist: wide ? 16.5 : 20, target: [t.x + Math.cos(r) * side, 0.9, t.z - Math.sin(r) * side + 1.4] };
+  }
+  if (t.coralPart || t.coralCardio) {
+    const yaw = -31.8, r = yaw * Math.PI / 180, side = wide ? 3.0 : 0;
+    return { yaw, pitch: wide ? 24 : 32, dist: wide ? 13.5 : 17, target: [t.x + Math.cos(r) * side, 0.9, t.z - Math.sin(r) * side] };
+  }
   const dist = photo ? (wide ? 11.5 : 17) : (wide ? 13 : 15), pitch = photo ? 7 : wide ? 10 : 20;
   const yaw = t.place === 'days' ? 176 : base.yaw, r = yaw * Math.PI / 180, side = wide ? (photo ? 2.9 : 3.8) : 0, drop = wide ? 0 : (photo ? -2.6 : -2.9);
   return { yaw, pitch, dist, target: [t.x + Math.cos(r) * side, (photo ? 2.7 : 1.5) + drop, t.z - Math.sin(r) * side] };
@@ -2579,6 +2989,16 @@ function enterPlace(immediate, keep) {
     } else {
       WORLD.timeRiver.setBranch(null, 0);
     }
+  }
+  if (WORLD?.taiwan && state.place === 'trips') {
+    if (state.thing?.twWork || state.thing?.twWish) {
+      state.taiwanFilter = 'works';
+      WORLD.taiwan.setFilter('works');
+    } else if (state.thing && !WORLD.taiwan.matchesFilter(state.thing)) {
+      state.taiwanFilter = 'all';
+      WORLD.taiwan.setFilter('all');
+    }
+    syncTimeBars();
   }
   if (WORLD) { WORLD.sel = state.thing; }
   const cam = state.thing ? thingCamera(state.thing) : placeCamera(state.place);
@@ -2649,6 +3069,7 @@ function navigateSeaHash(hash) {
     env.loadPeriodDetail?.(state.thing.periodLevel, state.thing.periodId, false);
   }
   applyMode();
+  if (parsed.twFilter) setTaiwanFilter(parsed.twFilter);
 }
 
 function goIsles() {
@@ -2659,6 +3080,7 @@ function goIsles() {
 }
 
 function goThing(t, replace = false) {
+  if (t.twTripSign && t.firstStop) return goThing(t.firstStop, replace);
   if (t.place === 'today' && !t.bird) {
     const d = LIFE.periods
       ? THINGS.find((x) => x.isPeriod && x.periodLevel === 'day' && x.periodId === t.day)
@@ -2724,7 +3146,12 @@ function neighbours(t) {
   if (t.reef) return THINGS.filter((x) => x.reef && x.raw.h === t.raw.h);
   if (t.star) return THINGS.filter((x) => x.star && x.raw.h === t.raw.h);
   if (t.place === 'today') return THINGS.filter((x) => x.bird);
-  if (t.place === 'trips') return THINGS.filter((x) => x.trip === t.trip && !x.sign);
+  if (t.place === 'trips') {
+    if (t.twPlace) return THINGS.filter((x) => x.twPlace && (!WORLD?.taiwan || WORLD.taiwan.matchesFilter(x)));
+    if (t.twWork || t.twWish) return THINGS.filter((x) => x.twWork || x.twWish);
+    return THINGS.filter((x) => x.trip === t.trip && !x.sign && !x.twTripSign);
+  }
+  if (t.place === 'body') return THINGS.filter((x) => x.place === 'body' && !x.sign);
   return THINGS.filter((x) => x.place === t.place && !x.sign);
 }
 function stepThing(n) {
@@ -2852,8 +3279,40 @@ function renderThingNote() {
     out.push(`<div class="tn-when">${esc(longDate(r.d))}・${esc(LIFE.src[r.o])}</div>${t.text === t.full ? '' : `<h2>${esc(t.full)}</h2>`}${say(r.w)}<div class="tn-state is-${r.b}">${{ land: '做成了', open: '還沒定案', drop: '放下了' }[r.b]}</div>`);
   } else if (t.place === 'days') {
     out.push(`<div class="tn-when">${esc(/^\d{4}-\d\d-\d\d$/.test(r.id) ? longDate(r.id) : r.id.replace('-', ' 年 ') + ' 月')}</div>${say(r.full)}`);
+  } else if (t.twPlace) {
+    const kindTxt = r.want ? '想去還沒去' : (r.kind === 'food' ? '吃的' : '去過的');
+    const countyTxt = r.county ? `・${r.county}` : '';
+    const ratingTxt = typeof r.rating === 'number' && r.rating > 0 ? `・${'★'.repeat(Math.min(5, Math.max(1, Math.round(r.rating))))}` : '';
+    const meta = r.want ? `${kindTxt}${countyTxt}` : `${kindTxt}${countyTxt}・去過 ${r.visits || 1} 次${r.lastDate ? `・最近 ${r.lastDate.slice(5)}` : ''}${ratingTxt}`;
+    out.push(`<div class="tn-when">${esc(meta)}</div><h2>${esc(r.name)}</h2>`);
+    if (r.why) out.push(`<p>「${esc(r.why)}」</p>`);
+    if (Array.isArray(r.mustTry) && r.mustTry.length) out.push(`<p>必點：${esc(r.mustTry.join('、'))}</p>`);
+    if (r.want && !r.why) out.push(`<p>還沒去過，先記在島上留一圈環。</p>`);
+  } else if (t.twAbroad) {
+    const list = Array.isArray(r.places) ? r.places : [];
+    out.push(`<div class="tn-when">離島／海外${list.length ? `・${list.length} 個地點` : ''}</div><h2>${esc(r.name)}</h2>${list.length ? `<p>${esc(list.join('、'))}</p>` : ''}`);
+  } else if (t.twWork) {
+    const starsTxt = r.stars ? '★'.repeat(Math.min(5, Math.max(1, Math.round(r.stars)))) : '';
+    const meta = [t.kindZh, r.date ? longDate(r.date) : '', starsTxt].filter(Boolean).join('・');
+    out.push(`<div class="tn-when">${esc(meta)}</div><h2>${esc(r.title)}</h2>${r.quote ? `<p>「${esc(r.quote)}」</p>` : ''}`);
+  } else if (t.twWish) {
+    const meta = ['想看／想玩', t.kindZh, r.releaseDate ? `預計 ${r.releaseDate} 上市` : ''].filter(Boolean).join('・');
+    out.push(`<div class="tn-when">${esc(meta)}</div><h2>${esc(r.title)}</h2>${r.note ? `<p>${esc(r.note)}</p>` : ''}`);
   } else if (t.place === 'trips') {
-    out.push(`<div class="tn-when">${esc(t.trip.name)}・${esc(r.d.slice(5))} ${esc(r.tm)}</div>${r.q && (state.mobile || r.q !== t.text) ? `<h2>「${esc(r.q)}」</h2>` : ''}${r.t !== t.text && r.t.replace(/\s/g, '') !== r.q.replace(/\s/g, '') ? `<p>${esc(r.t)}</p>` : ''}`);
+    const seqTxt = t.twStop && L.length > 0 ? `・第 ${i + 1}／${L.length} 張` : '';
+    out.push(`<div class="tn-when">${esc(t.trip.name)}${esc(seqTxt)}・${esc(r.d.slice(5))} ${esc(r.tm)}${t.offshore ? (state.mobile ? '・沒記座標' : '・沒記座標，先立在縣市外海') : ''}</div>${r.q && (t.twStop || state.mobile || r.q !== t.text) ? `<h2>「${esc(r.q)}」</h2>` : ''}${r.t && r.t.replace(/\s/g, '') !== (r.q || '').replace(/\s/g, '') ? `<p>${esc(r.t)}</p>` : ''}`);
+  } else if (t.coralPart) {
+    if (typeof r.days === 'number') {
+      const daysTxt = r.days === 0 ? '今天剛練' : `${r.days} 天前練過`;
+      out.push(`<div class="tn-when">${esc(daysTxt)}${r.sessions28 ? `・近四週 ${r.sessions28} 次` : ''}</div><h2>${esc(r.name)}</h2>${(r.moves || []).slice(0, state.mobile ? 3 : 6).map((m) => `<p><span class="tn-d">${esc(String(m.date || '').slice(5))}</span>${esc(m.text)}</p>`).join('')}`);
+    } else {
+      out.push(`<div class="tn-when">${esc(r.note || '本週肌群紀錄')}</div><h2>${esc(r.name)}</h2>`);
+    }
+  } else if (t.coralCardio) {
+    const wk = r.week || {};
+    const range = wk.weekStart && wk.weekEnd ? `${wk.weekStart} ～ ${wk.weekEnd}` : '';
+    const headParts = [`上週有氧 ${r.cardio7 || 0} 分鐘`, range, wk.steps ? `日均 ${wk.steps.toLocaleString()} 步` : ''].filter(Boolean);
+    out.push(`<div class="tn-when">${esc(headParts.join('・'))}</div><h2>有氧魚群</h2>${(wk.note || []).map((x) => `<p>${esc(x)}</p>`).join('') || '<p>上週有氧分鐘愈多，穿梭在珊瑚間的魚群愈多。</p>'}`);
   } else if (t.star) {
     out.push(`<div class="tn-when">累積 ${r.n} 份紀錄${r.u ? `・${esc(longDate(r.u))}更新` : ''}</div>${t.text === t.full ? '' : `<h2>${esc(t.full)}</h2>`}${r.one ? `<p>${esc(r.one)}</p>` : `<p>${esc(r.w)}</p>`}${r.judge.length ? `<div class="tn-cap">碰到這種情況</div>${r.judge.slice(0, state.mobile ? 1 : 2).map((x) => `<p>${esc(x)}</p>`).join('')}` : ''}`);
   } else if (t.reef) {
@@ -2864,7 +3323,13 @@ function renderThingNote() {
     const S = r.series.filter((s) => s[1] !== null), hi = S.reduce((a, b) => (b[1] > a[1] ? b : a)), lo = S.reduce((a, b) => (b[1] < a[1] ? b : a)), wk = S.length > 7 ? Math.round(r.score - S[S.length - 8][1]) : 0;
     out.push(`<div class="tn-when">${wk ? `比一週前${wk > 0 ? '高' : '低'} ${Math.abs(wk)}` : '跟一週前差不多'}</div><dl class="tn-figs">${r.figs.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl><p>這 90 天最高 ${Math.round(hi[1])}（${hi[0].slice(5)}），最低 ${Math.round(lo[1])}（${lo[0].slice(5)}）</p>`);
   } else {
-    out.push(`<div class="tn-when">最近一次 ${esc(longDate(r.last))}・共 ${r.n} 件事</div>${r.ev.slice(0, state.mobile ? 3 : 9).map((e) => `<p><span class="tn-d">${esc(e.d.slice(5))}</span>${esc(e.t)}</p>`).join('')}`);
+    const b = t.bond;
+    const bondHead = b
+      ? (b.usual > 0 ? `平常約 ${b.usual} 天見一次，這次 ${b.days} 天` : `距離上次聯絡 ${b.days} 天`)
+      : `最近一次 ${longDate(r.last)}・共 ${r.n} 件事`;
+    const recentLine = b?.recent ? `<p>${esc(b.recent)}</p>` : '';
+    const evs = (r.ev || []).filter((e) => !b?.recent || e.t !== b.recent);
+    out.push(`<div class="tn-when">${esc(bondHead)}</div>${recentLine}${evs.slice(0, state.mobile ? 3 : 8).map((e) => `<p><span class="tn-d">${esc(e.d.slice(5))}</span>${esc(e.t)}</p>`).join('')}`);
   }
   el.innerHTML = `<div class="tn-body">${out.join('')}</div>`;
   const links = document.createElement('div'); links.className = 'tn-links';
@@ -2899,13 +3364,43 @@ function renderThingNote() {
     if (hits.length) { const c = document.createElement('div'); c.className = 'tn-cap'; c.textContent = '這天有走到的案件'; links.appendChild(c); }
     for (const [v, k] of hits.slice(0, 5)) link(`${v.name} ›`, () => navigateToCase(v.name, k), 'is-case');
   }
-  if ((t.place === 'ideas' || t.place === 'trips' || t.place === 'people' || t.bird) && WORLD?.byKey.has(`days/${t.d}`)) link(t.bird ? `${t.d.slice(5)} 那天訂下的 ›` : `看 ${t.d.slice(5)} 那天 ›`, () => goThing(WORLD.byKey.get(`days/${t.d}`)), 'is-case');
+  const findDayThing = (d) => {
+    if (!d) return null;
+    const p = WORLD?.timeRiver?.meta?.periodMap?.get(`day/${d}`);
+    if (p && !p.missing) return p;
+    const p2 = THINGS.find((x) => x.isPeriod && x.periodLevel === 'day' && x.periodId === d && !x.missing);
+    if (p2) return p2;
+    return WORLD?.byKey.get(`days/${d}`) || null;
+  };
+  const dayHit = (t.place === 'ideas' || t.place === 'trips' || t.place === 'people' || t.place === 'body' || t.bird) ? findDayThing(t.d) : null;
+  if (dayHit) link(t.bird ? `${t.d.slice(5)} 那天訂下的 ›` : `看 ${t.d.slice(5)} 那天 ›`, () => goThing(dayHit), 'is-case');
+  if (t.twPlace && (r.mapUrl || (typeof r.lat === 'number' && typeof r.lng === 'number'))) {
+    const a = document.createElement('a');
+    a.textContent = '用 Google 地圖導航 ↗';
+    a.href = r.mapUrl || `https://www.google.com/maps/search/?api=1&query=${r.lat},${r.lng}`;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    links.appendChild(a);
+  }
+  let dimMapped = false;
+  if (t.place === 'dims') {
+    const dimLink = env.fullPage(t);
+    if (dimLink) {
+      dimMapped = true;
+      const seaDest = dimLink.hash.startsWith('#sea/') ? dimLink.hash.slice(5).split('/')[0] : null;
+      if (seaDest) {
+        if (hasPlace(seaDest)) link(dimLink.text, () => goPlace(seaDest), 'is-case');
+      } else {
+        link(dimLink.text, () => env.go(dimLink.hash));
+      }
+    }
+  }
   if (t.star && ARCH.islandByKey.has(r.h)) {
     link(`到「${ARCH.islandByKey.get(r.h).name}」群島 ›`, () => navigateToIsle(r.h), 'is-case');
     const q = WORLD?.byKey.get(`reefs/${r.id}`); if (q) link(`踩過的 ${q.raw.pits.length} 個坑 ›`, () => goThing(q), 'is-case');
   }
   if (t.reef) { const q = WORLD?.byKey.get(`stars/${r.id}`); if (q) link('看完整做法 ›', () => goThing(q), 'is-case'); }
-  const full = (t.isStop || t.isPeriod || t.place === 'ahead') ? null : env.fullPage(t); if (full) link(full.text, () => env.go(full.hash));
+  const full = (t.isStop || t.isPeriod || t.place === 'ahead' || t.place === 'body' || t.twPlace || t.twStop || t.twWork || t.twWish || dimMapped) ? null : env.fullPage(t); if (full) link(full.text, () => env.go(full.hash));
   if (links.childElementCount > 0) el.appendChild(links);
   const nav = document.createElement('div'); nav.className = 'tn-nav';
   const nb = (text, on, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.disabled = !on; b.addEventListener('click', fn); nav.appendChild(b); };
@@ -2927,6 +3422,10 @@ function renderThingNote() {
     nb('‹ 前一件', i > 0, () => stepThing(-1));
     nb('後一件 ›', i < L.length - 1, () => stepThing(1));
     nb('回到往前', true, leaveThing);
+  } else if (t.twStop) {
+    nb('‹ 前一張', i > 0, () => stepThing(-1));
+    nb('後一張 ›', i < L.length - 1, () => stepThing(1));
+    nb('回到台灣', true, leaveThing);
   } else {
     nb('‹ 前一個', i > 0, () => stepThing(-1)); nb('後一個 ›', i < L.length - 1, () => stepThing(1)); nb(t.reef ? '回到群島' : `回到${PLACES[t.place].name}`, true, leaveThing);
   }
@@ -2973,13 +3472,23 @@ function updateThingNote() {
   const w = thingNote.w, h = thingNote.h; let x, y;
   if (state.mobile) {
     const tb = $('time-bars');
-    const bot = tb && !tb.hidden ? (tb.offsetHeight + 22) : 62;
+    const twb = $('taiwan-bars');
+    const bot = tb && !tb.hidden ? (tb.offsetHeight + 22) : (twb && !twb.hidden ? (twb.offsetHeight + 48) : 62);
     x = 18; y = Math.max(96, H - h - bot);
   }
   else if (thingNote.key === 'sun') { x = W * .10; y = clamp(H * .36, 150, H - h - 70); }
   else {
     const t = state.thing, b = t?.photo ? t.pbox : t?.box; if (!b) return;
-    if (t.ridge && t.pbox) { x = clamp(t.pbox.left + 20, 40, W - w - 36); y = clamp(t.pbox.bottom + 34, 96, H - h - 40); }
+    if (t.ridge && t.pbox) {
+      if (t.raw?.id === 'fitness') {
+        x = clamp(W * 0.56, 40, W - w - 36);
+        y = clamp(H * 0.62, 100, H - h - 44);
+      } else {
+        x = clamp(t.pbox.left + 20, 40, W - w - 36);
+        y = clamp(t.pbox.bottom + 34, 96, H - h - 40);
+      }
+    }
+    else if (t.twStop) { x = clamp(Math.max(b.right + 150, W * 0.64), W * 0.60, W - w - 28); y = clamp(H * 0.28, 100, H - h - 84); }
     else if (t.isStop) { x = clamp(Math.max(b.right + 36, W - w - 40), W * 0.56, W - w - 28); y = clamp(H * 0.26, 100, H - h - 96); }
     else { x = clamp(b.right + 34, 40, W - w - 36); y = clamp((t.photo ? b.top + 8 : b.top - 8), 96, H - h - 64); }
   }
@@ -3050,7 +3559,7 @@ function init() {
         env.onError(new Error('WebGL2 unavailable'));
         return;
       }
-      setTextView(true);
+      openTextFallback();
       return;
     }
   } catch (err) {
@@ -3059,7 +3568,7 @@ function init() {
       return;
     }
     console.warn('WebGL2 啟動失敗，切換文字版：', err);
-    setTextView(true);
+    openTextFallback();
     return;
   }
 
@@ -3084,6 +3593,7 @@ function init() {
     env.loadPeriodDetail?.(state.thing.periodLevel, state.thing.periodId, false);
   }
   applyMode({ immediate: true });
+  if (parsed.twFilter) setTaiwanFilter(parsed.twFilter);
   scene3d.start();
 }
 
@@ -3095,7 +3605,7 @@ const api = {
     state.mobile = window.innerWidth <= 768; scene3d?.resize();
     routeNow(); scene3d?.start();
   },
-  destroy() { stopAutoSail(); if (WORLD) WORLD.gone = true; clearTimeout(searchFrameTimer); active = false; ctl.abort(); scene3d?.stop(); scene3d?.gl?.getExtension('WEBGL_lose_context')?.loseContext(); if (window.__chart?.root === root) delete window.__chart; root.innerHTML = ''; },
+  destroy() { stopAutoSail(); if (WORLD) WORLD.dispose?.(); clearTimeout(searchFrameTimer); active = false; ctl.abort(); scene3d?.stop(); scene3d?.gl?.getExtension('WEBGL_lose_context')?.loseContext(); if (window.__chart?.root === root) delete window.__chart; root.innerHTML = ''; },
   focusSearch() { $('search-input')?.focus(); },
   patchTimeData(patch) {
     if (!LIFE || !WORLD) return;
