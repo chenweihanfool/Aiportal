@@ -32,7 +32,8 @@ export function withContentCache(origin: typeof fetch, apiPrefix: string): typeo
       keep(key, { text, version, clocks: now.length === had.clocks.length ? now : had.clocks })
       return reply(text, version)
     }
-    if (!r.ok || !version) { drop(key); return r }
+    if (r.status === 401 || r.status === 403) { seen.clear(); size = 0; return r } // 登入失效：手上的私人內容全部丟掉
+    if (!r.ok || r.status === 204 || !version) { drop(key); return r }
     const text = await r.text()
     keep(key, { text, version, clocks: clocksOf(r) })
     return reply(text, version)

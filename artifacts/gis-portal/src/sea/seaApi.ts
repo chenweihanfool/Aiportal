@@ -10,9 +10,9 @@ const API_BASE = import.meta.env.BASE_URL ?? '/'
 
 export interface SeaBase { world: SeaWorldData; life: Omit<SeaLife, 'dims'>; history: Awaited<ReturnType<typeof apiFetchHappinessHistory>> }
 
-/** 還沒有海圖（舊後端、管線還沒推過）回 null */
-export async function loadSea(pw: string, signal: AbortSignal): Promise<SeaBase | null> {
-  const soft = <T,>(p: Promise<T>): Promise<T | null> => p.catch(() => null)
+/** 還沒有海圖（舊後端、管線還沒推過）回 null。whole：有一塊抓不到就整個失敗，不要拿缺一塊的去換掉手上完整的 */
+export async function loadSea(pw: string, signal: AbortSignal, whole = false): Promise<SeaBase | null> {
+  const soft = <T,>(p: Promise<T>): Promise<T | null> => whole ? p : p.catch(() => null)
   const chart = async () => {
     const r = await fetch(`${API_BASE}api/feed/sea-world`, { headers: { 'x-admin-password': pw }, signal })
     if (r.status === 404) return null

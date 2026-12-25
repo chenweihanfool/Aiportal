@@ -29,6 +29,13 @@ describe('withContentCache', () => {
     await g('/api/a', as('x'))
     expect(sent(f, 4)).toBeNull()
   })
+  it('登入失效時全部丟掉；沒有手上那份卻收到 204 就原樣交回', async () => {
+    const f = vi.fn().mockResolvedValueOnce(answer(1, 'v1')).mockResolvedValueOnce(new Response('{}', { status: 401 })).mockResolvedValueOnce(answer(1, 'v1')).mockResolvedValueOnce(same('v9'))
+    const g = withContentCache(f as never, '/api/')
+    await g('/api/a'); await g('/api/b'); await g('/api/a')
+    expect(sent(f, 2)).toBeNull()
+    expect((await g('/api/c')).status).toBe(204)
+  })
   it('寫入、別的網址、沒有版本的回應原樣放行', async () => {
     const f = vi.fn().mockImplementation(async () => answer(1, 'v1'))
     const g = withContentCache(f as never, '/api/')

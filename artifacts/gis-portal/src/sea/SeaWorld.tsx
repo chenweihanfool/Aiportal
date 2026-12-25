@@ -44,7 +44,7 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
     const check = () => {
       if (document.hidden || !shown.current || Date.now() - checked.current < STALE_MS) return
       checked.current = Date.now()
-      loadSea(pw, ctl.signal).then((b) => {
+      loadSea(pw, ctl.signal, true).then((b) => {
         const now = JSON.stringify(b)
         if (!b || ctl.signal.aborted || now === shown.current) return
         shown.current = now
