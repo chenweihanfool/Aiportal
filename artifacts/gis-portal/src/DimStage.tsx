@@ -8,7 +8,7 @@ import { DIMENSIONS } from './dimensions'
 import { dimHash } from './dimensionPageModel'
 import { ICON_KEYS, drawIcon, type IconKey } from './dimscene/icons'
 import { plainPeriodLabel, type PeriodLevel } from './dimscene/period'
-import type { DimScene } from './dimscene/scene'
+import type { DimScene, SceneState } from './dimscene/scene'
 import type { Origin } from './dimscene/around'
 import { md, type CardLink, type CardView, type Ctx, type Spot } from './dimscene/types'
 import { distanceM } from './foodMap'
@@ -23,6 +23,7 @@ import { doorsOf, ROOMS, type RoomKey } from './rooms'
 import { apiFetchTemplateFile, saveBlob } from './templateApi'
 import type { TimelineLevel } from './timelineApi'
 import { LEVELS } from './timelineLogic'
+import { preloadSceneChunk } from './timelineCache'
 import { useDayScene } from './useDayScene'
 import { useDimStory } from './useDimStory'
 import { useGeolocation } from './useGeolocation'
@@ -213,22 +214,40 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   const act = useRef({ pick, step, turn, pull: setPull, swipeDay, voyage: byHand })
   act.current = { pick, step, turn, pull: setPull, swipeDay, voyage: byHand }
   const saveRef = useRef(save); saveRef.current = save
-  const on = !flat && story !== null && !empty && host !== null
+  // 時間之海切換期別／層級時，新一期資料尚未回來前 story 會短暫為 null；此時保留現有 WebGL 場景不銷毀，等新資料到再原地 resetSetup
+  const hasTimelineScene = isTimeline && scene !== null
+  const on = !flat && host !== null && (story !== null ? !empty : hasTimelineScene)
+  // 一掛載就先預載場景 chunk，與 API 請求並行，不等資料回來才開始下載
+  useEffect(() => { if (!flat && host !== null) void preloadSceneChunk().catch(() => {}) }, [flat, host])
+  const storyRef = useRef(story); storyRef.current = story
+  const builtStoryRef = useRef<typeof story>(null)
+  const reuseTimelineScene = isTimeline && (story !== null ? (story.scene === 'sea' && Boolean(story.waterWords)) : hasTimelineScene)
+  const sceneIdentity: unknown = reuseTimelineScene ? 'timeline-sea-water' : story
   useEffect(() => {
-    if (!on || !layer.current || !hero.current) return
+    const cur = storyRef.current
+    if (!on || !cur || !layer.current || !hero.current) return
     let dead = false, made: DimScene | null = null
     const box = layer.current, stage = hero.current
     const fail = (e: unknown) => { if (dead) return; console.warn('面向場景起不來', e); broken = true; setFlat(true); setOpen(true) }
-    import('./dimscene/scene').then((m) => {
+    preloadSceneChunk().then((m) => {
       if (dead) return
-      made = m.createDimScene(box, stage, { kind: story.scene, things: story.things, ...(story.ridges ? { ridges: story.ridges } : {}), still, save: saveRef.current, altitude: story.altitude ?? 0, waterWords: Boolean(story.waterWords) }, {
+      const s0 = storyRef.current ?? cur
+      builtStoryRef.current = s0
+      made = m.createDimScene(box, stage, { kind: s0.scene, things: s0.things, ...(s0.ridges ? { ridges: s0.ridges } : {}), still, save: saveRef.current, altitude: s0.altitude ?? 0, waterWords: Boolean(s0.waterWords) }, {
         onPick: (i, n) => { setCruise(false); act.current.pick(i, n) }, onTurn: (n) => act.current.turn(n), onStep: (x) => act.current.step(x), onPull: (i) => act.current.pull(i), onNote: (n) => act.current.turn(n), onFail: fail,
-        ...(isTimeline ? { onSwipeDay: (dir: -1 | 1) => act.current.swipeDay(dir), ...(story.chapters ? { onVoyage: (dir: -1 | 1) => act.current.voyage(dir) } : {}) } : {}),
+        ...(isTimeline ? { onSwipeDay: (dir: -1 | 1) => act.current.swipeDay(dir), ...(s0.chapters ? { onVoyage: (dir: -1 | 1) => act.current.voyage(dir) } : {}) } : {}),
       })
       setScene(made)
     }).catch(fail)
-    return () => { dead = true; made?.destroy(); setScene(null) }
-  }, [on, story, still, isTimeline])
+    return () => { dead = true; builtStoryRef.current = null; made?.destroy(); setScene(null) }
+  }, [on, sceneIdentity, still, isTimeline])
+  // 時間之海換期別或日／週／月／季／年時，原地更新物件與鏡頭高度，不重建 WebGL2 context 與著色器
+  useEffect(() => {
+    if (!scene || !story || !reuseTimelineScene) return
+    if (builtStoryRef.current === story) return
+    builtStoryRef.current = story
+    scene.resetSetup(story.things, story.altitude ?? 0)
+  }, [scene, story, reuseTimelineScene])
   const ready = scene !== null || flat || empty
   useEffect(() => { onReady(ready); return () => onReady(false) }, [ready, onReady])
   const card = story && sel !== null && puts[sel] ? story.card(sel, at, day) : null
@@ -240,16 +259,29 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
     if (sel === null) return [...say(route[0], 0), ...(route.length > 1 ? say(route.at(-1), 0) : []), ...chapters.slice(1, -1).flatMap((c) => say(c.items[0], 0)).slice(0, 4)] // 第一站、最後的日蝕、再來是中間幾章
     return [...(at < count - 1 ? say(sel, at + 1) : say(route[ix + 1], 0)), ...(at > 0 ? say(sel, at - 1) : ix > 0 ? say(route[ix - 1], Math.max(0, (puts[route[ix - 1]!]?.n ?? 1) - 1)) : [])]
   }, [story, useWaterWords, route, chapters, sel, at, count, puts, day])
+  const lastSet = useRef<SceneState | null>(null)
   useEffect(() => {
     if (!scene || !story) return
-    scene.set({
+    const next: SceneState = {
       puts, sel, at, turn: story.turn, mates: sel !== null && story.mates ? story.mates(sel, at, day) : [], chipAt: chip || look ? story.things.map((_, i) => (puts[i] && lit(i) ? Math.max(0, chip ? story.inChip(i, chip, day) : 0) : -1)) : null,
       pullable: story.things.map((_, i) => puts[i] !== null && story.things[i]!.shape !== 'isle' && story.canPull?.(i, day) === true), pulled: pull, rough: story.rough?.(ctx) ?? 0.4, beam: story.beam?.(day) ?? null, day: axis ? (day / Math.max(1, end)) * TODAY : day, playing: play, sky: story.sky?.(ctx) ?? null, face: story.face?.(ctx) ?? 0, atmo: story.atmo?.(ctx) ?? null, altitude: story.altitude ?? 0, zones: story.zones?.(ctx) ?? [],
       focusCard: useWaterWords && card ? seaWords(card) : null,
       soon,
       axis: axis ? { cur: day, end } : null,
-    })
+    }
+    lastSet.current = next
+    scene.set(next)
   }, [scene, story, puts, ctx, sel, at, chip, look, lit, pull, day, play, axis, end, useWaterWords, card, soon])
+
+  // 下一期等超過 0.3 秒還沒來：海留著，上一期的字先退掉，免得看成是新一期的
+  useEffect(() => {
+    if (!scene || !isTimeline || story) return
+    const t = window.setTimeout(() => {
+      const was = lastSet.current
+      if (was) scene.set({ ...was, puts: was.puts.map(() => null), sel: null, at: 0, mates: [], chipAt: null, pullable: was.puts.map(() => false), pulled: null, beam: null, zones: [], focusCard: null, soon: [] })
+    }, 300)
+    return () => clearTimeout(t)
+  }, [scene, story, isTimeline])
 
   // 往下捲到清單：標籤先收起來，場景看不到就停
   const [down, setDown] = useState<0 | 1 | 2>(0)

@@ -168,30 +168,42 @@ export function MeridianHome({
   // 跨時態光束目標：hover 即時預覽、點「⟡ 檢視跨時態關聯」鎖定／解除（解除後抑止同卡 hover 直到滑鼠離開）
   const [beamFocus, setBeamFocus] = useState(INITIAL_BEAM_FOCUS)
 
+  // 直接冷開時間之海（日／週／月／季／年）時，先讓時間軸自己的 API 與場景首幀獨佔連線，首幀畫完後再補抓首頁背景資料
+  const isTimelineStage = stage.page === 'life' && (stage.dim === 'day' || stage.dim === 'tlWeek' || stage.dim === 'tlMonth' || stage.dim === 'tlQuarter' || stage.dim === 'tlYear')
+  const [bgReady, setBgReady] = useState(!isTimelineStage)
+  useEffect(() => {
+    if (!isTimelineStage) { setBgReady(true); return }
+    if (bgReady) return
+    const t = window.setTimeout(() => setBgReady(true), 1500)
+    return () => window.clearTimeout(t)
+  }, [isTimelineStage, bgReady])
+  const handleDimReady = useCallback((ready: boolean) => { if (ready) setBgReady(true) }, [])
+  const bgPw = bgReady ? pw : null
+
   // ── 三時態真實資料 ──
-  const lifeViews = useAsync(pw, apiFetchLifeViews)
-  const principles = useAsync(pw, apiFetchPrinciples)
-  const history = useAsync(pw, fetchHistory365)
-  const history30 = useAsync(pw, fetchHistory30)
-  const goalsRes = useAsync(pw, apiFetchGoals)
-  const goalAiRaw = useAsync(pw, apiFetchGoalAi)
-  const verdictsRes = useAsync(pw, apiFetchGoalVerdicts)
+  const lifeViews = useAsync(bgPw, apiFetchLifeViews)
+  const principles = useAsync(bgPw, apiFetchPrinciples)
+  const history = useAsync(bgPw, fetchHistory365)
+  const history30 = useAsync(bgPw, fetchHistory30)
+  const goalsRes = useAsync(bgPw, apiFetchGoals)
+  const goalAiRaw = useAsync(bgPw, apiFetchGoalAi)
+  const verdictsRes = useAsync(bgPw, apiFetchGoalVerdicts)
   // 使用者說「不對」的出處整站都不再用
   const goalAi = useMemo(() => withoutWrong(goalAiRaw.data, new Set((verdictsRes.data ?? []).filter((v) => v.verdict === 'no').map((v) => v.proposalId))), [goalAiRaw.data, verdictsRes.data])
-  const ideasRes = useAsync(pw, apiFetchIdeas)
-  const graphRes = useAsync(pw, apiFetchHermesGraph)
-  const thingDimsRes = useAsync(pw, apiFetchThingDims)
+  const ideasRes = useAsync(bgPw, apiFetchIdeas)
+  const graphRes = useAsync(bgPw, apiFetchHermesGraph)
+  const thingDimsRes = useAsync(bgPw, apiFetchThingDims)
   const thingDims = thingDimsRes.data ?? undefined
 
   // ── NowSection 推播來源（用於底部「今天該看的」） ──
-  const nudges = useAsync(pw, apiFetchTopicNudges)
-  const companion = useAsync(pw, apiFetchCompanion)
-  const personActions = useAsync(pw, apiFetchPersonActions)
-  const food = useAsync(pw, apiFetchFood)
-  const insightsRes = useAsync(pw, apiFetchInsights)
-  const reports = useAsync(pw, apiFetchReports)
+  const nudges = useAsync(bgPw, apiFetchTopicNudges)
+  const companion = useAsync(bgPw, apiFetchCompanion)
+  const personActions = useAsync(bgPw, apiFetchPersonActions)
+  const food = useAsync(bgPw, apiFetchFood)
+  const insightsRes = useAsync(bgPw, apiFetchInsights)
+  const reports = useAsync(bgPw, apiFetchReports)
   const fetchYearAgo = useMemo(() => yearAgoFetcher(todayIso), [todayIso])
-  const yearAgoHit = useAsync(pw, fetchYearAgo)
+  const yearAgoHit = useAsync(bgPw, fetchYearAgo)
   // 首頁樣式（5.6.0）：立體／原本，記在這台裝置；立體起不來只換這一次，不改使用者的選擇
   const [style, setStyle] = useState<HomeStyle>(() => readHomeStyle())
   const [horizonBroken, setHorizonBroken] = useState(false)
@@ -208,10 +220,10 @@ export function MeridianHome({
   useEffect(() => { if (firstPage.current !== pageKey) { firstPage.current = pageKey; setDrawer(null) } }, [pageKey, setDrawer])
 
   // 原本的首頁：展開抽屜才抓；舞台要拿來放山上的光點
-  const dailyLife = useAsync(onStage || drawer === 'hhi' ? pw : null, apiFetchDailyLife)
-  const trips = useAsync(onStage || drawer === 'hhi' ? pw : null, apiFetchTrips)
-  const topicsRes = useAsync(deep ? pw : null, apiFetchTopicsData)
-  const catalogRes = useAsync(deep ? pw : null, fetchReportCatalog)
+  const dailyLife = useAsync(onStage || drawer === 'hhi' ? bgPw : null, apiFetchDailyLife)
+  const trips = useAsync(onStage || drawer === 'hhi' ? bgPw : null, apiFetchTrips)
+  const topicsRes = useAsync(deep ? bgPw : null, apiFetchTopicsData)
+  const catalogRes = useAsync(deep ? bgPw : null, fetchReportCatalog)
   const gantt = useAsync(drawer === 'brief' ? pw : null, apiFetchGantt)
 
   const hhiSummary = useMemo(() => dashboard.find((d) => d.subsystemId === 'hhi'), [dashboard])
@@ -411,9 +423,8 @@ export function MeridianHome({
   useEffect(() => { const id = setTimeout(() => setWaited(true), 6000); return () => clearTimeout(id) }, [])
   // 用 loadedAt 判斷有沒有回來過：有的來源「還沒有資料」就是回 null，loading 會一直是 true
   const settled = waited || (!!hhiSummary && [history, goalsRes, goalAiRaw, verdictsRes, insightsRes, trips, dailyLife, graphRes, thingDimsRes].every((r) => r.loadedAt !== null || r.error))
-  // 歷史讀不到、或一天紀錄都沒有：沒有山可畫，用原本的首頁
-  // （讀不到時今天的即時分數仍有一天，不能只看天數，否則會把「讀不到」說成「沒有紀錄」）
-  const noTerrain = !history.loading && (history.data === null || terrain.recorded === 0)
+  // 歷史讀不到、或一天紀錄都沒有：沒有山可畫，用原本的首頁（時間之海不依賴 365 天山勢地形）
+  const noTerrain = !isTimelineStage && !history.loading && (history.data === null || terrain.recorded === 0)
   const scenic = wantScene && !noTerrain
   const ideas = useMemo(() => ideasRes.data?.ideas ?? [], [ideasRes.data])
   const memory = useMemo(() => (deep ? buildMemory({ ideas,
@@ -575,7 +586,7 @@ export function MeridianHome({
     return <div className="hsk-oops" data-testid="stage-locked"><h1>登入後才看得到</h1><p>這裡都是你自己的紀錄。</p><button type="button" className="hair-btn" onClick={onRequestUnlock}>登入</button></div>
   }
   if (onStage && (scenic || !isHome)) {
-    const waiting = !settled || history.loading
+    const waiting = !isTimelineStage && (!settled || history.loading)
     return (
       <HorizonBoundary home={isHome} onFail={failHorizon}>
         {waiting && (isHome || stage.page === 'life') ? (
@@ -599,7 +610,7 @@ export function MeridianHome({
             }}
             thingOf={thingOf}
             scenic={scenic}
-            settled={!waiting}
+            settled={settled && !history.loading}
             covered={drawer !== null}
             dashboard={dashboard}
             dimBody={(key) => <DimBody dimKey={key} dashboard={dashboard} pw={pw!} onRequestUnlock={onRequestUnlock} />}
@@ -612,6 +623,7 @@ export function MeridianHome({
             onAsk={prefillHermesChat}
             onClassic={() => pickStyle('classic')}
             onFail={failHorizon}
+            onDimReady={handleDimReady}
           />
         )}
         {drawers}

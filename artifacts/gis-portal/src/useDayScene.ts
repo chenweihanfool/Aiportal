@@ -1,11 +1,22 @@
-// 單日日報場景的資料載入（不改後端，沿用 timelineApi、omniSearchApi、tripsApi）。
+// 單日日報場景的資料載入（沿用 timelineCache：快取瞬間呈現＋SWR 背景更新＋前後一天預抓）。
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { shiftDate } from './diaryDigest'
 import { dayStory, type DayPhoto } from './dimscene/day'
 import type { Story } from './dimscene/types'
-import { apiSearchPreview } from './omniSearchApi'
-import { apiFetchTimelineDetail, apiFetchTimelineList, type TimelineDetail, type TimelineItem } from './timelineApi'
-import { apiFetchTrips, type Trip } from './tripsApi'
+import type { TimelineDetail, TimelineItem } from './timelineApi'
+import {
+  fetchDiaryPreviewCached,
+  fetchTimelineDetailCached,
+  fetchTimelineListCached,
+  fetchTripsCached,
+  peekDiaryPreview,
+  peekTimelineDetail,
+  peekTimelineList,
+  peekTrips,
+  sameDetail,
+  sameTimelineList,
+} from './timelineCache'
+import type { Trip } from './tripsApi'
 
 export interface DaySceneState {
   story: Story | null
@@ -58,8 +69,11 @@ export function dayNeighbors(
 }
 
 export function useDayScene(on: boolean, pw: string, want: string | null, todayIso: string): DaySceneState {
-  const [list, setList] = useState<{ ready: boolean; items: TimelineItem[] }>({ ready: false, items: [] })
-  const [trips, setTrips] = useState<Trip[] | null>(null)
+  const [list, setList] = useState<{ ready: boolean; items: TimelineItem[] }>(() => {
+    const cached = on && pw ? peekTimelineList(pw, 'day') : null
+    return cached ? { ready: true, items: cached } : { ready: false, items: [] }
+  })
+  const [trips, setTrips] = useState<Trip[] | null>(() => (on && pw ? (peekTrips(pw) ?? null) : null))
   const [dayData, setDayData] = useState<{
     forDate: string | null
     detail: TimelineDetail | null
@@ -69,18 +83,30 @@ export function useDayScene(on: boolean, pw: string, want: string | null, todayI
   }>({ forDate: null, detail: null, diaryBody: null, loading: false, loadError: false })
   const runRef = useRef(0)
 
-  // 抓一次近期日期清單（決定沒指定日期時停在哪天，以及昨天／明天目標）與遊記相片
+  // 抓一次近期日期清單（有快取先用，背景 SWR 更新）；遊記相片非首幀必要，等日報拿到後再補抓不搶連線
   useEffect(() => {
     if (!on) return
     let dead = false
-    apiFetchTimelineList(pw, 'day', null, 100)
-      .then((r) => { if (!dead) setList({ ready: true, items: r.items }) })
-      .catch(() => { if (!dead) setList({ ready: true, items: [] }) })
-    apiFetchTrips(pw)
-      .then((r) => { if (!dead) setTrips(r.trips) })
-      .catch(() => { if (!dead) setTrips(null) })
+    const cachedList = peekTimelineList(pw, 'day')
+    if (cachedList) setList((was) => (was.ready && sameTimelineList(was.items, cachedList) ? was : { ready: true, items: cachedList }))
+    void fetchTimelineListCached(pw, 'day').then((items) => {
+      if (dead) return
+      setList((was) => (was.ready && sameTimelineList(was.items, items) ? was : { ready: true, items }))
+    })
     return () => { dead = true }
   }, [on, pw])
+
+  useEffect(() => {
+    if (!on) return
+    let dead = false
+    const cachedTrips = peekTrips(pw)
+    if (cachedTrips !== undefined) setTrips(cachedTrips)
+    if (dayData.loading || !dayData.forDate) return
+    void fetchTripsCached(pw).then((t) => {
+      if (!dead) setTrips((was) => (JSON.stringify(was) === JSON.stringify(t) ? was : t))
+    })
+    return () => { dead = true }
+  }, [on, pw, dayData.loading, dayData.forDate])
 
   const activeDate = useMemo(() => {
     if (!on) return null
@@ -94,31 +120,53 @@ export function useDayScene(on: boolean, pw: string, want: string | null, todayI
     [activeDate, list.items, todayIso],
   )
 
-  // 換一天時同時抓那一天的日報與日記備援
+  // 換一天時同時抓那一天的日報與日記備援（快取命中立刻顯示，並背景 SWR 更新）
   useEffect(() => {
     if (!on || !activeDate) return
     const me = ++runRef.current
-    const ctl = new AbortController()
-    setDayData((was) => ({ ...was, loading: true, loadError: false }))
-    const detailP = apiFetchTimelineDetail(pw, 'day', activeDate).then(
-      (detail) => ({ detail, err: false }),
-      (e: unknown) => {
-        const msg = e instanceof Error ? e.message : ''
-        // 404 代表那天沒有日報，不是連線失敗
-        return { detail: null, err: !msg.includes('404') }
-      },
-    )
-    const diaryP = apiSearchPreview(pw, 'diary', activeDate, ctl.signal).then(
-      (p) => p?.bodyMd || p?.one || null,
-      () => null,
-    )
-    void Promise.all([detailP, diaryP]).then(([d, diaryBody]) => {
-      if (me !== runRef.current || ctl.signal.aborted) return
+    const cachedDetail = peekTimelineDetail(pw, 'day', activeDate)
+    const cachedDiary = peekDiaryPreview(pw, activeDate)
+    if (cachedDetail && cachedDiary !== undefined) {
+      setDayData({
+        forDate: activeDate,
+        detail: cachedDetail.detail,
+        diaryBody: cachedDiary,
+        loading: false,
+        loadError: cachedDetail.err && !cachedDiary,
+      })
+    } else {
+      setDayData((was) => ({ ...was, loading: true, loadError: false }))
+    }
+
+    void Promise.all([
+      fetchTimelineDetailCached(pw, 'day', activeDate),
+      fetchDiaryPreviewCached(pw, activeDate),
+    ]).then(([d, diaryBody]) => {
+      if (me !== runRef.current) return
       const loadError = d.err && !diaryBody
-      setDayData({ forDate: activeDate, detail: d.detail, diaryBody, loading: false, loadError })
+      setDayData((was) => {
+        if (was.forDate === activeDate && sameDetail(was.detail, d.detail) && was.diaryBody === diaryBody && was.loadError === loadError && !was.loading) {
+          return was
+        }
+        return { forDate: activeDate, detail: d.detail, diaryBody, loading: false, loadError }
+      })
     })
-    return () => { ctl.abort() }
   }, [on, pw, activeDate])
+
+  // 空檔背景預抓前一天／隔天與週報清單，讓切換瞬間命中快取
+  useEffect(() => {
+    if (!on || !activeDate || dayData.forDate !== activeDate || dayData.loading) return
+    const timer = window.setTimeout(() => {
+      for (const d of [prevDate, nextDate]) {
+        if (!d) continue
+        void fetchTimelineDetailCached(pw, 'day', d)
+        void fetchDiaryPreviewCached(pw, d)
+      }
+      void fetchTimelineListCached(pw, 'week')
+      void fetchTimelineListCached(pw, 'month')
+    }, 120)
+    return () => window.clearTimeout(timer)
+  }, [on, pw, activeDate, dayData.forDate, dayData.loading, prevDate, nextDate])
 
   const story = useMemo(() => {
     if (!on || !activeDate || dayData.forDate !== activeDate) return null

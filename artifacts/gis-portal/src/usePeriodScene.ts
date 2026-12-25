@@ -1,11 +1,21 @@
-// 週／月／季／年報場景的資料載入（不改後端，沿用 timelineApi、boardApi、milestones）。
+// 週／月／季／年報場景的資料載入（沿用 timelineCache：快取瞬間呈現＋打破請求瀑布＋SWR 背景更新＋前後期預抓）。
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { apiFetchIdeas, type IdeaItem } from './boardApi'
 import { periodStory, type PeriodChildInfo, type PeriodLevel } from './dimscene/period'
 import type { Story } from './dimscene/types'
-import { apiFetchDailyLife, apiFetchTasksDone, buildMilestones, type DailyLife, type Milestones, type TasksDone } from './milestones'
+import { buildMilestones, type Milestones } from './milestones'
 import { eachDay } from './periodStats'
-import { apiFetchTimelineDetail, apiFetchTimelineList, type TimelineDetail, type TimelineItem, type TimelineLevel } from './timelineApi'
+import type { TimelineDetail, TimelineItem, TimelineLevel } from './timelineApi'
+import {
+  fetchMilestonesSourceCached,
+  fetchTimelineDetailCached,
+  fetchTimelineListCached,
+  peekMilestonesSource,
+  peekTimelineDetail,
+  peekTimelineList,
+  sameDetail,
+  sameTimelineList,
+  type MilestonesSource,
+} from './timelineCache'
 
 export interface PeriodSceneState {
   level: PeriodLevel | null
@@ -37,11 +47,64 @@ function normScore(total: number | null | undefined): number | null {
   return total <= 20 ? Math.round(total * 5) : Math.round(total)
 }
 
+/** 依區間與下級清單算出需要抓哪些下級詳情 key（純函式，方便與主 detail 並行發送） */
+export function resolveChildKeysToFetch(
+  level: PeriodLevel,
+  startDate: string,
+  endDate: string,
+  childItems: readonly TimelineItem[],
+): string[] {
+  if (!startDate || !endDate) return []
+  if (level === 'week') {
+    const days = eachDay([startDate, endDate]).slice(0, 7)
+    const knownDays = childItems.length > 0
+      ? new Set(childItems.filter((x) => x.hasReport).map((x) => x.periodKey))
+      : null
+    const oldest = childItems.reduce((a, x) => (x.periodKey < a ? x.periodKey : a), '9999')
+    return knownDays ? days.filter((d) => knownDays.has(d) || d < oldest) : days
+  }
+  return childItems
+    .filter((x) => x.hasReport && overlaps(x.startDate, x.endDate, startDate, endDate))
+    .slice(0, 6)
+    .map((x) => x.periodKey)
+}
+
+/** 下級清單的識別：層級對得上才算到貨；哪幾期、有沒有報告變了就不同 */
+export function childSignature(level: PeriodLevel | null, childList: { forLevel: TimelineLevel | null; items: readonly TimelineItem[] }): string {
+  if (!level || childList.forLevel !== CHILD_LEVEL[level]) return ''
+  return childList.items.map((x) => `${x.periodKey}${x.hasReport ? '+' : '-'}`).join('|')
+}
+
+function sameChildDetails(
+  a: Record<string, TimelineDetail | null>,
+  b: Record<string, TimelineDetail | null>,
+): boolean {
+  const ka = Object.keys(a), kb = Object.keys(b)
+  if (ka.length !== kb.length) return false
+  for (const k of ka) {
+    if (!sameDetail(a[k] ?? null, b[k] ?? null)) return false
+  }
+  return true
+}
+
 export function usePeriodScene(level: PeriodLevel | null, pw: string, want: string | null, todayIso: string): PeriodSceneState {
-  const [list, setList] = useState<{ forLevel: PeriodLevel | null; ready: boolean; items: TimelineItem[] }>({ forLevel: null, ready: false, items: [] })
-  const [childList, setChildList] = useState<{ forLevel: TimelineLevel | null; items: TimelineItem[] }>({ forLevel: null, items: [] })
-  const [dayList, setDayList] = useState<{ ready: boolean; items: TimelineItem[] }>({ ready: false, items: [] })
-  const [msSrc, setMsSrc] = useState<{ ideas: IdeaItem[]; tasks: TasksDone | null; life: DailyLife | null; ready: boolean }>({ ideas: [], tasks: null, life: null, ready: false })
+  const [list, setList] = useState<{ forLevel: PeriodLevel | null; ready: boolean; items: TimelineItem[] }>(() => {
+    const cached = level && pw ? peekTimelineList(pw, level) : null
+    return cached && level ? { forLevel: level, ready: true, items: cached } : { forLevel: null, ready: false, items: [] }
+  })
+  const [childList, setChildList] = useState<{ forLevel: TimelineLevel | null; items: TimelineItem[] }>(() => {
+    const clv = level ? CHILD_LEVEL[level] : null
+    const cached = clv && pw ? peekTimelineList(pw, clv) : null
+    return cached && clv ? { forLevel: clv, items: cached } : { forLevel: null, items: [] }
+  })
+  const [dayList, setDayList] = useState<{ ready: boolean; items: TimelineItem[] }>(() => {
+    const cached = level && pw ? peekTimelineList(pw, 'day') : null
+    return cached ? { ready: true, items: cached } : { ready: false, items: [] }
+  })
+  const [msSrc, setMsSrc] = useState<{ src: MilestonesSource; ready: boolean }>(() => {
+    const cached = level && pw ? peekMilestonesSource(pw) : null
+    return cached ? { src: cached, ready: true } : { src: { ideas: [], tasks: null, life: null }, ready: false }
+  })
   const [fetched, setFetched] = useState<{
     forId: string | null
     detail: TimelineDetail | null
@@ -51,44 +114,61 @@ export function usePeriodScene(level: PeriodLevel | null, pw: string, want: stri
   }>({ forId: null, detail: null, childDetails: {}, loading: false, loadError: false })
   const runRef = useRef(0)
 
-  // 抓一次本期清單與下級期間清單
+  // 抓本期清單與下級清單（有快取先用，背景 SWR 更新；week 的下級就是 day，快取層會自動去重只發一次）
   useEffect(() => {
     if (!level) return
     let dead = false
-    setList({ forLevel: level, ready: false, items: [] })
-    apiFetchTimelineList(pw, level, null, 100)
-      .then((r) => { if (!dead) setList({ forLevel: level, ready: true, items: r.items }) })
-      .catch(() => { if (!dead) setList({ forLevel: level, ready: true, items: [] }) })
+    const cached = peekTimelineList(pw, level)
+    if (cached) {
+      setList((was) => (was.forLevel === level && was.ready && sameTimelineList(was.items, cached) ? was : { forLevel: level, ready: true, items: cached }))
+    } else {
+      setList({ forLevel: level, ready: false, items: [] })
+    }
+    void fetchTimelineListCached(pw, level).then((items) => {
+      if (dead) return
+      setList((was) => (was.forLevel === level && was.ready && sameTimelineList(was.items, items) ? was : { forLevel: level, ready: true, items }))
+    })
+
     const clv = CHILD_LEVEL[level]
-    apiFetchTimelineList(pw, clv, null, 100)
-      .then((r) => { if (!dead) setChildList({ forLevel: clv, items: r.items }) })
-      .catch(() => { if (!dead) setChildList({ forLevel: clv, items: [] }) })
+    const cachedChild = peekTimelineList(pw, clv)
+    if (cachedChild) {
+      setChildList((was) => (was.forLevel === clv && sameTimelineList(was.items, cachedChild) ? was : { forLevel: clv, items: cachedChild }))
+    } else {
+      setChildList({ forLevel: clv, items: [] })
+    }
+    void fetchTimelineListCached(pw, clv).then((items) => {
+      if (dead) return
+      setChildList((was) => (was.forLevel === clv && sameTimelineList(was.items, items) ? was : { forLevel: clv, items }))
+    })
     return () => { dead = true }
   }, [level, pw])
 
-  // 日報清單（輕量一次抓取，用來幫月／季／年各站計算真實日報分數平均，不假造數字）
+  // 日報清單（輕量一次抓取，用來幫月／季／年各站計算真實日報分數平均）
   useEffect(() => {
-    if (!level || dayList.ready) return
+    if (!level) return
     let dead = false
-    apiFetchTimelineList(pw, 'day', null, 100)
-      .then((r) => { if (!dead) setDayList({ ready: true, items: r.items }) })
-      .catch(() => { if (!dead) setDayList({ ready: true, items: [] }) })
-    return () => { dead = true }
-  }, [level, pw, dayList.ready])
-
-  // 里程碑來源（一次載入，失敗或 404 不影響場景）
-  useEffect(() => {
-    if (!level || msSrc.ready) return
-    let dead = false
-    void Promise.all([
-      apiFetchIdeas(pw).then((r) => r.ideas, () => [] as IdeaItem[]),
-      apiFetchTasksDone(pw).catch(() => null),
-      apiFetchDailyLife(pw).catch(() => null),
-    ]).then(([ideas, tasks, life]) => {
-      if (!dead) setMsSrc({ ideas, tasks, life, ready: true })
+    const cached = peekTimelineList(pw, 'day')
+    if (cached) setDayList((was) => (was.ready && sameTimelineList(was.items, cached) ? was : { ready: true, items: cached }))
+    void fetchTimelineListCached(pw, 'day').then((items) => {
+      if (dead) return
+      setDayList((was) => (was.ready && sameTimelineList(was.items, items) ? was : { ready: true, items }))
     })
     return () => { dead = true }
-  }, [level, pw, msSrc.ready])
+  }, [level, pw])
+
+  // 里程碑來源（非首幀必要：有快取立刻用，沒有則等主報告回來後再補抓，避免冷開時搶佔瀏覽器 6 條連線）
+  useEffect(() => {
+    if (!level) return
+    let dead = false
+    const cached = peekMilestonesSource(pw)
+    if (cached) setMsSrc((was) => (was.ready && was.src === cached ? was : { src: cached, ready: true }))
+    if (fetched.loading || !fetched.detail) return
+    void fetchMilestonesSourceCached(pw).then((src) => {
+      // 內容沒變就不動，免得場景白白重排
+      if (!dead) setMsSrc((was) => (was.ready && JSON.stringify(was.src) === JSON.stringify(src) ? was : { src, ready: true }))
+    })
+    return () => { dead = true }
+  }, [level, pw, fetched.loading, fetched.detail])
 
   const activeKey = useMemo(() => {
     if (!level) return null
@@ -113,53 +193,112 @@ export function usePeriodScene(level: PeriodLevel | null, pw: string, want: stri
   }, [level, activeKey, list])
 
   const targetId = level && activeKey ? `${level}/${activeKey}` : null
+  const activeListItem = useMemo(
+    () => (level && activeKey && list.forLevel === level ? list.items.find((x) => x.periodKey === activeKey) ?? null : null),
+    [level, activeKey, list],
+  )
+  // 下級清單可能比主報告晚到：到貨（或內容變了）就要再補抓下級詳情，否則各站的說明會缺一段
+  const childSig = useMemo(() => childSignature(level, childList), [level, childList])
+  const childListRef = useRef(childList)
+  childListRef.current = childList
 
-  // 抓該期報告詳情，並同步抓涵蓋區間內下級報告詳情（週＝最多 7 天日報；月／季／年＝3–5 份下層報告）
+  // 抓該期報告詳情，並用 list 已知的 startDate/endDate 與下級清單同步並行抓下級詳情（消除多波瀑布！）
   useEffect(() => {
     if (!level || !activeKey || !targetId) return
     const me = ++runRef.current
-    setFetched((was) => ({ ...was, loading: true, loadError: false }))
-    apiFetchTimelineDetail(pw, level, activeKey)
-      .then(async (detail) => {
-        if (me !== runRef.current) return
-        const childDetails: Record<string, TimelineDetail | null> = {}
-        const clv = CHILD_LEVEL[level]
-        if (level === 'week' && detail.startDate && detail.endDate) {
-          const days = eachDay([detail.startDate, detail.endDate]).slice(0, 7)
-          const knownDays = childList.forLevel === 'day' && childList.items.length > 0
-            ? new Set(childList.items.filter((x) => x.hasReport).map((x) => x.periodKey))
-            : null
-          // 清單只到最近 100 天：比它更早的日子不知道有沒有日報，照樣去問
-          const oldest = childList.items.reduce((a, x) => (x.periodKey < a ? x.periodKey : a), '9999')
-          const toFetch = knownDays ? days.filter((d) => knownDays.has(d) || d < oldest) : days
-          await Promise.all(
-            toFetch.map((d) =>
-              apiFetchTimelineDetail(pw, 'day', d)
-                .then((dd) => { childDetails[d] = dd })
-                .catch(() => { childDetails[d] = null }),
-            ),
-          )
-        } else if (detail.startDate && detail.endDate && childList.forLevel === clv) {
-          const kids = childList.items
-            .filter((x) => x.hasReport && overlaps(x.startDate, x.endDate, detail.startDate, detail.endDate))
-            .slice(0, 6)
-          await Promise.all(
-            kids.map((k) =>
-              apiFetchTimelineDetail(pw, clv, k.periodKey)
-                .then((cd) => { childDetails[k.periodKey] = cd })
-                .catch(() => { childDetails[k.periodKey] = null }),
-            ),
-          )
+    const clv = CHILD_LEVEL[level]
+    const curChildItems = childListRef.current.forLevel === clv ? childListRef.current.items : (peekTimelineList(pw, clv) ?? [])
+    const knownKeys = activeListItem
+      ? resolveChildKeysToFetch(level, activeListItem.startDate, activeListItem.endDate, curChildItems)
+      : []
+
+    // 檢查快取：若主詳情已在快取中，立刻呈現（0ms！），同時在背景 SWR 更新
+    const cachedMain = peekTimelineDetail(pw, level, activeKey)
+    if (cachedMain) {
+      const cachedKids: Record<string, TimelineDetail | null> = {}
+      for (const k of knownKeys) {
+        const ck = peekTimelineDetail(pw, clv, k)
+        if (ck) cachedKids[k] = ck.detail
+      }
+      setFetched((was) => (
+        was.forId === targetId && !was.loading && was.loadError === cachedMain.err && sameDetail(was.detail, cachedMain.detail) && sameChildDetails(was.childDetails, cachedKids)
+          ? was
+          : { forId: targetId, detail: cachedMain.detail, childDetails: cachedKids, loading: false, loadError: cachedMain.err }
+      ))
+    } else {
+      setFetched((was) => ({ ...was, loading: true, loadError: false }))
+    }
+
+    // 主詳情與已知區間的下級詳情同一波並行發送！
+    const mainP = fetchTimelineDetailCached(pw, level, activeKey)
+    const eagerKidsMap = new Map<string, Promise<{ detail: TimelineDetail | null; err: boolean }>>()
+    for (const k of knownKeys) {
+      eagerKidsMap.set(k, fetchTimelineDetailCached(pw, clv, k))
+    }
+
+    void mainP.then(async (mainRes) => {
+      if (me !== runRef.current) return
+      if (!mainRes.detail) {
+        setFetched({ forId: targetId, detail: null, childDetails: {}, loading: false, loadError: mainRes.err })
+        return
+      }
+      const detail = mainRes.detail
+      const latestChildItems = childListRef.current.forLevel === clv ? childListRef.current.items : (peekTimelineList(pw, clv) ?? [])
+      const finalKeys = resolveChildKeysToFetch(level, detail.startDate, detail.endDate, latestChildItems)
+
+      // 若當初 list 還沒就緒導致有遺漏的下級，先用主詳情立刻呈現畫面，再補齊下級
+      const missingKeys = finalKeys.filter((k) => !eagerKidsMap.has(k))
+      if (missingKeys.length > 0 && !cachedMain) {
+        setFetched({ forId: targetId, detail, childDetails: {}, loading: false, loadError: false })
+      }
+      for (const k of missingKeys) {
+        eagerKidsMap.set(k, fetchTimelineDetailCached(pw, clv, k))
+      }
+
+      const childDetails: Record<string, TimelineDetail | null> = {}
+      await Promise.all(
+        finalKeys.map(async (k) => {
+          const r = await eagerKidsMap.get(k)!
+          childDetails[k] = r.detail
+        }),
+      )
+      if (me !== runRef.current) return
+      setFetched((was) => {
+        if (was.forId === targetId && sameDetail(was.detail, detail) && sameChildDetails(was.childDetails, childDetails) && !was.loading && !was.loadError) {
+          return was
         }
-        if (me !== runRef.current) return
-        setFetched({ forId: targetId, detail, childDetails, loading: false, loadError: false })
+        return { forId: targetId, detail, childDetails, loading: false, loadError: false }
       })
-      .catch((e: unknown) => {
-        if (me !== runRef.current) return
-        const msg = e instanceof Error ? e.message : ''
-        setFetched({ forId: targetId, detail: null, childDetails: {}, loading: false, loadError: !msg.includes('404') })
-      })
-  }, [level, activeKey, targetId, pw, childList])
+    })
+  }, [level, activeKey, targetId, pw, activeListItem?.startDate, activeListItem?.endDate, childSig])
+
+  // 空檔背景預抓上一期／下一期（含下級詳情）與其他層級清單，讓切換瞬間完成
+  useEffect(() => {
+    if (!level || !targetId || fetched.forId !== targetId || fetched.loading) return
+    const timer = window.setTimeout(() => {
+      const clv = CHILD_LEVEL[level]
+      const cItems = childListRef.current.forLevel === clv ? childListRef.current.items : (peekTimelineList(pw, clv) ?? [])
+      for (const key of [prevKey, nextKey]) {
+        if (!key) continue
+        void fetchTimelineDetailCached(pw, level, key)
+        const item = list.forLevel === level ? list.items.find((x) => x.periodKey === key) : null
+        if (item) {
+          for (const ck of resolveChildKeysToFetch(level, item.startDate, item.endDate, cItems)) {
+            void fetchTimelineDetailCached(pw, clv, ck)
+          }
+        }
+      }
+      // 順便預抓其餘層級清單與最新一筆詳情，切日／週／月／季／年瞬間命中快取
+      for (const lv of ['day', 'week', 'month', 'quarter', 'year'] as const) {
+        if (lv === level) continue
+        void fetchTimelineListCached(pw, lv).then((items) => {
+          const top = items.find((x) => x.hasReport)?.periodKey ?? items[0]?.periodKey
+          if (top) void fetchTimelineDetailCached(pw, lv, top)
+        })
+      }
+    }, 120)
+    return () => window.clearTimeout(timer)
+  }, [level, targetId, fetched.forId, fetched.loading, prevKey, nextKey, pw, list])
 
   const detail = targetId && fetched.forId === targetId ? fetched.detail : null
 
@@ -221,7 +360,7 @@ export function usePeriodScene(level: PeriodLevel | null, pw: string, want: stri
 
   const milestones = useMemo<Milestones | null>(() => {
     if (!level || !detail || !msSrc.ready || !detail.startDate || !detail.endDate) return null
-    return buildMilestones(msSrc.ideas, msSrc.tasks, level, [detail.startDate, detail.endDate], todayIso, msSrc.life)
+    return buildMilestones(msSrc.src.ideas, msSrc.src.tasks, level, [detail.startDate, detail.endDate], todayIso, msSrc.src.life)
   }, [level, detail, msSrc, todayIso])
 
   const story = useMemo<Story | null>(() => {
