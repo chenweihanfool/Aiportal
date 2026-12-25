@@ -1,0 +1,2588 @@
+// 一片海的引擎：場景、鏡頭、標籤、搜尋、航程。由 SeaWorld.tsx 掛載，資料由 seaData.ts 整理好交進來，這裡不抓資料。
+import {
+  buildArchipelago,
+  planVoyageRoute,
+  countRouteLandCrossings,
+  segIntersectsRect, SPREAD } from './chart.js';
+
+import { Scene3D } from './scene3d.js';
+import { World3D, buildThings, PLACES } from './world3d.js';
+import { EYE, lookCam } from './sky.js';
+
+const ISLES = '#isles';
+
+/** 掛上這片海。env 的形狀見 sea.d.ts；回傳的 api 由外殼決定何時暫停、繼續、拆掉。 */
+export function mountSea(root, env) {
+const ctl = new AbortController();
+let active = true, routing = false, routeNow = () => {};
+/** 正在選字、外殼開著抽屜或對話、游標在海以外的輸入框時，按鍵歸它；Esc 已經被別人用掉也不再處理 */
+const shellTakes = (e) => {
+  if (e.isComposing || (e.key === 'Escape' && e.defaultPrevented) || document.querySelector('[aria-modal="true"]')) return true;
+  const at = document.activeElement;
+  if (at && !root.contains(at) && at.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return true;
+  return e.key === 'Escape' && [...document.querySelectorAll('[role="dialog"]')].some((d) => d.getClientRects().length > 0);
+};
+/** 這份資料這次有沒有拿到；沒有的地方不列出來，網址指到就回今天 */
+const hasPlace = (k) => (k === 'dims' ? !!LIFE.dims : k === 'reefs' || !Array.isArray(LIFE[k]) || LIFE[k].length > 0);
+/** 全域事件：頁面不在這片海時不理，拆掉時一起移除 */
+const on = (target, type, fn, opts) => target.addEventListener(type, (e) => { if (active && !(type === 'keydown' && shellTakes(e))) fn(e); }, { ...(typeof opts === 'object' ? opts : { capture: !!opts }), signal: ctl.signal });
+const $ = (id) => root.querySelector('#' + id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const params = new URLSearchParams(window.location.search);
+const forceNoGL = params.has('nogl');
+
+let DATA = null;
+let ARCH = null;
+let SEARCH_INDEX = [];
+const ROUTE_CACHE = new Map();
+
+const state = {
+  mode: 'explore', // 'explore' | 'voyage' | 'isle'
+  caseName: null,
+  legIdx: 0,
+  isleHarbourId: null,
+  isleStopId: null,
+  textView: false,
+  textTab: 'archipelago', // 'archipelago' | 'voyages'
+  mobile: window.innerWidth <= 768,
+  use3D: false,
+  query: '',
+  allCasesOpen: false,
+  mobileCasesOpen: false,
+  autoSailing: false,
+  expandedItemsLeg: -1,
+  place: null, // 'today' | 'ideas' | 'days' | 'trips' | 'people' | 'sun'
+  thing: null, // 正在看的那一件
+};
+
+let scene3d = null;
+let LIFE = null, THINGS = [], WORLD = null;
+let autoTimer = 0;
+let wheelLockUntil = 0;
+let searchFrameTimer = 0;
+let cachedHudObstacles = [];
+let cachedFloatRect = null;
+const labelMetrics = new Map();
+
+const domCache = {
+  harbourNodes: new Map(), // harbourId -> el
+  stepNodes: new Map(),    // "hId/sId" -> el
+  shipNodes: new Map(),    // voyageName -> el
+  leaderLines: new Map(),  // key -> SVGLineElement
+};
+
+// ── 工具函式 ──
+const canOpen = (f) => !!(f.href || f.tpl || f.raw);
+/** 檔案連結：有網址就是一般連結；範本與原檔要帶登入資訊去拿，所以點下去才下載；只知道放在哪的不給點 */
+function wireFile(el, f) {
+  if (f.href) { el.href = f.href; el.target = '_blank'; el.rel = 'noopener noreferrer'; return; }
+  if (!canOpen(f)) { el.classList.add('is-static'); el.title = `入口網拿不到這份，放在 ${f.where || '知識庫'}`; return; }
+  el.href = window.location.hash || '#'; el.setAttribute('role', 'button');
+  el.addEventListener('click', async (e) => {
+    e.preventDefault(); if (el.classList.contains('is-busy')) return;
+    el.classList.add('is-busy'); const err = await env.openFile(f); el.classList.remove('is-busy');
+    el.querySelector('.file-err')?.remove(); if (err) { const n = document.createElement('span'); n.className = 'file-err'; n.setAttribute('role', 'alert'); n.textContent = ` ${err}`; el.appendChild(n); }
+  });
+}
+
+function formatFileMeta(f, compact = false) {
+  const ext = (f.ext || '').toLowerCase();
+  const note = (f.note || '').trim();
+  if (ext === 'json') {
+    if (note === '函' || note === '簽' || note === '便簽' || note === '表單') return note;
+    return '公文範本';
+  }
+  if (ext === 'pdf') return 'PDF';
+  if (ext === 'jpg' || ext === 'jpeg' || ext === 'png' || ext === 'webp') return '圖';
+  if (ext === 'txt') return '文字檔';
+  if (ext === 'doc' || ext === 'docx' || ext === 'odt') {
+    if (f.kind === '範本' && (note === '便簽' || note === '表單' || note === '函' || note === '簽')) return note;
+    return 'Word';
+  }
+  return compact ? '' : note;
+}
+
+function createFileAnchor(f, { compact = false } = {}) {
+  const a = document.createElement('a');
+  a.className = 'file-link';
+  a.title = f.ver ? `${f.name}（版本 ${f.ver}）` : f.name;
+  wireFile(a, f);
+
+  if (f.kind === '範本') {
+    const m = document.createElement('span');
+    m.className = 'mark-tpl';
+    m.textContent = '範';
+    a.appendChild(m);
+  } else if (f.kind === '工具') {
+    const m = document.createElement('span');
+    m.className = 'mark-tool';
+    m.textContent = '具';
+    a.appendChild(m);
+  }
+
+  const body = document.createElement('span');
+  body.className = 'file-body';
+  const metaText = formatFileMeta(f, compact);
+  body.textContent = f.name;
+  if (metaText) {
+    const mt = document.createElement('span');
+    mt.className = 'file-meta';
+    mt.textContent = `\u00A0${metaText}`;
+    body.appendChild(mt);
+  }
+  a.appendChild(body);
+  return a;
+}
+
+function formatRuleHTML(text, from) {
+  const m = /^如果[：:]\s*(.+?)\s*(?:→|->)\s*就[：:]\s*(.+)$/.exec(String(text || '').trim());
+  const main = m
+    ? `<span class="flt-cond">${esc(m[1])}</span>：${esc(m[2])}`
+    : esc(text);
+  const src = from ? `<span class="flt-from">${esc(from)}</span>` : '';
+  return main + src;
+}
+
+function stopDisplayName(stopKey) {
+  if (!stopKey) return '海上紀錄';
+  const isl = ARCH?.islandByKey.get(stopKey);
+  return isl ? isl.name : '主峰岸邊';
+}
+
+function formatLegDateRange(leg) {
+  const items = leg?.items || [];
+  if (!items.length) return '';
+  const d0 = items[0].d || '';
+  const d1 = items[items.length - 1].d || '';
+  if (!d0) return '';
+  if (!d1 || d0 === d1) return d0;
+  return d0.slice(0, 4) === d1.slice(0, 4) ? `${d0} ～ ${d1.slice(5)}` : `${d0} ～ ${d1}`;
+}
+
+function getVoyageRoute(voyage) {
+  if (!voyage) return null;
+  if (!ROUTE_CACHE.has(voyage.name)) {
+    ROUTE_CACHE.set(voyage.name, planVoyageRoute(ARCH, voyage));
+  }
+  return ROUTE_CACHE.get(voyage.name);
+}
+
+// ── 搜尋索引（檔案、案件、步驟、業務一起找） ──
+function buildSearchIndex() {
+  SEARCH_INDEX = [];
+  for (const h of DATA.harbours) {
+    for (const s of h.route?.stops || []) {
+      const key = `${h.id}/${s.id}`;
+      for (const f of s.files || []) {
+        SEARCH_INDEX.push({
+          rank: 0,
+          type: 'file',
+          harbourId: h.id,
+          stopId: s.id,
+          islKey: key,
+          path: `${h.name} › ${s.name}`,
+          title: f.name,
+          file: f,
+          hay: [h.name, s.name, f.name, f.kind, f.note, f.cat, ...(f.alias || [])].filter(Boolean).join(' ').toLowerCase(),
+        });
+      }
+      const texts = [
+        ...(s.how || []).map((x) => x.t),
+        ...(s.watch || []).map((x) => x.t),
+        ...(s.law || []).map((x) => x.t),
+        ...(s.heads || []),
+      ];
+      SEARCH_INDEX.push({
+        rank: 2,
+        type: 'stop',
+        harbourId: h.id,
+        stopId: s.id,
+        islKey: key,
+        path: h.name,
+        title: s.name,
+        hay: [h.name, s.name, ...texts].filter(Boolean).join(' ').toLowerCase(),
+      });
+    }
+    SEARCH_INDEX.push({
+      rank: 3,
+      type: 'harbour',
+      harbourId: h.id,
+      stopId: null,
+      islKey: h.id,
+      path: h.area === 'life' ? '生活' : '業務',
+      title: h.name,
+      hay: [h.name, ...(h.topics || []).map((tp) => `${tp.name} ${tp.why || ''}`)].filter(Boolean).join(' ').toLowerCase(),
+    });
+  }
+
+  for (const v of DATA.voyages || []) {
+    const hName = ARCH.harbourById.get(v.harbour)?.name || '';
+    const legTexts = [];
+    for (const lg of v.legs || []) {
+      if (lg.stop) legTexts.push(stopDisplayName(lg.stop));
+      for (const it of (lg.items || []).slice(0, 6)) legTexts.push(it.t);
+    }
+    SEARCH_INDEX.push({
+      rank: 1,
+      type: 'case',
+      harbourId: v.harbour,
+      caseName: v.name,
+      path: hName ? `${hName}・案件` : '案件',
+      title: v.name,
+      hay: [v.name, hName, ...legTexts].filter(Boolean).join(' ').toLowerCase(),
+    });
+  }
+}
+
+function runSearch(rawQuery) {
+  const terms = rawQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return { items: [], matchedIslands: null, matchedShips: null, things: [] };
+
+  const matchedIslands = new Set();
+  const matchedShips = new Set();
+  const matched = [];
+
+  for (const entry of SEARCH_INDEX) {
+    let ok = true;
+    for (const term of terms) {
+      if (!entry.hay.includes(term)) { ok = false; break; }
+    }
+    if (!ok) continue;
+    matched.push(entry);
+    if (entry.islKey) {
+      matchedIslands.add(entry.islKey);
+      matchedIslands.add(entry.harbourId);
+    }
+    if (entry.type === 'case') {
+      matchedShips.add(entry.caseName);
+      const ship = ARCH.shipByName.get(entry.caseName);
+      if (ship?.anchorKey) matchedIslands.add(ship.anchorKey);
+      matchedIslands.add(entry.harbourId);
+    }
+  }
+  matched.sort((a, b) => a.rank - b.rank);
+  // 海上的想法、日子、旅途、人：跟案件和檔案排在同一份結果裡
+  const things = THINGS.filter((t) => t.hay && terms.every((x) => t.hay.includes(x)))
+    .sort((a, b) => (terms.every((x) => b.full.toLowerCase().includes(x)) - terms.every((x) => a.full.toLowerCase().includes(x))) || String(b.d || '').localeCompare(String(a.d || '')));
+  const pick = [], per = {};
+  for (const t of things) { per[t.place] = (per[t.place] || 0) + 1; if (per[t.place] <= 3) pick.push(t); }
+  const own = matched.slice(0, Math.max(5, 11 - pick.length));
+  return { items: [...own, ...pick.slice(0, 11 - own.length).map((t) => ({ type: 'thing', thing: t, path: PLACES[t.place].name, title: t.d ? `${t.d.slice(5)} ${t.full}` : t.full }))], matchedIslands, matchedShips, things };
+}
+
+// ── 建立 3D 海面上的 DOM 標籤節點（只建一次，每幀只改 transform 與 opacity） ──
+function buildWorldLabelDOM() {
+  const world = $('world');
+  const svg = $('leader-svg');
+  world.innerHTML = '';
+  svg.innerHTML = '';
+  domCache.harbourNodes.clear();
+  domCache.stepNodes.clear();
+  domCache.shipNodes.clear();
+  domCache.leaderLines.clear();
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const makeLine = (key) => {
+    const ln = document.createElementNS(SVG_NS, 'line');
+    ln.setAttribute('stroke', 'rgba(255, 217, 170, 0.58)');
+    ln.setAttribute('stroke-width', '1');
+    ln.setAttribute('stroke-linecap', 'round');
+    ln.style.display = 'none';
+    svg.appendChild(ln);
+    domCache.leaderLines.set(key, ln);
+  };
+
+  // 1. 16 個業務主峰標籤
+  for (const isl of ARCH.islands) {
+    if (isl.isMain) {
+      makeLine(isl.key);
+      const node = document.createElement('div');
+      node.className = 'map-label harbour-lbl'
+        + (isl.harbourId === 'jj' ? ' is-jj' : '')
+        + (isl.area === 'life' ? ' is-life' : '');
+      node.style.opacity = '0';
+      node.style.pointerEvents = 'none';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'harbour-btn';
+      btn.textContent = isl.name;
+      btn.addEventListener('click', () => navigateToIsle(isl.harbourId, null));
+      markHover(btn, 'isle', isl.key);
+      node.appendChild(btn);
+
+      const caseCnt = (DATA.voyages || []).filter((v) => v.harbour === isl.harbourId).length;
+      const sub = document.createElement('div');
+      sub.className = 'harbour-sub';
+      sub.textContent = `${isl.harbour._stopCount} 站・${caseCnt} 案`;
+      node.appendChild(sub);
+
+      world.appendChild(node);
+      domCache.harbourNodes.set(isl.harbourId, node);
+    } else {
+      // 2. 步驟小島標籤（近景直接浮出檔案清單，兩下內拿到檔案）
+      const node = document.createElement('div');
+      node.className = 'map-label step-lbl is-files-hidden'
+        + (isl.kind === 'end' ? ' is-end' : '')
+        + (isl.kind === 'pier' ? ' is-pier' : '');
+      node.style.opacity = '0';
+      node.style.pointerEvents = 'none';
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'step-title-btn';
+      btn.textContent = isl.name;
+      markHover(btn, 'isle', isl.key);
+      btn.addEventListener('click', () => navigateToIsle(isl.harbourId, isl.stopId));
+      node.appendChild(btn);
+
+      const files = isl.stop?.files || [];
+      if (files.length) {
+        const fw = document.createElement('div');
+        fw.className = 'step-files';
+        for (const f of files.slice(0, 3)) {
+          fw.appendChild(createFileAnchor(f, { compact: true }));
+        }
+        if (files.length > 3) {
+          const more = document.createElement('button');
+          more.type = 'button';
+          more.className = 'more-btn';
+          more.textContent = `還有 ${files.length - 3} 份`;
+          more.addEventListener('click', () => navigateToIsle(isl.harbourId, isl.stopId));
+          fw.appendChild(more);
+        }
+        node.appendChild(fw);
+      }
+
+      world.appendChild(node);
+      domCache.stepNodes.set(isl.key, node);
+    }
+  }
+
+  // 3. 95 艘船名標籤（近景／搜尋符合時才顯示，點了直接上船）
+  for (const ship of ARCH.ships) {
+    const node = document.createElement('div');
+    node.className = 'map-label ship-lbl' + (ship.litLevel < 0.2 ? ' is-dim-ship' : '');
+    node.style.opacity = '0';
+    node.style.pointerEvents = 'none';
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ship-lbl-btn';
+    const shortName = ship.name.length > 14 ? ship.name.slice(0, 14) + '…' : ship.name;
+    btn.textContent = shortName;
+    btn.setAttribute('aria-label', ship.name);
+    markHover(btn, 'ship', ship.name);
+    btn.addEventListener('click', () => navigateToCase(ship.name, 0));
+    node.appendChild(btn);
+
+    world.appendChild(node);
+    domCache.shipNodes.set(ship.name, node);
+  }
+}
+
+// ── 快取 HUD 障礙物與標籤尺寸（絕不在每幀讀 DOM layout！） ──
+function refreshCachedMetrics() {
+  const obs = [{ left: 0, top: 0, right: window.innerWidth, bottom: 56 }]; // 全站頂欄
+  const ids = ['hud-top', 'case-dock', 'all-cases-panel', 'voyage-float', 'isle-float', 'timeline-bar', 'cam-controls', 'btn-toggle-text', 'places'];
+  for (const id of ids) {
+    const el = $(id);
+    if (!el || el.hidden) continue;
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      obs.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+    }
+  }
+  cachedHudObstacles = obs;
+
+  const vf = $('voyage-float');
+  const isf = $('isle-float');
+  const activeFloat = (!vf.hidden ? vf : (!isf.hidden ? isf : null));
+  cachedFloatRect = activeFloat ? activeFloat.getBoundingClientRect() : null;
+
+  const leftPanel = !$('all-cases-panel').hidden
+    ? $('all-cases-panel')
+    : (!$('case-dock').hidden && getComputedStyle($('case-dock')).display !== 'none' ? $('case-dock') : null);
+  const leftRect = leftPanel ? leftPanel.getBoundingClientRect() : null;
+
+  if (scene3d) {
+    scene3d.scrimRect = cachedFloatRect;
+    scene3d.leftScrimRect = leftRect;
+  }
+
+  labelMetrics.clear();
+  for (const [, node] of domCache.harbourNodes) {
+    labelMetrics.set(node, { w: node.offsetWidth || 100, h: node.offsetHeight || 42 });
+  }
+  for (const [, node] of domCache.stepNodes) {
+    const wasHidden = node.classList.contains('is-files-hidden');
+    if (wasHidden) node.classList.remove('is-files-hidden');
+    const fullW = node.offsetWidth || 150;
+    const fullH = node.offsetHeight || 60;
+    const tb = node.querySelector('.step-title-btn');
+    const titleW = tb ? (tb.offsetWidth || 92) : fullW;
+    const titleH = tb ? (tb.offsetHeight || 28) : 28;
+    if (wasHidden) node.classList.add('is-files-hidden');
+    labelMetrics.set(node, { w: fullW, h: fullH, titleW, titleH });
+  }
+  for (const [, node] of domCache.shipNodes) {
+    labelMetrics.set(node, { w: node.offsetWidth || 120, h: node.offsetHeight || 26 });
+  }
+}
+
+// ── 滑過：名字、案件列、搜尋結果與海上的島／船是同一件事 ──
+function markHover(el, type, key) {
+  el.dataset.hovType = type;
+  el.dataset.hovKey = key;
+}
+
+const hoverNote = { key: null, own: null, el: null, w: 0, h: 0 };
+const lastMouse = { x: -1, y: -1, camSig: '', t: 0 };
+
+function visitedCount(isl) {
+  const vs = DATA.voyages || [];
+  return vs.filter((v) => (isl.isMain
+    ? v.harbour === isl.harbourId
+    : (v.legs || []).some((g) => g.stop === isl.key))).length;
+}
+
+function hoverNoteText(h) {
+  if (h.type === 'ship') {
+    const v = h.ship.voyage;
+    const lines = h.ship.name.length > 14 ? [h.ship.name] : [];
+    lines.push((v.legs || []).length
+      ? `${(v.to || '').slice(5)}・停在 ${v.at ? stopDisplayName(v.at) : '海上'}・${v.legs.length} 段`
+      : '還沒有航程紀錄');
+    return lines;
+  }
+  const isl = h.island;
+  if (isl.isMain) {
+    const n = ARCH.islands.filter((i) => i.harbourId === isl.harbourId && !i.isMain).reduce((a, i) => a + (i.fileCount || 0), 0);
+    return [n ? `${n} 份檔案` : '還沒有檔案'];
+  }
+  const files = isl.fileCount ? `${isl.fileCount} 份檔案` : '沒有檔案';
+  return [isl.kind === 'pier' ? files : `${files}・${visitedCount(isl)} 案來過`];
+}
+
+function syncHoverNote() {
+  let h = scene3d?.getEffectiveHover() || null;
+  if (WORLD) WORLD.hot = h?.type === 'thing' ? h.thing : null;
+  if (h?.type === 'thing') h = null;
+  const key = h ? `${h.type}:${h.key}` : null;
+  if (key === hoverNote.key) return h;
+  hoverNote.own?.classList.remove('is-hot');
+  hoverNote.key = key;
+  hoverNote.own = null;
+  if (!hoverNote.el) {
+    hoverNote.el = document.createElement('div');
+    hoverNote.el.id = 'hover-note';
+    hoverNote.el.setAttribute('aria-hidden', 'true');
+    $('stage').appendChild(hoverNote.el);
+  }
+  const el = hoverNote.el;
+  if (!h) { el.style.opacity = '0'; return null; }
+  hoverNote.own = h.type === 'ship'
+    ? domCache.shipNodes.get(h.key)
+    : (h.island.isMain ? domCache.harbourNodes.get(h.island.harbourId) : domCache.stepNodes.get(h.key));
+  hoverNote.own?.classList.add('is-hot');
+  el.innerHTML = hoverNoteText(h).map((t) => `<div>${esc(t)}</div>`).join('');
+  hoverNote.w = el.offsetWidth;
+  hoverNote.h = el.offsetHeight;
+  return h;
+}
+
+// 畫面自己在動（航行、慣性）而滑鼠沒動時，重新認一次滑鼠底下是什麼
+function repickUnderMouse() {
+  if (lastMouse.x < 0 || !scene3d.hover3D || scene3d.pointers.size) return;
+  const c = scene3d.cam;
+  const sig = `${c.yaw.toFixed(1)}|${c.pitch.toFixed(1)}|${c.dist.toFixed(1)}|${c.target[0].toFixed(1)}|${c.target[2].toFixed(1)}`;
+  const now = performance.now();
+  if (sig === lastMouse.camSig || now - lastMouse.t < 90) return;
+  lastMouse.camSig = sig;
+  lastMouse.t = now;
+  scene3d.hover3D = scene3d.pickObjectAt(lastMouse.x, lastMouse.y, scene3d.hover3D);
+  scene3d.hoverAnimating = true;
+  scene3d._updateCursor();
+}
+
+function bindHover() {
+  const find = (t) => t?.closest?.('[data-hov-type]') || null;
+  const set = (el, source) => scene3d?.setExternalHover(el ? { type: el.dataset.hovType, key: el.dataset.hovKey, source } : null);
+  on(document, 'pointerover', (e) => {
+    if (e.pointerType === 'touch' || scene3d?.pointers.size) return;
+    set(find(e.target), 'ui');
+  });
+  on(document, 'pointermove', (e) => {
+    if (e.pointerType !== 'touch') { lastMouse.x = e.clientX; lastMouse.y = e.clientY; }
+  });
+  on(document, 'pointerdown', (e) => {
+    if (e.pointerType === 'touch') { lastMouse.x = -1; scene3d?.clearHover(); }
+  });
+  on(document.documentElement, 'pointerleave', () => { lastMouse.x = -1; scene3d?.clearHover(); });
+  on(document, 'focusin', (e) => { if (e.target.matches?.(':focus-visible')) set(find(e.target), 'focus'); });
+  on(document, 'focusout', () => { if (scene3d?.externalHover?.source === 'focus') set(null); });
+}
+
+function rectsOverlap(a, b, gap = 6) {
+  return a.left < b.right + gap && a.right + gap > b.left
+    && a.top < b.bottom + gap && a.bottom + gap > b.top;
+}
+
+// 現在看著哪一群：開船＝那條航線的群、點進島＝那一群，其他時候＝離鏡頭焦點最近的（要明顯更近才換，免得邊界上閃）
+let focusId = null;
+function focusHarbour() {
+  if (state.mode === 'voyage') return (focusId = scene3d.activeVoyage?.harbour || focusId);
+  if (state.mode === 'isle' && state.isleHarbourId) return (focusId = state.isleHarbourId);
+  const [tx, , tz] = scene3d.cam.target;
+  let best = null, bd = 1e9, cur = 1e9;
+  for (const i of ARCH.islands) {
+    if (!i.isMain) continue;
+    const d = Math.hypot(i.wx - tx, i.wz - tz);
+    if (d < bd) { bd = d; best = i.harbourId; }
+    if (i.harbourId === focusId) cur = d;
+  }
+  if (cur > bd * 1.18 + 1) focusId = best;
+  return focusId;
+}
+
+// ── 每幀連續 LOD 標籤更新（遠=16 業務名、中=步驟名＋船、近=檔案清單＋船名；零重疊、零半透明疊字） ──
+function update3DLabels() {
+  if (!state.use3D || !scene3d || state.textView || !ARCH) return;
+  const W = scene3d.width;
+  const H = scene3d.height;
+  const pad = 10;
+  const camH = scene3d.eye[1];
+  const camDist = scene3d.cam.dist;
+
+  // 遠／中／近連續門檻
+  const showSteps = camH <= 38 * SPREAD || state.mode !== 'explore' || !!(scene3d.searchMatchedIslands?.size);
+  const showFilesClose = camH <= 14.5 && state.mode === 'explore';
+  // 開船模式不顯示其他路人船名，讓視線聚焦在正在航行的船與步驟島
+  const showShips = (state.mode !== 'voyage' && camH <= 26 * SPREAD) || !!(scene3d.searchMatchedShips?.size);
+  const searchActive = !!state.query.trim();
+  const matchIslands = scene3d.searchMatchedIslands;
+  const matchShips = scene3d.searchMatchedShips;
+  const labelGap = state.mobile ? 5 : 11;
+  const focus = focusHarbour();
+
+  const placed = []; if (WORLD) WORLD.domPlaced = placed;
+  const hitsObstacle = (r) => {
+    if (r.left < pad || r.right > W - pad || r.top < pad || r.bottom > H - pad) return true;
+    for (let i = 0; i < cachedHudObstacles.length; i++) {
+      if (rectsOverlap(r, cachedHudObstacles[i], 8)) return true;
+    }
+    for (let i = 0; i < placed.length; i++) {
+      if (rectsOverlap(r, placed[i], labelGap)) return true;
+    }
+    return false;
+  };
+
+  // 先全部收起，再依優先序放置（確保不會遺留殘影或疊字）
+  const hideNode = (node, lineKey) => {
+    if (node === hotNode) return;
+    if (node.style.opacity !== '0') {
+      node.style.opacity = '0';
+      node.style.pointerEvents = 'none';
+    }
+    if (lineKey) {
+      const ln = domCache.leaderLines.get(lineKey);
+      if (ln && ln.style.display !== 'none') ln.style.display = 'none';
+    }
+  };
+
+  // 滑到的物件：名字沿用原位（沒顯示過就放物件上方），說明放在名字旁；被蓋到的別人先淡出
+  repickUnderMouse();
+  const hov = syncHoverNote();
+  const hotRects = [];
+  let hotNode = null;
+  const hitsHot = (r) => hotRects.some((q) => rectsOverlap(r, q, 4));
+  const hudClear = (r) => r.left >= pad && r.right <= W - pad && r.top >= pad && r.bottom <= H - pad
+    && !cachedHudObstacles.some((o) => rectsOverlap(r, o, 6));
+  if (hov) {
+    const o = hov.type === 'ship' ? hov.ship : hov.island;
+    const isShip = hov.type === 'ship';
+    const p = isShip ? scene3d.project(o.x, 0.95, o.z)
+      : scene3d.project(o.wx, o.peakY + (o.isMain ? 0.42 : (o.kind === 'end' ? 1.15 : 0.35)), o.wz);
+    const node = hoverNote.own;
+    const sailing = isShip && state.mode === 'voyage' && scene3d.activeShip === o;
+    let shown = false;
+    if (p && p.inView && node && !sailing) {
+      const was = node.style.opacity === '1' && node._box;
+      const m = labelMetrics.get(node) || { w: 120, h: 28 };
+      const noFiles = !isShip && !o.isMain && (!was || node.classList.contains('is-files-hidden'));
+      const w = noFiles ? (m.titleW || m.w) : m.w;
+      const h = noFiles ? (m.titleH || m.h) : m.h;
+      const spots = was ? [[node._box.dx, node._box.dy]] : [];
+      spots.push([-w / 2, -h - 6], [18, -h / 2], [-w - 18, -h / 2], [-w / 2, 22]);
+      for (const [dx, dy] of spots) {
+        const x = p.x + dx, y = p.y + dy;
+        const r = { left: x, top: y, right: x + w, bottom: y + h };
+        if (!hudClear(r)) continue;
+        if (noFiles) node.classList.add('is-files-hidden');
+        node.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+        node.style.opacity = '1';
+        node.style.pointerEvents = 'auto';
+        node._box = { dx, dy };
+        hotNode = node;
+        hotRects.push(r);
+        if (was) placed.push(r);
+        const nw = hoverNote.w, nh = hoverNote.h, cx = x + w / 2;
+        for (const [nx, ny] of [[cx - nw / 2, y - nh - 1], [x + w + 8, y + (h - nh) / 2], [x - nw - 8, y + (h - nh) / 2], [cx - nw / 2, y + h + 2]]) {
+          const q = { left: nx, top: ny, right: nx + nw, bottom: ny + nh };
+          if (!hudClear(q)) continue;
+          hoverNote.el.style.transform = `translate3d(${nx.toFixed(1)}px, ${ny.toFixed(1)}px, 0)`;
+          hoverNote.el.style.opacity = '1';
+          hotRects.push(q);
+          shown = true;
+          break;
+        }
+        break;
+      }
+    }
+    if (!shown) hoverNote.el.style.opacity = '0';
+  }
+
+  updateThingNote();
+  if (state.mode === 'place' && !(searchActive && state.searchIsles)) {
+    // 在別的海域：群島只當遠景，名字收起來
+    for (const [k, n] of domCache.harbourNodes) hideNode(n, k);
+    for (const [k, n] of domCache.stepNodes) hideNode(n, k);
+    for (const n of domCache.shipNodes.values()) hideNode(n);
+    for (const ln of domCache.leaderLines.values()) if (ln.style.display !== 'none') ln.style.display = 'none';
+    return;
+  }
+
+  const candidates = [];
+  const curVoyageStop = state.mode === 'voyage' ? scene3d.activeVoyage?.legs?.[scene3d.activeLegIdx]?.stop : null;
+
+  // A. 16 個業務主峰標籤（遠景必顯、中近景在視野內且不與步驟重疊時顯示）
+  for (const isl of ARCH.islands) {
+    if (!isl.isMain) continue;
+    const node = domCache.harbourNodes.get(isl.harbourId);
+    if (!node) continue;
+    if (searchActive && matchIslands && !matchIslands.has(isl.key)) {
+      hideNode(node, isl.key);
+      continue;
+    }
+    const p = scene3d.project(isl.wx, isl.peakY + 0.42, isl.wz);
+    const m = labelMetrics.get(node) || { w: 100, h: 42 };
+    if (!p || !p.inView || p.x < -m.w || p.x > W + m.w || p.y < -m.h || p.y > H + m.h) {
+      hideNode(node, isl.key);
+      continue;
+    }
+    const isJJ = isl.harbourId === 'jj';
+    const isSel = state.mode === 'isle' && state.isleHarbourId === isl.harbourId && !state.isleStopId;
+    const pri = isSel ? 0 : (isJJ ? 1 : (camH > 32 * SPREAD ? 2 : 4));
+    candidates.push({ type: 'harbour', key: isl.key, isl, node, m, p, pri, depth: p.depth });
+  }
+
+  // B. 步驟小島標籤（中景顯示步驟名、拉近直接顯示檔案清單！）
+  for (const isl of ARCH.islands) {
+    if (isl.isMain) continue;
+    const node = domCache.stepNodes.get(isl.key);
+    if (!node) continue;
+    const isMatch = !!(searchActive && matchIslands && matchIslands.has(isl.key));
+    const isCurStop = isl.key === curVoyageStop;
+    const isSelIsle = state.mode === 'isle' && isl.key === `${state.isleHarbourId}/${state.isleStopId}`;
+
+    // 只有正在看的那一群亮出步驟名，其他群只留群名
+    if ((!showSteps || (isl.harbourId !== focus && !searchActive)) && !isMatch && !isCurStop && !isSelIsle) {
+      hideNode(node);
+      continue;
+    }
+    // 遠距中景時只投影離相機焦點合理的島；開船模式優先顯示同業務或鄰近島，避免遠處無關站名搶眼
+    const distToTgt = Math.hypot(isl.wx - scene3d.cam.target[0], isl.wz - scene3d.cam.target[2]);
+    const maxStepDist = state.mode === 'voyage' ? 14.5 * SPREAD : Math.max(24 * SPREAD, camDist * 0.95);
+    if (!isMatch && !isCurStop && !isSelIsle && distToTgt > maxStepDist) {
+      hideNode(node);
+      continue;
+    }
+    if (state.mode === 'voyage' && !isMatch && !isCurStop && isl.harbourId !== scene3d.activeVoyage?.harbour && distToTgt > 9.5 * SPREAD) {
+      hideNode(node);
+      continue;
+    }
+    const p = scene3d.project(isl.wx, isl.peakY + (isl.kind === 'end' ? 1.15 : 0.35), isl.wz);
+    const m = labelMetrics.get(node) || { w: 150, h: 60, titleW: 92, titleH: 28 };
+    if (!p || !p.inView || p.x < 0 || p.x > W || p.y < 0 || p.y > H) {
+      hideNode(node);
+      continue;
+    }
+    // 近距離且有檔案才嘗試展開檔案清單（最多最靠近鏡頭的幾座島）
+    const wantFiles = showFilesClose && isl.fileCount > 0 && distToTgt < 12.5 && p.depth < 24;
+    const pri = isCurStop || isSelIsle ? 0 : (isMatch ? 1 : (wantFiles ? 2 : 3));
+    candidates.push({ type: 'step', key: isl.key, isl, node, m, p, pri, depth: p.depth, wantFiles, isCurStop, isSelIsle });
+  }
+
+  // C. 船名標籤（近景或搜尋符合或正在航行之船）
+  for (const ship of ARCH.ships) {
+    const node = domCache.shipNodes.get(ship.name);
+    if (!node) continue;
+    const isMatch = !!(searchActive && matchShips && matchShips.has(ship.name));
+    const isSailingShip = state.mode === 'voyage' && scene3d.activeShip === ship;
+    if ((!showShips || (ship.voyage?.harbour !== focus && !searchActive)) && !isMatch && !isSailingShip) {
+      hideNode(node);
+      continue;
+    }
+    // 正在開的船本身上方 HUD 已經有案名，不需要再浮一個重複標籤擋船
+    if (isSailingShip) {
+      hideNode(node);
+      continue;
+    }
+    const distToTgt = Math.hypot(ship.x - scene3d.cam.target[0], ship.z - scene3d.cam.target[2]);
+    if (!isMatch && distToTgt > Math.max(14 * SPREAD, camDist * 0.65)) {
+      hideNode(node);
+      continue;
+    }
+    const p = scene3d.project(ship.x, 0.95, ship.z);
+    const m = labelMetrics.get(node) || { w: 120, h: 26 };
+    if (!p || !p.inView || p.x < 0 || p.x > W || p.y < 0 || p.y > H) {
+      hideNode(node);
+      continue;
+    }
+    const pri = isMatch ? 1 : (ship.litLevel > 0.8 ? 4 : 5);
+    candidates.push({ type: 'ship', key: ship.name, ship, node, m, p, pri, depth: p.depth });
+  }
+
+  candidates.sort((a, b) => (a.pri - b.pri) || (a.depth - b.depth));
+
+  const nudges = [
+    [0, 0], [0, -20], [0, -40], [0, -60], [0, -82],
+    [-34, -18], [34, -18], [-34, -44], [34, -44],
+    [-64, -26], [64, -26], [0, 26], [-48, 22], [48, 22],
+  ];
+
+  for (const c of candidates) {
+    if (c.node === hotNode) continue;
+    if (c.type === 'harbour') {
+      const w = c.m.w, h = c.m.h;
+      const baseX = clamp(c.p.x - w * 0.5, pad, Math.max(pad, W - w - pad));
+      const baseY = clamp(c.p.y - h - 4, pad, Math.max(pad, H - h - pad));
+      let placedPos = null;
+      for (const [dx, dy] of nudges) {
+        const x = clamp(baseX + dx, pad, Math.max(pad, W - w - pad));
+        const y = clamp(baseY + dy, pad, Math.max(pad, H - h - pad));
+        const r = { left: x, top: y, right: x + w, bottom: y + h };
+        if (!hitsObstacle(r)) {
+          placedPos = { x, y, r };
+          break;
+        }
+      }
+      if (!placedPos || hitsHot(placedPos.r)) {
+        hideNode(c.node, c.key);
+        continue;
+      }
+      c.node.style.transform = `translate3d(${placedPos.x.toFixed(1)}px, ${placedPos.y.toFixed(1)}px, 0)`;
+      c.node.style.opacity = '1';
+      c.node.style.pointerEvents = 'auto';
+      placed.push(placedPos.r);
+      c.node._box = { dx: placedPos.x - c.p.x, dy: placedPos.y - c.p.y };
+
+      const ln = domCache.leaderLines.get(c.key);
+      if (ln) {
+        const ax = placedPos.x + w * 0.5;
+        const ay = placedPos.y + h + 1;
+        const shift = Math.hypot(ax - c.p.x, ay - c.p.y);
+        if (shift > 18) {
+          ln.setAttribute('x1', ax.toFixed(1));
+          ln.setAttribute('y1', ay.toFixed(1));
+          ln.setAttribute('x2', c.p.x.toFixed(1));
+          ln.setAttribute('y2', (c.p.y - 2).toFixed(1));
+          ln.style.display = '';
+        } else {
+          ln.style.display = 'none';
+        }
+      }
+    } else if (c.type === 'step') {
+      let useFiles = c.wantFiles;
+      const tryFit = (w, h) => {
+        const bx = clamp(c.p.x - w * 0.5, pad, Math.max(pad, W - w - pad));
+        const by = clamp(c.p.y - h - 6, pad, Math.max(pad, H - h - pad));
+        const stepTries = [[0, 0], [0, -18], [26, 0], [-26, 0], [0, 26], [34, -22], [-34, -22]];
+        for (const [dx, dy] of stepTries) {
+          const x = clamp(bx + dx, pad, Math.max(pad, W - w - pad));
+          const y = clamp(by + dy, pad, Math.max(pad, H - h - pad));
+          const r = { left: x, top: y, right: x + w, bottom: y + h };
+          if (!hitsObstacle(r)) return { x, y, r };
+        }
+        return null;
+      };
+
+      let pos = useFiles ? tryFit(c.m.w, c.m.h) : null;
+      if (!pos) {
+        useFiles = false;
+        pos = tryFit(c.m.titleW, c.m.titleH);
+      }
+      if (!pos || hitsHot(pos.r)) {
+        hideNode(c.node);
+        continue;
+      }
+      const shouldHideFiles = !useFiles;
+      if (c.node.classList.contains('is-files-hidden') !== shouldHideFiles) {
+        c.node.classList.toggle('is-files-hidden', shouldHideFiles);
+      }
+      c.node.classList.toggle('is-lit', !!(c.isCurStop || c.isSelIsle));
+      c.node.style.transform = `translate3d(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px, 0)`;
+      c.node.style.opacity = '1';
+      c.node.style.pointerEvents = 'auto';
+      placed.push(pos.r);
+      c.node._box = { dx: pos.x - c.p.x, dy: pos.y - c.p.y };
+    } else if (c.type === 'ship') {
+      const w = c.m.w, h = c.m.h;
+      const bx = clamp(c.p.x - w * 0.5, pad, Math.max(pad, W - w - pad));
+      const by = clamp(c.p.y - h - 4, pad, Math.max(pad, H - h - pad));
+      let pos = null;
+      for (const [dx, dy] of [[0, 0], [0, -18], [22, 6], [-22, 6], [0, 22]]) {
+        const x = clamp(bx + dx, pad, Math.max(pad, W - w - pad));
+        const y = clamp(by + dy, pad, Math.max(pad, H - h - pad));
+        const r = { left: x, top: y, right: x + w, bottom: y + h };
+        if (!hitsObstacle(r)) { pos = { x, y, r }; break; }
+      }
+      if (!pos || hitsHot(pos.r)) {
+        hideNode(c.node);
+        continue;
+      }
+      c.node.style.transform = `translate3d(${pos.x.toFixed(1)}px, ${pos.y.toFixed(1)}px, 0)`;
+      c.node.style.opacity = '1';
+      c.node.style.pointerEvents = 'auto';
+      placed.push(pos.r);
+      c.node._box = { dx: pos.x - c.p.x, dy: pos.y - c.p.y };
+    }
+  }
+}
+
+// ── 左側「最近在走的案件（前 6 艘）」與「全部案件」 ──
+function renderRecentCasesDock() {
+  const list = $('recent-cases-list');
+  list.innerHTML = '';
+  const active = [...(DATA.voyages || [])]
+    .filter((v) => (v.legs || []).length > 0)
+    .sort((a, b) => (b.to || '').localeCompare(a.to || ''))
+    .slice(0, 6);
+
+  $('btn-all-cases').textContent = `全部案件（${(DATA.voyages || []).length}）`;
+
+  for (const v of active) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'case-row-btn';
+    const dShort = v.to ? v.to.slice(5) : '';
+    const stopName = v.at ? stopDisplayName(v.at) : '主峰岸邊';
+    markHover(btn, 'ship', v.name);
+    btn.innerHTML = `<span class="cr-name">${esc(v.name)}</span><span class="cr-sub">${esc(dShort)}・停在 ${esc(stopName)}</span>`;
+    btn.addEventListener('click', () => {
+      state.mobileCasesOpen = false;
+      $('case-dock').classList.remove('is-mobile-open');
+      navigateToCase(v.name, 0);
+    });
+    list.appendChild(btn);
+  }
+}
+
+function renderAllCasesList(filterText = '') {
+  const wrap = $('all-cases-list');
+  wrap.innerHTML = '';
+  const q = filterText.trim().toLowerCase();
+
+  let shown = 0;
+  for (const h of DATA.harbours) {
+    const vList = (DATA.voyages || []).filter((v) => {
+      if (v.harbour !== h.id) return false;
+      if (!q) return true;
+      return v.name.toLowerCase().includes(q) || h.name.toLowerCase().includes(q);
+    });
+    if (!vList.length) continue;
+
+    vList.sort((a, b) => (b.to || '').localeCompare(a.to || '') || a.name.localeCompare(b.name, 'zh-Hant'));
+    const grp = document.createElement('div');
+    grp.className = 'ac-group';
+    grp.innerHTML = `<h3 class="ac-group-title">${esc(h.name)}（${vList.length}）</h3>`;
+
+    for (const v of vList) {
+      shown++;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ac-item';
+      const nLegs = (v.legs || []).length;
+      const meta = nLegs > 0
+        ? `${v.to || ''}・${nLegs} 段・停在 ${stopDisplayName(v.at)}`
+        : '尚無航程・停在主峰岸邊';
+      markHover(btn, 'ship', v.name);
+      btn.innerHTML = `<span class="ac-name">${esc(v.name)}</span><span class="ac-meta">${esc(meta)}</span>`;
+      btn.addEventListener('click', () => {
+        setAllCasesOpen(false);
+        navigateToCase(v.name, 0);
+      });
+      grp.appendChild(btn);
+    }
+    wrap.appendChild(grp);
+  }
+
+  if (!shown) {
+    wrap.innerHTML = `<p class="search-empty">找不到符合的案件</p>`;
+  }
+}
+
+function setAllCasesOpen(open) {
+  state.allCasesOpen = !!open;
+  $('all-cases-panel').hidden = !state.allCasesOpen;
+  if (state.allCasesOpen) {
+    $('case-dock').hidden = true;
+    renderAllCasesList($('all-cases-filter').value);
+    $('all-cases-filter').focus();
+  } else {
+    syncDockVisibility();
+  }
+  refreshCachedMetrics();
+  scene3d?.renderNow();
+}
+
+function syncDockVisibility() {
+  const showDock = state.mode === 'explore' && !state.allCasesOpen && !state.query.trim();
+  $('case-dock').hidden = !showDock;
+  $('btn-mobile-cases').hidden = !state.mobile || state.mode !== 'explore';
+}
+
+// ── 搜尋渲染 ──
+function renderSearchResults() {
+  const box = $('search-results');
+  const clearBtn = $('search-clear');
+  const q = state.query;
+  clearBtn.hidden = !q.trim();
+
+  if (!q.trim()) {
+    box.hidden = true;
+    box.innerHTML = '';
+    if (scene3d) {
+      scene3d.searchMatchedIslands = null;
+      scene3d.searchMatchedShips = null;
+      if (WORLD) WORLD.match = null;
+      scene3d.markIslandStateDirty();
+    }
+    syncDockVisibility();
+    refreshCachedMetrics();
+    scene3d?.renderNow();
+    return;
+  }
+
+  const { items, matchedIslands, matchedShips, things } = runSearch(q);
+  if (WORLD) WORLD.match = things.length ? new Set(things.map((t) => t.key)) : null;
+  box.hidden = false;
+  box.innerHTML = '';
+  $('case-dock').hidden = true;
+
+  if (!items.length) {
+    box.innerHTML = `<div class="search-empty">海上找不到</div>`;
+  } else {
+    for (const item of items) {
+      const isFile = item.type === 'file';
+      const el = document.createElement(isFile ? 'a' : 'button');
+      el.className = 'search-item';
+      if (item.type === 'thing') { /* 直接飛過去 */ }
+      else if (item.type === 'case') markHover(el, 'ship', item.caseName);
+      else markHover(el, 'isle', item.stopId ? `${item.harbourId}/${item.stopId}` : item.harbourId);
+      if (isFile) {
+        wireFile(el, item.file);
+      } else {
+        el.type = 'button';
+        el.addEventListener('click', () => {
+          if (item.type === 'thing') { clearSearch(); goThing(item.thing); }
+          else if (item.type === 'case') navigateToCase(item.caseName, 0);
+          else navigateToIsle(item.harbourId, item.stopId || null);
+        });
+      }
+      let tag = '';
+      if (isFile) {
+        tag = item.file.kind === '範本'
+          ? '<span class="s-tag">範</span>'
+          : item.file.kind === '工具'
+            ? '<span class="s-tag is-cyan">具</span>'
+            : '<span class="s-tag">檔</span>';
+      } else if (item.type === 'case') {
+        tag = '<span class="s-tag is-cyan">船</span>';
+      } else if (item.type === 'thing') {
+        tag = `<span class="s-tag is-cyan">${{ ideas: '想', days: '日', trips: '旅', people: '人', dims: '維', stars: '法', reefs: '礁', today: '候' }[item.thing.place]}</span>`;
+      } else if (item.type === 'stop') {
+        tag = '<span class="s-tag">島</span>';
+      } else {
+        tag = '<span class="s-tag">群</span>';
+      }
+      el.innerHTML = `${tag}<span class="s-path">${esc(item.path)} ›</span><span class="s-title">${esc(item.title)}</span>`;
+      box.appendChild(el);
+    }
+  }
+
+  { const el = document.createElement('button'); el.type = 'button'; el.className = 'search-item is-more'; el.textContent = `到整個知識庫找「${q.trim()}」 ›`; el.addEventListener('click', () => env.searchAll(q.trim())); box.appendChild(el); }
+
+  if (scene3d) {
+    scene3d.searchMatchedIslands = matchedIslands;
+    scene3d.searchMatchedShips = matchedShips;
+    scene3d.markIslandStateDirty();
+    scene3d.renderNow();
+
+    clearTimeout(searchFrameTimer);
+    const pts = [];
+    for (const k of matchedIslands) {
+      const isl = ARCH.islandByKey.get(k);
+      if (isl) pts.push([isl.wx, isl.wz]);
+    }
+    for (const nm of matchedShips) {
+      const s = ARCH.shipByName.get(nm);
+      if (s) pts.push([s.x, s.z]);
+    }
+    if (state.mode === 'place' || !pts.length) {
+      // 飛到找到最多的那片海；群島有結果而且比較多，就飛回群島
+      // 名字、標題直接提到的算一件，只在內文提到的打折
+      const needle = state.query.trim().toLowerCase();
+      const weigh = (g) => g.reduce((n, t) => n + (t.full.toLowerCase().includes(needle) ? 1 : t.place === 'people' ? 0.08 : 0.25), 0);
+      const by = {}; for (const t of things) (by[t.place] ||= []).push(t);
+      const top = Object.values(by).sort((a, b) => weigh(b) - weigh(a))[0];
+      if (top && (weigh(top) >= matchedShips.size + items.filter((i) => i.type === 'file' || i.type === 'stop').length || !pts.length)) {
+        pts.length = 0; for (const t of top.slice(0, 24)) pts.push([t.x, t.z]);
+        state.searchIsles = false; state.searchTop = top[0].place;
+      } else state.searchIsles = true;
+    }
+    if (pts.length > 0 && (state.mode === 'explore' || state.mode === 'place')) {
+      searchFrameTimer = setTimeout(() => {
+        if (state.query.trim() && (state.mode === 'explore' || state.mode === 'place')) {
+          const up = things.length && !state.searchIsles && ['stars', 'dims'].includes(state.searchTop) ? state.searchTop : null;
+          if (up) flyFar(placeCamera(up)); else scene3d.frameWorldPoints(pts);
+        }
+      }, 180);
+    }
+  }
+
+  refreshCachedMetrics();
+  update3DLabels();
+}
+
+// ── 開船浮出資訊（海面上直接浮出，不用面板、卡片） ──
+function computeVoyageSummary(voyage) {
+  const legs = voyage.legs || [];
+  const firstD = legs[0]?.items?.[0]?.d || voyage.from;
+  const lastItems = legs[legs.length - 1]?.items || [];
+  const lastD = lastItems[lastItems.length - 1]?.d || voyage.to;
+  let days = 1;
+  if (firstD && lastD) {
+    days = Math.max(1, Math.round((Date.parse(lastD) - Date.parse(firstD)) / 86400000) + 1);
+  }
+
+  const visitCounts = new Map();
+  for (const lg of legs) {
+    if (!lg.stop) continue;
+    visitCounts.set(lg.stop, (visitCounts.get(lg.stop) || 0) + 1);
+  }
+  let topKey = null;
+  let topCnt = 0;
+  for (const [k, cnt] of visitCounts) {
+    if (cnt > topCnt) { topCnt = cnt; topKey = k; }
+  }
+
+  const harbour = ARCH.harbourById.get(voyage.harbour);
+  const unvisited = [];
+  for (const s of harbour?.route?.stops || []) {
+    if (s.kind === 'pier') continue;
+    const key = `${harbour.id}/${s.id}`;
+    if (!visitCounts.has(key)) {
+      unvisited.push({ harbourId: harbour.id, stopId: s.id, name: s.name });
+    }
+  }
+
+  return {
+    days,
+    uniqueStops: visitCounts.size,
+    totalLegs: legs.length,
+    topName: topKey ? stopDisplayName(topKey) : null,
+    topCnt,
+    unvisited,
+  };
+}
+
+function renderVoyageFloat(voyage, legIdx) {
+  const box = $('voyage-float');
+  box.hidden = false;
+  box.innerHTML = '';
+
+  const legs = voyage.legs || [];
+  const hName = ARCH.harbourById.get(voyage.harbour)?.name || '';
+
+  if (!legs.length) {
+    box.innerHTML = `
+      <div class="flt-head">
+        <div>
+          <div class="flt-date">${esc(hName)}・主峰岸邊</div>
+          <h2 class="flt-title">${esc(voyage.name)}</h2>
+        </div>
+      </div>
+      <p class="flt-stat">這件案子目前沒有分日航程紀錄，船停在「${esc(hName)}」主峰岸邊。</p>
+      ${voyage.ref ? `<p class="flt-stat">另有 ${voyage.ref} 筆未排入航程的舊資料。</p>` : ''}
+    `;
+    return;
+  }
+
+  const leg = legs[legIdx];
+  const dateText = formatLegDateRange(leg);
+  const firstD = leg.items?.[0]?.d || '';
+  const isScheduled = !!(firstD && firstD > ARCH.today);
+  const isNull = !leg.stop || !ARCH.islandByKey.has(leg.stop);
+  const isl = !isNull ? ARCH.islandByKey.get(leg.stop) : null;
+
+  const head = document.createElement('div');
+  head.className = 'flt-head';
+  head.innerHTML = `
+    <div>
+      <div class="flt-date">${esc(dateText || '未註明日期')}${isScheduled ? '<span class="flt-badge">預定</span>' : ''}</div>
+      <h2 class="flt-title">${esc(isNull ? '海上紀錄' : isl.name)}</h2>
+    </div>
+  `;
+  box.appendChild(head);
+
+  if (isNull) {
+    const notice = document.createElement('p');
+    notice.className = 'flt-sub';
+    notice.textContent = '這件事還沒對到步驟';
+    box.appendChild(notice);
+  } else if (isl.harbourId !== voyage.harbour) {
+    const cross = document.createElement('p');
+    cross.className = 'flt-sub';
+    cross.textContent = `跨至「${isl.harbourName}」辦理`;
+    box.appendChild(cross);
+  }
+
+  // 當時做了什麼（最多 4 句，其餘「還有 N 件」可展開）
+  const items = leg.items || [];
+  if (items.length) {
+    const sec = document.createElement('div');
+    sec.className = 'flt-sec';
+    sec.innerHTML = `<h3 class="flt-sec-title">當時做了什麼</h3>`;
+    const ul = document.createElement('ul');
+    ul.className = 'flt-list';
+    const expanded = state.expandedItemsLeg === legIdx;
+    const visible = expanded ? items : items.slice(0, 4);
+    for (const it of visible) {
+      const li = document.createElement('li');
+      const shortD = it.d ? it.d.slice(5) : '';
+      li.innerHTML = `${shortD ? `<span class="flt-item-date">${esc(shortD)}</span>` : ''}${esc(it.t)}`;
+      ul.appendChild(li);
+    }
+    sec.appendChild(ul);
+
+    if (items.length > 4) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'more-btn';
+      more.textContent = expanded ? '收合部分紀錄' : `還有 ${items.length - 4} 件`;
+      more.addEventListener('click', () => {
+        state.expandedItemsLeg = expanded ? -1 : legIdx;
+        renderVoyageFloat(voyage, legIdx);
+        refreshCachedMetrics();
+        scene3d?.renderNow();
+      });
+      sec.appendChild(more);
+    }
+    box.appendChild(sec);
+  }
+
+  // 這一站的檔案：本案的、範本、別案做過的分開，免得把別案檔案當成這件案子的
+  const files = isl?.stop?.files || [];
+  if (files.length) {
+    const sec = document.createElement('div');
+    sec.className = 'flt-sec';
+    const norm = (t) => t.replace(/[\s段]/g, '');
+    const ownCase = (f) => {
+      const m = /（([^，）]+)/.exec(f.name);
+      return f.kind === '做過的' && !!m && norm(voyage.name).includes(norm(m[1]));
+    };
+    const groups = [
+      ['這件案子的檔案', files.filter(ownCase)],
+      ['這一站用的範本、工具', files.filter((f) => f.kind !== '做過的')],
+      ['別案做過的，可以參考', files.filter((f) => f.kind === '做過的' && !ownCase(f))],
+    ];
+    let left = 6;
+    for (const [title, all] of groups) {
+      const list = all.slice(0, left);
+      if (!list.length) continue;
+      left -= list.length;
+      const h = document.createElement('h3');
+      h.className = 'flt-sec-title';
+      h.textContent = `${title}（${all.length}）`;
+      sec.appendChild(h);
+      const g = document.createElement('div');
+      g.className = 'flt-files';
+      for (const f of list) g.appendChild(createFileAnchor(f, { compact: false }));
+      sec.appendChild(g);
+    }
+    const fw = document.createElement('div');
+    fw.className = 'flt-files';
+    if (files.length > 6) {
+      const more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'more-btn';
+      more.textContent = `看這座島全部 ${files.length} 份檔案`;
+      more.addEventListener('click', () => navigateToIsle(isl.harbourId, isl.stopId));
+      fw.appendChild(more);
+    }
+    sec.appendChild(fw);
+    box.appendChild(sec);
+  }
+
+  // 最後一站：航程總結（走了幾天、經過幾站、來回最多、同業務還沒到過的步驟島）
+  if (legIdx === legs.length - 1) {
+    const sum = computeVoyageSummary(voyage);
+    const wrap = document.createElement('div');
+    wrap.className = 'flt-summary';
+    const topLine = sum.topName
+      ? `<div class="flt-stat">來回最多：<strong>${esc(sum.topName)}</strong>（${sum.topCnt} 次）</div>`
+      : '';
+    const refLine = voyage.ref > 0
+      ? `<div class="flt-stat">另有 ${voyage.ref} 筆未排入航程的舊資料</div>`
+      : '';
+    wrap.innerHTML = `
+      <div class="flt-stat">這趟走了 <strong>${sum.days} 天</strong>・經過 <strong>${sum.uniqueStops} 站</strong>（共 ${sum.totalLegs} 段）</div>
+      ${topLine}
+      ${refLine}
+    `;
+
+    if (sum.unvisited.length) {
+      const uTitle = document.createElement('div');
+      uTitle.className = 'flt-stat';
+      uTitle.innerHTML = `同業務<strong>還沒到過</strong>的步驟島（${sum.unvisited.length}）：`;
+      wrap.appendChild(uTitle);
+
+      const chips = document.createElement('div');
+      chips.className = 'flt-chips';
+      for (const u of sum.unvisited) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'flt-chip-btn';
+        b.textContent = u.name;
+        b.addEventListener('click', () => navigateToIsle(u.harbourId, u.stopId));
+        chips.appendChild(b);
+      }
+      wrap.appendChild(chips);
+    }
+    box.appendChild(wrap);
+  }
+}
+
+// ── 底部真實日期間隔時間尺（長案件 > 40 段按月分段可跳月） ──
+function renderTimeline(voyage, legIdx) {
+  const bar = $('timeline-bar');
+  const track = $('timeline-track');
+  const monthsBar = $('timeline-months');
+  const legs = voyage?.legs || [];
+
+  if (!legs.length) {
+    bar.hidden = true;
+    return;
+  }
+  bar.hidden = false;
+  track.innerHTML = '';
+
+  const datesMs = legs.map((lg) => {
+    const d = lg.items?.[0]?.d;
+    return d ? Date.parse(d) : NaN;
+  });
+  const validMs = datesMs.filter((x) => !Number.isNaN(x));
+  const minMs = validMs.length ? Math.min(...validMs) : 0;
+  const maxMs = validMs.length ? Math.max(...validMs) : 1;
+  const spanMs = Math.max(86400000, maxMs - minMs);
+
+  // 真實日期比例定位，再做最小間距微推避免同日重疊點不到
+  const rawPos = legs.map((_, i) => {
+    if (legs.length === 1) return 0.5;
+    const ms = datesMs[i];
+    if (Number.isNaN(ms) || maxMs === minMs) return i / (legs.length - 1);
+    return (ms - minMs) / spanMs;
+  });
+
+  const minStep = legs.length > 40 ? 0.011 : 0.022;
+  const pct = rawPos.map((v) => 0.03 + v * 0.94);
+  for (let i = 1; i < pct.length; i++) {
+    if (pct[i] < pct[i - 1] + minStep) pct[i] = pct[i - 1] + minStep;
+  }
+  if (pct[pct.length - 1] > 0.97) {
+    const scale = 0.94 / Math.max(0.01, pct[pct.length - 1] - pct[0]);
+    const p0 = pct[0];
+    for (let i = 0; i < pct.length; i++) pct[i] = 0.03 + (pct[i] - p0) * scale;
+  }
+
+  const axis = document.createElement('div');
+  axis.className = 'tl-axis';
+  track.appendChild(axis);
+
+  const prog = document.createElement('div');
+  prog.className = 'tl-progress';
+  const curPct = pct[legIdx] ?? 0.03;
+  prog.style.width = `calc(${((curPct - 0.03) / 0.94 * 100).toFixed(2)}% * 0.96)`;
+  track.appendChild(prog);
+
+  for (let i = 0; i < legs.length; i++) {
+    const lg = legs[i];
+    const firstD = lg.items?.[0]?.d || '';
+    const isSched = !!(firstD && firstD > ARCH.today);
+    const isNull = !lg.stop || !ARCH.islandByKey.has(lg.stop);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tl-dot'
+      + (i === legIdx ? ' is-current' : i < legIdx ? ' is-visited' : '')
+      + (isNull ? ' is-null' : '')
+      + (isSched ? ' is-sched' : '');
+    btn.style.left = `${(pct[i] * 100).toFixed(2)}%`;
+    const tip = `${firstD || ''} ${isNull ? '海上紀錄' : stopDisplayName(lg.stop)}${isSched ? '（預定）' : ''}`;
+    btn.dataset.tip = tip;
+    if (pct[i] < 0.12) btn.classList.add('tip-left');
+    else if (pct[i] > 0.88) btn.classList.add('tip-right');
+    btn.setAttribute('aria-label', tip);
+    btn.addEventListener('click', () => {
+      stopAutoSail();
+      stepToLeg(i, { animate: Math.abs(i - state.legIdx) === 1 });
+    });
+    track.appendChild(btn);
+  }
+
+  if (voyage.from) {
+    const lLbl = document.createElement('span');
+    lLbl.className = 'tl-end-label is-left';
+    lLbl.textContent = voyage.from;
+    track.appendChild(lLbl);
+  }
+  if (voyage.to && voyage.to !== voyage.from) {
+    const rLbl = document.createElement('span');
+    rLbl.className = 'tl-end-label is-right';
+    rLbl.textContent = voyage.to;
+    track.appendChild(rLbl);
+  }
+
+  // 長案件（段數 > 40）：按月分段，可直接跳月！
+  const hasMonths = legs.length > 40;
+  $('voyage-float').classList.toggle('has-months', hasMonths);
+  if (hasMonths) {
+    monthsBar.hidden = false;
+    monthsBar.innerHTML = '';
+    const months = [];
+    const seenM = new Set();
+    for (let i = 0; i < legs.length; i++) {
+      const d = legs[i].items?.[0]?.d || '';
+      const ym = d ? d.slice(0, 7) : '';
+      if (ym && !seenM.has(ym)) {
+        seenM.add(ym);
+        months.push({ ym, firstIdx: i });
+      }
+    }
+    const curYm = (legs[legIdx]?.items?.[0]?.d || '').slice(0, 7);
+    for (const m of months) {
+      const mb = document.createElement('button');
+      mb.type = 'button';
+      mb.className = 'tl-month-btn' + (m.ym === curYm ? ' is-active' : '');
+      mb.textContent = m.ym.replace('-', '/');
+      mb.addEventListener('click', () => {
+        stopAutoSail();
+        stepToLeg(m.firstIdx, { animate: false });
+      });
+      monthsBar.appendChild(mb);
+    }
+  } else {
+    monthsBar.hidden = true;
+    monthsBar.innerHTML = '';
+  }
+
+  $('btn-prev-leg').disabled = legIdx <= 0;
+  $('btn-next-leg').disabled = legIdx >= legs.length - 1;
+}
+
+// ── 點小島浮出資訊（沒選案件時） ──
+function renderIsleFloat(harbourId, stopId) {
+  const box = $('isle-float');
+  const h = ARCH.harbourById.get(harbourId);
+  if (!h) { box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = '';
+
+  const head = document.createElement('div');
+  head.className = 'flt-head';
+
+  if (!stopId) {
+    // 主峰島資訊
+    head.innerHTML = `
+      <div>
+        <div class="flt-date">${h.area === 'life' ? '生活群島' : '工作群島'}</div>
+        <h2 class="flt-title">${esc(h.name)}</h2>
+      </div>
+    `;
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'flt-close';
+    closeBtn.textContent = '關閉';
+    closeBtn.addEventListener('click', () => leaveToExplore({ isBack: true }));
+    head.appendChild(closeBtn);
+    box.appendChild(head);
+
+    if ((h.topics || []).length) {
+      const sec = document.createElement('div');
+      sec.className = 'flt-sec';
+      sec.innerHTML = `<h3 class="flt-sec-title">業務主題</h3>`;
+      const ul = document.createElement('ul');
+      ul.className = 'flt-list';
+      for (const tp of h.topics) {
+        const li = document.createElement('li');
+        li.innerHTML = `<span class="flt-cond">${esc(tp.name)}</span>${tp.why ? `：${esc(tp.why)}` : ''}`;
+        ul.appendChild(li);
+      }
+      sec.appendChild(ul);
+      box.appendChild(sec);
+    }
+
+    const stops = h.route?.stops || [];
+    if (stops.length) {
+      const sec = document.createElement('div');
+      sec.className = 'flt-sec';
+      sec.innerHTML = `<h3 class="flt-sec-title">步驟小島（${stops.length}）</h3>`;
+      const chips = document.createElement('div');
+      chips.className = 'flt-chips';
+      for (const s of stops) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'flt-chip-btn';
+        b.textContent = s.name;
+        b.addEventListener('click', () => navigateToIsle(h.id, s.id));
+        chips.appendChild(b);
+      }
+      sec.appendChild(chips);
+      box.appendChild(sec);
+    }
+
+    const vList = (DATA.voyages || []).filter((v) => v.harbour === h.id);
+    if (vList.length) {
+      const sec = document.createElement('div');
+      sec.className = 'flt-sec';
+      sec.innerHTML = `<h3 class="flt-sec-title">所屬案件（${vList.length}）</h3>`;
+      const chips = document.createElement('div');
+      chips.className = 'flt-chips';
+      for (const v of vList.slice(0, 14)) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'flt-chip-btn';
+        b.textContent = v.name;
+        b.addEventListener('click', () => navigateToCase(v.name, 0));
+        chips.appendChild(b);
+      }
+      sec.appendChild(chips);
+      box.appendChild(sec);
+    }
+    return;
+  }
+
+  // 步驟小島資訊：怎麼做／依據／注意／檔案／哪些案件來過（點案名直接上船停在該段！）
+  const key = `${harbourId}/${stopId}`;
+  const isl = ARCH.islandByKey.get(key);
+  const stop = isl?.stop;
+  if (!stop) { box.hidden = true; return; }
+
+  const kindLabel = stop.kind === 'end' ? '結案燈塔' : stop.kind === 'pier' ? '範本碼頭' : '步驟島';
+  head.innerHTML = `
+    <div>
+      <div class="flt-date">${esc(h.name)}・${kindLabel}</div>
+      <h2 class="flt-title">${esc(stop.name)}</h2>
+    </div>
+  `;
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'flt-close';
+  closeBtn.textContent = '關閉';
+  closeBtn.addEventListener('click', () => leaveToExplore({ isBack: true }));
+  head.appendChild(closeBtn);
+  box.appendChild(head);
+
+  const addSection = (title, items) => {
+    if (!items || !items.length) return;
+    const sec = document.createElement('div');
+    sec.className = 'flt-sec';
+    sec.innerHTML = `<h3 class="flt-sec-title">${esc(title)}</h3>`;
+    const ul = document.createElement('ul');
+    ul.className = 'flt-list';
+    for (const it of items) {
+      const li = document.createElement('li');
+      li.innerHTML = typeof it === 'string' ? esc(it) : formatRuleHTML(it.t, it.from);
+      ul.appendChild(li);
+    }
+    sec.appendChild(ul);
+    box.appendChild(sec);
+  };
+
+  const howItems = (stop.how && stop.how.length) ? stop.how : (stop.heads || []);
+  addSection('怎麼做', howItems);
+  addSection('依據', stop.law);
+  addSection('注意', stop.watch);
+
+  const files = stop.files || [];
+  if (files.length) {
+    const sec = document.createElement('div');
+    sec.className = 'flt-sec';
+    sec.innerHTML = `<h3 class="flt-sec-title">檔案（${files.length}）</h3>`;
+    const fw = document.createElement('div');
+    fw.className = 'flt-files';
+    for (const f of files) {
+      fw.appendChild(createFileAnchor(f, { compact: false }));
+    }
+    sec.appendChild(fw);
+    box.appendChild(sec);
+  }
+
+  // 哪些案件來過（點案名直接上船並停在該段！）
+  const visitors = ARCH.stopVisitors.get(key) || [];
+  const staticCases = stop.cases || [];
+  const mergedNames = new Set(visitors.map((v) => v.name));
+  const extraCases = [];
+  for (const c of staticCases) {
+    const nm = c.name || c.case;
+    if (nm && !mergedNames.has(nm)) {
+      mergedNames.add(nm);
+      const hasShip = ARCH.shipByName.has(nm);
+      extraCases.push({ name: nm, date: c.date, hasShip });
+    }
+  }
+
+  if (visitors.length || extraCases.length) {
+    const sec = document.createElement('div');
+    sec.className = 'flt-sec';
+    sec.innerHTML = `<h3 class="flt-sec-title">來過的案件（${visitors.length + extraCases.length}）</h3>`;
+    const chips = document.createElement('div');
+    chips.className = 'flt-chips';
+    for (const vis of visitors) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'flt-chip-btn';
+      b.textContent = vis.count > 1 ? `${vis.name}（${vis.count} 次）` : vis.name;
+      b.addEventListener('click', () => navigateToCase(vis.name, vis.legIdx));
+      chips.appendChild(b);
+    }
+    for (const ec of extraCases) {
+      if (ec.hasShip) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'flt-chip-btn';
+        b.textContent = ec.name;
+        b.addEventListener('click', () => navigateToCase(ec.name, 0));
+        chips.appendChild(b);
+      } else {
+        const sp = document.createElement('span');
+        sp.className = 'flt-stat';
+        sp.textContent = ec.name;
+        chips.appendChild(sp);
+      }
+    }
+    sec.appendChild(chips);
+    box.appendChild(sec);
+  }
+}
+
+// ── 自動航行 ──
+function stopAutoSail() {
+  state.autoSailing = false;
+  clearTimeout(autoTimer);
+  autoTimer = 0;
+  const btn = $('btn-auto-sail');
+  if (btn) {
+    btn.textContent = '自動航行';
+    btn.classList.remove('is-playing');
+  }
+}
+
+function scheduleNextAutoLeg() {
+  clearTimeout(autoTimer);
+  if (!state.autoSailing || state.mode !== 'voyage') return;
+  const ship = ARCH.shipByName.get(state.caseName);
+  const legs = ship?.voyage?.legs || [];
+  if (state.legIdx >= legs.length - 1) {
+    stopAutoSail();
+    return;
+  }
+  const isLong = legs.length > 40;
+  const pauseMs = reducedMotion ? 700 : (isLong ? 950 : 2100);
+  const sailMs = (isLong ? 520 : 1050) * SPREAD;
+  autoTimer = setTimeout(() => {
+    if (!state.autoSailing || state.mode !== 'voyage') return;
+    stepToLeg(state.legIdx + 1, {
+      animate: true,
+      durationMs: sailMs,
+      onArrive: () => {
+        if (state.autoSailing) scheduleNextAutoLeg();
+      },
+    });
+  }, pauseMs);
+}
+
+function toggleAutoSail() {
+  if (state.mode !== 'voyage') return;
+  if (state.autoSailing) {
+    stopAutoSail();
+    return;
+  }
+  const ship = ARCH.shipByName.get(state.caseName);
+  const legs = ship?.voyage?.legs || [];
+  if (legs.length <= 1) return;
+  state.autoSailing = true;
+  const btn = $('btn-auto-sail');
+  btn.textContent = '暫停航行';
+  btn.classList.add('is-playing');
+  if (state.legIdx >= legs.length - 1) {
+    stepToLeg(0, { animate: false });
+  }
+  scheduleNextAutoLeg();
+}
+
+// ── 切站與狀態切換 ──
+function stepToLeg(nextIdx, opts = {}) {
+  const ship = ARCH?.shipByName.get(state.caseName);
+  if (!ship) return;
+  const voyage = ship.voyage;
+  const legs = voyage.legs || [];
+  const clamped = legs.length ? clamp(nextIdx, 0, legs.length - 1) : 0;
+  state.legIdx = clamped;
+  state.expandedItemsLeg = -1;
+
+  const newHash = `#case/${encodeURIComponent(voyage.name)}/${clamped}`;
+  if (window.location.hash !== newHash) {
+    history.replaceState(history.state || { depth: 1, parentHash: ISLES }, '', newHash);
+  }
+
+  const route = getVoyageRoute(voyage);
+  const legDate = legs[clamped]?.items?.[0]?.d || '';
+  $('voyage-meta').textContent = legs.length
+    ? `第 ${clamped + 1} / ${legs.length} 段${legDate ? `・${legDate}` : ''}`
+    : '尚無分日航程';
+
+  renderVoyageFloat(voyage, clamped);
+  renderTimeline(voyage, clamped);
+
+  if (scene3d) {
+    scene3d.setActiveVoyage(voyage, route, clamped, {
+      animate: !!opts.animate,
+      durationMs: opts.durationMs,
+      immediate: !!opts.immediate,
+      onArrive: opts.onArrive,
+    });
+  }
+  refreshCachedMetrics();
+  update3DLabels();
+}
+
+function applyMode({ immediate = false, preserveCamera = false } = {}) {
+  state.mobile = window.innerWidth <= 768;
+
+  $('hud-explore').hidden = state.mode === 'voyage';
+  $('hud-voyage').hidden = state.mode !== 'voyage';
+  $('voyage-float').hidden = state.mode !== 'voyage';
+  $('timeline-bar').hidden = state.mode !== 'voyage';
+  $('isle-float').hidden = state.mode !== 'isle';
+  $('all-cases-panel').hidden = !state.allCasesOpen || state.mode !== 'explore';
+  if (state.mode !== 'place') { state.place = null; state.thing = null; renderThingNote(); if (scene3d) scene3d.scrimRect = null; }
+  if (scene3d) { scene3d.placeCam = null; if (WORLD) { WORLD.place = state.place; WORLD.sel = null; WORLD.dimmed = false; } }
+  syncPlaces();
+
+  const hint = $('cam-hint');
+  if (hint) {
+    hint.textContent = state.mode === 'voyage'
+      ? '滾輪換站・Ctrl+滾輪遠近・拖曳旋轉'
+      : '拖曳旋轉・右鍵平移・滾輪遠近';
+  }
+
+  if (state.mode === 'place') {
+    stopAutoSail();
+    $('case-dock').hidden = true;
+    $('btn-mobile-cases').hidden = true;
+    enterPlace(immediate, preserveCamera);
+  } else if (state.mode === 'voyage') {
+    $('case-dock').hidden = true;
+    $('btn-mobile-cases').hidden = true;
+    const ship = ARCH.shipByName.get(state.caseName);
+    if (!ship) {
+      state.mode = 'explore';
+      applyMode({ immediate });
+      return;
+    }
+    const voyage = ship.voyage;
+    const legs = voyage.legs || [];
+    state.legIdx = legs.length ? clamp(state.legIdx, 0, legs.length - 1) : 0;
+    $('voyage-title').textContent = voyage.name;
+    $('btn-auto-sail').hidden = legs.length <= 1;
+    const legDate = legs[state.legIdx]?.items?.[0]?.d || '';
+    $('voyage-meta').textContent = legs.length
+      ? `第 ${state.legIdx + 1} / ${legs.length} 段${legDate ? `・${legDate}` : ''}`
+      : '尚無分日航程';
+
+    if (scene3d) {
+      scene3d.selectedIsleKey = null;
+      const route = getVoyageRoute(voyage);
+      scene3d.setActiveVoyage(voyage, route, state.legIdx, { immediate });
+    }
+    renderVoyageFloat(voyage, state.legIdx);
+    renderTimeline(voyage, state.legIdx);
+  } else if (state.mode === 'isle') {
+    stopAutoSail();
+    $('case-dock').hidden = true;
+    $('btn-mobile-cases').hidden = true;
+    const key = state.isleStopId ? `${state.isleHarbourId}/${state.isleStopId}` : state.isleHarbourId;
+    if (scene3d) {
+      scene3d.setActiveVoyage(null, null, 0);
+      scene3d.selectedIsleKey = key;
+      scene3d.markIslandStateDirty();
+      scene3d.focusIsland(key, { immediate });
+    }
+    renderIsleFloat(state.isleHarbourId, state.isleStopId);
+  } else {
+    stopAutoSail();
+    if (scene3d) {
+      scene3d.setActiveVoyage(null, null, 0);
+      scene3d.selectedIsleKey = null;
+      scene3d.markIslandStateDirty();
+      if (state._flyHome) {
+        state._flyHome = false;
+        scene3d.defaultCam = scene3d.getDefaultCamera();
+        flyFar(scene3d.defaultCam);
+      } else if (!preserveCamera && immediate) {
+        scene3d.defaultCam = scene3d.getDefaultCamera();
+        scene3d.setCamera(scene3d.defaultCam);
+      } else {
+        scene3d.renderNow();
+      }
+    }
+    syncDockVisibility();
+  }
+
+  refreshCachedMetrics();
+  update3DLabels();
+  syncCameraUI();
+}
+
+// ── Hash 路由（支援 #case/<案名編碼>/<段序> 與 #isle/<業務id>/<站id>） ──
+function parseHash() {
+  const raw = window.location.hash.replace(/^#/, '').trim();
+  if (!raw) return { mode: 'place', place: 'today', thing: null };
+  const parts = raw.split('/');
+  if (parts[0] === 'sea' && (!Object.hasOwn(PLACES, parts[1] || '') || !hasPlace(parts[1]))) return { mode: 'place', place: 'today', thing: null };
+  if (parts[0] === 'sea') {
+    let id = parts.slice(2).join('/'); try { id = decodeURIComponent(id); } catch (_) {}
+    return { mode: 'place', place: parts[1], thing: THINGS.find((t) => !t.sign && t.key === `${parts[1]}/${id}`) || null };
+  }
+  if (parts[0] === 'case' && parts[1]) {
+    let name = parts[1];
+    try { name = decodeURIComponent(parts[1]); } catch (_) {}
+    const legNum = parts[2] !== undefined ? parseInt(parts[2], 10) : 0;
+    if (ARCH?.shipByName.has(name)) {
+      return { mode: 'voyage', caseName: name, legIdx: Number.isFinite(legNum) ? Math.max(0, legNum) : 0 };
+    }
+    // 容錯：若案名略含斜線（極罕見），把中間合併重試
+    if (parts.length > 3) {
+      const joined = parts.slice(1, -1).join('/');
+      let dec = joined;
+      try { dec = decodeURIComponent(joined); } catch (_) {}
+      const ln = parseInt(parts[parts.length - 1], 10);
+      if (ARCH?.shipByName.has(dec)) {
+        return { mode: 'voyage', caseName: dec, legIdx: Number.isFinite(ln) ? Math.max(0, ln) : 0 };
+      }
+    }
+  } else if (parts[0] === 'isle' && parts[1]) {
+    const hId = parts[1];
+    const sId = parts[2] || null;
+    if (ARCH?.harbourById.has(hId)) {
+      const validS = sId && ARCH.islandByKey.has(`${hId}/${sId}`) ? sId : null;
+      return { mode: 'isle', isleHarbourId: hId, isleStopId: validS };
+    }
+  }
+  return { mode: 'explore' };
+}
+
+function pushHash(newHash) {
+  const curHash = window.location.hash || '#';
+  if (curHash === newHash) return;
+  const curDepth = history.state?.depth || 0;
+  history.pushState({ depth: curDepth + 1, parentHash: curHash }, '', newHash);
+  routing = true; try { env.onRoute(newHash); } finally { routing = false; } // 告訴外殼網址變了；自己不必再跳一次
+}
+
+function navigateToCase(caseName, legIdx = 0, { immediate = false } = {}) {
+  if (!ARCH?.shipByName.has(caseName)) return;
+  stopAutoSail();
+  state.allCasesOpen = false;
+  state.expandedItemsLeg = -1;
+  state.mode = 'voyage';
+  state.caseName = caseName;
+  state.legIdx = legIdx;
+  state.isleHarbourId = null;
+  state.isleStopId = null;
+  pushHash(`#case/${encodeURIComponent(caseName)}/${legIdx}`);
+  applyMode({ immediate });
+}
+
+function navigateToIsle(harbourId, stopId = null, { immediate = false } = {}) {
+  if (!ARCH?.harbourById.has(harbourId)) return;
+  stopAutoSail();
+  state.allCasesOpen = false;
+  state.mode = 'isle';
+  state.caseName = null;
+  state.isleHarbourId = harbourId;
+  state.isleStopId = stopId;
+  pushHash(stopId ? `#isle/${harbourId}/${stopId}` : `#isle/${harbourId}`);
+  applyMode({ immediate });
+}
+
+function leaveToExplore({ isBack = false } = {}) {
+  stopAutoSail();
+  if (isBack && window.location.hash && window.location.hash !== ISLES) {
+    const hs = history.state;
+    if (hs && hs.depth > 0 && hs.parentHash === ISLES) {
+      // Esc 後用 history.back() 退回，確保之後再按上一頁絕不會回到剛關掉的站！
+      state._preserveCamOnNextPop = true;
+      history.back();
+      return;
+    }
+    history.replaceState({ depth: 0, parentHash: null }, '', ISLES);
+  }
+  state.mode = 'explore';
+  state.caseName = null;
+  state.isleHarbourId = null;
+  state.isleStopId = null;
+  applyMode({ immediate: false, preserveCamera: true });
+}
+
+function syncCameraUI() {
+  if (!scene3d) return;
+  const resetBtn = $('btn-reset-cam');
+  if (resetBtn) resetBtn.hidden = !scene3d.isRotatedFromDefault();
+}
+
+// ── 文字版檢視（?nogl 與「用文字看」：群島大綱＋案件列表＋一站一站的文字版） ──
+function renderTextView() {
+  const tv = $('text-view');
+  tv.innerHTML = '';
+
+  const head = document.createElement('div');
+  head.className = 'tv-head';
+  head.innerHTML = `<h1>業務群島・文字版</h1><span>${DATA.harbours.length} 個業務島群・${ARCH.islands.length - DATA.harbours.length} 座步驟島・${(DATA.voyages || []).length} 件案件</span>`;
+  tv.appendChild(head);
+
+  const tabs = document.createElement('div');
+  tabs.className = 'tv-tabs';
+  const t1 = document.createElement('button');
+  t1.type = 'button';
+  t1.className = 'tv-tab' + (state.textTab === 'archipelago' ? ' is-active' : '');
+  t1.textContent = '群島大綱（業務與檔案）';
+  t1.addEventListener('click', () => { state.textTab = 'archipelago'; renderTextView(); });
+
+  const t2 = document.createElement('button');
+  t2.type = 'button';
+  t2.className = 'tv-tab' + (state.textTab === 'voyages' ? ' is-active' : '');
+  t2.textContent = `案件航程（${(DATA.voyages || []).length}）`;
+  t2.addEventListener('click', () => { state.textTab = 'voyages'; renderTextView(); });
+
+  tabs.appendChild(t1);
+  tabs.appendChild(t2);
+  tv.appendChild(tabs);
+
+  if (state.textTab === 'archipelago') {
+    for (const h of DATA.harbours) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">${esc(h.name)}（${h.area === 'life' ? '生活' : '工作'}・${(h.route?.stops || []).length} 站）</h2>`;
+      for (const s of h.route?.stops || []) {
+        const st = document.createElement('div');
+        st.className = 'tv-stop';
+        const kindTag = s.kind === 'end' ? '（結案燈塔）' : s.kind === 'pier' ? '（範本碼頭）' : '';
+        const sBtn = document.createElement('button');
+        sBtn.type = 'button';
+        sBtn.className = 'tv-stop-name';
+        sBtn.textContent = `${s.name}${kindTag}`;
+        sBtn.addEventListener('click', () => {
+          if (!forceNoGL) setTextView(false);
+          navigateToIsle(h.id, s.id);
+        });
+        st.appendChild(sBtn);
+
+        if ((s.files || []).length) {
+          const fl = document.createElement('div');
+          fl.className = 'tv-stop-files';
+          for (const f of s.files) fl.appendChild(createFileAnchor(f, { compact: false }));
+          st.appendChild(fl);
+        }
+        sec.appendChild(st);
+      }
+      tv.appendChild(sec);
+    }
+  } else {
+    for (const h of DATA.harbours) {
+      const vList = (DATA.voyages || []).filter((v) => v.harbour === h.id);
+      if (!vList.length) continue;
+      vList.sort((a, b) => (b.to || '').localeCompare(a.to || ''));
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">${esc(h.name)}（${vList.length} 案）</h2>`;
+
+      for (const v of vList) {
+        const det = document.createElement('details');
+        det.className = 'tv-case-details';
+        const nLegs = (v.legs || []).length;
+        det.innerHTML = `<summary>${esc(v.name)}<span class="tv-case-meta">${nLegs ? `${v.from || ''} ～ ${v.to || ''}・${nLegs} 段` : '尚無航程'}</span></summary>`;
+
+        if (nLegs) {
+          const legsWrap = document.createElement('div');
+          legsWrap.className = 'tv-legs';
+          v.legs.forEach((lg, idx) => {
+            const firstD = lg.items?.[0]?.d || '';
+            const isSched = !!(firstD && firstD > ARCH.today);
+            const isNull = !lg.stop || !ARCH.islandByKey.has(lg.stop);
+            const row = document.createElement('div');
+            row.innerHTML = `<div class="tv-leg-head">${idx + 1}. ${esc(formatLegDateRange(lg))}・${esc(isNull ? '海上紀錄（這件事還沒對到步驟）' : stopDisplayName(lg.stop))}${isSched ? '［預定］' : ''}</div>`;
+            const ul = document.createElement('ul');
+            ul.className = 'tv-leg-items';
+            for (const it of lg.items || []) {
+              const li = document.createElement('li');
+              li.textContent = `${it.d ? it.d + ' ' : ''}${it.t}`;
+              ul.appendChild(li);
+            }
+            row.appendChild(ul);
+            legsWrap.appendChild(row);
+          });
+          const sum = computeVoyageSummary(v);
+          const endNote = document.createElement('p');
+          endNote.className = 'flt-stat';
+          endNote.textContent = `走了 ${sum.days} 天、經過 ${sum.uniqueStops} 站`
+            + (sum.topName ? `；來回最多：${sum.topName}（${sum.topCnt} 次）` : '')
+            + (sum.unvisited.length ? `；同業務還沒到過：${sum.unvisited.map((u) => u.name).join('、')}` : '');
+          legsWrap.appendChild(endNote);
+          det.appendChild(legsWrap);
+        }
+        sec.appendChild(det);
+      }
+      tv.appendChild(sec);
+    }
+  }
+}
+
+function setTextView(on) {
+  state.textView = !!on;
+  $('text-view').hidden = !state.textView;
+  $('stage').hidden = state.textView;
+  const btn = $('btn-toggle-text');
+  btn.textContent = state.textView ? '回到海圖' : '用文字看';
+  btn.setAttribute('aria-pressed', String(state.textView));
+  if (state.textView) renderTextView();
+}
+
+// ── 誠實重疊量測：window.__chart.overlaps() ──
+function computeOverlaps() {
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  const items = [];
+  const truncatedText = [];
+  const root = state.textView ? $('text-view') : $('stage');
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+
+  const getEffectiveOpacity = (el) => {
+    let op = 1;
+    let cur = el;
+    while (cur && cur !== document.body) {
+      const cs = getComputedStyle(cur);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return 0;
+      op *= parseFloat(cs.opacity || '1');
+      if (op <= 0.05) return op;
+      cur = cur.parentElement;
+    }
+    return op;
+  };
+
+  const hasDirectText = (el) => {
+    if (el.tagName === 'INPUT') return true;
+    for (const n of el.childNodes) {
+      if (n.nodeType === Node.TEXT_NODE && n.textContent.trim().length > 0) return true;
+    }
+    return false;
+  };
+
+  let el;
+  while ((el = walker.nextNode())) {
+    if (el.classList.contains('sr-only')) continue;
+    const op = getEffectiveOpacity(el);
+    if (op <= 0.05) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+
+    const cs = getComputedStyle(el);
+    const isScrollPanel = ['voyage-float', 'isle-float', 'all-cases-list', 'search-results', 'text-view', 'timeline-months'].includes(el.id);
+    if (!isScrollPanel) {
+      if ((cs.overflowX === 'hidden' || cs.overflowX === 'clip') && el.scrollWidth > el.clientWidth + 2) {
+        truncatedText.push({ text: el.textContent.trim().slice(0, 36), scrollW: Math.round(el.scrollWidth), clientW: Math.round(el.clientWidth) });
+      }
+    }
+    if (!hasDirectText(el)) continue;
+
+    const clipParent = el.closest('#voyage-float, #isle-float, #all-cases-list, #search-results, #text-view, #timeline-months');
+    let clipRect = r;
+    if (clipParent) {
+      const sr = clipParent.getBoundingClientRect();
+      const top = Math.max(r.top, sr.top);
+      const bottom = Math.min(r.bottom, sr.bottom);
+      const left = Math.max(r.left, sr.left);
+      const right = Math.min(r.right, sr.right);
+      if (bottom - top < 2 || right - left < 2) continue;
+      clipRect = { left, top, right, bottom, width: right - left, height: bottom - top };
+    }
+    const text = el.tagName === 'INPUT' ? (el.value || el.placeholder || 'input') : el.textContent.trim().slice(0, 36);
+    items.push({ el, text, rect: clipRect });
+  }
+
+  const overlaps = [];
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i + 1; j < items.length; j++) {
+      const a = items[i], b = items[j];
+      if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      const dx = Math.min(a.rect.right, b.rect.right) - Math.max(a.rect.left, b.rect.left);
+      const dy = Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top);
+      if (dx > 2 && dy > 2) {
+        overlaps.push({ a: a.text, b: b.text, dx: Math.round(dx), dy: Math.round(dy) });
+      }
+    }
+  }
+
+  const outOfView = [];
+  if (!state.textView) {
+    for (const it of items) {
+      const r = it.rect;
+      if (r.left < -1 || r.right > W + 1 || r.top < -1 || r.bottom > H + 1) {
+        outOfView.push({ text: it.text, left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom) });
+      }
+    }
+  }
+
+  return {
+    overlaps,
+    outOfView,
+    truncatedText,
+    totalChecked: items.length,
+    shipCrossesLand: window.__chart.shipCrossesLand(),
+    avgFrameMs: scene3d ? scene3d.getAvgFrameMs() : 0,
+    fps: scene3d ? scene3d.getFPS() : 0,
+  };
+}
+
+// ── window.__chart 驗收介面 ──
+window.__chart = {
+  root,
+  camera() {
+    return scene3d ? scene3d.getCamera() : { yaw: 0, pitch: 90, dist: 100, target: [0, 0, 0] };
+  },
+  setCamera(opts) {
+    if (scene3d) scene3d.setCamera(opts);
+  },
+  fps() {
+    return scene3d ? scene3d.getFPS() : 0;
+  },
+  frameMs() {
+    return scene3d ? scene3d.getAvgFrameMs() : 0;
+  },
+  overlaps: computeOverlaps,
+  things: () => (WORLD?.list || []).filter((t) => t.a > .5 && t.box).map((t) => ({ key: t.key, text: t.text, box: t.box })),
+  thingAt: (key) => { const t = WORLD?.byKey.get(key); return t?.box ? [(t.box.left + t.box.right) / 2, (t.box.top + t.box.bottom) / 2, t.a] : null; },
+  flying: () => !!scene3d?.fly,
+  hover: () => scene3d?.getHover() || null,
+  pond: () => scene3d?.getPondInfo() || null,
+  project(type, key) {
+    const o = type === 'ship' ? ARCH?.shipByName.get(key) : ARCH?.islandByKey.get(key);
+    if (!o || !scene3d) return null;
+    const p = type === 'ship' ? scene3d.project(o.x, 0.36, o.z) : scene3d.project(o.wx, o.peakY * 0.3, o.wz);
+    return p && p.inView ? [p.x, p.y] : null;
+  },
+  state() {
+    return {
+      mode: state.mode,
+      place: state.place,
+      thing: state.thing?.key || null,
+      caseName: state.caseName,
+      legIdx: state.legIdx,
+      isleHarbourId: state.isleHarbourId,
+      isleStopId: state.isleStopId,
+      textView: state.textView,
+      mobile: state.mobile,
+      glMode: state.use3D ? 'webgl2-3d' : 'text',
+      query: state.query,
+      islands: ARCH ? ARCH.islands.length : 0,
+      ships: ARCH ? ARCH.ships.length : 0,
+      avgFrameMs: scene3d ? scene3d.getAvgFrameMs() : 0,
+      viewport: [window.innerWidth, window.innerHeight],
+    };
+  },
+  sail(caseName, legIdx = 0) {
+    if (state.textView) setTextView(false);
+    navigateToCase(caseName, legIdx, { immediate: true });
+  },
+  isle(harbourId, stopId = null) {
+    if (state.textView) setTextView(false);
+    navigateToIsle(harbourId, stopId, { immediate: true });
+  },
+  shipCrossesLand() {
+    if (!ARCH || state.mode !== 'voyage' || !state.caseName) return 0;
+    const ship = ARCH.shipByName.get(state.caseName);
+    if (!ship) return 0;
+    const route = getVoyageRoute(ship.voyage);
+    return countRouteLandCrossings(ARCH, route?.paths || []);
+  },
+};
+
+// ── 事件綁定 ──
+function bindEvents() {
+  $('btn-leave-ship').addEventListener('click', () => leaveToExplore({ isBack: true }));
+  $('btn-auto-sail').addEventListener('click', toggleAutoSail);
+  $('btn-all-cases').addEventListener('click', () => setAllCasesOpen(true));
+  $('btn-close-all').addEventListener('click', () => setAllCasesOpen(false));
+  $('btn-reset-cam').addEventListener('click', () => { scene3d?.resetCamera(700); syncCameraUI(); });
+  $('btn-toggle-text').addEventListener('click', () => setTextView(!state.textView));
+
+  $('btn-mobile-cases').addEventListener('click', () => {
+    state.mobileCasesOpen = !state.mobileCasesOpen;
+    $('case-dock').classList.toggle('is-mobile-open', state.mobileCasesOpen);
+    refreshCachedMetrics();
+    scene3d?.renderNow();
+  });
+
+  $('btn-prev-leg').addEventListener('click', () => {
+    stopAutoSail();
+    stepToLeg(state.legIdx - 1, { animate: true });
+  });
+  $('btn-next-leg').addEventListener('click', () => {
+    stopAutoSail();
+    stepToLeg(state.legIdx + 1, { animate: true });
+  });
+
+  $('all-cases-filter').addEventListener('input', (e) => {
+    renderAllCasesList(e.target.value);
+  });
+
+  const input = $('search-input');
+  input.addEventListener('input', () => {
+    state.query = input.value;
+    renderSearchResults();
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      const first = $('search-results').querySelector('.search-item');
+      if (first) { e.preventDefault(); first.click(); }
+    } else if (e.key === 'Escape' && input.value) {
+      e.preventDefault();
+      state.query = '';
+      input.value = '';
+      renderSearchResults();
+    }
+  });
+  $('search-clear').addEventListener('click', () => {
+    state.query = '';
+    input.value = '';
+    input.focus();
+    renderSearchResults();
+  });
+
+  // 手機開船模式上下滑切換前後一站（在時間尺或浮出紀錄頂部／底部觸發）
+  let touchY0 = 0;
+  let touchX0 = 0;
+  let touchTracking = false;
+  $('timeline-bar').addEventListener('touchstart', (e) => {
+    if (e.touches.length === 1) {
+      touchY0 = e.touches[0].clientY;
+      touchX0 = e.touches[0].clientX;
+      touchTracking = true;
+    }
+  }, { passive: true });
+  $('timeline-bar').addEventListener('touchend', (e) => {
+    if (!touchTracking || state.mode !== 'voyage') return;
+    touchTracking = false;
+    const t = e.changedTouches[0];
+    const dy = t.clientY - touchY0;
+    const dx = t.clientX - touchX0;
+    if (Math.abs(dy) > 36 && Math.abs(dy) > Math.abs(dx)) {
+      stopAutoSail();
+      stepToLeg(state.legIdx + (dy < 0 ? 1 : -1), { animate: true });
+    }
+  }, { passive: true });
+
+  on(window, 'keydown', (e) => {
+    if (state.textView) {
+      if (e.key === 'Escape' && !forceNoGL) setTextView(false);
+      return;
+    }
+    const tag = document.activeElement?.tagName;
+    if (e.key === 'Escape') {
+      if (state.allCasesOpen) {
+        setAllCasesOpen(false);
+      } else if (tag === 'INPUT' && state.query) {
+        state.query = '';
+        input.value = '';
+        renderSearchResults();
+      } else if (state.mode === 'place') {
+        if (state.thing) leaveThing(); else if (state.place !== 'today') goPlace('today');
+      } else if (state.mode !== 'explore') {
+        leaveToExplore({ isBack: true });
+      }
+      return;
+    }
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+    if (state.mode === 'place' && state.thing && ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); stepThing(/Down/.test(e.key) ? 1 : -1); return; }
+    if (state.mode === 'voyage') {
+      if (e.key === 'ArrowDown' || e.key === 'PageDown') {
+        e.preventDefault();
+        stopAutoSail();
+        stepToLeg(state.legIdx + 1, { animate: true });
+      } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
+        e.preventDefault();
+        stopAutoSail();
+        stepToLeg(state.legIdx - 1, { animate: true });
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        toggleAutoSail();
+      }
+    }
+  });
+
+  const onRoutePop = () => {
+    if (routing || !env.owns(window.location.hash)) return; // 離開這片海了，由外殼換頁
+    const parsed = parseHash();
+    const wasPlace = state.mode === 'place';
+    const preserve = !!state._preserveCamOnNextPop;
+    state._preserveCamOnNextPop = false;
+    stopAutoSail();
+    state.mode = parsed.mode;
+    state.caseName = parsed.caseName || null;
+    state.legIdx = parsed.legIdx || 0;
+    state.isleHarbourId = parsed.isleHarbourId || null;
+    state.isleStopId = parsed.isleStopId || null;
+    if (parsed.mode === 'explore' && (state.place || wasPlace)) state._flyHome = true;
+    state.place = parsed.place || null;
+    state.thing = parsed.thing || null;
+    applyMode({ immediate: false, preserveCamera: preserve });
+  };
+  routeNow = onRoutePop;
+  on(window, 'popstate', onRoutePop);
+  on(window, 'hashchange', onRoutePop);
+
+  let resizeTimer = 0;
+  on(window, 'resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      state.mobile = window.innerWidth <= 768;
+      if (scene3d) scene3d.resize();
+      syncDockVisibility();
+      refreshCachedMetrics();
+      update3DLabels();
+    }, 80);
+  });
+}
+
+// ── 一片海：換地方只移動鏡頭 ──
+const PLACE_ORDER = ['today', 'dims', 'isles', 'stars', 'ideas', 'days', 'trips', 'people', 'sun'];
+const longDate = (d) => { const [y, m, k] = d.split('-').map(Number); return `${y} 年 ${m} 月 ${k} 日`; };
+
+function prepareThings() {
+  THINGS = buildThings(LIFE, ARCH);
+  for (const t of THINGS) {
+    if (t.sign || (t.place === 'today' && !t.bird)) continue;
+    const r = t.raw;
+    t.hay = [t.full, t.d, r.w, t.place === 'days' ? r.full : '', t.ridge ? '六維 幸福指數' : '', r.one, ...(r.judge || []), ...(r.pits || []), r.q, t.trip?.name, ...(r.ev || []).map((e) => e.t)].filter(Boolean).join(' ').toLowerCase();
+  }
+  const nav = $('places');
+  for (const k of PLACE_ORDER.filter(hasPlace)) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.place = k; b.textContent = k === 'isles' ? '業務' : PLACES[k].name;
+    b.addEventListener('click', () => (k === 'isles' ? goIsles() : goPlace(k)));
+    nav.appendChild(b);
+  }
+  $('sun-spot').addEventListener('click', () => goPlace('sun'));
+  $('isles-spot').addEventListener('click', goIsles);
+}
+
+function syncPlaces() {
+  const cur = state.mode === 'place' ? state.place : 'isles';
+  for (const b of $('places').children) { if (b.dataset.place === (cur === 'reefs' ? 'isles' : cur)) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
+  $('overview-title').textContent = cur === 'isles' ? '業務群島' : PLACES[cur].name;
+  const sub = $('place-sub'), text = cur === 'isles' ? '' : cur === 'today' ? (LIFE.days.length ? `最新一天的紀錄：${longDate(THINGS.find((t) => t.place === 'today' && !t.bird)?.d || LIFE.days[0].id)}` : '') : cur === 'dims' && LIFE.dims ? `幸福指數 ${LIFE.dims.total}・稜線是這 90 天的起伏，右端是今天` : PLACES[cur].sub;
+  sub.textContent = text; sub.hidden = !text;
+}
+
+/** 遠的地方先升高、看得到整片海，再降下去；近的直接過去 */
+function flyFar(cam, ms) {
+  const c = scene3d.cam.target, d = Math.hypot(cam.target[0] - c[0], cam.target[2] - c[2]);
+  scene3d.flyTo({ ...cam, arc: d > 45 ? Math.min(58, d * 0.24) : 0 }, ms || clamp(950 + d * 6.2, 950, 2500));
+}
+
+function placeCamera(k) {
+  const p = PLACES[k];
+  return state.mobile ? p.tall : p.cam;
+}
+
+function thingCamera(t) {
+  const wide = !state.mobile, base = placeCamera(t.place), photo = !!t.photo;
+  if (t.star) { const d = [t.x - EYE[0], t.y - EYE[1], t.z - EYE[2]], l = Math.hypot(...d); return lookCam(EYE, Math.atan2(-d[0], -d[2]) * 180 / Math.PI - (wide ? 9 : 0), Math.asin(d[1] / l) * 180 / Math.PI - (wide ? 2 : 13)); }
+  if (t.reef) return { yaw: 0, pitch: wide ? 40 : 46, dist: wide ? 15 : 17, target: [t.x + (wide ? 3.4 : 0), 0.15, t.z + (wide ? 0 : 3)] };
+  if (t.bird) return { ...base, pitch: 4, dist: 15 * Math.max(1, t.size / .42), target: [t.bx + (wide ? 4 * t.size / .42 : 0), t.by - (wide ? 1 : 3.4) * t.size / .42, t.bz ?? t.z] };
+  if (t.ridge) return { yaw: -31.8, pitch: wide ? 6 : 9, dist: wide ? 72 : 78, target: [t.x + (wide ? 0.85 * 9 : 0), wide ? 2 : 3, t.z + (wide ? 0.526 * 9 : 0)] };
+  const dist = photo ? (wide ? 11.5 : 17) : (wide ? 13 : 15), pitch = photo ? 7 : wide ? 10 : 20;
+  const yaw = t.place === 'days' ? 176 : base.yaw, r = yaw * Math.PI / 180, side = wide ? (photo ? 2.9 : 3.8) : 0, drop = wide ? 0 : (photo ? -2.6 : -2.9);
+  return { yaw, pitch, dist, target: [t.x + Math.cos(r) * side, (photo ? 2.7 : 1.5) + drop, t.z - Math.sin(r) * side] };
+}
+
+function enterPlace(immediate, keep) {
+  if (!scene3d) return;
+  scene3d.setActiveVoyage(null, null, 0);
+  scene3d.selectedIsleKey = null;
+  scene3d.markIslandStateDirty();
+  if (WORLD) { WORLD.sel = state.thing; }
+  const cam = state.thing ? thingCamera(state.thing) : placeCamera(state.place);
+  scene3d.placeCam = cam;
+  scene3d.defaultCam = scene3d.getDefaultCamera();
+  if (immediate) scene3d.setCamera(cam); else flyFar(cam, keep ? 900 : 0);
+  renderThingNote();
+  const hint = $('cam-hint');
+  if (hint) hint.textContent = state.thing ? '滾輪看下一個・拖曳旋轉' : '拖曳旋轉・右鍵平移・滾輪遠近';
+}
+
+function goPlace(k) {
+  stopAutoSail(); clearSearch();
+  state.allCasesOpen = false; state.caseName = state.isleHarbourId = state.isleStopId = null;
+  state.mode = 'place'; state.place = k; state.thing = null;
+  pushHash(k === 'today' ? '#' : `#sea/${k}`);
+  applyMode();
+}
+
+function goIsles() {
+  stopAutoSail(); clearSearch();
+  state.mode = 'explore'; state.caseName = state.isleHarbourId = state.isleStopId = null; state._flyHome = true;
+  pushHash(ISLES);
+  applyMode();
+}
+
+function goThing(t, replace = false) {
+  if (t.place === 'today' && !t.bird) { const d = THINGS.find((x) => x.key === `days/${t.day}`); if (d) return goThing(d); }
+  stopAutoSail();
+  state.allCasesOpen = false; state.caseName = state.isleHarbourId = state.isleStopId = null;
+  state.mode = 'place'; state.place = t.place; state.thing = t;
+  const h = `#sea/${t.place}/${encodeURIComponent(t.id)}`;
+  if (replace) history.replaceState(history.state, '', h); else pushHash(h);
+  applyMode();
+}
+
+function leaveThing() {
+  if (state.thing?.reef) { const h = state.thing.raw.h; if (history.state?.depth > 0) history.back(); else navigateToIsle(h); return; }
+  const hs = history.state, home = state.place === 'today' ? '#' : `#sea/${state.place}`;
+  if (hs?.depth > 0 && hs.parentHash === home) { history.back(); return; }
+  state.thing = null; history.replaceState({ depth: 0, parentHash: null }, '', home); applyMode();
+}
+
+function neighbours(t) {
+  if (t.place === 'ideas') return THINGS.filter((x) => x.place === 'ideas' && !x.sign && x.raw.o === t.raw.o);
+  if (t.reef) return THINGS.filter((x) => x.reef && x.raw.h === t.raw.h);
+  if (t.star) return THINGS.filter((x) => x.star && x.raw.h === t.raw.h);
+  if (t.place === 'today') return THINGS.filter((x) => x.bird);
+  if (t.place === 'trips') return THINGS.filter((x) => x.trip === t.trip && !x.sign);
+  return THINGS.filter((x) => x.place === t.place && !x.sign);
+}
+function stepThing(n) {
+  const L = neighbours(state.thing), i = L.indexOf(state.thing) + n;
+  if (L[i]) goThing(L[i], true);
+}
+function wheelThing(dy) {
+  if (state.mode !== 'place' || !state.thing) return false;
+  const now = performance.now();
+  if (now >= wheelLockUntil && Math.abs(dy) > 3) { wheelLockUntil = now + 420; stepThing(dy > 0 ? 1 : -1); }
+  return true;
+}
+
+function clearSearch() {
+  if (!state.query) return;
+  clearTimeout(searchFrameTimer);
+  state.query = ''; $('search-input').value = ''; renderSearchResults();
+}
+
+/** 那一件的內容：字直接浮在它旁邊的海面上，沒有面板 */
+const thingNote = { key: null, w: 0, h: 0 };
+let mouseAt = null;
+on(window, 'pointermove', (e) => { mouseAt = [e.clientX, e.clientY]; }, { passive: true });
+function renderThingNote() {
+  const el = $('thing-note'), t = state.thing;
+  thingNote.key = null;
+  if (state.mode === 'place' && state.place === 'sun') return renderSunNote(el);
+  if (!t || state.mode !== 'place') { el.hidden = true; el.innerHTML = ''; return; }
+  const r = t.raw, L = neighbours(t), i = L.indexOf(t), out = [];
+  const say = (s) => s.split(/(?<=[。；！？])/).map((x) => x.trim()).filter(Boolean).map((x) => `<p>${esc(x)}</p>`).join('');
+  if (t.place === 'ideas') {
+    out.push(`<div class="tn-when">${esc(longDate(r.d))}・${esc(LIFE.src[r.o])}</div>${t.text === t.full ? '' : `<h2>${esc(t.full)}</h2>`}${say(r.w)}<div class="tn-state is-${r.b}">${{ land: '做成了', open: '還沒定案', drop: '放下了' }[r.b]}</div>`);
+  } else if (t.place === 'days') {
+    out.push(`<div class="tn-when">${esc(/^\d{4}-\d\d-\d\d$/.test(r.id) ? longDate(r.id) : r.id.replace('-', ' 年 ') + ' 月')}</div>${say(r.full)}`);
+  } else if (t.place === 'trips') {
+    out.push(`<div class="tn-when">${esc(t.trip.name)}・${esc(r.d.slice(5))} ${esc(r.tm)}</div>${r.q && (state.mobile || r.q !== t.text) ? `<h2>「${esc(r.q)}」</h2>` : ''}${r.t !== t.text && r.t.replace(/\s/g, '') !== r.q.replace(/\s/g, '') ? `<p>${esc(r.t)}</p>` : ''}`);
+  } else if (t.star) {
+    out.push(`<div class="tn-when">累積 ${r.n} 份紀錄${r.u ? `・${esc(longDate(r.u))}更新` : ''}</div>${t.text === t.full ? '' : `<h2>${esc(t.full)}</h2>`}${r.one ? `<p>${esc(r.one)}</p>` : `<p>${esc(r.w)}</p>`}${r.judge.length ? `<div class="tn-cap">碰到這種情況</div>${r.judge.slice(0, state.mobile ? 1 : 2).map((x) => `<p>${esc(x)}</p>`).join('')}` : ''}`);
+  } else if (t.reef) {
+    out.push(`<div class="tn-when">踩過的坑・${esc(ARCH.islandByKey.get(r.h).name)}</div><h2>${esc(r.t)}</h2>${r.pits.slice(0, state.mobile ? 3 : 6).map((x) => `<p>${esc(x)}</p>`).join('')}`);
+  } else if (t.bird) {
+    out.push(`<div class="tn-when">${esc(longDate(r.id))}</div><h2>${r.left === 0 ? '就是今天' : `還有 ${r.left} 天`}</h2>`);
+  } else if (t.place === 'dims') {
+    const S = r.series.filter((s) => s[1] !== null), hi = S.reduce((a, b) => (b[1] > a[1] ? b : a)), lo = S.reduce((a, b) => (b[1] < a[1] ? b : a)), wk = S.length > 7 ? Math.round(r.score - S[S.length - 8][1]) : 0;
+    out.push(`<div class="tn-when">${wk ? `比一週前${wk > 0 ? '高' : '低'} ${Math.abs(wk)}` : '跟一週前差不多'}</div><dl class="tn-figs">${r.figs.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl><p>這 90 天最高 ${Math.round(hi[1])}（${hi[0].slice(5)}），最低 ${Math.round(lo[1])}（${lo[0].slice(5)}）</p>`);
+  } else {
+    out.push(`<div class="tn-when">最近一次 ${esc(longDate(r.last))}・共 ${r.n} 件事</div>${r.ev.slice(0, state.mobile ? 3 : 9).map((e) => `<p><span class="tn-d">${esc(e.d.slice(5))}</span>${esc(e.t)}</p>`).join('')}`);
+  }
+  el.innerHTML = out.join('');
+  const links = document.createElement('div'); links.className = 'tn-links';
+  const link = (text, fn, cls = '') => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.className = cls; b.addEventListener('click', fn); links.appendChild(b); };
+  // 同一天真的有走到的案件：從這裡直接開船過去
+  if ((t.place === 'days' || t.place === 'ideas') && r.id && t.d) {
+    const hits = [];
+    for (const v of DATA.voyages || []) { const k = (v.legs || []).findIndex((g) => (g.items || []).some((x) => x.d === t.d)); if (k >= 0 && (t.place === 'days' && r.ph)) hits.push([v, k]); }
+    if (hits.length) { const c = document.createElement('div'); c.className = 'tn-cap'; c.textContent = '這天有走到的案件'; links.appendChild(c); }
+    for (const [v, k] of hits.slice(0, 5)) link(`${v.name} ›`, () => navigateToCase(v.name, k), 'is-case');
+  }
+  if ((t.place === 'ideas' || t.place === 'trips' || t.place === 'people' || t.bird) && WORLD?.byKey.has(`days/${t.d}`)) link(t.bird ? `${t.d.slice(5)} 那天訂下的 ›` : `看 ${t.d.slice(5)} 那天 ›`, () => goThing(WORLD.byKey.get(`days/${t.d}`)), 'is-case');
+  if (t.star && ARCH.islandByKey.has(r.h)) {
+    link(`到「${ARCH.islandByKey.get(r.h).name}」群島 ›`, () => navigateToIsle(r.h), 'is-case');
+    const q = WORLD?.byKey.get(`reefs/${r.id}`); if (q) link(`踩過的 ${q.raw.pits.length} 個坑 ›`, () => goThing(q), 'is-case');
+  }
+  if (t.reef) { const q = WORLD?.byKey.get(`stars/${r.id}`); if (q) link('看完整做法 ›', () => goThing(q), 'is-case'); }
+  const full = env.fullPage(t); if (full) link(full.text, () => env.go(full.hash));
+  el.appendChild(links);
+  const nav = document.createElement('div'); nav.className = 'tn-nav';
+  const nb = (text, on, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.disabled = !on; b.addEventListener('click', fn); nav.appendChild(b); };
+  nb('‹ 前一個', i > 0, () => stepThing(-1)); nb('後一個 ›', i < L.length - 1, () => stepThing(1)); nb(t.reef ? '回到群島' : `回到${PLACES[t.place].name}`, true, leaveThing);
+  el.appendChild(nav);
+  el.hidden = false; el.scrollTop = 0; thingNote.key = t.key; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight;
+}
+function renderSunNote(el) {
+  el.innerHTML = `<div class="tn-when">最近往目標走的依據</div>${LIFE.goal.slice(0, state.mobile ? 4 : 6).map((g) => `<p><button type="button" class="tn-goal" data-d="${esc(g.d)}"><span class="tn-d">${esc(g.d.slice(5))}</span>${esc(g.t)}</button></p>`).join('')}`;
+  for (const b of el.querySelectorAll('.tn-goal')) { const d = WORLD?.byKey.get(`days/${b.dataset.d}`); if (d) b.addEventListener('click', () => goThing(d)); else b.disabled = true; }
+  el.hidden = false; thingNote.key = 'sun'; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight;
+}
+function updateThingNote() {
+  const el = $('thing-note'), W = scene3d.width, H = scene3d.height, home = state.mode === 'place' && state.place === 'today' && !state.thing && !state.query;
+  // 今天：日蝕與群島自己就是入口
+  const sun = $('sun-spot'), isl = $('isles-spot'), sp = home && scene3d.sunAt();
+  const put = (n, p, dx, dy) => { const on = p && p.x > 60 && p.x < W - 130 && p.y > 60 && p.y < H - 60; n.classList.toggle('is-on', !!on); if (on) n.style.transform = `translate3d(${(p.x + dx).toFixed(1)}px,${(p.y + dy).toFixed(1)}px,0) translate(-50%,-50%)`; };
+  const R = (H * .5) / Math.tan(scene3d.fov * .5) * .078;
+  sun.style.width = sun.style.height = `${(R * 2.5).toFixed(0)}px`; put(sun, sp, 0, 0);
+  put(isl, home && !scene3d.fly ? scene3d.project(6, 1, 30) : null, 0, 0);
+  if (WORLD) WORLD.reefOf = state.thing?.reef ? state.thing.raw.h : (state.mode === 'isle' || (state.mode === 'explore' && scene3d.eye[1] <= 26 * SPREAD)) ? focusHarbour() : null;
+  thingNote.rect = null;
+  { // 六維：游標沿著稜線走，看那天幾分
+    const dn = $('ridge-day'), q = state.mode === 'place' && state.place === 'dims' && !scene3d.fly && mouseAt ? (state.thing || WORLD?.hot) : null;
+    const g = q?.ridge && mouseAt[1] > 90 ? WORLD.dayAt(q, mouseAt[0]) : null, on = !!g && Math.abs(mouseAt[1] - g.y) < 170;
+    dn.classList.toggle('is-on', on);
+    if (on) { dn.textContent = `${g.d.slice(5)}　${g.v === null ? '沒有紀錄' : Math.round(g.v)}`; dn.style.transform = `translate3d(${g.x.toFixed(1)}px,${g.y.toFixed(1)}px,0) translate(-50%,-100%)`; }
+  }
+  scene3d.scrimSoft = state.mode === 'place';
+  if (el.hidden) { scene3d.scrimRect = state.mode === 'place' ? null : scene3d.scrimRect; return; }
+  const ready = !scene3d.fly || (performance.now() - scene3d.fly.t0) / scene3d.fly.dur > .82;
+  el.classList.toggle('is-on', ready);
+  const w = thingNote.w, h = thingNote.h; let x, y;
+  if (state.mobile) { x = 18; y = H - h - 62; }
+  else if (thingNote.key === 'sun') { x = W * .10; y = clamp(H * .36, 150, H - h - 70); }
+  else {
+    const t = state.thing, b = t?.photo ? t.pbox : t?.box; if (!b) return;
+    if (t.ridge && t.pbox) { x = clamp(t.pbox.left + 20, 40, W - w - 36); y = clamp(t.pbox.bottom + 34, 96, H - h - 40); } else {
+    x = clamp(b.right + 34, 40, W - w - 36); y = clamp((t.photo ? b.top + 8 : b.top - 8), 96, H - h - 64); }
+  }
+  el.style.transform = `translate3d(${x.toFixed(0)}px,${y.toFixed(0)}px,0)`;
+  const rect = { left: x, top: y, right: x + w, bottom: y + h };
+  thingNote.rect = ready ? rect : null;
+  scene3d.scrimRect = ready ? rect : null;
+}
+
+// ── 啟動 ──
+function init() {
+  try {
+    DATA = env.world;
+    ARCH = buildArchipelago(DATA);
+    buildSearchIndex();
+    LIFE = env.life;
+    prepareThings();
+  } catch (err) {
+    env.onError(err);
+    return;
+  }
+
+  if (!history.state || typeof history.state.depth !== 'number') {
+    history.replaceState({ depth: 0, parentHash: null }, '', window.location.hash || window.location.pathname + window.location.search);
+  }
+
+  renderRecentCasesDock();
+  bindEvents();
+
+  if (forceNoGL) {
+    setTextView(true);
+    return;
+  }
+
+  try {
+    const s3 = new Scene3D($('sea'), {
+      reducedMotion, on, stage: $('stage'), textOpen: () => state.textView,
+      onFrame: update3DLabels,
+      getRoute: getVoyageRoute,
+      onCameraMove: syncCameraUI,
+      onPickShip: (ship) => navigateToCase(ship.name, 0),
+      onPickIsland: (isl) => navigateToIsle(isl.harbourId, isl.stopId || null),
+      onPickThing: (t) => goThing(t),
+      onWheelThing: (dy) => wheelThing(dy),
+      onWheelVoyage: (deltaY) => {
+        const now = performance.now();
+        if (now < wheelLockUntil) return;
+        wheelLockUntil = now + 320;
+        stopAutoSail();
+        stepToLeg(state.legIdx + (deltaY > 0 ? 1 : -1), { animate: true });
+      },
+    });
+    if (s3.mode === 'webgl2') {
+      scene3d = s3;
+      state.use3D = true;
+      scene3d.setArchipelago(ARCH);
+      buildWorldLabelDOM();
+      bindHover();
+      try { WORLD = new World3D(scene3d, THINGS, env.loadPhoto); WORLD.obstacles = () => [...cachedHudObstacles, ...(thingNote.rect ? [thingNote.rect] : []), ...(state.mode === 'place' ? [] : WORLD.domPlaced || [])]; scene3d.world = WORLD; } catch (err) { console.error('海上的字畫不出來：', err); }
+    } else {
+      setTextView(true);
+      return;
+    }
+  } catch (err) {
+    console.warn('WebGL2 啟動失敗，切換文字版：', err);
+    setTextView(true);
+    return;
+  }
+
+  const parsed = parseHash();
+  state.mode = parsed.mode;
+  state.caseName = parsed.caseName || null;
+  state.legIdx = parsed.legIdx || 0;
+  state.isleHarbourId = parsed.isleHarbourId || null;
+  state.isleStopId = parsed.isleStopId || null;
+  state.place = parsed.place || null;
+  state.thing = parsed.thing || null;
+  applyMode({ immediate: true });
+  scene3d.start();
+}
+
+
+const api = {
+  pause() { if (!active) return; stopAutoSail(); active = false; scene3d?.stop(); },
+  resume() {
+    if (active) return; active = true;
+    state.mobile = window.innerWidth <= 768; scene3d?.resize();
+    routeNow(); scene3d?.start();
+  },
+  destroy() { stopAutoSail(); if (WORLD) WORLD.gone = true; clearTimeout(searchFrameTimer); active = false; ctl.abort(); scene3d?.stop(); scene3d?.gl?.getExtension('WEBGL_lose_context')?.loseContext(); if (window.__chart?.root === root) delete window.__chart; root.innerHTML = ''; },
+  focusSearch() { $('search-input')?.focus(); },
+};
+// 顯示卡重置、休眠醒來：畫布已經沒用了，請外層整個重掛
+$('sea').addEventListener('webglcontextlost', () => env.onLost(), { signal: ctl.signal });
+try { init(); } catch (err) { api.destroy(); throw err; }
+return api;
+}
