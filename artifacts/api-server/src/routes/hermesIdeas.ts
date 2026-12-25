@@ -1,6 +1,8 @@
 import { Router, type Request, type Response } from "express";
 import { db, happinessIndexHistoryTable, hermesIdeasSnapshotTable, hermesTimelineEntryTable } from "@workspace/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
+import { setClocks } from "../lib/contentVersion";
+import { confirmedAt, readReceipt } from "../lib/pushReceipt";
 import { isAuthorized } from "../lib/adminSession";
 import { rankIdeas, sanitizeIdeasPayload } from "../lib/hermesIdeas";
 import { computeIdeasMind } from "../lib/ideasMind";
@@ -73,10 +75,12 @@ router.get("/hermes-ideas", async (req: Request, res: Response) => {
     report: reports.get(String(r.date)) ?? null,
     combined: String(r.date) >= MIND_COMBINED_SINCE ? r.mindRaw : null,
   }));
+  const at = confirmedAt(row.receivedAt, await readReceipt("hermes-ideas")).toISOString();
+  setClocks(res, at);
   return res.json({
     available: true,
     generatedAt: row.generatedAt,
-    receivedAt: row.receivedAt.toISOString(),
+    receivedAt: at,
     weakest,
     ideas,
     top,

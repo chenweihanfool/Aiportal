@@ -17,6 +17,8 @@ import {
 } from "@workspace/db";
 import { desc, eq } from "drizzle-orm";
 import { parsePushers } from "../lib/pusherHealth";
+import { setClocks } from "../lib/contentVersion";
+import { confirmedAt, readReceipt } from "../lib/pushReceipt";
 import { isAuthorized } from "../lib/adminSession";
 import { describePostSource, hasArrayField, shouldRejectEmptyGraph } from "../lib/graphGuard";
 import { isNewPersonSince, sanitizePeopleFirstSeen } from "../lib/peopleFirstSeen";
@@ -461,9 +463,11 @@ router.get("/hermes-graph", async (req: Request, res: Response) => {
   // 概念／方法：同樣從 events 反推（舊事件沒有欄位就是空），見 lib/hermesAbstractions.ts
   const abstractions = deriveAbstractions(events);
 
+  const at = confirmedAt(row.computedAt, await readReceipt("hermes-graph")).toISOString();
+  setClocks(res, at);
   return res.json({
     available: true,
-    computedAt: row.computedAt.toISOString(),
+    computedAt: at,
     metrics: {
       peopleCount: people.length,
       eventsCount: events.length,

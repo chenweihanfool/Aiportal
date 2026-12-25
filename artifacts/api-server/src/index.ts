@@ -1,5 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { startDashboardWarmJob } from "./lib/dashboardSummary";
 import { startSummaryFetchJob } from "./jobs/summaryFetchJob";
 import { startDailySnapshotJob } from "./jobs/dailySnapshotJob";
 import { startRepoTreeAiJob } from "./jobs/repoTreeAiJob";
@@ -29,4 +30,5 @@ app.listen(port, (err) => {
 
 startSummaryFetchJob();
 startDailySnapshotJob();
+startDashboardWarmJob();
 startRepoTreeAiJob();

@@ -3,6 +3,7 @@
 import { db, companionPersonActionsTable, feedSnapshotTable, happinessIndexHistoryTable, hermesGraphSnapshotTable, relationContactsTable, relationMarksTable, relationNearTable } from "@workspace/db";
 import { desc, eq, lt } from "drizzle-orm";
 import { computeRelation, coreStatesOf, nearDaysOf, type ContactType, type CoreState, type ManualContact, type Mark, type Quality, type RelationResult, type RelationSources } from "./relationScore";
+import { confirmedAt, readReceipt } from "./pushReceipt";
 import { fetchSocialIndex } from "./socialIndex";
 import { taipeiToday } from "./companionActions";
 import { loadRetired } from "./portalSettings";
@@ -26,7 +27,7 @@ export async function loadPreviousCore(today: string): Promise<{ date: string; c
 }
 
 export async function loadRelationData(): Promise<RelationData> {
-  const [feedRows, actions, marks, contacts, near, graph, retired] = await Promise.all([
+  const [feedRows, actions, marks, contacts, near, graph, retired, receipt] = await Promise.all([
     db.select({ payload: feedSnapshotTable.payload, receivedAt: feedSnapshotTable.receivedAt }).from(feedSnapshotTable).where(eq(feedSnapshotTable.name, "companion")).limit(1),
     db.select().from(companionPersonActionsTable),
     db.select().from(relationMarksTable),
@@ -34,12 +35,13 @@ export async function loadRelationData(): Promise<RelationData> {
     db.select({ date: relationNearTable.date }).from(relationNearTable),
     db.select({ firstSeen: hermesGraphSnapshotTable.peopleFirstSeen }).from(hermesGraphSnapshotTable).limit(1),
     loadRetired(),
+    readReceipt("feed-companion"),
   ]);
   const feed = feedRows[0];
   if (!feed) throw new Error("feed companion 尚未推送，關係面向沒有資料");
   return {
     companion: feed.payload,
-    receivedAt: feed.receivedAt,
+    receivedAt: confirmedAt(feed.receivedAt, receipt),
     manual: contacts.map((c): ManualContact => ({ name: c.name, date: c.date, type: c.type as ContactType, quality: c.quality as Quality })),
     near: near.map((n) => n.date),
     contacted: actions.filter((a) => a.action === "contacted").map((a) => ({ name: a.name, date: taipeiToday(a.updatedAt) })),

@@ -24,6 +24,9 @@ import {
   axisKeyDirection, stepZone, TENSE_META, TENSE_ORDER, transitionKind, zoneOfHash, zoneToHash, type TenseZone,
 } from './timeRulerModel'
 
+/** 系統燈號開著頁面也要跟著變；推送每 3～10 分鐘一輪 */
+const REFRESH_MS = 3 * 60_000
+
 type SysTab = 'ops' | 'svc' | 'repos' | 'kb' | 'links'
 
 export function MeridianShell({
@@ -74,9 +77,9 @@ export function MeridianShell({
   const activeZone: TenseZone = zoneOfHash(hashRoute)
 
   // ── 系統燈號資料（輕量抓取；抽屜細項只在打開抽屜時才抓） ──
-  const pipeline = useAsync(pw, apiFetchBoardPipeline)
-  const status = useAsync(pw, apiFetchBoardStatus)
-  const usage = useAsync(pw, apiFetchUsage)
+  const pipeline = useAsync(pw, apiFetchBoardPipeline, REFRESH_MS)
+  const status = useAsync(pw, apiFetchBoardStatus, REFRESH_MS)
+  const usage = useAsync(pw, apiFetchUsage, REFRESH_MS)
   const paid = useAsync(sysOpen ? pw : null, apiFetchPaidServices)
   const repos = useAsync(sysOpen ? pw : null, apiFetchRepos)
   const topicsFeed = useAsync(sysOpen ? pw : null, apiFetchTopicsData)

@@ -2,6 +2,7 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import cors from "cors";
 import pinoHttp from "pino-http";
 import router from "./routes";
+import { contentVersion } from "./lib/contentVersion";
 import { logger } from "./lib/logger";
 
 const app: Express = express();
@@ -47,6 +48,7 @@ app.use("/api", (_req, res, next) => {
   next();
 });
 
+app.use("/api", contentVersion);
 app.use("/api", router);
 
 // express.json 的解析錯誤在這裡收尾：壞 JSON 回一致的 {message} 形狀，

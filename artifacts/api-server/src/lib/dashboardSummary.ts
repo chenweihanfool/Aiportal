@@ -7,6 +7,13 @@ import { computeAndPersistDailySnapshot, fetchFreshSummaries, taipeiDateString }
 
 export const summaryCache = createStaleWhileRevalidate(fetchFreshSummaries, { freshMs: 60_000, maxStaleMs: 10 * 60_000 });
 
+/** 重抓一次要 2 秒，久沒人看時第一個打開的人就得等；定時先備好，讓快取永遠在「先回舊的、背景更新」的範圍內 */
+export function startDashboardWarmJob(everyMs = 5 * 60_000): void {
+  const warm = () => void summaryCache.get().catch((err: unknown) => logger.warn({ err }, "dashboard warm-up failed"));
+  warm();
+  setInterval(warm, everyMs).unref();
+}
+
 /** 清掉快取讓首頁當次反映；今天的 23:55 快照已經寫過的話，在背景重寫，免得隔天拿舊值比較 */
 let rewriting: Promise<void> = Promise.resolve();
 export function afterUserChange(): void {
