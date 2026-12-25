@@ -10,7 +10,7 @@ import { GoalCompassMini } from './GoalCompass'
 import { HhiDrawer } from './HhiDrawer'
 import { HorizonStage } from './HorizonStage'
 import { DimBody, DimTail, dimensionLinks } from './DimensionPage'
-import { buildMemory, buildThing } from './memoryModel'
+import { buildMemory, buildThing, ideaDoor } from './memoryModel'
 import { apiFetchTopicsData, fetchReportCatalog } from './statsApi'
 import type { Stage } from './timeRulerModel'
 import { buildNotes, buildTerrain, eclipseOf, readHomeStyle, saveHomeStyle, sayDate, type HomeStyle } from './horizonModel'
@@ -841,6 +841,9 @@ export function MeridianHome({
             </div>
           </StateFrame>
 
+          <button type="button" className="mini-idea-row" data-testid="home-ideas" onClick={() => goto('#ideas')}>
+            <span>想法庫</span><span style={{ flexShrink: 0 }}>{ideaDoor(ideas)}</span>
+          </button>
           {focusIdeas.length > 0 && (
             <div className="future-ideas-strip">
               <div className="m-kicker" style={{ marginBottom: 2 }}>聚焦中想法（{focusIdeas.length}）</div>

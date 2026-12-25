@@ -34,6 +34,7 @@ describe('從整天的日記取出一段', () => {
     expect(passageIn(DAY, { words: ['入口網換了新首頁'] })!.beats).toHaveLength(1)
     expect(passageIn(DAY, { words: ['去海邊看夕陽吃冰'] })).toBeNull()
     expect(passageIn(DAY, { words: ['去海邊看夕陽吃冰'], time: '09:00' })).toBeNull()
+    expect(passageIn('### 09:10 晚餐\n吃了一碗虛構的牛肉麵。', { words: ['先保住早上，再談效率'], time: '09:10' })).toBeNull()
     expect(passageIn('', { words: ['x'] })).toBeNull()
   })
   it('很長的一段只留最貼近的那幾句', () => {

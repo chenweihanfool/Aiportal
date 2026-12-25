@@ -23,7 +23,10 @@ export const RIVER_STEP = 260
 export const RIVER_TAP = 'hsk-river-tap'
 
 type Source = { kind: SearchKind | 'period'; id: string }
-type Read = { state: 'loading' | 'none' | 'error'; it: null } | { state: 'ok'; it: Passage }
+type Read = { state: 'loading' | 'none' | 'cut' | 'error'; it: null } | { state: 'ok'; it: Passage }
+const NOTHING: Step = { date: null, title: '', sub: '', href: null, here: false }
+/** 後端一次最多給這麼多字（api-server searchPreview 的 BODY_MAX） */
+const SERVED = 20000
 const WAIT: Read = { state: 'loading', it: null }
 /** 讀原文：日記只取講這件事的那一段，其他文件整份照章節拆。換一件就重來 */
 function usePassage(pw: string, src: Source | null, want: Want, body: string | null): Read {
@@ -35,14 +38,14 @@ function usePassage(pw: string, src: Source | null, want: Want, body: string | n
     const ctl = new AbortController()
     const text = from.kind === 'period' ? readPeriod(pw, from.id).then((d) => d.bodyMd || d.summary || '') : apiSearchPreview(pw, from.kind, from.id, ctl.signal).then((d) => d?.bodyMd || (d && !about.words.includes(d.one) ? d.one : '') || '')
     text
-      .then((x) => { if (ctl.signal.aborted) return; const it = !x ? null : from.kind === 'diary' ? passageIn(x, about) : passageOf(x); setGot(it ? { state: 'ok', it } : { state: 'none', it: null }) })
+      .then((x) => { if (ctl.signal.aborted) return; const it = !x ? null : from.kind === 'diary' ? passageIn(x, about) : passageOf(x); setGot(it ? { state: 'ok', it } : { state: from.kind === 'diary' && x.length >= SERVED ? 'cut' : 'none', it: null }) })
       .catch(() => { if (!ctl.signal.aborted) setGot({ state: 'error', it: null }) })
     return () => ctl.abort()
   }, [pw, key, body])
   // 換了一件、還沒讀到之前，不要閃一下上一件的字
   return had.key === key ? had.got : WAIT
 }
-const silence = (r: Read, src: Source | null): string => (r.state === 'loading' ? '正在浮上來…' : r.state === 'error' ? '原文暫時讀不到，等一下再試。' : src?.kind === 'diary' ? '那天的日記沒有單獨寫到這件事。' : '這件事只記了標題，沒有更多內容。')
+const silence = (r: Read, src: Source | null): string => (r.state === 'loading' ? '正在浮上來…' : r.state === 'error' ? '原文暫時讀不到，等一下再試。' : r.state === 'cut' ? '那天的日記很長，後半段這裡讀不到，前面沒有寫到這件事。' : src?.kind === 'diary' ? '那天的日記沒有單獨寫到這件事。' : '這件事只記了標題，沒有更多內容。')
 const dayPage = (date: string): string => `#graph/timeline/day/${date}`
 
 /** 文字版：同一段原文排在那一件底下 */
@@ -89,14 +92,17 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
   }, [pw, kind, id])
   const t = useMemo(() => (level ? days.thing : mergeThing(local, pre.data, known ? kindLabel(kind) : '')), [level, days.thing, local, pre.data, known, kind])
   const steps = useMemo(() => (t?.steps ?? []).map((s) => ({ ...s, title: plain(s.title) })), [t])
-  const river = scenic && steps.length > 0
   /** 讀原文：n＝從第幾件打開的；all＝讀整份 */
   const [reading, setReading] = useState<{ n: number; all: boolean; src: Source | null } | null>(null)
   const [now, setNow] = useState(0), at = steps[Math.min(reading ? reading.n : now, steps.length - 1)]
   /** 用標題、原話與記下的時刻，去日記裡找是哪一段 */
-  const wantOf = (s: Step | undefined): Want => ({ words: [s?.title ?? '', ...(s?.here || steps.length === 1 ? [plain(t?.title ?? ''), plain(t?.say ?? '')] : [])].filter(Boolean), time: s?.time ?? null })
+  // 想法、地點的每一步是「變成聚焦」「第一次記下它」，日記裡寫的是它自己的名字
+  const byName = kind === 'idea' || kind === 'place'
+  const wantOf = (s: Step | undefined): Want => ({ words: [byName ? '' : s?.title ?? '', ...(byName || s?.here || steps.length === 1 ? [plain(t?.title ?? ''), plain(t?.say ?? '')] : [])].filter(Boolean), time: s?.time ?? null })
   const got = usePassage(pw, scenic && reading && !reading.all ? reading.src : null, wantOf(at), scenic && reading?.all ? pre.data?.bodyMd ?? null : null)
   const lines = scenic && reading && got.it ? got.it : null
+  // 沒有經過可走的（概念、方法），讀全文時句子一樣在海上
+  const river = scenic && (steps.length > 0 || lines !== null)
   const seaKey = JSON.stringify([t?.kin ?? [], lines ? lines.beats.map((b, n) => ({ id: `r:${n}`, title: b.text, meta: lines.parts.some((x) => x.at === n) ? /^\d\d:\d\d/.exec(b.from)?.[0] ?? (b.from.length <= 14 ? b.from : '') : '' })) : scenic ? steps.map((s, n) => ({
     id: `r:${n}`, title: s.title, meta: s.sub || (s.date ? sayDate(s.date, todayIso) : t?.from ?? ''), tint: s.dim === null || s.dim === undefined ? null : DIMENSIONS[s.dim]!.color,
     // 這件事自己連著的人與案件；不到四個就用整件事連到的補上
@@ -176,11 +182,11 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
   const crew = (kind === 'case' || kind === 'person' || kind === 'object') && steps.length > 0 && <p className="hsk-moves"><button type="button" className="hsk-link" data-testid="thing-crew" onClick={() => goto(crewHash(kind, id))}>{kind === 'case' ? '看誰在船上' : kind === 'person' ? '看常一起的人和案子' : '看跟它有關的人和案子'}</button></p>
   const levels = level && <p className="hsk-moves" role="group" aria-label="一次走多遠" data-testid="river-levels">{LEVELS.map((x) => <button key={x.level} type="button" aria-pressed={x.level === level} onClick={() => gotoLateral(`#past/timeline/${x.level}`)}>一{x.label}</button>)}</p>
   if (river) {
-    const cur = at!, beat = lines?.beats[Math.min(now, last)], part = lines ? lines.parts.filter((x) => x.at <= now).length - 1 : 0, date = reading && !reading.all ? cur.date : null, text = pre.data?.bodyMd ?? null
+    const cur = at ?? NOTHING, beat = lines?.beats[Math.min(now, last)], part = lines ? lines.parts.filter((x) => x.at <= now).length - 1 : 0, date = reading && !reading.all ? cur.date : null, text = pre.data?.bodyMd ?? null
     return (
       <>
         <div className="hsk-river" style={{ height: `calc(100dvh - 56px + ${last * RIVER_STEP}px)` }}>
-          <section className={`hsk-bank hsk-in${reading && !lines ? ' is-reading' : ''}`} aria-label="一件事">
+          <section className="hsk-bank hsk-in" aria-label="一件事">
             <div className="hsk-bank-in">
               {reading ? <button type="button" className="nav-back hsk-back" data-testid="read-back" onClick={() => setReading(null)}>‹ 放回水裡</button> : back}
               <p className="hsk-src" data-testid="thing-from">{t.from}</p>
@@ -243,7 +249,8 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
           {levels}
           {crew}
           {text && known && kind !== 'event' && kind !== 'diary' && <button type="button" className="hsk-link" data-testid="river-all" aria-expanded={!!reading?.all} onClick={() => setReading(reading ? null : { n: 0, all: true, src: null })}>{reading?.all ? '放回水裡' : '讀全文'}</button>}
-          {reading?.all && <Rise pw={pw} title={plain(t.title)} sub={t.from} src={null} want={{ words: [] }} body={text} date={null} onClose={() => setReading(null)} />}
+          {reading?.all && scenic && <p className="hsk-lead" role="status">{silence(got, null)}</p>}
+          {reading?.all && !scenic && <Rise pw={pw} title={plain(t.title)} sub={t.from} src={null} want={{ words: [] }} body={text} date={null} onClose={() => setReading(null)} />}
         </div>
       </section>
       <div className="hsk-body">

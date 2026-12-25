@@ -334,7 +334,8 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.fillStyle = '#000'; x.fillRect(0, y, ROW_W, ROW_H); x.fillStyle = '#fff'; x.textAlign = 'center'
     x.font = `700 ${FONT_PX}px ${SANS}`
     let w = x.measureText(title).width
-    if (w <= 1240) x.fillText(title, 768, y + 88)
+    const one = w <= 1240
+    if (one) x.fillText(title, 768, y + 88)
     else {
       x.font = `700 68px ${SANS}`
       const most = clamp(x.measureText(title).width * 0.54, 700, 1440), out = ['']
@@ -342,7 +343,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
       if (x.measureText(out[1]!).width > 1440) { while (x.measureText(`${out[1]}…`).width > 1440) out[1] = [...out[1]!].slice(0, -1).join(''); out[1] += '…' }
       out.forEach((l, i) => x.fillText(l, 768, y + 62 + i * 74)); w = Math.max(...out.map((l) => x.measureText(l).width))
     }
-    x.font = `500 46px ${SANS}`; x.globalAlpha = 0.85; x.fillText(meta, 768, y + (w <= 1240 && title.length < 18 ? 160 : 192), 1440); x.globalAlpha = 1
+    x.font = `500 46px ${SANS}`; x.globalAlpha = 0.85; x.fillText(meta, 768, y + (one ? 160 : 192), 1440); x.globalAlpha = 1
     return clamp(w, 300, 1440)
   }
   // 窄螢幕：底下的按鈕與上面的說明各佔到哪裡，水面的字排在中間，不跟按鈕疊在一起

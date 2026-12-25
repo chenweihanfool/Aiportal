@@ -144,6 +144,25 @@ await part('reading', async () => {
   const said = await gone.page.locator('body').textContent(); check('對不到就照實說，不倒出整天', said.includes('沒有單獨寫到這件事') && !said.includes('腳踏車')); await gone.ctx.close()
 })
 
+await part('reading2', async () => {
+  const idea = { id: 'IDEA-0007', title: '早晨保留寫作時段', why: '清醒的時候寫', status: 'doing', bornAt: '2026-12-10', lastMentioned: '2026-12-18', days: [], history: [{ status: 'doing', at: '2026-12-18' }], mentions: 2, dimension: 'mind', category: '生活', score: 5, links: [] }
+  const doc = '# 深度工作\n一段開頭。\n## 怎麼做\n先把手機放到另一個房間再開始這一段。\n## 要注意什麼\n一次不要超過兩個小時。', diary = '# 日記\n### 09:00 早晨保留寫作時段\n寫了兩頁草稿。\n### 15:00 別件事\n下午去修腳踏車。'
+  const over = { '/api/hermes-ideas': { available: true, ideas: [idea], top: [] }, '/api/search/preview': (u) => { const k = u.searchParams.get('kind'); return { kind: k, id: 'x', title: '深度工作', one: '', points: [], related: [], source: '', bodyMd: k === 'diary' ? diary : k === 'concept' ? doc : null } } }
+  for (const [w, h] of [[1440, 900], [390, 844]]) {
+    const { ctx, page, errors } = await open({ width: w, height: h }, { over, hash: '#thing/concept/x' }), T = (x) => page.locator(`[data-testid="${x}"]`).first()
+    await page.waitForSelector(AT('thing')); await T('river-all').click(); await page.waitForFunction(() => /第 1 句，共 3 句/.test(document.querySelector('[data-testid="river-now"]')?.textContent ?? ''), null, { timeout: 6000 }); await page.waitForTimeout(1500)
+    await page.screenshot({ path: path.join(SHOTS, `concept-${w}.png`) })
+    check(`${w}：沒有經過的概念，全文也在海上、沒有長文`, (await page.locator('.hsk-rise').count()) === 0 && (await T('read-parts').locator('li').count()) === 3)
+    await page.keyboard.press('Escape'); await page.waitForTimeout(400); check(`${w}：放回水裡回到概念頁`, (await T('thing-title').textContent()) === '深度工作' && (await page.locator('[data-testid="river-now"]').count()) === 0)
+    await go(page, '#thing/idea/IDEA-0007'); await page.waitForFunction(() => /保留寫作/.test(document.querySelector('[data-testid="thing-title"]')?.textContent ?? '')); await T('river-read').click(); await page.waitForTimeout(1500)
+    const words = (await page.locator('.hsk-word').allTextContents()).join('|'); check(`${w}：想法用自己的名字找到日記那一段`, words.includes('寫了兩頁草稿') && !words.includes('腳踏車') && errors.length === 0, words + errors.join())
+    await ctx.close()
+  }
+  const old = await open({ width: 1440, height: 900 }, { over, init: () => { const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, ...a) { return k === 'webgl2' ? null : g.call(this, k, ...a) } } })
+  const door = old.page.locator('[data-testid="home-ideas"]'); await door.waitFor({ timeout: 10000 }); await old.page.waitForTimeout(1000)
+  await old.page.screenshot({ path: path.join(SHOTS, 'classic-ideas.png') }); check('沒有立體場景的首頁也有想法庫', /想法庫.*早晨保留寫作/.test(await door.textContent())); await door.click(); await old.page.waitForFunction(() => location.hash === '#ideas'); await old.ctx.close()
+})
+
 await part('home', async () => {
   const { ctx, page, errors } = await open({ width: 1440, height: 900 })
   await ready(page)

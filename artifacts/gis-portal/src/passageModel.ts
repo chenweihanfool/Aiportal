@@ -6,7 +6,7 @@ interface Section { time: string | null; title: string; body: string; /** 管線
 
 /** 水面上一行字放得下的長度：再長會被省略號切掉 */
 export const BEAT_MAX = 38
-const ROBOT = /快掃|正規化引擎|圖譜編織|心智指標|每日精煉|精煉洞察|明日報告|早安報告|週報|月報|季報|年報|本週概覽|模式辨識|階段性轉折|任務進度|人事協同|專案脈絡|下週觀察|任務評論|健康檢查/
+const ROBOT = /快掃|正規化引擎|圖譜編織|心智指標|每日精煉|精煉洞察|明日報告|早安報告|週報|月報|季報|年報|本週概覽|模式辨識|階段性轉折|任務進度|人事協同|專案脈絡|下週觀察|任務評論|健康檢查|角色點評|多維度|今日評分/
 /** 事件頁裡給知識庫用的欄位，不是給人讀的 */
 const FILING = /^(?:相關.*|來源|備註|關聯.*|連結.*|參考.*)$/
 /** 內文裡寫給代理看的行 */
@@ -80,6 +80,8 @@ const topic = (s: string): string => s.split(/\s*[—–]+\s*/)[0]!.trim()
 
 export interface Want { /** 這件事的標題、原話…越多越準 */ words: readonly string[]; /** 記下的時刻 HH:MM */ time?: string | null }
 const SURE = 0.4
+/** 時刻一樣還不夠，字面至少要沾到邊 */
+const HINT = 0.12
 /** 一段太長時，只留最貼近的那句前後這幾句 */
 const LONG = 12, BEFORE = 2, AFTER = 7
 function near(own: string[], keys: readonly Set<string>[]): string[] {
@@ -91,7 +93,7 @@ function near(own: string[], keys: readonly Set<string>[]): string[] {
 /** 那天日記裡講這件事的那一段，後面接同一件事的其他幾則。對不到回 null */
 export function passageIn(md: string, want: Want): Passage | null {
   const all = sectionsOf(md).filter((s) => !s.robot && beatsOf(s.body).length > 0), keys = want.words.map(pairs).filter((k) => k.size > 0)
-  const rated = all.map((s, i) => { const has = pairs(s.title + s.body), v = Math.max(0, ...keys.map((k) => share(k, has))); return { s, i, v: v + (want.time && s.time === want.time ? 0.5 : 0) } }).sort((a, b) => b.v - a.v || a.i - b.i)
+  const rated = all.map((s, i) => { const has = pairs(s.title + s.body), v = Math.max(0, ...keys.map((k) => share(k, has))); return { s, i, v: v + (v >= HINT && want.time && s.time === want.time ? 0.5 : 0) } }).sort((a, b) => b.v - a.v || a.i - b.i)
   const best = rated[0]
   if (!best || best.v < SURE) return null
   const name = topic(best.s.title)
