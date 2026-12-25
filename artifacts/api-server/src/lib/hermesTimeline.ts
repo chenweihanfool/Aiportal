@@ -249,14 +249,14 @@ export interface TimelineListItem {
 }
 export const EVENT_CHIP_LIMIT = 8;
 
-function eventsWithin(events: EventRef[], start: string, end: string, today: string): EventRef[] {
+function eventsWithin(events: readonly EventRef[], start: string, end: string, today: string): EventRef[] {
   return events.filter((e) => e.date >= start && e.date <= end && e.date <= today); // 未來日事件不顯示
 }
 
 export interface BuildListArgs {
   level: TimelineLevel;
   rows: ReportRow[];
-  events: EventRef[];
+  events: readonly EventRef[];
   today: string;
   limit: number;
   cursor: string | null;
@@ -293,8 +293,13 @@ export function buildList(a: BuildListArgs): { items: TimelineListItem[]; nextCu
       });
     }
   }
+  // 日級一天一列：先把事件按日期分好，不要每一列都掃整包
+  const byDay = new Map<string, EventRef[]>();
+  if (level === "day") for (const e of events) { const at = byDay.get(e.date); if (at) at.push(e); else byDay.set(e.date, [e]); }
   for (const it of items) {
-    const evs = eventsWithin(events, it.startDate, it.endDate, today);
+    const evs = level === "day" && it.startDate === it.endDate
+      ? (it.startDate <= today ? byDay.get(it.startDate) ?? [] : [])
+      : eventsWithin(events, it.startDate, it.endDate, today);
     it.eventCount = evs.length;
     if (level === "day") {
       it.events = sortDayEvents(evs).slice(0, EVENT_CHIP_LIMIT).map(toChip);
