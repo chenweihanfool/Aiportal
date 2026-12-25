@@ -290,11 +290,59 @@ describe('日蝕結尾留哪一句', () => {
   it('寫成條列或引言時，不露出記號', () => {
     expect(end(swap('✨ 靈光一閃：', '- 把路線存成地圖。', '- 第一步：先加按鈕')).c.now).toMatch(/^把路線存成地圖/)
     expect(end(swap('💬 留下的一句：', '> 「慢慢來比較快」')).c.now).toMatch(/^「慢慢來/)
+    expect(end(swap('💭 靈魂一問：', '> 如果明天不用救火，你想先做哪一件？')).c.now).toBe('如果明天不用救火，你想先做哪一件？')
+    expect(end(swap('💭 靈魂一問：', '- 今天哪個決定最值得留著？')).c.now).toBe('今天哪個決定最值得留著？')
+  })
+  it('靈光一閃寫在引言裡的第一步也不會混進點子', () => {
+    for (const l of ['> 第一步：先加按鈕', '> - 第一步｜先加按鈕', '> **第一步**：先加按鈕']) {
+      const { c } = end(swap('✨ 靈光一閃：', '> 把路線存成地圖。', l))
+      expect(c.now, l).toBe('把路線存成地圖。')
+      expect(JSON.stringify(c), l).not.toContain('第一步')
+    }
   })
   it('舊日報照舊留靈魂一問', () => expect(end(FULL_DAY).c.title).toBe('靈魂一問'))
   it('點子和原話不會被當成當天做的事', () => {
     const d = parseDay({ date: '2026-12-25', today: '2026-12-25', detail: makeDetail('2026-12-25', swap(kept, spark)), diaryBody: null })
     expect(d.extraSections).toEqual([])
     expect(d.slots.some((x) => /散步|十年後/.test(x.text))).toBe(false)
+  })
+
+  it('日報各段填佔位或註記時不產生物件，左上標題退回日期且不報錯', () => {
+    const md = `🌙 每日精煉洞察 2026-12-25
+
+📝 當日總結：資料不足
+  - 上午｜外業｜無
+
+⚡ 狀態與決策：說明：此數字僅供參考
+
+🔦 盲點與懸浮：
+  - 3 天｜統計口徑：粗略加總
+  - 無
+
+🎯 高槓桿行動：
+  - 2026-12-26｜資料不足
+
+💭 靈魂一問：暫無`
+    const s = dayStory({ date: '2026-12-25', today: '2026-12-25', detail: makeDetail('2026-12-25', md), diaryBody: null })
+    expect(s.things).toEqual([])
+    const say = s.say(C())
+    expect(say.h).toContain('12')
+    expect(say.h).not.toMatch(/資料不足|說明：|統計口徑|^無$/)
+    expect(say.p).toBe('')
+    sound(s)
+  })
+
+  it('段落前的內文照樣是當天的事與大標題，報頭那行不算', () => {
+    const md = '🌙 每日精煉洞察 2026-12-25\n\n下午把圖根點位重新整理成一張表。\n\n### ✨ 靈光一閃\n把路線存成地圖。'
+    const s = dayStory({ date: '2026-12-25', today: '2026-12-25', detail: makeDetail('2026-12-25', md), diaryBody: '晚上散步。' })
+    const all = JSON.stringify(s.things)
+    expect(all).toContain('圖根')
+    expect(all).not.toMatch(/每日精煉洞察|散步/)
+  })
+
+  it('整行是報頭才略過，日報開頭的正常句子留著', () => {
+    const things = (line: string) => JSON.stringify(parseDay({ date: '2026-12-25', today: '2026-12-25', detail: makeDetail('2026-12-25', `${line}\n\n### ✨ 靈光一閃\n把路線存成地圖。`), diaryBody: null }).slots)
+    for (const l of ['日報 12 月起改成晚上寫，早上只看重點。', '日報：3/5 漏掉的那篇已經補上。', '日報（12/18）漏寫的部分今天補完了。']) expect(things(l), l).toMatch(/晚上寫|補上|補完/)
+    for (const l of ['🌙 每日精煉洞察 2026-12-25', '日報｜12 月 25 日（五）', '每日洞察（2026/12/25）星期五', '日報']) expect(things(l), l).not.toMatch(/日報|洞察/)
   })
 })

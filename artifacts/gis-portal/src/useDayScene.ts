@@ -35,6 +35,28 @@ function photosForDate(trips: readonly Trip[] | null, date: string): DayPhoto[] 
   return out
 }
 
+/** 算出目前日期的前一天／隔天目標；超出近 100 天清單的更早日子照日曆走，隔天碰到清單最舊日即自然接上 */
+export function dayNeighbors(
+  activeDate: string | null,
+  items: readonly Pick<TimelineItem, 'periodKey'>[],
+  todayIso: string,
+): { prevDate: string | null; nextDate: string | null } {
+  if (!activeDate) return { prevDate: null, nextDate: null }
+  const idx = items.findIndex((x) => x.periodKey === activeDate)
+  if (idx >= 0) {
+    const prev = items[idx + 1]?.periodKey ?? shiftDate(activeDate, -1)
+    const next = idx > 0 ? items[idx - 1]!.periodKey : null
+    return { prevDate: prev, nextDate: next }
+  }
+  const oldest = items.length > 0 ? items[items.length - 1]!.periodKey : null
+  if (oldest !== null && activeDate < oldest) {
+    return { prevDate: shiftDate(activeDate, -1), nextDate: shiftDate(activeDate, 1) }
+  }
+  const older = items.find((x) => x.periodKey < activeDate)?.periodKey ?? shiftDate(activeDate, -1)
+  const newer = [...items].reverse().find((x) => x.periodKey > activeDate)?.periodKey ?? (activeDate < todayIso ? shiftDate(activeDate, 1) : null)
+  return { prevDate: older, nextDate: newer }
+}
+
 export function useDayScene(on: boolean, pw: string, want: string | null, todayIso: string): DaySceneState {
   const [list, setList] = useState<{ ready: boolean; items: TimelineItem[] }>({ ready: false, items: [] })
   const [trips, setTrips] = useState<Trip[] | null>(null)
@@ -67,19 +89,10 @@ export function useDayScene(on: boolean, pw: string, want: string | null, todayI
     return list.items[0]?.periodKey ?? todayIso
   }, [on, want, list.ready, list.items, todayIso])
 
-  const { prevDate, nextDate } = useMemo(() => {
-    if (!activeDate) return { prevDate: null, nextDate: null }
-    const items = list.items
-    const idx = items.findIndex((x) => x.periodKey === activeDate)
-    if (idx >= 0) {
-      const prev = items[idx + 1]?.periodKey ?? shiftDate(activeDate, -1)
-      const next = idx > 0 ? items[idx - 1]!.periodKey : null
-      return { prevDate: prev, nextDate: next }
-    }
-    const older = items.find((x) => x.periodKey < activeDate)?.periodKey ?? shiftDate(activeDate, -1)
-    const newer = [...items].reverse().find((x) => x.periodKey > activeDate)?.periodKey ?? (activeDate < todayIso ? shiftDate(activeDate, 1) : null)
-    return { prevDate: older, nextDate: newer }
-  }, [activeDate, list.items, todayIso])
+  const { prevDate, nextDate } = useMemo(
+    () => dayNeighbors(activeDate, list.items, todayIso),
+    [activeDate, list.items, todayIso],
+  )
 
   // 換一天時同時抓那一天的日報與日記備援
   useEffect(() => {
