@@ -190,6 +190,20 @@ export function canonicalSeaPlaceHash(hash: string): string | null {
   return null
 }
 
+/** 這片海開不了（沒登入、沒海圖、沒有立體繪圖）時，海上的網址對應到哪個舊頁；沒有對應的回 null */
+export function legacyOfSeaHash(hash: string): string | null {
+  const h = hash.replace(/^#/, '')
+  if (h === 'sea/trips/nearby') return '#food/nearby'
+  if (h === 'sea/trips/want') return '#dim/travel?map=&chip=want'
+  if (h.startsWith('sea/trips/trip-')) return `#trips/${h.slice('sea/trips/trip-'.length)}`
+  if (h === 'sea/trips' || h.startsWith('sea/trips/')) return '#dim/travel?map='
+  const at: Record<string, string> = { body: 'fitness', money: 'lifeFreedom', people: 'social' }
+  const m = /^sea\/(body|money|people)(?:\/|$)/.exec(h)
+  if (m) return `#dim/${at[m[1]!]}`
+  const d = /^sea\/dims\/([^/]+)$/.exec(h)
+  return d && DIM_KEYS.has(d[1]!) ? `#dim/${d[1]}` : null
+}
+
 export function isSeaHash(hash: string): boolean {
   const h = hash.replace(/^#/, '').split('?')[0]!.split('#')[0]!
   return h === '' || h === 'isles' || h === 'time' || h === 'time/' || /^(sea|isle|case|time)\/./.test(h) || isLegacyTimelineHash(hash) || canonicalSeaPlaceHash(hash) !== null

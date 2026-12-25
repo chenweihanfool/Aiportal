@@ -16,7 +16,7 @@ import {
   parseManualWorks,
   taiwanOf,
 } from './seaLifeData'
-import { canonicalSeaPlaceHash, isSeaHash } from './seaRoute'
+import { canonicalSeaPlaceHash, legacyOfSeaHash, isSeaHash } from './seaRoute'
 
 const mkPlace = (over: Partial<FoodPlace> & { id: string; name: string }): FoodPlace => ({
   area: '台北 中正',
@@ -297,6 +297,15 @@ describe('pier 清除與舊網址轉換', () => {
     expect(h.route.edges).toEqual([])
     expect(h.shelf.map((f) => f.id)).toEqual(['t-old', 't-unassigned'])
     expect(parsed.world.visits).toEqual({ 'h1/s1': 4, 'h1/pier': 2 })
+  })
+
+  it('海開不了時，海上網址退回舊頁，而且舊頁網址又能落回海上', () => {
+    for (const [sea, old] of [['#sea/trips', '#dim/travel?map='], ['#sea/trips/p-1', '#dim/travel?map='], ['#sea/trips/want', '#dim/travel?map=&chip=want'], ['#sea/trips/nearby', '#food/nearby'], ['#sea/trips/trip-t%2F1', '#trips/t%2F1'],
+      ['#sea/body', '#dim/fitness'], ['#sea/money', '#dim/lifeFreedom'], ['#sea/people/x', '#dim/social'], ['#sea/dims/calm', '#dim/calm']] as const) {
+      expect(legacyOfSeaHash(sea)).toBe(old)
+      expect(isSeaHash(old), old).toBe(true)
+    }
+    for (const h of ['', '#sea/dims', '#sea/dims/nope', '#sea/ahead', '#sea/stars', '#dim/calm', '#isle/a']) expect(legacyOfSeaHash(h), h).toBeNull()
   })
 
   it('canonicalSeaPlaceHash 與 isSeaHash 轉換所有舊頁網址', () => {

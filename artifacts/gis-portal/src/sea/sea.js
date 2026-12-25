@@ -2226,19 +2226,7 @@ function renderTextView() {
     }
   } else {
     for (const h of DATA.harbours) {
-      const shelfFiles = h.shelf || [];
-    if (shelfFiles.length) {
-      const sec = document.createElement('div');
-      sec.className = 'flt-sec';
-      sec.innerHTML = `<h3 class="flt-sec-title">還沒歸到步驟的範本（${shelfFiles.length}）</h3>`;
-      const fw = document.createElement('div');
-      fw.className = 'flt-files';
-      for (const f of shelfFiles) fw.appendChild(createFileAnchor(f, { compact: false }));
-      sec.appendChild(fw);
-      box.appendChild(sec);
-    }
-
-    const vList = (DATA.voyages || []).filter((v) => v.harbour === h.id);
+      const vList = (DATA.voyages || []).filter((v) => v.harbour === h.id);
       if (!vList.length) continue;
       vList.sort((a, b) => (b.to || '').localeCompare(a.to || ''));
       const sec = document.createElement('section');
@@ -2651,6 +2639,7 @@ function bindEvents() {
 
   const onRoutePop = () => {
     if (routing || !env.owns(window.location.hash)) return; // 離開這片海了，由外殼換頁
+    if (state._toShell?.(window.location.hash)) return;
     const parsed = parseHash();
     const wasPlace = state.mode === 'place';
     const preserve = !!state._preserveCamOnNextPop;
@@ -2678,8 +2667,9 @@ function bindEvents() {
     if (state.thing?.isPeriod && !state.thing.missing && !state.thing.raw.detailLoaded && !state.thing.raw.loading) {
       env.loadPeriodDetail?.(state.thing.periodLevel, state.thing.periodId, false);
     }
+    if (!state.use3D) { renderTextView(); return; }
     applyMode({ immediate: false, preserveCamera: preserve });
-    if (parsed.twFilter) setTaiwanFilter(parsed.twFilter);
+    if (parsed.twFilter) applyTwRoute(parsed.twFilter);
   };
   routeNow = onRoutePop;
   on(window, 'popstate', onRoutePop);
@@ -2722,7 +2712,7 @@ function indexThingHay(list) {
       t.hay = [t.full, r.project, r.case, r.due, r.start, r.time, r.note].filter(Boolean).join(' ').toLowerCase();
       continue;
     }
-    t.hay = [t.full, t.d, r.w, t.place === 'days' ? r.full : '', t.ridge ? '六維 幸福指數' : '', r.one, ...(r.judge || []), ...(r.pits || []), r.q, r.quote, r.county, t.trip?.name, ...(r.moves || []).map((m) => m.text), ...(r.ev || []).map((e) => e.t)].filter(Boolean).join(' ').toLowerCase();
+    t.hay = [t.full, t.d, r.w, t.place === 'days' ? r.full : '', t.ridge ? '六維 幸福指數' : '', r.one, ...(r.judge || []), ...(r.pits || []), r.q, r.quote, r.county, t.trip?.name, ...(t.twAbroad ? r.places || [] : []), ...(r.moves || []).map((m) => m.text), ...(r.ev || []).map((e) => e.t)].filter(Boolean).join(' ').toLowerCase();
   }
 }
 
@@ -2755,7 +2745,7 @@ function rebuildPlacesNav() {
     for (const f of TAIWAN_FILTERS) {
       const b = document.createElement('button');
       b.type = 'button'; b.dataset.filter = f.id; b.textContent = f.label;
-      b.addEventListener('click', () => setTaiwanFilter(f.id));
+      b.addEventListener('click', () => applyTwRoute(f.id));
       twNav.appendChild(b);
     }
   }
@@ -2776,7 +2766,7 @@ function requestTaiwanNearby() {
   }
   navigator.geolocation.getCurrentPosition(
     (g) => {
-      if (state.taiwanFilter !== 'nearby' || state.place !== 'trips') return;
+      if (!WORLD || WORLD.gone || state.taiwanFilter !== 'nearby' || state.place !== 'trips') return;
       const here = { lat: g.coords.latitude, lng: g.coords.longitude };
       if (!inTaiwanTerrain(here.lng, here.lat)) {
         WORLD?.taiwan?.setNearby([]);
@@ -2801,7 +2791,7 @@ function requestTaiwanNearby() {
       }
     },
     (e) => {
-      if (state.taiwanFilter !== 'nearby') return;
+      if (!WORLD || WORLD.gone || state.taiwanFilter !== 'nearby') return;
       state._nearbyNotice = e.code === 1
         ? '瀏覽器沒有允許定位，請在網站設定允許位置後再按一次'
         : e.code === 2
@@ -2811,6 +2801,15 @@ function requestTaiwanNearby() {
     },
     { enableHighAccuracy: true, maximumAge: 10_000, timeout: 15_000 },
   );
+}
+
+/** 換篩選並讓網址跟上；「附近」不留在網址上，免得按上一頁又去問一次定位 */
+function applyTwRoute(f) {
+  setTaiwanFilter(f);
+  const hash = f === 'all' || f === 'nearby' ? '#sea/trips' : `#sea/trips/${f}`;
+  if (window.location.hash === hash || state.thing) return;
+  history.replaceState(history.state, '', hash);
+  routing = true; try { env.onRoute(hash); } finally { routing = false; }
 }
 
 function setTaiwanFilter(f) {
@@ -3069,7 +3068,7 @@ function navigateSeaHash(hash) {
     env.loadPeriodDetail?.(state.thing.periodLevel, state.thing.periodId, false);
   }
   applyMode();
-  if (parsed.twFilter) setTaiwanFilter(parsed.twFilter);
+  if (parsed.twFilter) applyTwRoute(parsed.twFilter);
 }
 
 function goIsles() {
@@ -3518,14 +3517,16 @@ function init() {
   renderRecentCasesDock();
   bindEvents();
 
-  const wantsTextFallback = (h) => !!canonicalSeaTimeHash(h) || /^#sea\/ahead(?:\/|$)/.test(h);
+  // 文字版沒收的地方（時間、往前、六維各面）交回外殼開舊頁
+  const wantsTextFallback = (h) => !!canonicalSeaTimeHash(h) || /^#sea\/(?:ahead|dims)(?:\/|$)/.test(canonicalSeaPlaceHash(h) ?? h);
+  state._toShell = (h) => { if (state.use3D || !wantsTextFallback(h)) return false; env.onError(new Error('WebGL2 unavailable')); return true; };
 
   if (forceNoGL) {
     if (wantsTextFallback(window.location.hash)) {
       env.onError(new Error('WebGL2 disabled'));
       return;
     }
-    setTextView(true);
+    openTextFallback();
     return;
   }
 
@@ -3593,7 +3594,7 @@ function init() {
     env.loadPeriodDetail?.(state.thing.periodLevel, state.thing.periodId, false);
   }
   applyMode({ immediate: true });
-  if (parsed.twFilter) setTaiwanFilter(parsed.twFilter);
+  if (parsed.twFilter) applyTwRoute(parsed.twFilter);
   scene3d.start();
 }
 

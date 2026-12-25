@@ -521,7 +521,7 @@ export class World3D {
       const dPh = t.photo ? (t._drawH || t.ph) : 0;
       const dPw = t.photo ? (t._drawW || t.pw) : 0;
       const photoH = t.photo ? dPh * pxPer : 0;
-      const top = s.project(px, py + (t.photo ? dPh + 0.12 : 0) + t.hs, pz), w = t.ws * pxPer, h = t.hs * pxPer;
+      const top = s.project(px, py + (t.photo ? dPh + 0.12 : t.lift || 0) + t.hs, pz), w = t.ws * pxPer, h = t.hs * pxPer;
       if (!top) continue;
       t.D = D; t.pxPer = pxPer; t.sx = p.x; t.sy = p.y; t.ox = 0;
       const pad = padRatio * h * 0.7;
@@ -632,7 +632,7 @@ export class World3D {
         put(px, py, pz, dPw, q.puv, [dim, dim, dim], q.fade * far, dPh, 1);
       }
       if (q.a > .01 && q.uv && !(q.place === 'trips' && py > 0.35)) {
-        put(px + s.basis[0][0] * (q.ox || 0), py + (q.photo ? dPh + .12 : 0), pz + s.basis[0][2] * (q.ox || 0), q.ws, q.uv, q.col.map((v) => Math.min(1.25, v * b)), q.a, q.hs, 0);
+        put(px + s.basis[0][0] * (q.ox || 0), py + (q.photo ? dPh + .12 : q.lift || 0), pz + s.basis[0][2] * (q.ox || 0), q.ws, q.uv, q.col.map((v) => Math.min(1.25, v * b)), q.a, q.hs, 0);
       }
     }
     flush(n, 1, true);
@@ -651,7 +651,7 @@ export class World3D {
         put(px, py, pz, dPw, q.puv, [dim, dim, dim], (q.fade || 1) * far, dPh, 1);
       }
       if (q.a > .01 && q.uv && q.place !== 'trips') {
-        put(px + s.basis[0][0] * (q.ox || 0), py + (q.photo ? dPh + .12 : 0), pz + s.basis[0][2] * (q.ox || 0), q.ws, q.uv, q.col.map((v) => Math.min(1.25, v * b)), q.a, q.hs, 0);
+        put(px + s.basis[0][0] * (q.ox || 0), py + (q.photo ? dPh + .12 : q.lift || 0), pz + s.basis[0][2] * (q.ox || 0), q.ws, q.uv, q.col.map((v) => Math.min(1.25, v * b)), q.a, q.hs, 0);
       }
     }
     flush(n, 0, true);
@@ -673,7 +673,7 @@ export class World3D {
       const dp = q._drawPos;
       const px = dp ? dp[0] : q.x, py = dp ? dp[1] : q.y, pz = dp ? dp[2] : q.z;
       const dPh = q._drawH || q.ph;
-      put(px + s.basis[0][0] * (q.ox || 0), py + (q.photo ? dPh + .12 : 0), pz + s.basis[0][2] * (q.ox || 0), q.ws, q.uv, q.col.map((v) => Math.min(1.25, v * b)), q.a, q.hs, 0);
+      put(px + s.basis[0][0] * (q.ox || 0), py + (q.photo ? dPh + .12 : q.lift || 0), pz + s.basis[0][2] * (q.ox || 0), q.ws, q.uv, q.col.map((v) => Math.min(1.25, v * b)), q.a, q.hs, 0);
     }
     flush(n, 0, false);
 

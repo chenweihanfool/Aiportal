@@ -36,8 +36,8 @@ export const WORK_KIND_ZH = {
   other: '其他',
 };
 
-const MAX_WORKS_3D = 24;
-const MAX_WISHES_3D = 16;
+const MAX_WORKS_3D = 80;
+const MAX_WISHES_3D = 40;
 
 export const TAIWAN_PLACE_CAM = {
   cam: { yaw: -2, pitch: 43, dist: 80, target: [TW_CENTER[0] + 0.6, 0.8, TW_CENTER[1] + 4.6] },
@@ -246,7 +246,7 @@ export function buildTaiwanThings(life) {
   ];
   allArt.forEach((w, i) => {
     const golden = i * 2.399963 + 0.4;
-    const rad = w._wish ? (7.6 + (i - works.length) * 1.15) : (1.8 + Math.sqrt(i + 0.5) * 2.15);
+    const rad = w._wish ? (7.6 + Math.min(16, i - works.length) * 1.15 + Math.max(0, i - works.length - 16) * 0.35) : (1.8 + Math.sqrt(i + 0.5) * 2.15);
     const x = WORKS_C[0] + Math.cos(golden) * rad * 1.45;
     const z = WORKS_C[1] + Math.sin(golden) * rad * 0.78;
     const col = w._wish ? [0.76, 0.87, 0.96] : (KIND_COL[w.kind] || [1.0, 0.88, 0.66]);
@@ -304,6 +304,10 @@ export class TaiwanSeaRenderer {
 
   setNearby(ids) {
     this.nearbyIds = ids ? new Set(ids) : null;
+    // 同一條街上的店擠在同一點：名字往上疊成一串，最近的在最下面
+    for (const t of this.meta.places) t.lift = 0;
+    const near = (ids || []).map((id) => this.meta.places.find((t) => t.id === id)).filter(Boolean);
+    near.forEach((t, i) => { t.lift = 0.95 * near.slice(0, i).filter((o) => Math.hypot(o.x - t.x, o.z - t.z) < 3).length; });
     this._ringDirty = true;
   }
 

@@ -319,7 +319,8 @@ export function bodyOf(fitnessData: Rec | null | undefined, today = ''): SeaBody
     }
     if (byName.size > 0) {
       for (const name of BODY_PARTS) {
-        const comp = byName.get(name) ?? 0
+        const comp = byName.get(name)
+        if (comp === undefined) { parts.push({ name, note: '本週沒有紀錄' }); continue }
         const level = Math.max(0, Math.min(1, comp / 100))
         parts.push({
           name,

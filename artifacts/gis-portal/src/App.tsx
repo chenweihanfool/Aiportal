@@ -25,7 +25,7 @@ import { MeridianHome } from './MeridianHome'
 import { TensePage } from './TensePage'
 import { parseStage, parseTenseRoute } from './timeRulerModel'
 import { clearTimelineCache } from './timelineCache'
-import { isSeaHash } from './sea/seaRoute'
+import { isSeaHash, legacyOfSeaHash } from './sea/seaRoute'
 import { SeaWorld } from './sea/SeaWorld'
 import { AheadFlat, parseAheadFlatTarget } from './AheadFlat'
 import './portal.css'
@@ -138,6 +138,13 @@ export default function App() {
   // ── 依路由決定主畫面（全部包在 MeridianShell 內，維持頂欄與工具層一致） ──
   // 一片海（7.0.0）：今天與 #sea／#isles／#isle／#case 都在同一片海上，只移動鏡頭；沒解鎖或拿不到海圖時退回原本的首頁
   const sea = !!unlockedPassword && !seaDown && isSeaHash(hashRoute)
+  // 海開不了時，海上的網址改走對應的舊頁（海回來後，舊網址會再落回海上）
+  const legacy = sea ? null : legacyOfSeaHash(hashRoute)
+  useEffect(() => {
+    if (!legacy) return
+    window.history.replaceState(window.history.state, '', legacy)
+    setHashRoute(legacy)
+  }, [legacy])
   const stage = parseStage(sea ? '' : hashRoute)
   const { content, embed } = ((): { content: ReactNode; embed: boolean } => {
     if (sea) return { embed: false, content: null }
