@@ -53,8 +53,14 @@ export async function readReceipt(feed: string): Promise<PushReceiptRow | null> 
 export async function checkPush({ feed, digest }: PushKey): Promise<NeedReason | null> {
   const row = await readReceipt(feed);
   const reason = needReason(row ?? undefined, digest, Date.now());
-  if (reason === null) await db.update(pushReceiptTable).set({ checkedAt: new Date() }).where(eq(pushReceiptTable.feed, feed));
-  return reason;
+  if (reason !== null) return reason;
+  try {
+    await db.update(pushReceiptTable).set({ checkedAt: new Date() }).where(eq(pushReceiptTable.feed, feed));
+    return null;
+  } catch (err) {
+    logger.warn({ err, feed }, "push receipt not confirmed");
+    return "new"; // 確認時間寫不進去：請它整份送
+  }
 }
 
 export async function saveReceipt({ feed, digest }: PushKey, at: Date): Promise<void> {
@@ -73,7 +79,7 @@ export async function saveReceipt({ feed, digest }: PushKey, at: Date): Promise<
 /** 端點對應的資料名稱：/admin/feed/topics → feed-topics，/admin/hermes-graph → hermes-graph（與推送端的命名相同） */
 export const feedOfPath = (path: string): string => path.replace(/^\/admin\//, "").replace(/\/+$/, "").replaceAll("/", "-");
 
-/** 推送成功（2xx）才記；時間取請求開始時。沒帶指紋的推送（手動補推、舊腳本）會讓手上的內容跟紀錄對不上，把那筆作廢 */
+/** 推送成功（2xx）才記，後完成的覆蓋先完成的（與資料本身的覆寫順序一致）。沒帶指紋的推送（手動補推、舊腳本）會讓手上的內容跟紀錄對不上，把那筆作廢 */
 export function recordPush(req: Request, res: Response, next: NextFunction): void {
   if (req.method !== "POST" || !req.path.startsWith("/admin/") || req.path === "/admin/push-check") return next();
   const key = parsePushKey(req.headers["x-push-feed"], req.headers["x-push-digest"]);

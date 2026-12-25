@@ -41,7 +41,7 @@
 | `daily` | 距離上次整份收下超過 24 小時，保險起見重送 |
 | `null` | 不必送；同時把「確認時間」更新成現在 |
 
-真的送的時候在原本的 POST 多帶 `x-push-feed`、`x-push-digest` 兩個標頭，回 2xx 才記進 `push_receipt`。不帶標頭的推送照舊可用、只是不會被略過。推送端問不到（舊版入口網、逾時）就照送。新資料種類不必為這件事做任何登記。
+真的送的時候在原本的 POST 多帶 `x-push-feed`、`x-push-digest` 兩個標頭，回 2xx 才記進 `push_receipt`。不帶標頭的推送照舊可用，同時把那種資料的收件紀錄作廢，下一輪推送端會再整份送一次。推送端問不到（舊版入口網、逾時）就照送。新資料種類不必為這件事做任何登記。
 
 ## 沒變的內容不重傳
 所有 `GET /api/*` 的 JSON 回應帶 `x-content-version`；前端帶 `x-have-version` 來問，一樣就回 204。由 `lib/contentVersion.ts` 與 `gis-portal/src/contentCache.ts` 統一處理，新端點、新頁面照平常寫就有。
