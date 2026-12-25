@@ -3,6 +3,8 @@ import { hashStr } from './chart.js';
 import { Ridges, placeRidges, DIMS_C } from './ridge.js';
 import { SkyLife, EYE, STAR_YAW, STAR_EL, dirOf, lookCam } from './sky.js';
 import { GLSL_COMMON } from './scene3d.js';
+import { AheadRenderer, aheadPlaceCam, buildAheadThings } from './ahead.js';
+import { TimeRiverController, buildTimeRiverThings } from './timeRiver.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ATLAS = 4096, ROW = 64, FONT = 42, PAD = 14;
 const SANS = '"Noto Sans TC","Noto Sans CJK TC","PingFang TC","Microsoft JhengHei",sans-serif';
@@ -17,7 +19,7 @@ const BAY = [104, 176], BAY_YAW = 32;
 
 /** 站在「今天」的位置；日子從這裡往身後排，日蝕在正前方 */
 export const NOW = [-34, 84];
-const riverAt = (s) => { // s＝離今天多遠（世界單位）→ 光河上的點
+export const riverAt = (s) => { // s＝離今天多遠（世界單位）→ 光河上的點
   const z = NOW[1] + 13 + s * 0.97, x = NOW[0] - 6 + Math.sin(s * 0.021) * 26 * Math.min(1, s / 60);
   return [x, z];
 };
@@ -26,6 +28,7 @@ export const PLACES = {
   today: { name: '今天', cam: { yaw: -17, pitch: 5.5, dist: 30, target: [-26, 3.4, 56] }, tall: { yaw: -26, pitch: 7, dist: 32, target: [-24, 5.2, 58] } },
   ideas: { name: '想法', sub: '每個念頭站在它出現的那天，亮的做成了，沉的放下了', cam: { yaw: 38, pitch: 17, dist: 78, target: [-181, 0, -8] }, tall: { yaw: 52, pitch: 24, dist: 84, target: [-166, 0, 0] } },
   days: { name: '日子', sub: '越遠越久以前', cam: { yaw: 172, pitch: 10, dist: 30, target: [-41, 1.6, 113] }, tall: { yaw: 174, pitch: 15, dist: 32, target: [-40, 1.6, 116] } },
+  ahead: aheadPlaceCam(NOW),
   trips: { name: '旅途', sub: '走過的地方，照片立在水上', cam: { yaw: 10, pitch: 11, dist: 54, target: [171, 2.4, 6] }, tall: { yaw: 14, pitch: 16, dist: 62, target: [172, 2, 4] } },
   people: { name: '人', sub: '一個人一盞燈，離你越近，越是最近才往來的', cam: { yaw: BAY_YAW, pitch: 15, dist: 44, target: [88, 1.4, 150] }, tall: { yaw: BAY_YAW, pitch: 24, dist: 54, target: [88, 1.4, 150] } },
   dims: { name: '六維', sub: '', cam: { yaw: -31.8, pitch: 4.2, dist: 218, target: [DIMS_C[0], 24, DIMS_C[1]] }, tall: { yaw: -31.8, pitch: 17, dist: 270, target: [DIMS_C[0], 4, DIMS_C[1]] } },
@@ -47,16 +50,26 @@ export function buildThings(life, arch) {
       col: i.b === 'land' ? [1, 0.88, 0.68] : i.b === 'open' ? [0.62, 0.93, 1] : [0.56, 0.64, 0.72], lamp: i.b === 'land' ? 0.75 : i.b === 'open' ? 0.6 : 0, d: i.d, raw: i });
   });
   if (order.length) src.forEach((k, n) => add({ place: 'ideas', id: 'src-' + k, sign: true, text: life.src[k], x: -242, z: -46 + n * 13, y: 0.1, h: 1.7, col: [0.78, 0.88, 0.96], lamp: 0 }));
-  // 日子：從今天往身後排成光河
-  life.days.forEach((d, n) => {
-    const s = n * 5.4, [x, z] = riverAt(s), side = n % 2 ? 1 : -1;
-    add({ place: 'days', id: d.id, text: `${d.id.slice(5)}　${cut(d.t, 18)}`, full: d.t, x: x + side * 4.2 + (n === 0 ? -5 : 0), z, y: 0.1, h: 0.95, col: n === 0 ? [1, 0.85, 0.62] : [0.97, 0.95, 0.90], lamp: 0.8, d: d.id, raw: d });
-  });
-  const back = life.days.length * 5.4 + 12;
-  life.months.filter((m) => !life.days.length || m.end < life.days[life.days.length - 1].id).forEach((m, n) => {
-    const [x, z] = riverAt(back + n * 15);
-    add({ place: 'days', id: m.id, text: `${m.id.replace('-', ' 年 ')} 月　${cut(m.t, 18)}`, full: m.t, x: x + (n % 2 ? 5 : -5), z, y: 0.1, h: 1.6, col: [1, 0.85, 0.62], lamp: 0.9, d: m.end, raw: m });
-  });
+  // 日子：有 periods 時走五層級光河＋支流；否則沿用舊的 days＋months
+  if (life.periods) {
+    const tr = buildTimeRiverThings(life, riverAt);
+    if (tr) { for (const x of tr.things) add(x); T._timeRiver = tr; }
+  } else {
+    life.days.forEach((d, n) => {
+      const s = n * 5.4, [x, z] = riverAt(s), side = n % 2 ? 1 : -1;
+      add({ place: 'days', id: d.id, text: `${d.id.slice(5)}　${cut(d.t, 18)}`, full: d.t, x: x + side * 4.2 + (n === 0 ? -5 : 0), z, y: 0.1, h: 0.95, col: n === 0 ? [1, 0.85, 0.62] : [0.97, 0.95, 0.90], lamp: 0.8, d: d.id, raw: d });
+    });
+    const back = life.days.length * 5.4 + 12;
+    life.months.filter((m) => !life.days.length || m.end < life.days[life.days.length - 1].id).forEach((m, n) => {
+      const [x, z] = riverAt(back + n * 15);
+      add({ place: 'days', id: m.id, text: `${m.id.replace('-', ' 年 ')} 月　${cut(m.t, 18)}`, full: m.t, x: x + (n % 2 ? 5 : -5), z, y: 0.1, h: 1.6, col: [1, 0.85, 0.62], lamp: 0.9, d: m.end, raw: m });
+    });
+  }
+  // 往前的航道（甘特圖）
+  if (life.plan) {
+    const ah = buildAheadThings(life, NOW, riverAt);
+    if (ah.meta) { for (const x of ah.things) add(x); T._ahead = ah.meta; }
+  }
   // 今天：最近一天做的事，浮在腳邊的海面
   const now = life.days.find((d) => d.ph.length);
   const spots = [[-34, 66], [-24, 67], [-31.5, 58], [-16, 60], [-23, 53], [-8, 54], [-39, 50]];
@@ -130,6 +143,8 @@ export class World3D {
     this.shown = []; this.sel = null; this.match = null; this.place = null; this.order = [];
     this.obstacles = () => [];
     this._build(); this._atlas(); this.sky = new SkyLife(this.gl, GLSL_COMMON, things); this.rt = things.filter((t) => t.ridge); if (this.rt.length) this.ridges = new Ridges(this.gl, GLSL_COMMON, this.rt.map((t) => t.ridge));
+    if (things._ahead) this.ahead = new AheadRenderer(this.gl, things._ahead);
+    if (things._timeRiver) this.timeRiver = new TimeRiverController(this.gl, things._timeRiver, riverAt);
   }
   _build() {
     const gl = this.gl;
@@ -179,13 +194,21 @@ export class World3D {
   }
   _atlas() {
     const gl = this.gl, cv = document.createElement('canvas'); cv.width = cv.height = ATLAS;
-    const c = cv.getContext('2d'); c.fillStyle = '#000'; c.fillRect(0, 0, ATLAS, ATLAS); c.fillStyle = '#fff'; c.font = `500 ${FONT}px ${SANS}`; c.textBaseline = 'middle';
+    const compact = this.things.length > 320;
+    const row = compact ? 52 : ROW, font = compact ? 34 : FONT, pad = compact ? 10 : PAD;
+    this._padRatio = pad / row;
+    const c = cv.getContext('2d'); c.fillStyle = '#000'; c.fillRect(0, 0, ATLAS, ATLAS); c.fillStyle = '#fff'; c.font = `500 ${font}px ${SANS}`; c.textBaseline = 'middle';
+    const seen = new Map();
     let x = 0, y = 0;
     for (const t of this.things) {
-      const w = Math.ceil(c.measureText(t.text).width) + PAD * 2;
-      if (x + w > ATLAS) { x = 0; y += ROW; }
-      if (y + ROW > ATLAS) { t.uv = null; continue; }
-      c.fillText(t.text, x + PAD, y + ROW / 2 + 2); t.uv = [x / ATLAS, y / ATLAS, w / ATLAS, ROW / ATLAS]; t.asp = w / ROW; x += w;
+      const hit = seen.get(t.text);
+      if (hit) { t.uv = hit.uv; t.asp = hit.asp; continue; }
+      const w = Math.ceil(c.measureText(t.text).width) + pad * 2;
+      if (x + w > ATLAS) { x = 0; y += row; }
+      if (y + row > ATLAS) { t.uv = null; continue; }
+      c.fillText(t.text, x + pad, y + row / 2 + 2);
+      const uv = [x / ATLAS, y / ATLAS, w / ATLAS, row / ATLAS], asp = w / row;
+      t.uv = uv; t.asp = asp; seen.set(t.text, { uv, asp }); x += w;
     }
     this.txt = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.txt); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, cv); gl.generateMipmap(gl.TEXTURE_2D);
@@ -214,7 +237,12 @@ export class World3D {
     setTimeout(() => { for (let k = 0; k < 3; k++) void one(); }, 1200);
   }
   drawUnder(t) { this.sky.move(this.s.reducedMotion ? 0 : t); this.sky.under(this.s, t, this.hot || this.sel); }
-  drawRidges(t) { this.sky.over(this.s, this.s.reducedMotion ? 0 : t, this.place === 'stars'); this.ridges?.draw(this.s, t, new Float32Array(this.rt.map((q) => (this.sel === q ? .8 : 0) + q.hw * .8))); }
+  drawRidges(t) {
+    this.sky.over(this.s, this.s.reducedMotion ? 0 : t, this.place === 'stars');
+    this.ridges?.draw(this.s, t, new Float32Array(this.rt.map((q) => (this.sel === q ? .8 : 0) + q.hw * .8)));
+    this.ahead?.draw(this.s, t, this.place, this.hot, this.sel);
+    this.timeRiver?.drawRipples(this.s, t, this.place);
+  }
   /** 游標所在的那一天：畫面橫向對到稜線上最近的點 */
   dayAt(q, x) {
     let best = null, bd = 1e9; const S = q.raw.series, n = S.length;
@@ -224,53 +252,70 @@ export class World3D {
   /** 每幀：算螢幕位置、挑哪些字站得出來（近的先、不互相蓋、不蓋介面） */
   layout(dt) {
     const s = this.s, W = s.width, H = s.height, k0 = (H * 0.5) / Math.tan(s.fov * 0.5), e = s.eye, list = [];
+    const trBusy = this.timeRiver ? this.timeRiver.tick(s.reducedMotion) : false;
     const mobile = W <= 768, minPx = mobile ? 21 : 23, maxPx = mobile ? 34 : 42, overview = !this.place;
+    const padRatio = this._padRatio ?? (PAD / ROW);
     for (const t of this.things) {
       t.box = null; t.want = 0;
+      const sel = this.sel === t, hit = this.match?.has(t.key);
+      if (t.timeAlpha !== undefined && t.timeAlpha <= 0.01 && !sel && !hit) continue;
       const dx = t.x - e[0], dz = t.z - e[2], D2 = dx * dx + dz * dz;
-      if (D2 > (t.ridge || t.star || t.star0 ? 420 * 420 : 190 * 190) || !t.uv) continue;
+      const maxD = t.ridge || t.star || t.star0 ? 420 : (t.place === 'days' || t.place === 'ahead') ? 260 : 190;
+      if (D2 > maxD * maxD || !t.uv) continue;
       const p = s.project(t.x, t.y, t.z); if (!p || p.depth < 1.2) continue;
-      const D = Math.sqrt(D2), sel = this.sel === t, hit = this.match?.has(t.key), pxPer = k0 / p.depth;
+      const D = Math.sqrt(D2), pxPer = k0 / p.depth;
       const nat = t.h * pxPer, vis = sel || hit ? 1 : clamp((nat - (t.sign ? 5 : 6.5)) / 3, 0, 1);
-      t.hs = clamp(nat, minPx * (t.sign ? 1.15 : 1), maxPx * (t.sign ? 1.25 : 1)) / pxPer; t.ws = t.hs * t.asp;
+      let loPx = minPx * (t.sign ? 1.15 : 1), hiPx = maxPx * (t.sign ? 1.25 : 1);
+      if (t.place === 'days' && this.timeRiver) {
+        if (t.isMainTime || t.isCurrentStop) { loPx = mobile ? 30 : 42; hiPx = mobile ? 38 : 54; }
+        else if (t.isMarker) { loPx = mobile ? 19 : 22; hiPx = mobile ? 23 : 27; }
+        else if (t.yearSub) { loPx = mobile ? 22 : 28; hiPx = mobile ? 27 : 34; }
+        else if (t.isPeriod || t.isStop) { loPx = mobile ? 24 : 30; hiPx = mobile ? 31 : 40; }
+      }
+      t.hs = clamp(nat, loPx, hiPx) / pxPer; t.ws = t.hs * t.asp;
       const fit = (W - 30) / (t.ws * pxPer); if (fit < 1 && fit > .5) { t.hs *= fit; t.ws *= fit; }
       const photoH = t.photo ? t.ph * pxPer : 0;
       const top = s.project(t.x, t.y + (t.photo ? t.ph + 0.12 : 0) + t.hs, t.z), w = t.ws * pxPer, h = t.hs * pxPer;
       if (!top) continue;
       t.D = D; t.pxPer = pxPer; t.sx = p.x; t.sy = p.y; t.ox = 0;
-      const pad = PAD / ROW * h * 0.7; // 圖集留白不算
+      const pad = padRatio * h * 0.7; // 圖集留白不算
       t.box = { left: p.x - w / 2 + pad, right: p.x + w / 2 - pad, top: top.y + h * 0.12, bottom: top.y + h * 0.9 };
       if (t.photo) { const pw = t.pw * pxPer; t.pbox = { left: p.x - pw / 2, right: p.x + pw / 2, top: p.y - photoH, bottom: p.y }; }
-      // 站的位置還在畫面裡、字卻超出邊：整串往裡面挪，不裁字
-      if (p.x > 4 && p.x < W - 4 && w < W - 24) {
-        const sh = t.box.left < 12 ? 12 - t.box.left : t.box.right > W - 12 ? W - 12 - t.box.right : 0;
+      // 站的位置還在畫面裡、字卻超出邊：整串往裡面挪，不裁字（左右皆留 16px 以上）
+      const edgePad = 16;
+      if (p.x > 4 && p.x < W - 4 && w < W - edgePad * 2) {
+        const sh = t.box.left < edgePad ? edgePad - t.box.left : t.box.right > W - edgePad ? W - edgePad - t.box.right : 0;
         if (sh) { t.ox = sh / pxPer; t.box.left += sh; t.box.right += sh; }
-      } else if (t.box.left < 4 || t.box.right > W - 4) { if (!t.photo) { t.box = null; continue; } t.vis = 0; t.clip = 1; }
+      } else if (t.box.left < edgePad || t.box.right > W - edgePad) { if (!t.photo) { t.box = null; continue; } t.vis = 0; t.clip = 1; }
       const clip = t.clip; t.clip = 0;
       if (t.ridge) { const a = s.project(...t.ridge.at(0)), b = s.project(...t.ridge.at(1)); t.pbox = a && b ? { left: Math.min(a.x, b.x), right: Math.max(a.x, b.x), top: p.y, bottom: Math.max(a.y, b.y) } : null; }
       const off = clip || t.box.right < 6 || t.box.left > W - 6 || t.box.bottom < 6 || t.box.top > H - 6;
       if (off && !t.photo) { t.box = null; continue; }
       // 不在那片海時只留遠遠的燈光，字不出來搶
       const mine = t.place === this.place && !t.reef || (t.reef && this.reefOf === t.raw.h);
-      t.away = this.place === 'dims' || this.place === 'stars'; t.vis = off ? 0 : (mine || hit || sel ? vis : 0) * (this.match && !hit && !sel ? 0 : 1);
-      t.pri = (sel ? -1e6 : hit ? -1e5 : t.hw > .05 ? -1e4 : t.sign ? -500 : 0) + D * (t.a > .4 ? 0.86 : 1);
+      const tAlpha = t.timeAlpha !== undefined ? (sel || hit ? 1 : t.timeAlpha) : 1;
+      t.away = this.place === 'dims' || this.place === 'stars'; t.vis = off ? 0 : (mine || hit || sel ? vis * tAlpha : 0) * (this.match && !hit && !sel ? 0 : 1);
+      t.pri = (sel ? -1e6 : hit ? -1e5 : t.hw > .05 ? -1e4 : t.isMainTime ? -6000 : t.isStop ? -2500 + t.stopIdx * 12 : t.isPeriod && !t.yearSub ? -1800 : t.yearSub ? -1200 : t.aheadKind === 'event' ? -800 : t.isMarker ? 200 : t.sign ? -500 : 0) + D * (t.a > .4 ? 0.86 : 1);
       list.push(t);
     }
     list.sort((a, b) => a.pri - b.pri);
     const placed = [...this.obstacles()], hit = (r, q, g) => r.left < q.right + g && r.right + g > q.left && r.top < q.bottom + g && r.bottom + g > q.top;
+    const aheadActive = this.place === 'ahead' && ((this.hot?.place === 'ahead' && this.hot.aheadIdx) ? this.hot : (this.sel?.place === 'ahead' && this.sel.aheadIdx) ? this.sel : null);
     for (const t of list) {
       if (t.vis <= 0.02 || !t.box) continue;
       if (this.sel && t !== this.sel && !t.photo && this.dimmed) { continue; }
       if (this.sel?.star && t !== this.sel && t.id !== 'g-' + this.sel.raw.h && t.raw?.h !== this.sel.raw.h) continue; // 選了一顆星，只留同一座的字
       if (placed.some((q) => hit(t.box, q, 7))) continue;
-      placed.push(t.box); t.want = t.vis;
+      placed.push(t.box);
+      const dimMul = (aheadActive && t.place === 'ahead' && !t.sign && t !== aheadActive) ? 0.36 : 1;
+      t.want = t.vis * dimMul;
     }
     const step = 1 - Math.exp(-dt * 11); let busy = false;
     for (const t of this.things) {
       t.a += (t.want - t.a) * step; if (Math.abs(t.want - t.a) < .01) t.a = t.want; else busy = true;
       const g = this.hot === t ? 1 : 0; t.hw += (g - t.hw) * (1 - Math.exp(-dt * 16)); if (Math.abs(g - t.hw) < .01) t.hw = g; else busy = true;
     }
-    this.list = list; this.busy = busy;
+    this.list = list; this.busy = busy || trBusy;
   }
   draw(gl, t) {
     const s = this.s; let n = 0; const D = this.data;
@@ -297,26 +342,68 @@ export class World3D {
   /** 水燈與光河：併進原本的燈火一次畫 */
   lights(pts, t) {
     const e = this.s.eye, still = this.s.reducedMotion;
+    const aheadActive = this.place === 'ahead' && ((this.hot?.place === 'ahead' && this.hot.aheadIdx) ? this.hot : (this.sel?.place === 'ahead' && this.sel.aheadIdx) ? this.sel : null);
     for (const q of this.things) {
       if (q.star) { const f = still ? 1 : .86 + .14 * Math.sin(t * (.7 + q.mag) + q.x), on = this.place === 'stars' ? 1 : .55, m = this.match && !this.match.has(q.key) ? .3 : 1; pts.push(q.x, q.y - 1.6, q.z, (60 + q.mag * 190 + (q.hw + (this.sel === q ? 1 : 0)) * 90) * f, .82, .90, 1, on * m * (.45 + q.mag * .55)); continue; }
-      if (!q.lamp) continue; const dx = q.x - e[0], dz = q.z - e[2], D = dx * dx + dz * dz; if (D > 230 * 230) continue;
-      const m = this.match && !this.match.has(q.key) ? .25 : 1, bob = still ? 0 : Math.sin(t * .8 + q.x * 3) * .05, person = q.place === 'people';
-      const y = person ? .62 + bob : q.y - .02, a = q.lamp * m * (.55 + q.hw * .6);
-      pts.push(q.x, Math.max(.06, y), q.z, (person ? 66 : 20) + q.hw * 16, 1, person ? .72 : .82, person ? .36 : .54, Math.min(1, a));
+      if (!q.lamp) continue;
+      const tAlpha = q.timeAlpha !== undefined ? q.timeAlpha : 1;
+      if (tAlpha <= 0.02) continue;
+      const dx = q.x - e[0], dz = q.z - e[2], D = dx * dx + dz * dz; if (D > 250 * 250) continue;
+      const m = (this.match && !this.match.has(q.key) ? .25 : 1) * tAlpha * (aheadActive && q.place === 'ahead' && q !== aheadActive ? .3 : 1);
+      const bob = still ? 0 : Math.sin(t * .8 + q.x * 3) * .05, person = q.place === 'people', isAhead = q.place === 'ahead';
+      const y = person ? .62 + bob : isAhead ? .16 : q.y - .02, a = q.lamp * m * (.55 + q.hw * .6 + (this.sel === q ? .35 : 0));
+      const cr = isAhead ? q.col[0] : 1, cg = isAhead ? q.col[1] : (person ? .72 : .82), cb = isAhead ? q.col[2] : (person ? .36 : .54);
+      const sz = (person ? 66 : isAhead ? (q.aheadKind === 'event' ? 38 : 26) : 20) + q.hw * 16 + (this.sel === q ? 12 : 0);
+      pts.push(q.x, Math.max(.06, y), q.z, sz, cr, cg, cb, Math.min(1, a));
       if (person) { pts.push(q.x, y, q.z, 105, 1, .50, .18, a * .30); pts.push(q.x, .02, q.z + .1, 60, 1, .55, .22, a * .30); }
     }
-    for (let k = 0; k < 520; k++) {
-      const s = k * .72, r = hashStr('r' + (k % 97) + k), [x, z] = this.river[k] || (this.river[k] = riverAt(s)), dx = x - e[0], dz = z - e[2];
-      if (dx * dx + dz * dz > 200 * 200) continue;
-      const f = still ? .6 : .35 + .65 * Math.pow(.5 + .5 * Math.sin(t * .9 + s * .16 + r * 2.2), 2);
-      pts.push(x + (r - .5) * 2.6, .05, z + (((r * 7) % 1) - .5) * 1.4, 14 + r * 16, 1, .80, .50, f * .62);
+    const flowDrift = still || !this.ahead ? 0 : (t * 2.2) % 374.4;
+    const riverMul = (this.place === 'days' && this.timeRiver)
+      ? (this.timeRiver.activePeriod ? 0.28 : (1 - this.timeRiver.dailyLampWeight * 0.88))
+      : 1;
+    if (riverMul > 0.02) {
+      for (let k = 0; k < 520; k++) {
+        const s = (k * .72 + flowDrift) % 374.4, r = hashStr('r' + (k % 97) + k);
+        const [x, z] = flowDrift ? riverAt(s) : (this.river[k] || (this.river[k] = riverAt(s)));
+        const dx = x - e[0], dz = z - e[2];
+        if (dx * dx + dz * dz > 200 * 200) continue;
+        const f = still ? .6 : .35 + .65 * Math.pow(.5 + .5 * Math.sin(t * .9 + s * .16 + r * 2.2), 2);
+        pts.push(x + (r - .5) * 2.6, .05, z + (((r * 7) % 1) - .5) * 1.4, 14 + r * 16, 1, .80, .50, f * .62 * riverMul);
+      }
+    }
+    this.ahead?.lights(pts, t, this.s, this.place);
+    this.timeRiver?.lights(pts, t, this.s, this.place);
+    // 浮字（#thing-note）底下不可有亮燈穿過字：那一塊的光點柔邊淡掉
+    const sr = this.s.scrimRect;
+    if (sr && this.place) {
+      const VP = this.s.VP, W = this.s.width, H = this.s.height;
+      const m0 = VP[0], m1 = VP[1], m3 = VP[3], m4 = VP[4], m5 = VP[5], m7 = VP[7], m8 = VP[8], m9 = VP[9], m11 = VP[11], m12 = VP[12], m13 = VP[13], m15 = VP[15];
+      const l = sr.left - 14, r = sr.right + 14, top = sr.top - 14, bot = sr.bottom + 14, feather = 36;
+      for (let i = 0; i < pts.length; i += 8) {
+        const x = pts[i], y = pts[i + 1], z = pts[i + 2];
+        const cw = m3 * x + m7 * y + m11 * z + m15;
+        if (cw <= 0.1) continue;
+        const sx = ((m0 * x + m4 * y + m8 * z + m12) / cw * 0.5 + 0.5) * W;
+        const sy = (0.5 - (m1 * x + m5 * y + m9 * z + m13) / cw * 0.5) * H;
+        const dx = sx < l ? l - sx : sx > r ? sx - r : 0;
+        const dy = sy < top ? top - sy : sy > bot ? sy - bot : 0;
+        if (dx === 0 && dy === 0) {
+          pts[i + 7] *= 0.04;
+        } else if (dx < feather && dy < feather) {
+          const dist = Math.hypot(dx, dy);
+          if (dist < feather) {
+            const u = dist / feather;
+            pts[i + 7] *= 0.04 + 0.96 * (u * u * (3 - 2 * u));
+          }
+        }
+      }
     }
   }
   river = [];
   pick(x, y, prev) {
     let best = null, bs = 1e9;
     for (const t of this.list || []) {
-      if (t.sign) continue;
+      if (t.sign || (t.timeAlpha !== undefined && t.timeAlpha <= 0.2)) continue;
       const boxes = [t.a > .35 && t.box, t.photo && t.ready && t.D < 120 && t.pbox, t.ridge && this.place === 'dims' && t.pbox, t.bird && this.place === 'today' && t.sx !== undefined && { left: t.sx - 3.4 * t.size * t.pxPer, right: t.sx + 3.4 * t.size * t.pxPer, top: t.sy - 10, bottom: t.sy + 3 * t.size * t.pxPer }, t.star && this.place === 'stars' && { left: t.sx - 12, right: t.sx + 12, top: t.sy - 12, bottom: t.sy + 16 }, t.reef && this.reefOf === t.raw.h && { left: t.sx - t.rad * t.pxPer, right: t.sx + t.rad * t.pxPer, top: t.sy - t.rad * t.pxPer * .5, bottom: t.sy + t.rad * t.pxPer * .6 }].filter(Boolean);
       for (const b of boxes) { const g = prev === t ? 9 : 5; if (x > b.left - g && x < b.right + g && y > b.top - g && y < b.bottom + g && t.D < bs) { best = t; bs = t.D; } }
     }

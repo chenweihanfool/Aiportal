@@ -17,6 +17,67 @@ export interface SeaHarbour {
 export interface SeaVoyage { name: string; harbour: string; also: string[]; legs: Array<{ stop: string | null; items: Array<{ d: string; t: string }> }>; events: number; ref: number; undated: number; from: string | null; to: string | null; at: string | null }
 export interface SeaWorldData { today: string; harbours: SeaHarbour[]; links: string[][]; voyages: SeaVoyage[]; visits: Record<string, number> }
 interface Period { id: string; end: string; t: string; full: string }
+export type TimeLevel = 'day' | 'week' | 'month' | 'quarter' | 'year'
+export interface SeaPeriodStop {
+  id: string
+  chapter: string
+  title: string
+  d?: string
+  say: string[]
+  links?: Array<{ t: string; to: string }>
+}
+export interface SeaPeriodItem {
+  id: string
+  level: TimeLevel
+  label: string
+  start: string
+  end: string
+  title: string
+  summary?: string
+  score?: number | null
+  missing?: boolean
+  stops?: SeaPeriodStop[]
+}
+export interface SeaPeriods {
+  day?: SeaPeriodItem[]
+  week?: SeaPeriodItem[]
+  month?: SeaPeriodItem[]
+  quarter?: SeaPeriodItem[]
+  year?: SeaPeriodItem[]
+  dailyScores?: Array<{ d: string; score: number | null }>
+}
+export interface SeaPlanTask {
+  id: string
+  title: string
+  project: string
+  start?: string | null
+  due?: string | null
+  pct?: number
+  case?: string
+  src?: string
+  href?: string
+}
+export interface SeaPlanEvent {
+  id: string
+  time: string
+  title: string
+  place?: string
+  project?: string
+  note?: string
+}
+export interface SeaDoneToday {
+  id: string
+  title: string
+  taskId?: string
+  project?: string
+  stopId?: string
+}
+export interface SeaPlan {
+  tasks: SeaPlanTask[]
+  todayEvents?: SeaPlanEvent[]
+  doneToday?: SeaDoneToday[]
+  unscheduled?: number
+}
 export interface SeaDim { id: string; t: string; color: string; score: number; figs: Array<[string, string]>; series: Array<[string, number | null]> }
 export interface SeaLife {
   now: string
@@ -25,6 +86,8 @@ export interface SeaLife {
   days: Array<{ id: string; t: string; full: string; ph: string[] }>
   weeks: Period[]
   months: Period[]
+  periods?: SeaPeriods
+  plan?: SeaPlan
   trips: Array<{ id: string; name: string; start: string; end: string; stops: Array<{ id: string; d: string; tm: string; t: string; q: string; img: string }> }>
   people: Array<{ id: string; t: string; n: number; last: string; ev: Array<{ d: string; t: string }> }>
   goal: Array<{ d: string; g: string; t: string }>

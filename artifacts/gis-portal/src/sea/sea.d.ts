@@ -1,6 +1,20 @@
 // sea.js（引擎）的形狀
-import type { SeaFile, SeaLife, SeaWorldData } from './seaData'
-export interface SeaThing { place: string; id: string; d?: string; star?: boolean; reef?: boolean; bird?: boolean; trip?: { id: string }; raw: { id: string } }
+import type { SeaFile, SeaLife, SeaPeriodItem, SeaPeriodStop, SeaPlan, SeaPeriods, SeaWorldData, TimeLevel } from './seaData'
+export type { SeaPeriodItem, SeaPeriodStop, SeaPlan, SeaPeriods, TimeLevel }
+export interface SeaThing {
+  place: string
+  id: string
+  d?: string
+  star?: boolean
+  reef?: boolean
+  bird?: boolean
+  trip?: { id: string }
+  periodLevel?: TimeLevel
+  periodId?: string
+  stopIdx?: number
+  aheadKind?: 'task' | 'event' | 'done'
+  raw: { id: string }
+}
 export interface SeaEnv {
   world: SeaWorldData
   life: SeaLife

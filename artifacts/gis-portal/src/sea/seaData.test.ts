@@ -78,8 +78,8 @@ describe('接既有 API', () => {
 
 describe('網址', () => {
   it('海上的網址', () => {
-    for (const h of ['', '#', '#isles', '#sea/days', '#isle/a/s1', '#case/x/0']) expect(isSeaHash(h)).toBe(true)
-    for (const h of ['#ideas', '#dossier/case/x', '#sea', '#islesx', '#past/timeline', '#sea/']) expect(isSeaHash(h)).toBe(false)
+    for (const h of ['', '#', '#isles', '#sea/days', '#sea/ahead', '#sea/ahead/t1', '#time/day', '#time/week/2026-W51', '#time/day/2026-12-22/2', '#isle/a/s1', '#case/x/0']) expect(isSeaHash(h)).toBe(true)
+    for (const h of ['#ideas', '#dossier/case/x', '#sea', '#time', '#time/', '#islesx', '#past/timeline', '#sea/']) expect(isSeaHash(h)).toBe(false)
   })
   it('每一件連得到自己的完整頁', () => {
     const f = (place: string, id: string, x = {}) => fullPageOf({ place, id, raw: { id }, ...x })?.hash
