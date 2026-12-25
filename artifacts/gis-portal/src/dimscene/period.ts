@@ -746,7 +746,7 @@ function buildBasePhases(
       const rpText = rp?.text && !isPlaceholderOrNote(rp.text) ? rp.text : ''
       const childSum = child?.summary && !isPlaceholderOrNote(child.summary) ? child.summary : ''
       const text = rpText || childOv || childSum
-      const noMonthData = (/無月報|無資料/.test(text) || !text) && !child?.hasReport
+      const noMonthData = /無月報|無資料/.test(text) && !child?.hasReport
       const effectiveText = noMonthData ? '' : text
       const sh = effectiveText ? matchSceneHint(hints, effectiveText) : null
       const fm = effectiveText ? dayFormFor(effectiveText) : null
@@ -762,7 +762,7 @@ function buildBasePhases(
       return {
         label: `${m} 月`,
         shortLabel: `${m} 月`,
-        text: text || (noMonthData ? `${m} 月無月報資料` : ''),
+        text: effectiveText,
         dateStart: child?.startDate ?? `${key}-01`,
         dateEnd: child?.endDate ?? `${key}-28`,
         child,
@@ -911,8 +911,9 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
         ...rich.bullets.filter((b) => !isPlaceholderOrNote(b)),
         ...rich.tableRows.filter((r) => !isPlaceholderOrNote(r.text)).map((r) => `${r.label}：${r.text}`),
       ]
+      const headOnly = !rich.prose.trim() && rich.bullets.length === 0 && rich.tableRows.length === 0
+      if (!nextTitle && (headOnly || cleanProse || cleanBullets.length > 0)) nextTitle = title
       if (cleanProse || cleanBullets.length > 0) {
-        if (!nextTitle) nextTitle = title
         if (cleanProse) nextLead = [nextLead, cleanProse].filter(Boolean).join('\n')
         nextBullets.push(...cleanBullets)
         nextRawBody = [nextRawBody, s.body].filter(Boolean).join('\n')

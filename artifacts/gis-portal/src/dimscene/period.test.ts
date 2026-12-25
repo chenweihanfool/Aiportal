@@ -452,4 +452,11 @@ describe('週／月／季／年報場景（同一片海，愈看愈遠）', () =
       }
     }
   })
+
+  it('季報沒有資料的月份不寫「無月報資料」，年報展望保留段名', () => {
+    const parse = (level: 'quarter' | 'year', key: string, a: string, b: string, md: string) =>
+      parsePeriod({ level, periodKey: key, today: '2026-12-24', detail: mkDetail(level, key, a, b, md), children: [], milestones: null })
+    expect(JSON.stringify(parse('quarter', '2026-Q3', '2026-07-01', '2026-09-30', QUARTER_MD).phases.map((x) => x.text))).not.toMatch(/無月報|無資料/)
+    expect(parse('year', '2026', '2026-01-01', '2026-12-31', YEAR_MD).nextTitle).toMatch(/展望/)
+  })
 })

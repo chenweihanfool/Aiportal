@@ -331,4 +331,12 @@ describe('日蝕結尾留哪一句', () => {
     expect(say.p).toBe('')
     sound(s)
   })
+
+  it('段落前的內文照樣是當天的事與大標題，報頭那行不算', () => {
+    const md = '🌙 每日精煉洞察 2026-12-25\n\n下午把圖根點位重新整理成一張表。\n\n### ✨ 靈光一閃\n把路線存成地圖。'
+    const s = dayStory({ date: '2026-12-25', today: '2026-12-25', detail: makeDetail('2026-12-25', md), diaryBody: '晚上散步。' })
+    const all = JSON.stringify(s.things)
+    expect(all).toContain('圖根')
+    expect(all).not.toMatch(/每日精煉洞察|散步/)
+  })
 })

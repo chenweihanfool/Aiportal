@@ -96,7 +96,7 @@ function stripProviso(s: string): string {
 function isPlaceholderOrNoteLine(rawLine: string): boolean {
   let s = stripMarkdownNoise(rawLine).replace(/^⚠️\s*/, '').trim()
   for (let i = 0; i < 3; i++) {
-    const next = s.replace(/^(?:〔[^〕]*〕|\[[^\]]*\]|【[^】]*】)\s*/, '').trim()
+    const next = s.replace(/^(?:⚠️|〔[^〕]*〕|\[[^\]]*\]|【[^】]*】)\s*/, '').trim()
     if (next === s) break
     s = next
   }

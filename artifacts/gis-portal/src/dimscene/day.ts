@@ -623,8 +623,10 @@ export function parseDay(input: DayInput): ParsedDay {
   }
 
   let fromDiaryOnly = false
+  // 報頭那行（「🌙 每日精煉洞察 2026-12-25」）不是內文
+  const introBody = parsed.intro.split('\n').filter((l) => !/^[^\p{L}\p{N}]*(?:每日精煉洞察|每日洞察|日報)[\s｜|：:·\-—]*[（(]?\s*(?:\d{4}[-/年.]|\d{1,2}\s*[/月]|$)/u.test(stripNoise(l))).join('\n').trim()
   if (slots.length === 0) {
-    const rawProse = summaryLead || extraSections.map((x) => x.body).join('\n\n') || (parsed.sections.length === 0 ? parsed.intro : '')
+    const rawProse = summaryLead || extraSections.map((x) => x.body).join('\n\n') || introBody
     if (rawProse) {
       const { bullets, prose } = extractPlainBullets(rawProse)
       const paras = prose.split(/\n+/).map((x) => stripNoise(x)).filter((x) => x.length >= 4 && !/^\*\*.*\*\*$/.test(x) && !isPlaceholderOrNote(x))
