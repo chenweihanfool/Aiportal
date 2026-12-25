@@ -31,21 +31,26 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
     if (!wanted) return
     const ctl = new AbortController()
     const t = window.setTimeout(() => setWaited(true), DASH_WAIT_MS)
-    loadSea(pw, ctl.signal).then((b) => { if (ctl.signal.aborted) return; if (b) { checked.current = Date.now(); setBase(b) } else fail.current() }, () => { if (!ctl.signal.aborted) fail.current() })
+    loadSea(pw, ctl.signal).then((b) => { if (ctl.signal.aborted) return; if (b) { checked.current = Date.now(); shown.current = JSON.stringify(b); setBase(b) } else fail.current() }, () => { if (!ctl.signal.aborted) fail.current() })
     return () => { ctl.abort(); window.clearTimeout(t) }
   }, [pw, wanted])
 
   // 切回這個分頁、或從別頁回到海上：放久了就在背景重抓，真的不同才換上（位置由網址決定，換了還在原地）
   const checked = useRef(0)
-  const current = useRef<SeaBase | null>(null)
-  useEffect(() => { current.current = base }, [base])
+  const shown = useRef('') // 畫面上那份的原樣；引擎會在資料上加東西，不能拿掛上後的物件來比
   useEffect(() => {
     if (!on) return
     const ctl = new AbortController()
     const check = () => {
-      if (document.hidden || !current.current || Date.now() - checked.current < STALE_MS) return
+      if (document.hidden || !shown.current || Date.now() - checked.current < STALE_MS) return
       checked.current = Date.now()
-      loadSea(pw, ctl.signal).then((b) => { if (b && !ctl.signal.aborted && JSON.stringify(b) !== JSON.stringify(current.current)) setBase(b) }, () => { /* 抓不到就留著手上這份 */ })
+      loadSea(pw, ctl.signal).then((b) => {
+        const now = JSON.stringify(b)
+        if (!b || ctl.signal.aborted || now === shown.current) return
+        shown.current = now
+        setBase(b)
+        setMounted(false) // 引擎拆掉時會清空容器，要連容器一起重來
+      }, () => { /* 抓不到就留著手上這份 */ })
     }
     check()
     document.addEventListener('visibilitychange', check)
