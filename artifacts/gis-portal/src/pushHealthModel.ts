@@ -6,15 +6,17 @@ import type { PusherHealth } from './boardApi'
 /** 頁面分組順序（對齊樣品 G，「其他」放最後）。 */
 export const PAGE_ORDER = ['一片海', '知識', '想法', '心得', '時間', '生活', '工作', '系統', '其他'] as const
 
-/** 可直接跳轉的頁面 hash；系統與其他留在抽屜裡，不給跳轉連結。 */
-const PAGE_HASH: Partial<Record<string, string>> = {
-  一片海: '#',
-  知識: '#knowledge',
-  想法: '#ideas',
-  心得: '#past/islands',
-  時間: '#timeline',
-  生活: '#present',
-  工作: '#dim/calm',
+/** 每種資料真正看得到的地方：[按鈕上的頁名, 網址]。依資料、不依群組；沒有單一頁面看得到的不列，畫面只寫影響哪一頁。 */
+export const FEED_DEST: Readonly<Record<string, readonly [string, string]>> = {
+  'feed-sea-world': ['一片海', '#'], 'feed-thing-dims': ['一片海', '#'],
+  'hermes-trips': ['遊記', '#trips'], 'hermes-places': ['美食地圖', '#food'],
+  'feed-topics': ['知識', '#knowledge'], 'feed-kb-arch-stats': ['知識庫架構', '#architecture'],
+  'hermes-ideas': ['想法庫', '#ideas'], 'feed-idea-map': ['想法庫', '#ideas'],
+  'feed-idea-collisions': ['可能的想法', '#future/maybe'], 'feed-thought-context': ['思想脈絡', '#past/thought'],
+  'feed-insight-weave': ['心得', '#past/islands'], 'feed-insight-principles': ['判準', '#past/principles'], 'feed-insight-views': ['人生觀', '#past/views'],
+  'hermes-timeline': ['時間軸', '#past/timeline'], 'feed-hermes-reports': ['首頁', '#'], 'feed-calendar-today': ['首頁', '#'], 'feed-topic-nudges': ['首頁', '#'],
+  'feed-works': ['玩樂', '#dim/travel'], 'feed-goal-ai': ['往哪裡走', '#future'],
+  'feed-vikunja-gantt': ['從容', '#dim/calm'], 'feed-tasks-done': ['時間軸', '#past/timeline'], 'feed-companion': ['關係', '#dim/social'], 'feed-repo-tree': ['倉庫', '#repos'],
 }
 
 /** 舊版後端還沒補 label 時的保底對照（新版一律優先用後端回傳的 row.label）。 */
@@ -142,7 +144,8 @@ export interface PushHealthIssue {
   feed: string
   label: string
   page: string
-  pageHash: string | null
+  /** 按了看得到這份資料的地方；沒有就 null */
+  dest: { label: string; hash: string } | null
   level: 'warn' | 'crit'
   levelText: '異常' | '注意'
   reasonText: string
@@ -206,7 +209,7 @@ export function buildPushHealthView(
         feed: r.feed,
         label: labelOf(r.feed),
         page,
-        pageHash: PAGE_HASH[page] ?? null,
+        dest: FEED_DEST[r.feed] ? { label: FEED_DEST[r.feed]![0], hash: FEED_DEST[r.feed]![1] } : null,
         level: r.level,
         levelText: r.level === 'crit' ? '異常' : '注意',
         reasonText: reason.text,

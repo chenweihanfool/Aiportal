@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { PusherHealth } from './boardApi'
+import { routeLabel } from './navBack'
+import { parseStage } from './timeRulerModel'
 import {
   buildActionHint,
+  FEED_DEST,
   buildPushHealthView,
   countUpdatedThisRound,
   feedLabelOf,
@@ -212,5 +215,14 @@ describe('不誤導', () => {
     expect(translateReason(null, 'URLError <urlopen error [Errno -3] Temporary failure in name resolution>').text).toContain('找不到入口網位址')
     expect(translateReason(null, 'HTTP 429').text).toBe('入口網說送得太頻繁')
     expect(translateReason(null, 'HTTP 422').text).toBe('入口網沒有收下')
+  })
+  it('「看某頁」帶到真的存在的頁；沒有單一頁面看得到的不給按鈕', () => {
+    for (const [feed, [name, hash]] of Object.entries(FEED_DEST)) {
+      if (hash === '#') continue
+      expect(routeLabel(hash), feed).not.toBe('上一頁')
+      expect(hash === '#future' || hash === '#food' || parseStage(hash)?.page === 'life', `${feed} ${name} ${hash}`).toBe(true)
+    }
+    const v = buildPushHealthView([{ ...(row as object), feed: 'feed-templates', page: '知識' } as never, { ...(row as object), feed: 'feed-works', page: '生活' } as never], null, Date.now())
+    expect(v?.issues.map((x) => x.dest?.hash ?? null)).toEqual([null, '#dim/travel'])
   })
 })

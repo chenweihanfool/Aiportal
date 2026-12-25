@@ -44,9 +44,9 @@ export function PushHealthPanel({ pw, status, onLeave }: { pw: string; status?: 
                 <b>{it.label}</b>
                 <span className={`ph-lv${it.level === 'crit' ? ' is-crit' : ' is-warn'}`}>{it.levelText}</span>
               </div>
-              {it.pageHash ? (
-                <button type="button" className="ph-pg" onClick={() => { onLeave?.(); goto(it.pageHash!) }}>
-                  看{it.page}
+              {it.dest ? (
+                <button type="button" className="ph-pg" onClick={() => { onLeave?.(); goto(it.dest!.hash) }}>
+                  看{it.dest.label}
                 </button>
               ) : (
                 <span className="ph-pg ph-pg-plain">影響：{it.page}</span>
