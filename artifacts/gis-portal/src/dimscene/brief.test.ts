@@ -1,6 +1,6 @@
 // brief.ts 單元測試（全虛構資料）：驗證標題 <=14、一句話 <=36、總字數 <=60、去括號與但書／統計口徑、無「…」。
 import { describe, expect, it } from 'vitest'
-import { buildBriefCard, countChars, pickOneSentence, shortTitle, splitStepSentences } from './brief'
+import { buildBriefCard, countChars, isPlaceholderOrNote, pickOneSentence, shortTitle, splitStepSentences } from './brief'
 
 describe('時間軸精煉一句話（brief.ts）', () => {
   it('有場景行一句話時直接採用，不硬切也不加省略號', () => {
@@ -87,5 +87,81 @@ describe('時間軸精煉一句話（brief.ts）', () => {
     expect(buildBriefCard({ title: '待辦', state: '懸著', rawLine: '欄位對照表仍靠人工核對' }).now).toContain('人工核對')
     expect(buildBriefCard({ title: '節奏', state: '依據', rawLine: '上午接完兩通電話就改做別的' }).now).toContain('改做別的')
     expect(buildBriefCard({ title: '進度', state: '本日', rawLine: '已送件\n> 說明：僅供參考' }).now).toBe('已送件')
+  })
+
+  it('isPlaceholderOrNote 正反例：只在整行／整格為佔位或註記時回 true，絕不依句中關鍵詞誤擋', () => {
+    for (const bad of [
+      '無',
+      '無。',
+      '- 無',
+      '**無**',
+      '沒有',
+      '暫無',
+      '暫無資料',
+      '無明顯異狀。',
+      '無明顯變化',
+      '未提及',
+      '無資料',
+      '資料不足',
+      '（資料不足）',
+      '資料不足，無法判斷。',
+      '不適用',
+      'N/A',
+      'n/a',
+      '說明：此數字僅供參考',
+      '說明: 以登打日為準',
+      '說明｜本期只列已結件',
+      '**說明**：本期數字只算有登打的部分',
+      '> 註：僅列已結案件',
+      '備註：尚待核對',
+      '統計口徑：粗略加總',
+      '統計口徑｜以登打日為準',
+      '計算口徑：不含補登件',
+      '⚠️ 資料範圍：僅含上半月',
+      '〔先驗再做〕說明：本期數字只算有登打的部分',
+      '〔先驗再做〕無',
+      '僅供參考，請以正式表單為準',
+      '資料不足\n> 說明：僅供參考',
+    ]) {
+      expect(isPlaceholderOrNote(bad), bad).toBe(true)
+    }
+
+    for (const good of [
+      '仍需以現場量測覆核邊界',
+      '資料不足的兩筆地號已補測完成',
+      '正式統計系統上線前先手動彙整',
+      '說明書已寄出',
+      '無人機航拍完成',
+      '無法進場改約週四',
+      '統計口徑統一後報表少一半',
+      '口徑不一致的欄位要先統一',
+      '已送件\n> 說明：僅供參考',
+    ]) {
+      expect(isPlaceholderOrNote(good), good).toBe(false)
+    }
+  })
+
+  it('需求 C 六句正常業務句子照常顯示；原句混有註記行時只去掉註記行', () => {
+    const six = [
+      '仍需以現場量測覆核邊界',
+      '資料不足的兩筆地號已補測完成',
+      '正式統計系統上線前先手動彙整',
+      '說明書已寄出',
+      '無人機航拍完成',
+      '無法進場改約週四',
+    ]
+    for (const s of six) {
+      const c = buildBriefCard({ title: '專案紀錄', state: '本週', rawLine: s })
+      expect(c.now, s).toContain(s)
+    }
+
+    const mixed = '資料不足的兩筆地號已補測完成。\n> 說明：此數字僅供參考\n統計口徑：粗略加總'
+    const c = buildBriefCard({ title: '補測進度', state: '本週', rawLine: mixed })
+    expect(c.now).toContain('資料不足的兩筆地號已補測完成')
+    expect(c.now).not.toMatch(/說明：|統計口徑|僅供參考/)
+  })
+
+  it('有實質句子時，仍優先避開但書', () => {
+    expect(buildBriefCard({ title: '案件', state: '本週', rawLine: '本週結案三件，正式統計請以機關報表為準。' }).now).toMatch(/^本週結案三件。?$/)
   })
 })

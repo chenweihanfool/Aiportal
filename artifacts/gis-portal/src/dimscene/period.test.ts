@@ -291,4 +291,165 @@ describe('週／月／季／年報場景（同一片海，愈看愈遠）', () =
     expect(st.card(cIdx, 2, 4).title).toBe('溪北測繪案')
     expect(st.card(cIdx, 2, 4).now).toBe('排定下週二把最後兩點補完直接送件。')
   })
+
+  it('佔位與註記在解析源頭即被過濾：週報任務、概覽大標題、條列物件與案件空步驟皆不漏出', () => {
+    const md = `# 📅 週報 2026-12-15 ~ 2026-12-21（第52週）
+### 📊 本週概覽
+資料不足
+### 🔄 模式辨識
+  - 延續｜無
+  - 斷裂｜統計口徑：粗略加總
+### 🧭 階段性轉折
+  - [[2026-12-18]] 說明：此數字僅供參考
+### 📋 任務進度
+- 無
+### 🗂️ 專案脈絡與轉折提煉
+- **[[北段測繪案]]**（本週 4 個節點）：
+  - 進展摘要：無
+  - 卡關點：資料不足
+  - 下一步：12/22 安排外業補測收尾。
+- **[[空白案]]**：
+  - 進展摘要：資料不足
+  - 卡關點：無
+  - 下一步：暫無
+### 💡 下週觀察重點
+觀察早上的整塊時間能不能穩定維持。`
+
+    const st = periodStory({
+      level: 'week',
+      periodKey: '2026-W52',
+      today: '2026-12-24',
+      detail: mkDetail('week', '2026-W52', '2026-12-15', '2026-12-21', md),
+      children: [],
+      milestones: null,
+    })
+
+    // 1. 任務進度只寫「- 無」時，不產生任務物件
+    expect(st.things.some((t) => t.id.startsWith('task:'))).toBe(false)
+    // 2. 本週概覽只寫「資料不足」時，左上大標題退回期間名稱，不可空白也不可為「資料不足」
+    const say = st.say(C({ day: 7 }))
+    expect(say.h.replace(/\n/g, '')).toContain('第 52 週')
+    expect(say.h).not.toContain('資料不足')
+    // 3. 轉折、延續、斷裂與全佔位案件都不產生物件
+    expect(st.things.some((t) => t.id.startsWith('turn:'))).toBe(false)
+    expect(st.things.some((t) => t.id.startsWith('lane:'))).toBe(false)
+    // 6. 案件某步只有佔位字：只留有實質句子的「下一步」1 步，不留空「進展 1/2」
+    const cases = st.things.filter((t) => t.id.startsWith('case:'))
+    expect(cases).toHaveLength(1)
+    expect(cases[0]!.name).toBe('北段測繪案')
+    expect(cases[0]!.cells).toHaveLength(1)
+    const cIdx = st.things.findIndex((t) => t.id === 'case:0')
+    expect(st.card(cIdx, 0, 7).state).toBe('下一步')
+    expect(st.card(cIdx, 0, 7).now).toContain('補測收尾')
+    sound(st)
+  })
+
+  it('月報趨勢「第45週｜資料不足」照沒有報告呈現，長期模式「〔先驗再做〕說明：…」不產生物件', () => {
+    const md = `📅 月報 2026-11
+### 📊 月度主題
+說明：此數字僅供參考
+### 📈 趨勢分析
+  - 第45週｜資料不足
+  - 第46週｜先驗資料再上線
+### 🎯 目標進度回顧
+  - 推進｜無
+### 🔮 長期模式浮現
+  - 〔先驗再做〕說明：此數字僅供參考
+### 💡 下月觀察方向
+看減法後的空檔能不能長出新的深思考。`
+
+    const st = periodStory({
+      level: 'month',
+      periodKey: '2026-11',
+      today: '2026-12-24',
+      detail: mkDetail('month', '2026-11', '2026-11-01', '2026-11-30', md),
+      children: [],
+      milestones: null,
+    })
+    const p0Idx = st.things.findIndex((t) => t.id === 'phase:0')
+    const p0Put = st.put(p0Idx, C({ day: 4 }))!
+    expect(p0Put.wordTitle).toBe('第45週')
+    expect(p0Put.sub).toBe('沒有報告')
+    expect(st.card(p0Idx, 0, 4).title).toBe('第45週')
+    expect(st.card(p0Idx, 0, 4).now).not.toContain('資料不足')
+    expect(st.things.some((t) => t.id.startsWith('topic:'))).toBe(false)
+    expect(st.things.some((t) => t.id.startsWith('lane:'))).toBe(false)
+    expect(st.say(C({ day: 4 })).h.replace(/\n/g, '')).toContain('2026 年 11 月')
+    sound(st)
+  })
+
+  it('全層級掃描：週／月／季／年各段填成佔位或註記時，場景所有物件名稱、標題、卡片文字皆不漏出且頁面正常', () => {
+    const levels: Array<['week' | 'month' | 'quarter' | 'year', string, string, string, (x: string) => string]> = [
+      ['week', '2026-W52', '2026-12-15', '2026-12-21', (x) => [
+        '# 📅 週報 2026-12-15 ~ 2026-12-21（第52週）',
+        '### 📊 本週概覽', x,
+        '### 🔄 模式辨識', x, `  - 延續｜${x}`,
+        '### 🧭 階段性轉折', x, `  - [[2026-12-18]] ${x}`,
+        '### 📋 任務進度', `- ${x}`,
+        '### 👥 人事協同與業務畫像', '- **[[林窗口]]**（窗口）：', `  - 協同觀察：${x}`, `  - 業務指南：${x}`,
+        '### 🗂️ 專案脈絡與轉折提煉', '- **[[系統更新]]**（8 個節點）：', `  - 進展摘要：${x}`, `  - 卡關點：${x}`, `  - 下一步：${x}`,
+        '### 💡 下週觀察重點', x,
+      ].join('\n')],
+      ['month', '2026-11', '2026-11-01', '2026-11-30', (x) => [
+        '📅 月報 2026-11',
+        '### 📊 月度主題', x,
+        '### 📈 趨勢分析', x, `  - 第45週｜${x}`,
+        '### 🎯 目標進度回顧', `  - 推進｜${x}`,
+        '### 🔮 長期模式浮現', `  - 〔先驗再做〕${x}`,
+        '### 💡 下月觀察方向', x,
+      ].join('\n')],
+      ['quarter', '2026-Q3', '2026-07-01', '2026-09-30', (x) => [
+        '🗓️ 季報｜2026-Q3',
+        '### 📊 季度主題', x,
+        '### 🧭 成長軌跡', `  - 進步｜${x}`,
+        '### 🎭 價值觀變化', `  - 強化｜${x}`,
+        '### 🔍 核心矛盾', `  - 建造↔現場｜2→4→2｜${x}`,
+        '### 💡 下季策略方向', x,
+      ].join('\n')],
+      ['year', '2026', '2026-01-01', '2026-12-31', (x) => [
+        '# 🎊 年報｜2026 年度總結',
+        '## 💎 年度終極濃縮一句話', x,
+        '## 🚀 職業成長', `- ${x}`, x,
+        '## 🏆 年度十大事件', `- ${x}`,
+        '## 🎭 身份變化', `  - 開始認同｜${x}`,
+        '## 🔭 明年展望', '### 三大核心目標', `1. ${x}`,
+      ].join('\n')],
+    ]
+
+    const payloads = ['無', '資料不足', '說明：此數字僅供參考', '統計口徑：粗略加總']
+    const leakRe = /說明：|統計口徑|此數字僅供參考|粗略加總|資料不足|^無[。.]?$/
+
+    for (const [lv, key, start, end, build] of levels) {
+      for (const payload of payloads) {
+        const st = periodStory({
+          level: lv,
+          periodKey: key,
+          today: '2026-12-24',
+          detail: mkDetail(lv, key, start, end, build(payload)),
+          children: [],
+          milestones: null,
+        })
+        sound(st)
+        const n = st.axis?.n ?? 1
+        for (const day of [0, n - 1]) {
+          const say = st.say(C({ day }))
+          expect(say.h.replace(/\n/g, ''), `${lv}/${payload} say.h`).not.toMatch(leakRe)
+          expect(say.p, `${lv}/${payload} say.p`).not.toMatch(leakRe)
+          st.things.forEach((t, i) => {
+            expect(t.name, `${lv}/${payload} name[${t.id}]`).not.toMatch(leakRe)
+            const p = st.put(i, C({ day }))
+            if (!p) return
+            if (p.wordTitle) expect(p.wordTitle, `${lv}/${payload} wordTitle[${t.id}]`).not.toMatch(leakRe)
+            if (p.sub) expect(p.sub, `${lv}/${payload} sub[${t.id}]`).not.toMatch(leakRe)
+            for (let k = 0; k < p.n; k++) {
+              const cv = st.card(i, k, day)
+              expect(cv.title, `${lv}/${payload} card.title[${t.id}]`).not.toMatch(leakRe)
+              expect(cv.state, `${lv}/${payload} card.state[${t.id}]`).not.toMatch(leakRe)
+              expect(cv.now ?? '', `${lv}/${payload} card.now[${t.id}]`).not.toMatch(leakRe)
+            }
+          })
+        }
+      }
+    }
+  })
 })

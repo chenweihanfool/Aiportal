@@ -6,7 +6,7 @@ import { agoLabel, DAY_SLOTS, parseEcho, parseReportSections, parseScoreSection,
 import { sortDayItems } from '../ReportViz'
 import type { TimelineDetail, TimelineEventChip } from '../timelineApi'
 import { thingHash } from '../timeRulerModel'
-import { buildBriefCard, pickOneSentence, splitAsk, shortTitle, splitStepSentences, stepSatelliteOffsets, stripParens } from './brief'
+import { buildBriefCard, isPlaceholderOrNote, pickOneSentence, splitAsk, shortTitle, splitStepSentences, stepSatelliteOffsets, stripParens } from './brief'
 import { iconFor, type IconKey } from './icons'
 import { DAY_FORM, matchAllSceneHints, matchSceneHint, parseSceneHints, stripSceneComments, type DayFormKey, type SceneHint } from './sceneHints'
 import { chaptersOf, clamp, md, mix, room, sayMd, seaX, spread, type CardLink, type Ctx, type Put, type Say, type Star, type Story, type Thing } from './types'
@@ -415,7 +415,13 @@ function extractPlainBullets(text: string): { bullets: string[]; prose: string }
   return { bullets, prose: prose.join('\n').trim() }
 }
 
-const NONE_RE = /^(?:無|沒有|暫無|無明顯[^。]{0,6})[。.]?$/
+function stripPlaceholderLines(s: string): string {
+  return s
+    .split('\n')
+    .map((line) => stripNoise(line))
+    .filter((line) => line && !isPlaceholderOrNote(line))
+    .join('\n')
+}
 
 function splitEchoPair(raw: string): { thenText: string; todayText: string } {
   const clean = stripNoise(raw)
@@ -439,8 +445,14 @@ function packWeekMask(cells: readonly boolean[]): number {
 }
 
 /** 日報 Detail ＋ 日記 fallback → 結構化單日資料（保證不漏任何一段、任何子項，缺什麼就不編什麼） */
-/** 結尾那句直接立在水面上：行首的條列、引言記號先拿掉 */
-const plainLine = (body: string): string => stripNoise(body.split('\n').map((l) => l.replace(/^\s*(?:(?:>|[-*•・](?=\s)|\d+[.、)](?=\s))\s*)+/, '')).join('\n'))
+/** 結尾那句直接立在水面上：行首的條列、引言記號先拿掉，佔位與註記行一併濾掉 */
+const plainLine = (body: string): string => stripNoise(
+  body
+    .split('\n')
+    .map((l) => l.replace(/^\s*(?:(?:>|[-*•・](?=\s)|\d+[.、)](?=\s))\s*)+/, '').trim())
+    .filter((l) => l && !isPlaceholderOrNote(l))
+    .join('\n'),
+)
 
 export function parseDay(input: DayInput): ParsedDay {
   const { date, detail, diaryBody } = input
@@ -469,7 +481,7 @@ export function parseDay(input: DayInput): ParsedDay {
 
   const pushSlot = (slotName: string, tag: string, text: string, fullDay = slotName === '全天') => {
     const clean = stripNoise(text)
-    if (!clean) return
+    if (!clean || isPlaceholderOrNote(clean)) return
     const slotIx = SLOT_INDEX[slotName] ?? 2
     const fm = dayFormFor(clean, tag)
     const hint = matchSceneHint(sceneHints, clean, `${slotName}｜${tag}｜${clean}`)
@@ -492,16 +504,17 @@ export function parseDay(input: DayInput): ParsedDay {
   for (const s of parsed.sections) {
     if (s.kind === 'hero') {
       const v = parseViz(s.body)
-      summaryLead = [summaryLead, stripNoise(v.lead)].filter(Boolean).join('\n')
+      summaryLead = [summaryLead, stripPlaceholderLines(v.lead)].filter(Boolean).join('\n')
       for (const it of v.items) {
         if (it.kind === 'slot') pushSlot(it.slot, it.tag, it.text)
       }
     } else if (/狀態|決策/.test(s.title)) {
       const v = parseViz(s.body)
-      decisionLead = [decisionLead, stripNoise(v.lead)].filter(Boolean).join('\n')
+      decisionLead = [decisionLead, stripPlaceholderLines(v.lead)].filter(Boolean).join('\n')
       for (const it of v.items) {
         if (it.kind === 'spectrum') {
-          const clean = stripNoise(it.text)
+          const rawClean = stripNoise(it.text)
+          const clean = isPlaceholderOrNote(rawClean) ? '' : rawClean
           const h = matchSceneHint(sceneHints, clean, `${it.left}↔${it.right}｜${it.values.join('→')}｜${clean}`)
           spectrums.push({ left: it.left, right: it.right, values: it.values, text: clean, hintTitle: h?.title ?? null, hintLine: h?.oneLine ?? null })
         }
@@ -511,54 +524,58 @@ export function parseDay(input: DayInput): ParsedDay {
       for (const it of v.items) {
         if (it.kind === 'stuck') {
           const clean = stripNoise(it.text)
+          if (!clean || isPlaceholderOrNote(clean)) continue
           const h = matchSceneHint(sceneHints, clean, `${it.days}天｜${clean}`)
           stucks.push({ days: it.days, text: clean, hintTitle: h?.title ?? null, hintLine: h?.oneLine ?? null })
         }
       }
       const { bullets, prose } = extractPlainBullets(v.lead)
       for (const b of bullets) {
-        if (!NONE_RE.test(b)) {
+        if (!isPlaceholderOrNote(b)) {
           const h = matchSceneHint(sceneHints, b)
           stucks.push({ days: null, text: b, hintTitle: h?.title ?? null, hintLine: h?.oneLine ?? null })
         }
       }
-      const p = stripNoise(prose)
-      if (p && !NONE_RE.test(p)) blindLead = [blindLead, p].filter(Boolean).join('\n')
+      const p = stripPlaceholderLines(prose)
+      if (p) blindLead = [blindLead, p].filter(Boolean).join('\n')
     } else if (s.kind === 'action') {
       const v = parseViz(s.body)
       for (const it of v.items) {
         if (it.kind === 'day') {
           const clean = stripNoise(it.text)
+          if (!clean || isPlaceholderOrNote(clean)) continue
           const h = matchSceneHint(sceneHints, clean, `${it.date}｜${clean}`)
           actions.push({ date: it.date, text: clean, hintTitle: h?.title ?? null, hintLine: h?.oneLine ?? null })
         }
       }
       const { bullets, prose } = extractPlainBullets(v.lead)
       for (const b of bullets) {
-        if (!NONE_RE.test(b)) {
+        if (!isPlaceholderOrNote(b)) {
           const h = matchSceneHint(sceneHints, b)
           actions.push({ date: null, text: b, hintTitle: h?.title ?? null, hintLine: h?.oneLine ?? null })
         }
       }
-      const p = stripNoise(prose)
-      if (p && !NONE_RE.test(p)) actionLead = [actionLead, p].filter(Boolean).join('\n')
+      const p = stripPlaceholderLines(prose)
+      if (p) actionLead = [actionLead, p].filter(Boolean).join('\n')
     } else if (s.kind === 'echo') {
       const e = parseEcho(s.body)
       for (const it of e.items) {
         if (it.kind === 'day') {
           const rawText = stripNoise(it.text)
+          if (!rawText || isPlaceholderOrNote(rawText)) continue
           const pair = splitEchoPair(it.text)
           const h = matchSceneHint(sceneHints, rawText, `${it.date} ${pair.thenText} ${pair.todayText}`)
           echoDays.push({ date: it.date, ...pair, rawText, ago: agoLabel(it.date, date), hintTitle: h?.title ?? null, hintLine: h?.oneLine ?? null })
         } else if (it.kind === 'thread') {
-          const clean = stripNoise(it.text)
+          const rawClean = stripNoise(it.text)
+          const clean = isPlaceholderOrNote(rawClean) ? '' : rawClean
           const strip = it.cells.map((c) => (c ? '■' : '□')).join('')
           const h = matchSceneHint(sceneHints, clean, `〔${it.name}〕${strip} ${clean}`)
           echoThreads.push({ name: it.name, cells: it.cells, text: clean, hintTitle: h?.title ?? null, hintLine: h?.oneLine ?? null })
         }
       }
-      const leadClean = stripNoise(e.lead)
-      if (leadClean && !NONE_RE.test(leadClean)) {
+      const leadClean = stripPlaceholderLines(e.lead)
+      if (leadClean) {
         echoLead = [echoLead, leadClean].filter(Boolean).join('\n')
         if (echoDays.length === 0) {
           for (const m of e.lead.matchAll(/\[\[(\d{4}-\d{2}-\d{2})\]\]/g)) {
@@ -573,16 +590,16 @@ export function parseDay(input: DayInput): ParsedDay {
       }
     } else if (s.kind === 'question') {
       const q = plainLine(s.body)
-      if (q && !NONE_RE.test(q)) question = q
+      if (q && !isPlaceholderOrNote(q)) question = q
     } else if (/靈光一閃/.test(s.title)) {
       const idea = plainLine(s.body.split('\n').filter((l) => !/^第一步\s*[｜|：:]/.test(l.replace(/\*\*|__/g, '').replace(/^\s*(?:(?:>|[-*•・]|\d+[.、)])\s*)*/, ''))).join('\n'))
-      if (idea && !NONE_RE.test(idea)) spark = idea
+      if (idea && !isPlaceholderOrNote(idea)) spark = idea
     } else if (/留下的一句/.test(s.title)) {
       const w = plainLine(s.body)
-      if (w && !NONE_RE.test(w)) kept = w
+      if (w && !isPlaceholderOrNote(w)) kept = w
     } else if (s.kind === 'joke') {
-      const j = stripNoise(s.body)
-      if (j && !NONE_RE.test(j)) joke = j
+      const j = stripPlaceholderLines(s.body)
+      if (j && !isPlaceholderOrNote(j)) joke = j
     } else if (s.kind === 'score') {
       const sc = parseScoreSection(s.body)
       if (sc) {
@@ -593,7 +610,7 @@ export function parseDay(input: DayInput): ParsedDay {
         if (m) scoreTotal = normalizeScoreTotal(Number(m[1]), [])
       }
     } else {
-      const clean = stripNoise(s.body)
+      const clean = stripPlaceholderLines(s.body)
       if (clean) extraSections.push({ title: s.title, body: s.body })
     }
   }
@@ -607,10 +624,10 @@ export function parseDay(input: DayInput): ParsedDay {
 
   let fromDiaryOnly = false
   if (slots.length === 0) {
-    const rawProse = summaryLead || extraSections.map((x) => x.body).join('\n\n') || parsed.intro
+    const rawProse = summaryLead || extraSections.map((x) => x.body).join('\n\n') || (parsed.sections.length === 0 ? parsed.intro : '')
     if (rawProse) {
       const { bullets, prose } = extractPlainBullets(rawProse)
-      const paras = prose.split(/\n+/).map((x) => stripNoise(x)).filter((x) => x.length >= 4 && !/^\*\*.*\*\*$/.test(x))
+      const paras = prose.split(/\n+/).map((x) => stripNoise(x)).filter((x) => x.length >= 4 && !/^\*\*.*\*\*$/.test(x) && !isPlaceholderOrNote(x))
       const pieces = [...paras, ...bullets]
       if (!summaryLead && paras[0]) summaryLead = paras[0]
       pieces.slice(0, 6).forEach((piece, idx) => {
@@ -647,7 +664,8 @@ export function parseDay(input: DayInput): ParsedDay {
   const orderedActions: DayActionItem[] = [...datedActions, ...undatedActions]
   const events = (detail?.events ?? []).filter((e) => !slots.some((sl) => sl.text.includes(e.title)))
 
-  const title = stripNoise(detail?.title && detail.title !== date ? detail.title : summaryLead.split(/[。！？]/)[0] || slots[0]?.text || '')
+  const rawDetailTitle = detail?.title && detail.title !== date && !isPlaceholderOrNote(detail.title) ? detail.title : ''
+  const title = stripNoise(rawDetailTitle || summaryLead.split(/[。！？]/)[0] || slots[0]?.text || '')
   const hasContent = slots.length > 0 || spectrums.length > 0 || Boolean(decisionLead) || stucks.length > 0 || Boolean(blindLead) || orderedActions.length > 0 || Boolean(actionLead) || echoDays.length > 0 || echoThreads.length > 0 || Boolean(echoLead) || Boolean(question) || Boolean(spark) || Boolean(kept) || Boolean(joke) || scoreTotal !== null || events.length > 0
 
   return {

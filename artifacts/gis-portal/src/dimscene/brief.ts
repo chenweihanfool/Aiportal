@@ -17,9 +17,11 @@ function stripMarkdownNoise(s: string): string {
   return s
     .replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, '$2')
     .replace(/\*\*/g, '')
+    .replace(/__/g, '')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/^>\s*/gm, '')
-    .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, '')
+    .replace(/^\s*(?:[-*•・]|\d+[.、)])\s+/gm, '')
+    .replace(/^>\s*/gm, '')
     .replace(/\r/g, '')
     .trim()
 }
@@ -41,13 +43,16 @@ export function stripParens(s: string): string {
     .trim()
 }
 
-const META_LINE_RE = /^(?:⚠️\s*)?(?:資料範圍|說明|註|備註|口徑說明|統計口徑|資料說明|局部月\/週數據|資料來源|來源說明)[：:]/
+const NOTE_LINE_RE = /^(?:資料範圍|說明|註|備註|口徑說明|統計口徑|計算口徑|資料說明|局部月\/週數據|資料來源|來源說明)\s*[：:|｜]/
+const DISCLAIMER_LINE_RE = /^僅供參考/
+const PLACEHOLDER_VAL_RE = /^(?:無|沒有|暫無(?:資料|紀錄)?|無明顯[^。！？\n]{0,6}|未提及|無資料|資料不足(?:[，,、；;]\s*(?:無法判斷|無從判斷|尚難判斷))?|不適用|N\/A)$/i
 const STANDALONE_HEAD_RE = /^[^。！？\n]{1,14}[：:]\s*$/
+/** 挑句時優先避開的但書；只影響先挑哪一句，全都是這種句子時由 buildBriefCard 後備原句照放 */
 const META_CLAUSE_RE = /計算口徑|粗略加總|僅供參考|正式案件量|正式統計|待正式結算|結算校正|空白佔位|無日記資料|無法還原|遠不足以代表|未留下具體金額|資料不足|資料中尚無|尚無排定紀錄|暫代年末|兩者計算基準不同|請以機關業務統計表為準|待驗證口徑/
 const PROVISO_SPLIT_RE = /(?:[，、；;]\s*)?(?:惟仍?|唯仍?|故僅|故以此|但仍非|仍非正式|仍需以|僅供參考|計算口徑|正式案件量請以|正式統計)/
 const LEADING_LABEL_RE = /^(?:兩個觀察點|兩個焦點|兩個方向|兩個重點|三個方向|三大方向|協同觀察|互動觀察|業務指南|協作指南|互動建議|進展摘要|進展|卡關點|卡關|下一步|依據|可辨識的運動軌跡|重點業務|年度案件總量|各季分佈|最長連續|年度運動天數)[：:]\s*(?:一是|首先是)?/
 
-const DANGLING_START_RE = /^(?:惟|唯|故|且|並|以及|或|否則|但仍|然而仍|而(?!非)|說明[：:]|註[：:]|備註[：:]|N\/A|資料不足)/
+const DANGLING_START_RE = /^(?:惟|唯|故|且|並|以及|或|否則|但仍|然而仍|而(?!非))/
 // 前面的字和它本來就是一個詞（方向、核對、目的…）不算沒講完
 const DANGLING_END_RE = /(?:(?<![目別])的|了|著|在|以|把|將|從|(?<![核校面針比查答不絕配相])對|(?<![參給])與|和|及|並|而|但|卻|是|(?<![行認作成])為|讓|被|由|(?<![方走意取面轉導傾志動])向|(?<![報遲收看找])到|於|給|(?<![原起成主])因|若|當|跟|照|依|像|如|包括|包含|例如|比如|像是|等|等等|之|其|此|該|這|那|理由很直白|如下|如下所述|在於|如下列|差別是|原因很簡單|結果是|：|:|、|，|—|–|「|『|（|\(|…|\.\.\.)$/
 
@@ -88,16 +93,44 @@ function stripProviso(s: string): string {
   return s
 }
 
-/** 去除說明行、統計口徑、括號補充、但書，保留實質句子 */
+function isPlaceholderOrNoteLine(rawLine: string): boolean {
+  let s = stripMarkdownNoise(rawLine).replace(/^⚠️\s*/, '').trim()
+  for (let i = 0; i < 3; i++) {
+    const next = s.replace(/^(?:〔[^〕]*〕|\[[^\]]*\]|【[^】]*】)\s*/, '').trim()
+    if (next === s) break
+    s = next
+  }
+  for (let i = 0; i < 2; i++) {
+    const m = /^(?:（([^（）]*)）|\(([^()]*)\))$/.exec(s)
+    if (!m) break
+    s = (m[1] ?? m[2] ?? '').trim()
+  }
+  if (!s) return true
+  if (NOTE_LINE_RE.test(s)) return true
+  if (DISCLAIMER_LINE_RE.test(s)) return true
+  const core = s.replace(/[。．.!！?？；;，,、]+$/, '').trim()
+  if (!core) return true
+  return PLACEHOLDER_VAL_RE.test(core)
+}
+
+/** 判斷「整行／整格」是否為佔位字或註記行（只在整段都是佔位／註記時回 true，不依句中關鍵詞誤擋） */
+export function isPlaceholderOrNote(raw: string): boolean {
+  if (!raw || !raw.trim()) return true
+  const lines = raw.replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean)
+  if (lines.length === 0) return true
+  return lines.every((l) => isPlaceholderOrNoteLine(l))
+}
+
+/** 去除說明行、統計口徑、佔位行與括號補充，保留實質句子 */
 export function cleanSubstantiveLines(raw: string): string[] {
   const cleaned = stripMarkdownNoise(raw)
   if (!cleaned) return []
   const out: string[] = []
   for (const rawLine of cleaned.split('\n')) {
     const t = rawLine.trim()
-    if (!t || META_LINE_RE.test(t) || STANDALONE_HEAD_RE.test(t)) continue
+    if (!t || isPlaceholderOrNoteLine(t) || STANDALONE_HEAD_RE.test(t)) continue
     const noParen = stripParens(t)
-    if (!noParen || META_LINE_RE.test(noParen) || STANDALONE_HEAD_RE.test(noParen)) continue
+    if (!noParen || isPlaceholderOrNoteLine(noParen) || STANDALONE_HEAD_RE.test(noParen)) continue
     out.push(noParen)
   }
   return out
@@ -117,8 +150,6 @@ function addWithPunct(s: string, maxChars: number): string {
   return countChars(trimmed) <= maxChars ? trimmed : ''
 }
 
-const EMPTY_VAL_RE = /^(?:無|沒有|暫無|無明顯[^。]{0,6}|未提及|無資料|不適用|N\/A)$/i
-
 function isValidClause(s: string, maxChars: number, titleNorm: string): boolean {
   const core = s.replace(/[。！？!?]+$/, '').trim()
   const len = countChars(core)
@@ -127,8 +158,7 @@ function isValidClause(s: string, maxChars: number, titleNorm: string): boolean 
   if (hasUnclosedPair(core)) return false
   if (DANGLING_START_RE.test(core)) return false
   if (DANGLING_END_RE.test(core)) return false
-  if (META_CLAUSE_RE.test(core)) return false
-  if (EMPTY_VAL_RE.test(core)) return false
+  if (META_CLAUSE_RE.test(core) || isPlaceholderOrNoteLine(core)) return false
   const cn = normalizeCompare(core)
   if (!cn) return false
   if (titleNorm && (cn === titleNorm || (titleNorm.length >= 4 && cn.length <= titleNorm.length + 2 && titleNorm.includes(cn)))) return false
@@ -156,14 +186,14 @@ function collectCandidatesFromText(raw: string, maxChars: number, titleNorm: str
   let order = 0
 
   const push = (s: string, tier: number) => {
-    const noProv = stripProviso(cleanEdges(s))
-    if (!noProv) return
-    const withP = addWithPunct(noProv, maxChars)
+    const cleaned = stripProviso(cleanEdges(s))
+    if (!cleaned || isPlaceholderOrNoteLine(cleaned)) return
+    const withP = addWithPunct(cleaned, maxChars)
     if (withP && isValidClause(withP, maxChars, titleNorm)) {
       cands.push({ text: withP, tier, order: order++ })
     }
-    const strippedLabel = cleanEdges(noProv.replace(LEADING_LABEL_RE, ''))
-    if (strippedLabel && strippedLabel !== noProv) {
+    const strippedLabel = cleanEdges(cleaned.replace(LEADING_LABEL_RE, ''))
+    if (strippedLabel && strippedLabel !== cleaned) {
       const withP2 = addWithPunct(strippedLabel, maxChars)
       if (withP2 && isValidClause(withP2, maxChars, titleNorm)) {
         cands.push({ text: withP2, tier, order: order++ })
@@ -173,23 +203,23 @@ function collectCandidatesFromText(raw: string, maxChars: number, titleNorm: str
 
   for (const line of lines) {
     const sents = line.split(/[。！？!?]+/).map(cleanEdges).filter(Boolean)
-    for (const sent of sents) {
-      const cleanedSent = stripProviso(sent)
-      if (!cleanedSent || META_CLAUSE_RE.test(cleanedSent)) continue
-      if (countChars(cleanedSent) <= maxChars) {
-        push(cleanedSent, 3)
+    for (const rawSent of sents) {
+      const sent = stripProviso(rawSent)
+      if (!sent || META_CLAUSE_RE.test(sent) || isPlaceholderOrNoteLine(sent)) continue
+      if (countChars(sent) <= maxChars) {
+        push(sent, 3)
         continue
       }
 
       // 試去掉前導標籤再看整句是否放得下
-      const noLab = cleanEdges(cleanedSent.replace(LEADING_LABEL_RE, ''))
-      if (noLab && noLab !== cleanedSent && countChars(noLab) <= maxChars) {
+      const noLab = cleanEdges(sent.replace(LEADING_LABEL_RE, ''))
+      if (noLab && noLab !== sent && countChars(noLab) <= maxChars) {
         push(noLab, 3)
         continue
       }
 
       // 分號／破折號／豎線拆成獨立子句
-      const semis = (noLab || cleanedSent).split(/[；;｜]|——|–/).map(cleanEdges).filter(Boolean)
+      const semis = (noLab || sent).split(/[；;｜]|——|–/).map(cleanEdges).filter(Boolean)
       for (const seg of semis) {
         if (countChars(seg) <= maxChars) {
           push(seg, 2)
@@ -237,7 +267,7 @@ export function pickOneSentence(raw: string, opts: PickSentenceOpts = {}): strin
 
   if (opts.hintLine) {
     const cleanHint = cleanEdges(stripMarkdownNoise(opts.hintLine))
-    if (cleanHint && !cleanHint.includes('…') && !cleanHint.includes('...')) {
+    if (cleanHint && !isPlaceholderOrNote(cleanHint) && !cleanHint.includes('…') && !cleanHint.includes('...')) {
       if (countChars(cleanHint) <= maxChars) {
         const out = addWithPunct(cleanHint, maxChars)
         if (out) return out
@@ -269,7 +299,7 @@ export function splitStepSentences(raw: string, opts: { maxChars?: number; title
     const sents = line.split(/[。！？!?]+/).map(cleanEdges).filter(Boolean)
     for (const s of sents) {
       if (out.length >= maxSteps) break
-      if (META_CLAUSE_RE.test(s)) continue
+      if (META_CLAUSE_RE.test(s) || isPlaceholderOrNoteLine(s)) continue
       const picked = pickOneSentence(s, { maxChars, title: opts.title })
       if (!picked) continue
       const key = normalizeCompare(picked)
@@ -378,27 +408,20 @@ export function buildBriefCard(opts: BriefCardOpts): CardView {
     if (cap < 4) return ''
     if (opts.exactLine) {
       const clean = cleanEdges(stripMarkdownNoise(opts.exactLine)).replace(/…/g, '')
-      if (clean && countChars(clean) <= cap && normalizeCompare(clean) !== normalizeCompare(title)) return clean
+      if (clean && !isPlaceholderOrNote(clean) && countChars(clean) <= cap && normalizeCompare(clean) !== normalizeCompare(title)) return clean
     }
     return pickOneSentence(opts.rawLine ?? '', { hintLine: opts.hintLine, maxChars: cap, title })
   }
 
   let budget = MAX_CARD_CHARS - countChars(title) - countChars(state)
   let now = pickForBudget(budget)
-  // 挑句規則一句都不收時，先濾掉說明行、統計口徑與空白佔位，還有實質原句才照放
+  // 挑句規則一句都不收時，先用 isPlaceholderOrNote 濾掉說明行、口徑註記與佔位，還有實質原句才照放
   if (!now) {
     const cap = Math.min(MAX_LINE_CHARS, budget)
     const fallbackLines = cleanSubstantiveLines(opts.rawLine ?? '')
-      .map((l) => stripProviso(l))
-      .filter((l) => {
-        const core = cleanEdges(l).replace(/[。！？!?]+$/, '').trim()
-        if (!core) return false
-        if (META_LINE_RE.test(core) || META_CLAUSE_RE.test(core)) return false
-        if (EMPTY_VAL_RE.test(core)) return false
-        return true
-      })
+      .filter((l) => !isPlaceholderOrNote(l))
     const whole = cleanEdges(fallbackLines.join(' ').replace(/\s+/g, ' ')).replace(/…/g, '')
-    if (whole && cap >= 4) {
+    if (whole && !isPlaceholderOrNote(whole) && cap >= 4) {
       let fit = whole
       for (let w = cap; w >= 4 && countChars(fit) > cap; w -= 1) fit = shortenPhrase(whole, w)
       if (fit && countChars(fit) <= cap && normalizeCompare(fit) !== normalizeCompare(title)) now = fit

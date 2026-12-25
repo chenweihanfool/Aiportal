@@ -306,4 +306,29 @@ describe('日蝕結尾留哪一句', () => {
     expect(d.extraSections).toEqual([])
     expect(d.slots.some((x) => /散步|十年後/.test(x.text))).toBe(false)
   })
+
+  it('日報各段填佔位或註記時不產生物件，左上標題退回日期且不報錯', () => {
+    const md = `🌙 每日精煉洞察 2026-12-25
+
+📝 當日總結：資料不足
+  - 上午｜外業｜無
+
+⚡ 狀態與決策：說明：此數字僅供參考
+
+🔦 盲點與懸浮：
+  - 3 天｜統計口徑：粗略加總
+  - 無
+
+🎯 高槓桿行動：
+  - 2026-12-26｜資料不足
+
+💭 靈魂一問：暫無`
+    const s = dayStory({ date: '2026-12-25', today: '2026-12-25', detail: makeDetail('2026-12-25', md), diaryBody: null })
+    expect(s.things).toEqual([])
+    const say = s.say(C())
+    expect(say.h).toContain('12')
+    expect(say.h).not.toMatch(/資料不足|說明：|統計口徑|^無$/)
+    expect(say.p).toBe('')
+    sound(s)
+  })
 })
