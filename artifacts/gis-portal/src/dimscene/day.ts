@@ -415,6 +415,9 @@ function extractPlainBullets(text: string): { bullets: string[]; prose: string }
   return { bullets, prose: prose.join('\n').trim() }
 }
 
+/** 整行就是報頭：名稱＋日期（可帶星期、括號），後面沒有別的字；「日報 12 月起改成晚上寫」這種是內文 */
+const MASTHEAD_RE = /^[^\p{L}\p{N}]*(?:每日精煉洞察|每日洞察|日報)[\s｜|：:·\-—（(]*(?:(?:\d{4}\s*[-/年.]\s*)?\d{1,2}\s*[-/月.]\s*\d{1,2}\s*日?)?[\s｜|·（()）]*(?:(?:星期|週|周)?[一二三四五六日天])?[\s）)。]*$/u
+
 function stripPlaceholderLines(s: string): string {
   return s
     .split('\n')
@@ -624,7 +627,7 @@ export function parseDay(input: DayInput): ParsedDay {
 
   let fromDiaryOnly = false
   // 報頭那行（「🌙 每日精煉洞察 2026-12-25」）不是內文
-  const introBody = parsed.intro.split('\n').filter((l) => !/^[^\p{L}\p{N}]*(?:每日精煉洞察|每日洞察|日報)[\s｜|：:·\-—]*[（(]?\s*(?:\d{4}[-/年.]|\d{1,2}\s*[/月]|$)/u.test(stripNoise(l))).join('\n').trim()
+  const introBody = parsed.intro.split('\n').filter((l) => !MASTHEAD_RE.test(stripNoise(l))).join('\n').trim()
   if (slots.length === 0) {
     const rawProse = summaryLead || extraSections.map((x) => x.body).join('\n\n') || introBody
     if (rawProse) {

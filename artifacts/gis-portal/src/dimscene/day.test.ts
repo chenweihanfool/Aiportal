@@ -339,4 +339,10 @@ describe('日蝕結尾留哪一句', () => {
     expect(all).toContain('圖根')
     expect(all).not.toMatch(/每日精煉洞察|散步/)
   })
+
+  it('整行是報頭才略過，日報開頭的正常句子留著', () => {
+    const things = (line: string) => JSON.stringify(parseDay({ date: '2026-12-25', today: '2026-12-25', detail: makeDetail('2026-12-25', `${line}\n\n### ✨ 靈光一閃\n把路線存成地圖。`), diaryBody: null }).slots)
+    for (const l of ['日報 12 月起改成晚上寫，早上只看重點。', '日報：3/5 漏掉的那篇已經補上。', '日報（12/18）漏寫的部分今天補完了。']) expect(things(l), l).toMatch(/晚上寫|補上|補完/)
+    for (const l of ['🌙 每日精煉洞察 2026-12-25', '日報｜12 月 25 日（五）', '每日洞察（2026/12/25）星期五', '日報']) expect(things(l), l).not.toMatch(/日報|洞察/)
+  })
 })

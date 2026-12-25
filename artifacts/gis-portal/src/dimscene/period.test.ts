@@ -459,4 +459,10 @@ describe('週／月／季／年報場景（同一片海，愈看愈遠）', () =
     expect(JSON.stringify(parse('quarter', '2026-Q3', '2026-07-01', '2026-09-30', QUARTER_MD).phases.map((x) => x.text))).not.toMatch(/無月報|無資料/)
     expect(parse('year', '2026', '2026-01-01', '2026-12-31', YEAR_MD).nextTitle).toMatch(/展望/)
   })
+
+  it('季報句子裡提到無資料、無月報時照常顯示', () => {
+    const md = '🗓️ 季報｜2026-Q3\n\n### 📊 季度主題\n把底圖整理好。\n  - 7月｜把圖層裡的無資料欄位全部補齊\n  - 8月｜補寫上季缺的無月報清單\n  - 9月｜無月報資料'
+    const ph = parsePeriod({ level: 'quarter', periodKey: '2026-Q3', today: '2026-12-24', detail: mkDetail('quarter', '2026-Q3', '2026-07-01', '2026-09-30', md), children: [], milestones: null }).phases.map((x) => x.text)
+    expect(ph).toEqual(['把圖層裡的無資料欄位全部補齊', '補寫上季缺的無月報清單', ''])
+  })
 })

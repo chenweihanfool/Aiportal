@@ -201,6 +201,9 @@ const ALTITUDE: Record<PeriodLevel, number> = { week: 1, month: 2, quarter: 3, y
 const LEVEL_UNIT: Record<PeriodLevel, string> = { week: '一週', month: '一月', quarter: '一季', year: '一年' }
 const OVERVIEW_LABEL: Record<PeriodLevel, string> = { week: '整週總覽', month: '整月總覽', quarter: '整季總覽', year: '全年總覽' }
 
+/** 整句就是「7 月無月報資料」；句中提到「無資料欄位」的是正常句子 */
+const NO_MONTH_RE = /^(?:\d{1,2}\s*月|本月|該月)?\s*[：:]?\s*[（(]?\s*(?:尚)?無(?:月報(?:資料)?|資料)\s*[）)]?[。.]?$/
+
 function stripPlaceholderLines(s: string): string {
   return s
     .split('\n')
@@ -746,7 +749,7 @@ function buildBasePhases(
       const rpText = rp?.text && !isPlaceholderOrNote(rp.text) ? rp.text : ''
       const childSum = child?.summary && !isPlaceholderOrNote(child.summary) ? child.summary : ''
       const text = rpText || childOv || childSum
-      const noMonthData = /無月報|無資料/.test(text) && !child?.hasReport
+      const noMonthData = text !== '' && NO_MONTH_RE.test(stripNoise(text)) && !child?.hasReport
       const effectiveText = noMonthData ? '' : text
       const sh = effectiveText ? matchSceneHint(hints, effectiveText) : null
       const fm = effectiveText ? dayFormFor(effectiveText) : null
