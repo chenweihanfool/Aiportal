@@ -101,7 +101,7 @@ async function open(viewport, { init, over = {}, media, on = browser, hash = '' 
     seen.push(p + u.search)
     if (route.request().method() === 'POST') { posts.push({ p, body: route.request().postDataJSON() }); if (p === '/api/goals/verdicts') return json({ ok: true }, 201) }
     if (p === '/api/goals/verdicts' && posts.length) return json({ verdicts: posts.filter((x) => x.p === p).map((x, i) => ({ id: i + 1, createdAt: TODAY, ...x.body })) })
-    if (p in over) return over[p] === null ? json({ error: 'boom' }, 500) : json(over[p])
+    if (p in over) return over[p] === null ? json({ error: 'boom' }, 500) : json(typeof over[p] === 'function' ? over[p](u) : over[p])
     if (p === '/api/search') {
       const q = u.searchParams.get('q')
       if (q === '壞掉') return json({}, 500)
@@ -118,6 +118,31 @@ const setDay = (page, v) => page.locator('[data-testid="hsk-day"]').evaluate((el
 const wide = (page) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1 || document.getElementById('meridian-scroll').scrollWidth > innerWidth + 1)
 const only = process.env.E2E_ONLY?.split(',')
 const part = async (name, fn) => { if (!only || only.includes(name)) { try { await fn() } catch (e) { await live?.screenshot({ path: path.join(SHOTS, `fail-${name}.png`) }).catch(() => {}); console.log(await live?.evaluate(() => [location.hash, document.getElementById('meridian-scroll')?.scrollTop, document.querySelector('.hsk-tags')?.style.cssText, document.querySelector('.hsk-disc')?.style.cssText].join(' ; ')).catch(() => '')); check(`${name} 跑完`, false, e.message.split('\n')[0]) } } }
+
+await part('reading', async () => {
+  const id = 'INS-2026-12-18-a1b2c3d4', ins = { ...insight(id, '2026-12-18', '先保住早上，再談效率。'), time: '09:10' }
+  const diary = `# 2026-12-18\n## 🤖 AI 處理區\n### 02:00 L5 圖譜編織\n人物 3 人。\n### 09:10 早上的時段\n使用者說：先保住早上，再談效率。今天沒有被會議切開。\n### 15:00 別件事\n下午去修腳踏車。`
+  const preview = (u) => ({ kind: u.searchParams.get('kind'), id: 'x', title: '先保住早上，再談效率。', one: '', points: [], related: [], source: '日記', bodyMd: u.searchParams.get('kind') === 'diary' ? diary : null })
+  for (const [w, h] of [[1440, 900], [390, 844]]) {
+    const { ctx, page, errors } = await open({ width: w, height: h }, { over: { '/api/insights': { total: 1, thisMonth: 1, clusters: [{ id: 'c1', name: '節奏', count: 1 }], insights: [ins] }, '/api/search/preview': preview } })
+    await ready(page); const T = (x) => page.locator(`[data-testid="${x}"]`).first(), sea = () => page.locator('.hsk-word').allTextContents()
+    await T('hsk-lamp').waitFor({ state: 'visible', timeout: 15000 }); await page.waitForTimeout(1500)
+    const box = await T('hsk-lamp').boundingBox(), num = await page.evaluate(() => innerWidth)
+    check(`${w}：首頁天上有想法庫的燈`, !!box && box.x > 0 && box.x + box.width < num && /想法庫/.test(await T('hsk-lamp').textContent()))
+    await T('hsk-lamp').click(); await page.waitForFunction(() => location.hash === '#ideas'); check(`${w}：點燈一步進想法庫`, true)
+    await go(page, `#thing/insight/${id}`); await page.waitForSelector(AT('thing')); await T('river-read').click()
+    await page.waitForFunction(() => /第 1 句，共 2 句/.test(document.querySelector('[data-testid="river-now"]')?.textContent ?? ''), null, { timeout: 6000 }); await page.waitForTimeout(1500)
+    const words = (await sea()).join('|'); await page.screenshot({ path: path.join(SHOTS, `reading-${w}.png`) })
+    check(`${w}：原文只有講這件事的那一段`, words.includes('先保住早上') && words.includes('沒有被會議切開') && !/腳踏車|人物 3 人/.test(await page.locator('body').textContent()), words)
+    await T('river-older').click(); await page.waitForFunction(() => /第 2 句/.test(document.querySelector('[data-testid="river-now"]').textContent), null, { timeout: 4000 }); check(`${w}：下一句`, await T('river-older').isDisabled())
+    await page.keyboard.press('Escape'); await page.waitForTimeout(500)
+    check(`${w}：Esc 放回水裡，還在這一頁`, /第 1 件，共 1 件/.test(await T('river-now').textContent()) && /#thing\/insight/.test(page.url()) && errors.length === 0 && !(await wide(page)), errors.join())
+    await ctx.close()
+  }
+  const gone = await open({ width: 1440, height: 900 }, { hash: `#thing/insight/${id}`, over: { '/api/insights': { total: 1, thisMonth: 1, clusters: [{ id: 'c1', name: '節奏', count: 1 }], insights: [ins] }, '/api/search/preview': (u) => ({ ...preview(u), bodyMd: '# x\n### 15:00 別件事\n下午去修腳踏車。' }) } })
+  await gone.page.waitForSelector(AT('thing')); await gone.page.locator('[data-testid="river-read"]').click(); await gone.page.waitForTimeout(800)
+  const said = await gone.page.locator('body').textContent(); check('對不到就照實說，不倒出整天', said.includes('沒有單獨寫到這件事') && !said.includes('腳踏車')); await gone.ctx.close()
+})
 
 await part('home', async () => {
   const { ctx, page, errors } = await open({ width: 1440, height: 900 })

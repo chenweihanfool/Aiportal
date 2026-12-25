@@ -92,6 +92,14 @@ export function buildMemory(s: MemSources): MemItem[] {
   return out.sort((a, b) => later(a.date, b.date))
 }
 
+/** 首頁通往想法庫的那句話：最新想到什麼。還沒有想法就只說去看看 */
+export function ideaDoor(ideas: readonly Pick<IdeaItem, 'title' | 'bornAt'>[]): string {
+  const own = ideas.filter((x) => typeof x?.title === 'string' && x.title.trim() !== '')
+  if (own.length === 0) return '看天上的燈'
+  const last = own.reduce((a, b) => ((okDate(b.bornAt) ?? '') > (okDate(a.bornAt) ?? '') ? b : a))
+  return `${own.length} 個想法，最新：${shortTitle(last.title, 14)}`
+}
+
 /** 分類＋時間軸：只列那天以前的。「全部」每類輪流取，免得被數量多的那一類洗掉 */
 export function pickMemory(items: readonly MemItem[], kind: MemKind, day: number, todayIso: string): MemItem[] {
   const till = items.filter((x) => (kind === 'all' || x.kind === kind) && (x.date === null ? day === TODAY : (dayIndex(x.date, todayIso) ?? 0) <= day))
@@ -109,7 +117,7 @@ export const memKindOf = (k: SearchKind): MemKind | null => HIT_KIND[k] ?? null
 /** 知識庫的 [[2026-11-23_標題]] 換成看得懂的字 */
 export const plain = (s: string): string => s.replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, (_, __, x: string) => `「${x.replace(/^\d{4}-(\d{2})-(\d{2})_/, (_m, a: string, b: string) => `${Number(a)}/${Number(b)} `)}」`)
 export interface Link { label: string; sub?: string; href: string }
-export interface Step { date: string | null; title: string; sub: string; href: string | null; here: boolean; /** 知識庫裡跟這件事連著的人、案件、物件 */ folk?: Link[]; /** 影響到哪個面向 */ dim?: number | null; /** 原文在哪，可以就地讀 */ read?: { kind: SearchKind | 'period'; id: string }; /** 那一刻拍的相片 */ photos?: FoodPhoto[] }
+export interface Step { date: string | null; title: string; sub: string; href: string | null; here: boolean; /** 知識庫裡跟這件事連著的人、案件、物件 */ folk?: Link[]; /** 影響到哪個面向 */ dim?: number | null; /** 原文在哪，可以就地讀 */ read?: { kind: SearchKind | 'period'; id: string }; /** 記下的時刻 HH:MM，用來在日記裡找到那一段 */ time?: string | null; /** 那一刻拍的相片 */ photos?: FoodPhoto[] }
 export interface Thing {
   title: string
   /** 哪裡來的（標題上面那行） */
@@ -228,7 +236,7 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
     const line = x.thread ? s.insights.filter((i) => i.thread === x.thread && i.cluster === x.cluster) : [x]
     return {
       title: x.text, from: `${day(okDate(x.date))}・心得`, date: okDate(x.date), say: line.length > 1 ? `「${x.thread}」這條線上的一則，前後共 ${line.length} 則。` : '',
-      steps: [...line].sort((a, b) => later(a.date, b.date)).slice(0, STEPS).map((i) => ({ date: okDate(i.date), title: i.text, sub: `${day(okDate(i.date))}・${RELATION_LABEL[i.relation]}`, href: i.id === id ? null : thingHash('insight', i.id), here: i.id === id, ...(i.id === id ? dayOf(i.date) : {}) })),
+      steps: [...line].sort((a, b) => later(a.date, b.date)).slice(0, STEPS).map((i) => ({ date: okDate(i.date), title: i.text, sub: `${day(okDate(i.date))}・${RELATION_LABEL[i.relation]}`, href: i.id === id ? null : thingHash('insight', i.id), here: i.id === id, ...(i.id === id ? { ...dayOf(i.date), time: i.time } : {}) })),
       kin: uniq([
         ...x.links.ideas.map((l) => ({ label: l.title, sub: '想法', href: thingHash('idea', l.id) })),
         ...x.links.topics.map((l) => ({ label: l.name, sub: '知識', href: thingHash('topic', l.id) })),

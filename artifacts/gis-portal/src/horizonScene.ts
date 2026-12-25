@@ -32,12 +32,15 @@ export interface SceneView {
   near: number | null
   rough: number
   disc: { title: string; word: string } | null
+  /** 首頁天上的那盞燈：想法庫的入口。null＝不掛 */
+  lamp?: { title: string; word: string } | null
 }
 export interface SceneHooks {
   onRidge: (k: number, i: number) => void
   onSea: (id: string) => void
   onEvidence: (id: string) => void
   onDisc: () => void
+  onLamp: () => void
   /** 畫不動或顯示卡掉線：呼叫端要換回一般畫面 */
   onFail: (why: 'gl' | 'slow' | 'lost') => void
 }
@@ -52,6 +55,8 @@ interface Target { b: WebGLFramebuffer; w: number; h: number; t: WebGLTexture | 
 interface Word extends SeaItem { el: HTMLButtonElement; tw: number; a: number; d: number; wait: number; rung: boolean; c: number[] | null }
 
 const X0 = -13
+/** 首頁那盞燈在畫面上的位置（0～1） */
+const LAMP_WIDE = [0.455, 0.2], LAMP_TALL = [0.27, 0.41]
 const ridgeZ = (k: number) => (k - 2.5) * 1.3
 const norm = (a: number[]): V3 => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l) as V3 }
 const sub = (a: number[], b: number[]) => a.map((v, i) => v - b[i]) as V3
@@ -333,7 +338,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     else {
       x.font = `700 68px ${SANS}`
       const most = clamp(x.measureText(title).width * 0.54, 700, 1440), out = ['']
-      for (const c of title) { if (x.measureText(out[out.length - 1]! + c).width > most && out.length < 2) out.push(c.trim()); else out[out.length - 1] += c }
+      for (const c of title.match(/[（「『《(]?(?:[\w.,:/#%+-]{1,16}|[\s\S])[，。、；：！？）」』》)…]*/gu) ?? [title]) { if (out[out.length - 1] && x.measureText(out[out.length - 1]! + c).width > most && out.length < 2) out.push(c.trim()); else out[out.length - 1] += c }
       if (x.measureText(out[1]!).width > 1440) { while (x.measureText(`${out[1]}…`).width > 1440) out[1] = [...out[1]!].slice(0, -1).join(''); out[1] += '…' }
       out.forEach((l, i) => x.fillText(l, 768, y + 62 + i * 74)); w = Math.max(...out.map((l) => x.measureText(l).width))
     }
@@ -379,9 +384,15 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
   disc.append(discTitle, discWord); disc.onclick = () => hooks.onDisc()
   disc.onpointerenter = disc.onfocus = () => { discHot = true }
   disc.onpointerleave = disc.onblur = () => { discHot = false }
+  const lamp = document.createElement('button'); lamp.type = 'button'; lamp.className = 'hsk-lamp'; lamp.dataset.testid = 'hsk-lamp'; lamp.style.visibility = 'hidden'
+  const lampPaper = document.createElement('i'), lampTitle = document.createElement('b'), lampWord = document.createElement('span')
+  lamp.append(lampPaper, lampTitle, lampWord); lamp.onclick = () => hooks.onLamp()
+  let lampHot = false, lampOn = 0, lampAt: V3 = [0, 0, 0]
+  lamp.onpointerenter = lamp.onfocus = () => { lampHot = true }
+  lamp.onpointerleave = lamp.onblur = () => { lampHot = false }
   const back = document.createElement('button'); back.type = 'button'; back.className = 'hsk-turn'; back.dataset.testid = 'hsk-turn'; back.textContent = '轉回正面'; back.style.visibility = 'hidden'
   back.onclick = () => { aim = [0, 0]; hover = null; probe = null; rowLock = false; setAt = lastInput = performance.now() }
-  tags.append(tip, disc, back)
+  tags.append(tip, disc, lamp, back)
   const place = (el: HTMLElement, p: number[] | null, ax: number, ay: number) => {
     const a = p && proj(p)
     if (!a || a[0] < -0.02 || a[0] > 1.02 || a[1] < 0.1 || a[1] > 1) { el.style.visibility = 'hidden'; return }
@@ -502,6 +513,10 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     // 數字的位置依首頁取景換算，鏡頭移動時像立在遠處
     const [bx, by, bz] = basis(base[0], base[1]), D = 30, nh = (tall ? 0.26 : 0.5) * f * D, ny = (tall ? 0.4 : 0.1) * f * D
     const ncx = (2 * Math.max(20, (W - 1320) / 2) / W - 1) * f * asp * D + nh * numAsp * 0.5
+    // 天上的燈：掛在大數字與日蝕中間，跟著取景換算，轉視角時像真的在那裡
+    const LD = 16, lx = tall ? LAMP_TALL : LAMP_WIDE
+    lampAt = base[0].map((v, i) => v + bx[i] * (lx[0] * 2 - 1) * f * asp * LD + by[i] * ((1 - lx[1] * 2) * f * LD + (still ? 0 : Math.sin(t * 0.5) * 0.05)) - bz[i] * LD) as V3
+    lampOn += ((home && !climb && view.lamp ? (lampHot ? 1.5 : 1) : 0) - lampOn) * E(4)
     const glow = (m: number) => {
       let p: Program
       gl.enable(gl.BLEND); gl.depthMask(false); gl.bindVertexArray(vEmpty)
@@ -524,6 +539,10 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
           beam(e, 1, [2.2 * e.w, 1.3 * e.w, 0.7 * e.w], norm(cross(u, sub(e.p, cam))).map((v) => v * 0.62), u, 1)
         }
       }
+      if (lampOn > 0.01) {
+        p = use('camp', m); gl.uniform3f(p.u('tint'), 2.2, 1.2, 0.5); gl.uniform3fv(p.u('at'), lampAt)
+        gl.uniform1f(p.u('k'), lampOn * (m ? 2.4 : 1.3) * Math.min(1, grow)); gl.drawArrays(gl.POINTS, 0, 1)
+      }
       if (!m && (home || goal)) {
         p = use('camp', m); gl.uniform3f(p.u('tint'), 1, 0.72, 0.42)
         for (const d of data.camps) {
@@ -545,7 +564,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
         if (stones[r]?.at === n) continue
         stones[r]?.el.remove()
         const el = document.createElement('button')
-        el.type = 'button'; el.className = 'hsk-word'; el.dataset.at = String(n); el.textContent = `${it.meta}，${it.title}`; el.style.visibility = 'hidden'
+        el.type = 'button'; el.className = 'hsk-word'; el.dataset.at = String(n); el.textContent = it.meta ? `${it.meta}，${it.title}` : it.title; el.style.visibility = 'hidden'
         el.onclick = () => hooks.onSea(it.id); el.onpointerenter = el.onfocus = () => { hotWord = it.id }; el.onpointerleave = el.onblur = () => { if (hotWord === it.id) hotWord = null }
         tags.append(el)
         stones[r] = { id: it.id, title: it.title, meta: it.meta, depth: 0, el, tw: paintStone(r, it.title, it.meta), a: 0, d: 0.6, wait: 0, rung: false, c: null, at: n }
@@ -678,6 +697,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
       const numR = left + H * 0.25 * numAsp + 90
       const num = view.score && !away
       if (num) textBoxes.push([left, H * 0.19, numR, H * 0.46])
+      if (lamp.style.visibility !== 'hidden') { const b = lamp.getBoundingClientRect(); textBoxes.push([b.left, b.top, b.right, b.bottom]) }
       wordBoxes = words.filter((w) => w.el.style.visibility !== 'hidden').map((w) => { const b = w.el.getBoundingClientRect(), y = b.height * 0.12; return [b.left, b.top + y, b.right, b.bottom - y] as const })
       // 矮螢幕：標題上方就是大數字，整列改從數字右邊開始
       if (rects[0]) { const y = Math.min(rects[0].top, rects[1]?.top ?? H) - LABEL_H - 8; row = [num && y < H * 0.48 ? numR : rects[0].left - 6, y] }
@@ -718,6 +738,11 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
       discTitle.textContent = view.disc.title; discWord.textContent = view.disc.word
       disc.style.cssText = `width:${(rr * 2).toFixed(0)}px;height:${(rr * 2).toFixed(0)}px;padding:0 ${(rr * 0.26).toFixed(0)}px;transform:translate(${(c[0] * W - rr).toFixed(1)}px,${(c[1] * H - rr).toFixed(1)}px)`
     } else disc.style.visibility = 'hidden'
+    if (view.lamp && home && !climb && s < 0.25 && expo > 0.5) {
+      if (lampTitle.textContent !== view.lamp.title) lampTitle.textContent = view.lamp.title
+      if (lampWord.textContent !== view.lamp.word) lampWord.textContent = view.lamp.word
+      place(lamp, lampAt, -0.5, 0)
+    } else lamp.style.visibility = 'hidden'
     beams.forEach((e) => place(e.el, goal && W > 600 && s < 0.25 && expo > 0.5 ? [e.p[0], e.p[1] + 0.3, e.p[2]] : null, -0.5, -1))
   }
   const wake = () => { if (!raf && !dead && !paused && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(frame) } }

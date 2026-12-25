@@ -592,7 +592,7 @@ export function MeridianHome({
             sentence={sentence}
             creed={creed}
             brief={briefLine}
-            memory={memory}
+            memory={memory} ideas={ideas}
             way={{
               goals: allGoals, goalsState: { loading: goalsRes.loading, error: goalsRes.error, loadedAt: goalsRes.loadedAt }, goalAi, judged: judgedGoalProposals,
               faces, principles: rules, insights, ideas, onChanged: goalsChanged, onRequestUnlock,
