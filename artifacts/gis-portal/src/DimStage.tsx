@@ -287,6 +287,8 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
       if (e.key === 'Escape' || e.key.startsWith('Arrow')) setCruise(false)
       const box = (e.target as HTMLElement | null)?.closest?.('input,textarea,select')
       if (e.key === 'Escape' && (sel !== null || chip || pull !== null || look || (isTimeline && view !== 0))) { e.preventDefault(); if (sel !== null) pick(null); else if (pull !== null) setPull(null); else if (chip) setChip(null); else if (look) setTyped(''); else setView(0) }
+      // 上下鍵跟滾輪一樣一站一站走；走完了或已往下捲就還給頁面
+      else if (!box && useWaterWords && route.length > 0 && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey && !e.metaKey && !e.ctrlKey && (document.getElementById('meridian-scroll')?.scrollTop ?? 0) <= 4) { if (voyage(e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault() }
       else if (!box && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.metaKey && !e.ctrlKey) {
         if (sel !== null) {
           e.preventDefault()
@@ -298,7 +300,7 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
     }
     window.addEventListener('keydown', f, true)
     return () => window.removeEventListener('keydown', f, true)
-  }, [covered, sel, chip, pull, pick, step, turn, at, story, look, isTimeline, view, sailTimeline, prevTimelineKey, nextTimelineKey])
+  }, [covered, sel, chip, pull, pick, step, turn, at, story, look, useWaterWords, route, voyage, isTimeline, view, sailTimeline, prevTimelineKey, nextTimelineKey])
 
   // 點卡片「讀原文」：展開頁底原文、捲到對應那一段並微亮
   useEffect(() => {
@@ -342,9 +344,10 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   const fetchDoc = (l: CardLink) => { const from = spot.current, tell = (t: string) => setMsg(from === spot.current ? t : `「${(l.name ?? '範本').replace(/\.docx$/, '')}」${t}`); setMsg('下載中…'); void apiFetchTemplateFile(pw, l.arg!).then((r) => { if (r.ok) saveBlob(r.blob, r.filename ?? l.name ?? '範本.docx'); tell(r.ok ? '下載好了。' : r.message) }).catch(() => tell('下載失敗，稍後再試。')) }
   const openRawAt = (query: string) => { setRawOpen(true); setRawTarget({ query, nonce: Date.now() }) }
   const go = (l: CardLink) => (l.href ? <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a> : <button key={`${l.label}|${l.arg ?? l.hash ?? ''}`} type="button" data-testid={l.rawQuery !== undefined ? 'ds-read-raw' : undefined} onClick={() => (l.rawQuery !== undefined ? openRawAt(l.rawQuery) : l.act === 'locate' ? (pick(null), locate()) : l.act === 'stand' ? stand(l.arg!) : l.act === 'download' ? fetchDoc(l) : l.ask ? onAsk(l.ask) : l.hash === 'map' ? swap(card!.title) : goto(l.hash!))}>{l.label}</button>)
+  const cruiseRef = useRef(cruise); cruiseRef.current = cruise
   const cardRef = useRef<HTMLElement>(null), waterBarRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (sel === null) return
+    if (sel === null || cruiseRef.current) return // 自動順流時不搶焦點，才按得到「停在這裡」
     if (useWaterWords) waterBarRef.current?.focus({ preventScroll: true })
     else cardRef.current?.focus({ preventScroll: true })
   }, [sel, useWaterWords])

@@ -271,6 +271,22 @@ describe('日蝕結尾留哪一句', () => {
     expect(end(swap(kept)).c.now).toContain('十年後還看得下去')
     expect(end(swap('')).c.title).toBe('這一天')
   })
+  it('第一步換寫法也不混進去；兩種都有時留靈光一閃', () => {
+    for (const l of ['  - **第一步**：先加按鈕', '**第一步**｜先加按鈕', '• 第一步｜先加按鈕', '1. 第一步：先加按鈕']) {
+      expect(JSON.stringify(end(swap('✨ 靈光一閃：把路線存成地圖。', l)).c), l).not.toContain('第一步')
+    }
+    expect(end(swap('✨ 靈光一閃：把路線存成地圖。', '💭 靈魂一問：你想去哪？')).c.title).toBe('靈光一閃')
+  })
+  it('只有分數、什麼都沒寫的日子不會空白', () => {
+    expect(end('🎯 高槓桿行動：\n  - 2026-12-26｜寄信\n\n🔦 盲點與懸浮：\n  - 3 天｜備份沒驗\n\n📊 今日評分：50\n- 推進 2：普通').c.now).toBeTruthy()
+  })
+  it('每一站都有正文，原句以「別的」「核對」收尾也不會空著', () => {
+    const s = dayStory({ date: '2026-12-25', today: '2026-12-25', detail: makeDetail('2026-12-25', FULL_DAY.replace('外業手簿匯出格式待補', '欄位對照表仍靠人工核對').replace('先上線小批次再逐步擴充', '上午接完兩通電話就改做別的')), diaryBody: null })
+    const all = s.things.flatMap((t, i) => t.cells.map((_, k) => ({ id: t.id, c: s.card(i, k, 6) })))
+    expect(all.filter((x) => /^(spec|stuck|eclipse)/.test(x.id) && !x.c.now)).toEqual([])
+    expect(all.some((x) => /人工核對/.test(x.c.now ?? ''))).toBe(true)
+    expect(all.some((x) => /改做別的/.test(x.c.now ?? ''))).toBe(true)
+  })
   it('舊日報照舊留靈魂一問', () => expect(end(FULL_DAY).c.title).toBe('靈魂一問'))
   it('點子和原話不會被當成當天做的事', () => {
     const d = parseDay({ date: '2026-12-25', today: '2026-12-25', detail: makeDetail('2026-12-25', swap(kept, spark)), diaryBody: null })

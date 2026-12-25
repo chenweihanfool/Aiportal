@@ -165,6 +165,15 @@ export function visualWidth(s: string): number {
 }
 
 /** 依詞語與子句收尾縮短文字，絕不使用「…」截斷，也不斷在詞、時間或引號中間 */
+const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter('zh-Hant', { granularity: 'word' }) : null
+/** 不超過 at 的最後一個詞邊界（以字計）；瀏覽器沒有斷詞就照原位置 */
+function wordEdge(s: string, at: number): number {
+  if (!segmenter) return at
+  let n = 0
+  for (const x of segmenter.segment(s)) { const k = n + [...x.segment].length; if (k > at) return n; n = k }
+  return n
+}
+
 export function shortenPhrase(raw: string, maxW: number): string {
   const s = stripNoise(raw).replace(/[（(][^）)]*[）)]/g, (m) => (m.length > 8 ? '' : m)).replace(/\s+/g, ' ').trim()
   if (!s) return ''
@@ -228,8 +237,12 @@ export function shortenPhrase(raw: string, maxW: number): string {
     best = i
     break
   }
+  // 不切在詞中間（進度表、排程）：退到上一個詞的邊界
+  const edge = wordEdge(firstClause, best)
+  if (edge >= 3) best = edge
+  while (best > 3 && NO_SPLIT_PAIRS.has((chars[best - 1] ?? '') + (chars[best] ?? ''))) best--
   while (best > 2 && (STICK_TO_NEXT.has(chars[best - 1]!) || /[，、；：:—–＋+/\s]/.test(chars[best - 1]!))) best--
-  return fixUnclosedQuote(cleanTail(chars.slice(0, best).join('')), firstClause)
+  return fixUnclosedQuote(cleanTail(chars.slice(0, best).join('').replace(/(.{3,}?)(?:成為|成)?(?:單一|一個)$/, '$1')), firstClause)
 }
 
 /** 副標完整句：只取第一兩句或自然子句，略過「兩個焦點：」這種空泛前綴，絕不加「…」 */
@@ -411,7 +424,7 @@ function splitEchoPair(raw: string): { thenText: string; todayText: string } {
   return { thenText: clean, todayText: '' }
 }
 
-function normalizeScoreTotal(total: number | null, parts: readonly ScorePart[]): number | null {
+export function normalizeScoreTotal(total: number | null, parts: readonly ScorePart[]): number | null {
   if (typeof total === 'number' && Number.isFinite(total)) return total <= 20 ? Math.round(total * 5) : Math.round(total)
   if (parts.length >= 3) return Math.round(parts.reduce((s, p) => s + p.value, 0) * 5)
   return null
@@ -559,7 +572,7 @@ export function parseDay(input: DayInput): ParsedDay {
       const q = stripNoise(s.body)
       if (q && !NONE_RE.test(q)) question = q
     } else if (/靈光一閃/.test(s.title)) {
-      const idea = stripNoise(s.body.split('\n').filter((l) => !/^\s*(?:[-*]\s*)?第一步\s*[｜|：:]/.test(l)).join('\n'))
+      const idea = stripNoise(s.body.split('\n').filter((l) => !/^第一步\s*[｜|：:]/.test(l.replace(/\*\*|__/g, '').replace(/^\s*(?:(?:[-*•・]|\d+[.、)])\s*)*/, ''))).join('\n'))
       if (idea && !NONE_RE.test(idea)) spark = idea
     } else if (/留下的一句/.test(s.title)) {
       const w = stripNoise(s.body)
@@ -733,7 +746,7 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
   if (day.joke) push({ kind: 'joke', text: day.joke })
 
   // 8. 日蝕：水流的終點，只留一句。新日報留靈光一閃，沒有就留他自己說的那句；舊日報留靈魂一問
-  const last = day.question ? { name: '靈魂一問', text: day.question } : day.spark ? { name: '靈光一閃', text: day.spark } : day.kept ? { name: '留下的一句', text: day.kept } : null
+  const last = day.spark ? { name: '靈光一閃', text: day.spark } : day.question ? { name: '靈魂一問', text: day.question } : day.kept ? { name: '留下的一句', text: day.kept } : null
   if (day.score.total !== null || day.score.parts.length > 0 || last) push({ kind: 'eclipse' })
 
   interface DayStep { title?: string; label: string; text: string; hintLine?: string | null; exactLine?: string; rawQuery: string }
@@ -1140,7 +1153,7 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
         })
       case 'eclipse': {
         // 一天的結尾只留一句：有點子（或舊日報的那一問、他的原話）就留那句，沒有才放當日總結
-        const [before, ask] = last ? splitAsk(last.text) : ['', pickOneSentence(day.summaryLead, { maxChars: 36, title: day.title }) || day.title]
+        const [before, ask] = last ? splitAsk(last.text) : ['', pickOneSentence(day.summaryLead, { maxChars: 36, title: day.title }) || day.title || '這一天沒有留下字']
         return {
           title: last?.name ?? '這一天', state: before, now: ask, rows: [], turn: false, solo: true,
           ...(day.score.parts.length > 0 ? { aside: day.score.parts.map((x) => `${x.label} ${x.value}`).join('　') } : {}),

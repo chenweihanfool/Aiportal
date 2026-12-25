@@ -137,6 +137,8 @@ const jobs = [
     await p.keyboard.press('ArrowRight'); await p.waitForTimeout(1500)
     ok('鍵盤右鍵航向明天', /2026-12-21/.test(p.url()), p.url())
     await tap(p, 'day-raw-toggle'); ok('讀原文點開看得到全文', /每日精煉洞察|今日評分|推進/.test(await T(p, 'day-raw-body')))
+    { const k = await open('#past/timeline/day/2026-12-20'); await k.keyboard.press('ArrowDown'); await k.waitForTimeout(900); const one = await T(k, 'ds-water-sr'); await k.keyboard.press('ArrowDown'); await k.waitForTimeout(900); const two = await T(k, 'ds-water-sr'); ok('上下鍵一站一站走', one !== '' && two !== '' && one !== two, `${one}|${two}`); await k.keyboard.press('Escape'); await k.waitForTimeout(900)
+      const blocked = async () => k.evaluate(() => [...document.querySelectorAll('.ds-chapters button,.ds-six button,.ds-day-nav button:not(:disabled)')].filter((b) => { const r = b.getBoundingClientRect(), t = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return t !== b && !b.contains(t) }).map((b) => b.textContent)); const x = await blocked(); await tap(k, 'ds-view-mirror'); await k.waitForTimeout(1200); const y = await blocked(); ok('底下與上面的按鈕沒被透明熱區蓋住', x.length + y.length === 0, [...x, ...y].join()) }
     const q = await open('#past/timeline/day/2026-12-20'); await q.locator('.ds-chapters button', { hasText: '靈魂一問' }).click(); await q.waitForTimeout(1500); ok('舊日報照舊留靈魂一問', /？/.test(await T(q, 'ds-now')), await T(q, 'ds-now'))
     const m = await open('#past/timeline/day/2026-12-23', { w: 390, hh: 844 })
     ok('手機日報不橫捲', await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth))

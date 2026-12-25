@@ -2354,8 +2354,6 @@ export function periodStory(input: PeriodInput): Story {
 
   const overviewTitle = p.title || periodName
   /** 前情裡已經有標題那句話，就不必再說一次 */
-  const plain = (t: string) => t.replace(/[\s\u2060，、。：；！？「」]/g, '')
-  const saysTitle = (sub: string, title: string) => plain(sub).includes(plain(title))
   const overviewSub = p.overviewHints[0]?.oneLine
     ? pickOneSentence(p.overview, { hintLine: p.overviewHints[0]!.oneLine, maxChars: 36, title: overviewTitle })
     : extractPeriodSubtitle(
@@ -2492,8 +2490,8 @@ export function periodStory(input: PeriodInput): Story {
         })
       case 'eclipse':
         return {
-          title: `這${LEVEL_UNIT[p.level]}`, state: saysTitle(overviewSub, overviewTitle) ? '' : overviewSub, rows: [], turn: false, solo: true,
-          now: overviewTitle, // 整段時間的標題就是要留下的那句，總結句當它的前情
+          title: `這${LEVEL_UNIT[p.level]}`, state: '', rows: [], turn: false, solo: true,
+          now: overviewTitle, // 整段時間的標題就是要留下的那一句
           links: [{ label: '讀原文', rawQuery: cur.rawQuery }],
         }
       case 'next':

@@ -239,7 +239,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   // ── 狀態 ──
   let st: SceneState = { puts: [], sel: null, at: 0, turn: 'cells', mates: [], chipAt: null, pullable: [], pulled: null, rough: 0.4, beam: null, day: 89, playing: false, sky: null, face: 0, altitude: setup.altitude ?? 0 }
   let W = 1, H = 1, q = setup.save ? 0.6 : 1, last = 0, slow = 0, crawl = 0, now = still ? 8 : 0, born = 0, dead = false, paused = false, raf = 0, dirty = 3
-  const keepPose = kind === 'sea' && !still && lastSeaPose && performance.now() - lastSeaPose.at < 2500 && lastSeaPose.alt !== (setup.altitude ?? 0)
+  const keepPose = kind === 'sea' && useWaterWords && !still && lastSeaPose && performance.now() - lastSeaPose.at < 2500 && lastSeaPose.alt !== (setup.altitude ?? 0)
   let cam: V3 = keepPose ? [...lastSeaPose!.cam] : [0, 3, 9], tar: V3 = keepPose ? [...lastSeaPose!.tar] : [0, 1, -6], fov = keepPose ? lastSeaPose!.fov : 0.4, rough = 0.4, beamA = 2.4, dx = RIDGE_X, yaw = 0, tilt = 0, first = !keepPose
   let atmo = { on: 0, time: 0.7, fog: 0, aura: 0.5, flip: 0, flow: 0.5, clarity: 0.6 }
   let ax = { X: [1, 0, 0] as V3, Y: [0, 1, 0] as V3, Z: [0, 0, 1] as V3 }
@@ -490,7 +490,8 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     const c = tap
     tap = null
     if (!c) return
-    const word = wordAt(c.x, c.y), solid = c.i !== null && things[c.i]!.shape !== 'star', star = word || solid ? null : starAt(c.x, c.y)
+    // 水上字由 hit() 認（它看得到字真正的位置），透明熱區不搶
+    const word = useWaterWords ? null : wordAt(c.x, c.y), solid = c.i !== null && things[c.i]!.shape !== 'star', star = word || solid ? null : starAt(c.x, c.y)
     if (word) word.click()
     else if (star) { if (star[0] === st.sel) hooks.onTurn(star[1]); else hooks.onPick(star[0], star[1]) }
     else if (c.i !== null) hooks.onPick(st.sel === c.i ? null : c.i)
@@ -1203,8 +1204,10 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
         e.style.width = `${sz}px`
         e.style.height = `${sz}px`
         e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`
+        // 透明熱區不蓋住按鈕與標題，也不替畫面外的東西收點擊；鍵盤仍走得到
+        const off = it.scr[0] < 0 || it.scr[0] > W || it.scr[1] < 48 || it.scr[1] > H || avoid.some((r) => x < r.right && x + sz > r.left && y < r.bottom && y + sz > r.top)
         e.style.opacity = '1'
-        e.style.pointerEvents = ''
+        e.style.pointerEvents = off ? 'none' : ''
         e.tabIndex = 0
       })
       return

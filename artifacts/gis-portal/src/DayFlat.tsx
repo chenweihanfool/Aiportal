@@ -1,6 +1,7 @@
 // 日／週／月／季／年報的文字版（無 WebGL／慢機器自動退回）與頁底收合的「讀原文」。
 // 這條路徑不放圖表版／里程碑數字格牆面板，也不露出尾端 scene v1 註解行，但保留完整文字、子期導覽與非零成果敘述。
 import { MarkdownView } from './MarkdownView'
+import { normalizeScoreTotal } from './dimscene/day'
 import { plainPeriodLabel } from './dimscene/period'
 import { stripSceneComments } from './dimscene/sceneHints'
 import { md, sayMd } from './dimscene/types'
@@ -75,7 +76,7 @@ export function DayFlat({ data, pw }: { data: DaySceneState; pw: string }) {
           <button type="button" disabled={!prevDate} data-testid="day-flat-prev" onClick={() => prevDate && gotoLateral(`#past/timeline/day/${prevDate}`)}>
             ← {prevDate ? md(prevDate) : '沒有更早'}
           </button>
-          {date && <span className="ds-day-flat-date">{sayMd(date)}{detail?.reportScore ? `・${detail.reportScore.total} 分` : ''}</span>}
+          {date && <span className="ds-day-flat-date">{sayMd(date)}{detail?.reportScore ? `・${normalizeScoreTotal(detail.reportScore.total, [])} 分` : ''}</span>}
           <button type="button" disabled={!nextDate} data-testid="day-flat-next" onClick={() => nextDate && gotoLateral(`#past/timeline/day/${nextDate}`)}>
             {nextDate ? `${md(nextDate)} →` : '已是最新'}
           </button>

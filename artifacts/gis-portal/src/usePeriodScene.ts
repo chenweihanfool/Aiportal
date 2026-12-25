@@ -129,7 +129,9 @@ export function usePeriodScene(level: PeriodLevel | null, pw: string, want: stri
           const knownDays = childList.forLevel === 'day' && childList.items.length > 0
             ? new Set(childList.items.filter((x) => x.hasReport).map((x) => x.periodKey))
             : null
-          const toFetch = knownDays ? days.filter((d) => knownDays.has(d)) : days
+          // 清單只到最近 100 天：比它更早的日子不知道有沒有日報，照樣去問
+          const oldest = childList.items.reduce((a, x) => (x.periodKey < a ? x.periodKey : a), '9999')
+          const toFetch = knownDays ? days.filter((d) => knownDays.has(d) || d < oldest) : days
           await Promise.all(
             toFetch.map((d) =>
               apiFetchTimelineDetail(pw, 'day', d)
@@ -157,7 +159,7 @@ export function usePeriodScene(level: PeriodLevel | null, pw: string, want: stri
         const msg = e instanceof Error ? e.message : ''
         setFetched({ forId: targetId, detail: null, childDetails: {}, loading: false, loadError: !msg.includes('404') })
       })
-  }, [level, activeKey, targetId, pw, childList.forLevel, childList.items.length])
+  }, [level, activeKey, targetId, pw, childList])
 
   const detail = targetId && fetched.forId === targetId ? fetched.detail : null
 

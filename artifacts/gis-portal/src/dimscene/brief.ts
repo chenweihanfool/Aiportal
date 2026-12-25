@@ -48,7 +48,8 @@ const PROVISO_SPLIT_RE = /(?:[，、；;]\s*)?(?:惟仍?|唯仍?|故僅|故以�
 const LEADING_LABEL_RE = /^(?:兩個觀察點|兩個焦點|兩個方向|兩個重點|三個方向|三大方向|協同觀察|互動觀察|業務指南|協作指南|互動建議|進展摘要|進展|卡關點|卡關|下一步|依據|可辨識的運動軌跡|重點業務|年度案件總量|各季分佈|最長連續|年度運動天數)[：:]\s*(?:一是|首先是)?/
 
 const DANGLING_START_RE = /^(?:惟|唯|故|且|並|以及|或|否則|但仍|然而仍|而(?!非)|說明[：:]|註[：:]|備註[：:]|N\/A|資料不足)/
-const DANGLING_END_RE = /(?:的|了|著|在|以|把|將|從|對|與|和|及|並|而|但|卻|是|為|讓|被|由|向|到|於|給|因|若|當|跟|照|依|像|如|包括|包含|例如|比如|像是|等|等等|之|其|此|該|這|那|理由很直白|如下|如下所述|在於|如下列|差別是|原因很簡單|結果是|：|:|、|，|—|–|「|『|（|\(|…|\.\.\.)$/
+// 前面的字和它本來就是一個詞（方向、核對、目的…）不算沒講完
+const DANGLING_END_RE = /(?:(?<![目別])的|了|著|在|以|把|將|從|(?<![核校面針比查答不絕配相])對|(?<![參給])與|和|及|並|而|但|卻|是|(?<![行認作成])為|讓|被|由|(?<![方走意取面轉導傾志動])向|(?<![報遲收看找])到|於|給|(?<![原起成主])因|若|當|跟|照|依|像|如|包括|包含|例如|比如|像是|等|等等|之|其|此|該|這|那|理由很直白|如下|如下所述|在於|如下列|差別是|原因很簡單|結果是|：|:|、|，|—|–|「|『|（|\(|…|\.\.\.)$/
 
 const CONCRETE_VERB_RE = /完成|結案|落地|上線|通過|免賠|開發|整合|調往|收尾|定案|定版|砍|併|清掉|送出|寄出|安裝|投入|買進|確定|補測|交回|排|拉傷|過世|請假|對質|驗收|勾完|重做|改版|升級|修正|交付|核對|確認|移交|停掉|收斂|縮短|談定|達成|買|賣|去|看|跑|走|寫|做|換|補|清|交|開|定|收/
 const CONCRETE_NUM_RE = /(?:\d+(?:[.,/–~-]\d+)?(?:%|元|萬|件|筆|點|次|天|週|月|年|G|GB|KM|km|小時|分鐘|分|條|支|套|期|版)|v\d|#[0-9]+|Q[1-4]|TWD97|SHP|VWCE|BTC)/
@@ -382,6 +383,13 @@ export function buildBriefCard(opts: BriefCardOpts): CardView {
 
   let budget = MAX_CARD_CHARS - countChars(title) - countChars(state)
   let now = pickForBudget(budget)
+  // 挑句規則一句都不收時，寧可原句照放，也不讓這一站空著
+  if (!now) {
+    const whole = cleanEdges(stripMarkdownNoise(opts.rawLine ?? '').replace(/\s+/g, ' ')).replace(/…/g, '')
+    const cap = Math.min(MAX_LINE_CHARS, budget)
+    const fit = countChars(whole) <= cap ? whole : shortenPhrase(whole, cap)
+    if (fit && countChars(fit) <= cap && normalizeCompare(fit) !== normalizeCompare(title)) now = fit
+  }
 
   // 若加上狀態小字超出 60 字，優先縮短狀態小字（多步時只留頁碼 1/5）
   if (countChars(title) + countChars(state) + countChars(now) > MAX_CARD_CHARS) {
