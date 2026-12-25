@@ -10,6 +10,7 @@ import { MilestoneCard } from './ReportMilestones'
 import { apiFetchDailyLife, apiFetchTasksDone, buildMilestones } from './milestones'
 import type { ReportScore } from './timelineApi'
 import { buildPeriodReport, inputFromData } from './periodStats'
+import { stripSceneComments } from './dimscene/sceneHints'
 import { parseCaseFlow, parseEcho, parseReportSections, parseScoreSection, parseTaskLines, parseViz, splitEntries, type ReportSection } from './reportSections'
 import { ScoreRadar, VizItems } from './ReportViz'
 import { Skeleton } from './StateFrame'
@@ -111,7 +112,8 @@ export function ReportBody({ level, startDate, endDate, bodyMd, reportScore, pas
   const trips = useAsync(password, apiFetchTrips)
   const tasksDone = useAsync(password, apiFetchTasksDone)
   const life = useAsync(password, apiFetchDailyLife)
-  const parsed = useMemo(() => parseReportSections(bodyMd), [bodyMd])
+  const cleanBody = useMemo(() => stripSceneComments(bodyMd), [bodyMd])
+  const parsed = useMemo(() => parseReportSections(cleanBody), [cleanBody])
   // 載完＝成功（含「還沒部署」回 null 的情況，靠 loadedAt 判斷）或失敗；只看 data 會讓回 null 的來源永遠算沒載完
   const settled = (a: { data: unknown; error: boolean; loadedAt: number | null }) => a.data !== null || a.loadedAt !== null || a.error
   const ready = !!password && settled(ideas) && settled(food) && settled(trips)
@@ -142,7 +144,7 @@ export function ReportBody({ level, startDate, endDate, bodyMd, reportScore, pas
         <button type="button" className="dp-range" aria-pressed={!raw} data-testid="rb-mode-visual" onClick={() => setRaw(false)}>圖表版</button>
         <button type="button" className="dp-range" aria-pressed={raw} data-testid="rb-mode-raw" onClick={() => setRaw(true)}>原文</button>
       </div>
-      {raw ? md(bodyMd, '1.1rem') : (
+      {raw ? md(cleanBody, '1.1rem') : (
         <>
           {password && (milestones ? <div className="rp-band"><MilestoneCard m={milestones} tasksMissing={tasksMissing} lifeMissing={life.data === null} onOpenDay={onOpenDay} /></div>
             : !msReady && <Skeleton lines={3} />)}
@@ -154,7 +156,7 @@ export function ReportBody({ level, startDate, endDate, bodyMd, reportScore, pas
               {parsed.intro && <div className="rb-intro">{md(parsed.intro, '1.02rem')}</div>}
               {parsed.sections.map((s, i) => <SectionCard key={i} s={s} md={md} level={level} refDate={endDate} onOpenDay={onOpenDay} />)}
             </div>
-          ) : md(bodyMd, '1.1rem')}
+          ) : md(cleanBody, '1.1rem')}
         </>
       )}
     </div>

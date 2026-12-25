@@ -25,6 +25,14 @@ export interface Put {
   sub: string; late?: boolean
   /** 標籤離中心多高、靠近看時鏡頭多遠 */
   top?: number; zoom?: number
+  /** 日報立體形體編號（1～24；未設＝沿用 shape） */
+  form?: number
+  /** 形體附加值（拉扯偏向、懸浮深度、倒影當年形體、12 週遮罩等） */
+  aux?: number
+  /** 形體面朝旋轉角（弧度） */
+  yaw?: number
+  /** 平時收起標籤、滑過／碰到／此刻才顯示；focus＝此刻這件預設顯示 */
+  quiet?: boolean; focus?: boolean
   /** 靠近看時讓到畫面左邊多少（預設 0.115），右邊留給相片 */
   aside?: number
 }
@@ -79,7 +87,7 @@ export interface Story {
   /** 一開始看哪一種看法 */
   viewAt?: number
   /** 底下那條線不是近九十天時：有幾格、一開始停在哪格、每格叫什麼（年度回顧走一年、架構走八站、附近看走多遠） */
-  axis?: { n: number; home: number; label: (i: number) => string; end: string; /** 回到一開始那格的按鈕字 */ back: string; play: string; aria: string }
+  axis?: { n: number; home: number; label: (i: number) => string; end: string; /** 回到一開始那格的按鈕字 */ back?: string; play?: string; aria: string }
   /** 站到某一區時的位置 */
   stand?: (area: string) => Origin | null
   /** 找東西：words＝點了就找的字；hit＝符不符合；reach＝要走到第幾格才看得到全部符合的 */
@@ -92,8 +100,35 @@ export interface Story {
   count?: (day: number, look?: string, chip?: string | null) => number | null
   /** 編號 → 標題，給返回鈕用 */
   nameOf?: (id: string) => string | undefined
+  /** 單日場景的天氣、時刻與水面翻轉 */
+  atmo?: (c: Ctx) => { time: number; fog: number; aura: number; flip: number; flow: number; clarity: number }
+  /** 海面鏡頭高度級別：0 日、1 週、2 月、3 季、4 年（同一片海逐級拉遠） */
+  altitude?: number
+  /** 各站水域的局部海況（位置、半徑、品質 0..1、亮起與有無資料） */
+  zones?: (c: Ctx) => ReadonlyArray<{ x: number; z: number; r: number; q: number; lit: number; has: number }>
   /** 沒有東西可畫時說的話 */
   empty: string
+}
+
+/** 週／月／季／年海面鏡頭參數（同一片海逐級升高拉遠；scene.ts 與 period.ts 共用單一來源） */
+export function periodCamPose(alt: number, narrow: boolean): { R0: number; baseY: number; tarY: number; tarZ: number; fov: number } {
+  const a = Math.max(1, Math.min(4, alt))
+  if (narrow) {
+    return {
+      R0: 14.8 + a * 3.4,
+      baseY: 4.8 + a * 2.0,
+      tarY: -0.25 - (a - 1) * 0.12,
+      tarZ: -7.5 - a * 3.2,
+      fov: 0.53 + (a - 1) * 0.012,
+    }
+  }
+  return {
+    R0: 12.8 + a * 3.4,
+    baseY: 3.6 + a * 1.95,
+    tarY: 0.20 - (a - 1) * 0.14,
+    tarZ: -6.5 - a * 3.2,
+    fov: 0.415 + (a - 1) * 0.015,
+  }
 }
 
 /** 一個場景頁最少要給的；其餘用預設 */
@@ -127,6 +162,62 @@ export const spread = (j: number, n: number): number => {
   while (gcd(step, n) !== 1) step++
   return (((j * step + (n >> 1)) % n) / (n - 1)) * 2 - 1
 }
+
+// ── 擴充欄位（僅增量宣告，不更動既有行）──
+export interface Ctx {
+  /** 目前視窗寬高比（W / H），用於依視窗比例精準配置海面站位 */
+  aspect?: number
+}
+export interface Put {
+  /** 靠近多步物件時，目前步驟在形體本地座標的聚焦偏移（供鏡頭與亮處移動） */
+  stepOffset?: readonly [number, number, number]
+  /** 案件船等形體的局部亮處編號（0 無、1 船身、2 錨、3 船頭燈） */
+  stepPart?: number
+}
+export interface CardLink {
+  /** 點擊「讀原文」時在頁底原文定位並微亮的關鍵片段 */
+  rawQuery?: string
+}
+export type WordMood = 'done' | 'stuck' | 'echo' | 'normal'
+export interface Story {
+  /** 時間軸場景：字直接立在水面上（取代浮動標籤與右側暗底塊），滾輪／拖曳沿航路前進 */
+  waterWords?: boolean
+}
+export interface Put {
+  /** 總覽時立在水上清楚可讀的主要站點字（次要物為 false，滑過或靠近才出字） */
+  station?: boolean
+  /** 水上字的語意狀態：done 金亮浮起、stuck 越久越紅越沉、echo 冷色水下、normal 暖白浮於水面 */
+  wordMood?: WordMood
+  /** 沉浮與紅化程度 0..1（done 越高越浮起、stuck 越久越紅越沉） */
+  wordDepth?: number
+  /** 總覽水上字的主標題（未設則用 thing.name） */
+  wordTitle?: string
+}
+export interface Put {
+  /** 時間水流穿過這一處的先後（未設則照 station 的順序） */
+  flow?: number
+  /** 日蝕的光環：每一格的真實分數 0～1（-1＝沒有資料），繞一圈決定哪邊伸得遠 */
+  rays?: readonly number[]
+}
+export interface CardView {
+  /** 只立一句話：不寫標題，state 是前一句（小字），now 是要留下的那句（大字） */
+  solo?: boolean
+  /** 分數旁的一行小字 */
+  aside?: string
+}
+/** 航程的一段：同一類的事排在一起，count＝裡面真的有幾件 */
+export interface Chapter { label: string; items: readonly number[]; count: number }
+export interface Story {
+  /** 順著時間之流走的先後；有給就能一站一站往前，不必用滑鼠找 */
+  chapters?: readonly Chapter[]
+}
+/** 依類別把東西排成航程（沒有的類別不列） */
+export const chaptersOf = <E extends { kind: string }>(entries: readonly E[], order: ReadonlyArray<readonly [string, readonly E['kind'][]]>): Chapter[] =>
+  order.flatMap(([label, kinds]) => {
+    const items = entries.flatMap((e, i) => (kinds.includes(e.kind) ? [i] : []))
+    const count = items.reduce((n, i) => n + 1 + ((entries[i] as { extra?: readonly unknown[] }).extra?.length ?? 0), 0)
+    return items.length > 0 ? [{ label, items, count }] : []
+  })
 /** 擠在一起的互相讓開；第 0 個（中間那個）不動 */
 export function settle(all: Array<[number, number]>, gap: number): void {
   for (let k = 0; k < 60; k++) for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {

@@ -82,11 +82,17 @@ const LOAD: Record<string, (pw: string) => Promise<unknown[]>> = {
   // 架構本身寫在程式裡，讀不到的只是即時狀態
   route: (pw) => Promise.all([box(Promise.resolve(true)), soft(apiFetchHermesPipeline(pw)), soft(apiFetchArchStats(pw))]),
   around: (pw) => Promise.all([box(Promise.resolve(true)), soft(apiFetchFood(pw))]),
+  day: async () => [],
+  tlWeek: async () => [],
+  tlMonth: async () => [],
+  tlQuarter: async () => [],
+  tlYear: async () => [],
 }
+const TIMELINE_KEYS = new Set(['day', 'tlWeek', 'tlMonth', 'tlQuarter', 'tlYear'])
 type Of<F extends (...a: never[]) => Promise<unknown>> = Awaited<ReturnType<F>> | null
 
 export function useDimStory(key: string, pw: string, todayIso: string, terrain: Terrain, dashboard: readonly DashboardSummary[], want: string | null = null, origin: Origin | 'guess' | null = null, look = ''): Story | null {
-  const res = useAsync(pw, LOAD[key]!), k = DIMENSIONS.findIndex((d) => d.key === key)
+  const res = useAsync(TIMELINE_KEYS.has(key) ? null : pw, LOAD[key]!), k = DIMENSIONS.findIndex((d) => d.key === key)
   // 儀表板定時重抓會換物件：內容沒變就不重蓋場景
   const dataKey = JSON.stringify(dashboard.find((d) => d.subsystemId === DIMENSIONS[k]?.subsystemId)?.data ?? null), rowKey = JSON.stringify(terrain.V[k] ?? [])
   // 找東西時只有「放上海面的是哪幾個」變了才重蓋

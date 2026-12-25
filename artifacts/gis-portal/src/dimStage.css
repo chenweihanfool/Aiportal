@@ -44,6 +44,7 @@
 .hsk .ds-card:focus-visible { outline: none; }
 .hsk .ds-card h2 { font-size: 32px; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
 .ds-state { margin: 6px 0 14px; color: #dbe3e1; }
+.ds-say-note { margin: 8px 0 10px; color: #dbe3e1; font-size: 16px; line-height: 1.5; flex: 0 1 auto; max-height: 7.5em; overflow-y: auto; }
 .ds-now { font-size: 23px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; flex: 0 1 auto; min-height: 1.4em; max-height: 7em; overflow-y: auto; }
 .ds-sub { color: #dbe3e1; }
 .ds-turn { display: flex; flex-wrap: wrap; gap: 0 22px; }
@@ -71,6 +72,7 @@
 .ds-bar output .hsk-link { margin-left: 14px; padding: 4px 0; }
 .ds-track { position: relative; display: grid; align-items: center; }
 .ds-track input { width: 100%; margin: 0; }
+.ds-track input:focus:not(:focus-visible) { outline: none; }
 .ds-bar > .ds-track:nth-child(2) { grid-column: 1 / 3; }
 .hsk .ds-play { color: var(--hsk-now); min-height: 44px; }
 .hsk .ds-six { margin: 0; }
@@ -150,6 +152,100 @@
   .ds-card ol { min-height: 40px; } .hsk .ds-hero .hsk-n { font-size: clamp(56px, 14vh, 92px); } }
 .ds-now { white-space: pre-line; }
 
+/* 日報與週／月／季／年場景：前後航行、標題與海平線留出呼吸、深夜靈魂一問、卡片完整句不截斷、收合讀原文與文字版 */
+.hsk .ds-day .hsk-n { font-size: clamp(46px, min(6.6vw, 9.6vh), 84px); line-height: 0.92; }
+.hsk .ds-day .hsk-n.ds-avg { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
+.hsk .ds-day .hsk-n.ds-avg span { font-size: 0.34em; font-weight: 500; letter-spacing: 0.02em; color: #dbe3e1; }
+.ds-day .ds-score { white-space: nowrap; max-width: none; }
+.ds-day .ds-period-head { font-size: clamp(26px, min(2.9vw, 4.2vh), 38px); font-weight: 700; color: #f4f6f3; letter-spacing: 0.02em; line-height: 1.15; margin: 0; }
+.ds-day .ds-say { max-width: min(22.5em, 30vw); }
+.ds-day:not(.ds-flat) .ds-words { margin-top: clamp(72px, 13vh, 128px); }
+.ds-day.ds-flat .ds-words { margin-top: 12px; }
+.hsk .ds-day .ds-words h1 { font-size: clamp(21px, min(2.25vw, 3.4vh), 32px); line-height: 1.38; margin-top: 0; white-space: pre-line; word-break: keep-all; overflow-wrap: break-word; text-wrap: initial; display: block; -webkit-line-clamp: unset; overflow: visible; }
+.hsk .ds-day .ds-words h1.is-long { font-size: clamp(19px, min(1.95vw, 2.95vh), 26px); line-height: 1.38; }
+.ds-day .ds-words p { margin-top: 10px; font-size: 16px; line-height: 1.52; max-width: 22.5em; }
+.ds-day .ds-card { top: clamp(132px, 21vh, 210px); width: min(360px, 37vw); max-height: none; overflow: visible; gap: 6px; padding: 8px 6px; box-sizing: border-box; }
+.ds-day .ds-card > * { flex: none; margin: 0; }
+.hsk .ds-day .ds-card h2 { font-size: 28px; line-height: 1.38; display: block; -webkit-line-clamp: unset; overflow: visible; }
+.ds-day .ds-card .ds-state { font-size: 15px; line-height: 1.4; display: block; -webkit-line-clamp: unset; overflow: visible; }
+.ds-day .ds-card .ds-now { flex: none; font-size: 18px; font-weight: 600; line-height: 1.52; min-height: 0; max-height: none; overflow: visible; }
+.ds-day .ds-card .ds-say-note { flex: none; font-size: 15px; line-height: 1.5; max-height: none; overflow: visible; }
+.ds-day .ds-card .ds-sub { font-size: 15px; line-height: 1.5; }
+.ds-day .ds-card .ds-turn { margin-top: 2px; gap: 0 18px; }
+@media (max-height: 700px) and (min-aspect-ratio: 4/5) {
+  .ds-day .ds-card { top: clamp(84px, 14vh, 140px); max-height: none; overflow: visible; }
+}
+.ds-raw-hit { background: rgba(255, 210, 160, 0.14); border-left: 3px solid var(--hsk-now); padding: 4px 10px; border-radius: 4px; transition: background 0.4s; }
+.ds-day-nav { display: flex; align-items: center; gap: 16px; width: fit-content; pointer-events: auto; margin-top: 4px; }
+.ds-day-nav button { min-height: 44px; min-width: 44px; padding: 0 4px; font-size: 16px; color: var(--hsk-now); text-shadow: 0 0 8px #000; white-space: nowrap; }
+.ds-day-nav button:disabled { opacity: 0.35; cursor: default; }
+.ds-day-nav button:not(:disabled):hover { text-decoration: underline; text-underline-offset: 4px; }
+.ds-raw-in { padding-bottom: 24px; }
+.ds-raw-diary { margin-top: 20px; border-top: 1px solid #ffffff1a; padding-top: 12px; }
+.ds-raw-diary summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--hsk-now); }
+.ds-raw-events { margin-top: 20px; }
+.ds-raw-events h3 { font-size: 16px; margin-bottom: 8px; }
+.ds-raw-events ul { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.ds-day-flat { padding-top: 18px; }
+.ds-day-flat-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid #ffffff1a; }
+.ds-day-flat-date { font-size: 18px; font-weight: 700; color: #f4f6f3; }
+@media (max-aspect-ratio: 4/5) {
+  .hsk .ds-day .hsk-n { font-size: 44px; }
+  .ds-day .ds-score { gap: 10px; white-space: normal; }
+  .ds-day .ds-name { font-size: 15px; }
+  .ds-day .ds-period-head { font-size: 24px; }
+  .ds-day .ds-say { max-width: 100%; }
+  .ds-day:not(.ds-flat) .ds-words { margin-top: 6px; }
+  .hsk .ds-day .ds-words h1 { font-size: 20px; line-height: 1.32; }
+  .hsk .ds-day .ds-words h1.is-long { font-size: 18px; line-height: 1.32; }
+  .ds-day .ds-words p { font-size: 13.5px; line-height: 1.44; margin-top: 4px; max-width: 100%; display: block; -webkit-line-clamp: unset; overflow: visible; }
+  .ds-day-nav { gap: 12px; margin-top: 0; }
+  .ds-day-nav button { font-size: 15px; }
+  .ds-day .ds-card { position: static; top: auto; width: auto; max-height: none; gap: 5px; }
+  .hsk .ds-day .ds-card h2 { font-size: 24px; line-height: 1.25; }
+  .ds-day .ds-card .ds-state { font-size: 14px; }
+  .ds-day .ds-card .ds-now { font-size: 17px; line-height: 1.46; }
+}
+
+/* 時間軸水上字模式：字已立在水面上，DOM 標籤透明只留無障礙鍵盤與點擊熱區；底部操作列無暗底卡片 */
+.ds-tags.is-water .ds-tag { padding: 0; border-radius: 50%; color: transparent; text-shadow: none; background: none; overflow: hidden; }
+.ds-tags.is-water .ds-tag b, .ds-tags.is-water .ds-tag span { color: transparent; text-shadow: none; pointer-events: none; font-size: 1px; line-height: 1; }
+.ds-tags.is-water .ds-tag:focus-visible { outline: 2px solid var(--hsk-now); outline-offset: 2px; background: rgba(255, 210, 160, 0.08); }
+.ds-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; pointer-events: none; }
+.ds-water-actions { margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; width: fit-content; pointer-events: auto; cursor: auto; text-shadow: 0 0 12px #000, 0 0 4px #000; outline: none; }
+.hsk .ds-water-actions:focus, .hsk .ds-water-actions:focus-visible, .ds-water-actions:focus, .ds-water-actions:focus-visible { outline: none !important; box-shadow: none !important; }
+.ds-water-actions > * { color: var(--hsk-now); min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; font-size: 17px; font-weight: 600; background: none; border: 0; padding: 0 2px; }
+.ds-water-actions > :disabled { opacity: 0.36; cursor: default; }
+.ds-water-actions > :not(:disabled):hover { text-decoration: underline; text-underline-offset: 4px; }
+.ds-hero > .ds-water-actions ~ .ds-bar { margin-top: 0; }
+@media (max-aspect-ratio: 4/5) {
+  .ds-water-actions { gap: 2px 16px; width: 100%; }
+  .ds-water-actions > * { font-size: 15px; }
+}
+/* 航程：底部一排章節，現在走到哪一段就亮哪一段 */
+.hsk .ds-hero.ds-water, .ds-tags.is-water .ds-tag { touch-action: pinch-zoom; }
+.ds-hero > .ds-chapters { margin-top: auto; }
+.ds-hero > .ds-views ~ .ds-chapters, .ds-hero > .ds-water-actions ~ .ds-chapters { margin-top: 0; }
+.ds-chapters { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; width: fit-content; pointer-events: auto; cursor: auto; text-shadow: 0 0 12px #000, 0 0 4px #000; }
+.ds-chapters button { background: none; border: 0; padding: 0 2px; min-height: 40px; color: #e6ddd2; font-size: 16px; white-space: nowrap; cursor: pointer; }
+.ds-chapters i { font-style: normal; margin-left: 5px; color: #c9b8a4; font-size: 14px; }
+.ds-chapters button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.ds-chapters [aria-current] { color: var(--hsk-now); font-weight: 700; box-shadow: inset 0 -2px var(--hsk-now); }
+.ds-chapters .ds-raw-go { color: #cdd6d6; }
+.ds-chapters .ds-cruise { color: var(--hsk-now); font-weight: 700; }
+@media (max-aspect-ratio: 4/5) {
+  .ds-chapters { flex-wrap: nowrap; width: 100%; gap: 0 16px; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; padding-right: 36px; mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
+  .ds-chapters button { flex: none; min-height: 44px; font-size: 15px; }
+}
+@media (max-aspect-ratio: 4/5) {
+  .hsk .ds-water .ds-chapters { margin-bottom: -10px; }
+  .hsk .ds-water .ds-water-actions { gap: 0 11px; }
+  .hsk .ds-water .ds-water-actions > * { font-size: 14.5px; padding: 0 1px; white-space: nowrap; }
+  .hsk .ds-water .ds-views ~ .ds-chapters, .hsk .ds-water .ds-water-actions ~ .ds-chapters { margin-top: -8px; }
+}
+
+.ds-aside { width: fit-content; margin-top: 4px; font-size: 16px; color: #d9cdbd; text-shadow: 0 0 10px #000, 0 0 3px #000; }
+@media (max-width: 600px) { .hsk-life .hsk-hero.ds-solo::before { inset: 70% -20px 0; } } /* 手機：暗影只墊在按鈕底下，不壓到那一句話 */
 /* 找：一行字，底下是點了就找的字 */
 .ds-find { width: min(24em, 31vw); margin-top: 14px; cursor: auto; }
 .ds-find input { width: 100%; min-height: 44px; padding: 4px 2px; font: inherit; font-size: 18px; color: #f4f6f3; background: none; border: 0; border-bottom: 1px solid #ffd2a088; border-radius: 0; text-shadow: 0 0 8px #000; }
