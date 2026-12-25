@@ -171,7 +171,7 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
   if (!t) {
     const wait = level ? days.state === 'loading' : pre.state === 'loading' || !settled, bad = level ? days.state === 'error' : pre.state === 'error'
     const self = kind === 'person' && isSelf(id)
-    const full = known ? fullOf(kind, id) : null
+    const full = known && !self ? fullOf(kind, id) : null
     return (
       <section className="hsk-hero hsk-in" aria-label="一件事">
         <div>{back}<h1 data-testid="thing-title">{wait ? '打開中…' : bad ? '這件事暫時讀不到' : self ? '這是你自己' : '找不到這件事'}</h1>

@@ -43,7 +43,7 @@ export function parseCompanion(raw: unknown): CompanionData | null {
     quietPeople: c.quietPeople.filter((q) => !isSelf(q?.name)),
     socialDays: c.socialDays.map((d) => {
       const names = Array.isArray(d?.names) ? d.names.filter((n) => !isSelf(n)) : null
-      return names && names.length < d.names!.length ? { ...d, names, people: Math.max(names.length, d.people - (d.names!.length - names.length)) } : d
+      return names && names.length < d.names!.length ? { ...d, names, people: typeof d.people === 'number' ? Math.max(names.length, d.people - 1) : names.length } : d
     }),
   }
 }

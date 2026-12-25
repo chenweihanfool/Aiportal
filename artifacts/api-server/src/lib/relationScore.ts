@@ -12,6 +12,7 @@
 //   來源是日記萃取的 relationDays（quality=intimate，2026-12-23 起）與舊的 relation_near 表，同一天只算一次。
 //   關係分＝0.6×照顧率＋0.4×好時光；退休模式 0.45＋0.25＋0.3×廣度。圈內全是日常時，照顧率不計、權重歸其他項。
 // 已知限制：只看得到日記寫到的互動（加上 6.2 以前在頁面登記過的舊資料）。
+import { isSelfPerson } from "./selfPerson";
 import { clamp, roundHalfUp } from "./happinessIndex";
 import { hasControlChar } from "./inputGuards";
 
@@ -121,7 +122,7 @@ export function contactsOf(src: Pick<RelationSources, "companion" | "manual" | "
   const t = dayNo(today);
   const add = (rawName: string, date: string, weight: number, quality: Quality) => {
     const name = rawName.trim();
-    if (!name || !DATE.test(date) || date > today || t - dayNo(date) > WINDOW_DAYS || weight <= 0) return;
+    if (!name || isSelfPerson(name) || !DATE.test(date) || date > today || t - dayNo(date) > WINDOW_DAYS || weight <= 0) return;
     const k = `${name}|${date}`;
     const prev = map.get(k);
     if (!prev || prev.weight < weight) map.set(k, { name, date, weight, quality });

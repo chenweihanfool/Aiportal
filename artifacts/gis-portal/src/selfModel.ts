@@ -8,27 +8,31 @@ export const isSelf = (name: string | null | undefined): boolean => typeof name 
 /** 舊連結點到本人時的說明 */
 export const SELF_NOTE = '這是你自己。所有事情都跟你有關，所以不另外列一頁。'
 
+/** 缺的陣列當空、壞的列略過 */
+const rows = <T,>(l: T[] | null | undefined): T[] => (Array.isArray(l) ? l.filter((x) => !!x) : [])
+const less = (n: number, cut: number): number => (typeof n === 'number' ? Math.max(0, n - cut) : n)
+
 export function withoutSelf(data: HermesGraphData): HermesGraphData {
   const g = data.graph
   if (!g) return data
-  const people = (g.people ?? []).filter((p) => !isSelf(p.name))
-  const edges = (g.edges ?? []).filter((e) => !isSelf(e.person))
-  const personRelations = (g.personRelations ?? []).filter((r) => !isSelf(r.from) && !isSelf(r.to))
-  const hub = <T extends { hub: string; kind: string }>(l: T[] | undefined) => (l ?? []).filter((h) => !(h.kind === 'person' && isSelf(h.hub)))
+  const people = rows(g.people).filter((p) => !isSelf(p.name))
+  const edges = rows(g.edges).filter((e) => !isSelf(e.person))
+  const personRelations = rows(g.personRelations).filter((r) => !isSelf(r.from) && !isSelf(r.to))
+  const hub = <T extends { hub: string; kind: string }>(l: T[] | undefined) => rows(l).filter((h) => !(h.kind === 'person' && isSelf(h.hub)))
   const m = data.metrics
   return {
     ...data,
     ...(m ? { metrics: {
       ...m,
-      peopleCount: Math.max(0, m.peopleCount - ((g.people ?? []).length - people.length)),
-      personRelationsCount: Math.max(0, m.personRelationsCount - ((g.personRelations ?? []).length - personRelations.length)),
+      peopleCount: less(m.peopleCount, rows(g.people).length - people.length),
+      personRelationsCount: less(m.personRelationsCount, rows(g.personRelations).length - personRelations.length),
       mostActivePerson: isSelf(m.mostActivePerson?.name) ? null : m.mostActivePerson,
     } } : {}),
     graph: {
       ...g, people, edges, personRelations,
       hubNarratives: hub(g.hubNarratives), hubAssessments: hub(g.hubAssessments),
       // 只有本人參與的事件仍算「有人」，不能因為拿掉他就變成待認領
-      selfEventIds: [...new Set((g.edges ?? []).filter((e) => isSelf(e.person)).map((e) => e.eventId))],
+      selfEventIds: [...new Set(rows(g.edges).filter((e) => isSelf(e.person)).map((e) => e.eventId))],
     },
   }
 }

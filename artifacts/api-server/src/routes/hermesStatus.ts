@@ -26,7 +26,7 @@ import { notifyOnAlertTransition } from "../lib/notify";
 import { deriveAbstractions } from "../lib/hermesAbstractions";
 import { resolveEventDate } from "../lib/eventDate";
 import { sanitizeEventDomain } from "../lib/eventDomain";
-import { SELF_PERSON_NAME } from "../lib/selfPerson";
+import { isSelfPerson } from "../lib/selfPerson";
 import { isActiveCase, sanitizeCaseTaskState } from "../lib/caseTaskState";
 import { diskAlertLevel, forecastDisk, parseStorage } from "../lib/diskForecast";
 
@@ -444,11 +444,11 @@ router.get("/hermes-graph", async (req: Request, res: Response) => {
   const newEventsThisWeek = events.filter((ev) => ev.date >= weekAgo).length;
   const weekAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const firstSeenByName = row.peopleFirstSeen ?? {};
-  const newPeopleThisWeek = Array.from(peopleByName.values()).filter((p) =>
+  const newPeopleThisWeek = Array.from(peopleByName.values()).filter((p) => !isSelfPerson(p.name) &&
     isNewPersonSince(firstSeenByName[p.name], p.firstDate, weekAgoMs, weekAgo)).length;
 
   const people = Array.from(peopleByName.values()).sort((a, b) => b.eventCount - a.eventCount);
-  const mostActiveOthers = people.filter((p) => p.name !== SELF_PERSON_NAME);
+  const mostActiveOthers = people.filter((p) => !isSelfPerson(p.name));
   const mostActivePerson = mostActiveOthers.length > 0
     ? { name: mostActiveOthers[0].name, eventCount: mostActiveOthers[0].eventCount }
     : null;
