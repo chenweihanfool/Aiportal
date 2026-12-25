@@ -24,6 +24,7 @@ import { MeridianShell } from './MeridianShell'
 import { MeridianHome } from './MeridianHome'
 import { TensePage } from './TensePage'
 import { parseStage, parseTenseRoute } from './timeRulerModel'
+import { clearTimelineCache } from './timelineCache'
 import './portal.css'
 import './meridian.css'
 
@@ -90,7 +91,7 @@ export default function App() {
   useEffect(() => { restoreWindowScroll() }, [hashRoute])
 
   useEffect(() => {
-    if (!unlockedPassword) { setSites([]); return }
+    if (!unlockedPassword) { clearTimelineCache(); setSites([]); return }
     apiFetchSites(unlockedPassword)
       .then((data) => { setSites(data) })
       .catch(() => { /* keep empty sites on error */ })
@@ -101,6 +102,7 @@ export default function App() {
       .then(({ summaries, unlocked: ok }) => {
         setDashboard(summaries)
         if (unlockedPassword && !ok) {
+          clearTimelineCache()
           clearUnlock()
           setUnlockedPassword(null)
         }

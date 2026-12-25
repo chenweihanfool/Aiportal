@@ -53,7 +53,7 @@ void put(vec3 p,float size,vec4 col){
  c=vec4(col.rgb,col.a*min(1.,px/1.3)*(MIR>.5?.75:1.));
 }`
 
-const SPOT_VS = `${HEAD}
+export const SPOT_VS = `${HEAD}
 uniform vec4 C;uniform vec4 A;uniform vec3 COL;uniform float AL,SEED;
 void main(){
  float i=float(gl_VertexID)+SEED*97.,a=h(i),b=h(i+.37),e=h(i+.71),g=h(i+1.13);
@@ -92,7 +92,7 @@ void main(){
  put(C.xyz+p*C.w,sz*C.w,vec4(mix(COL,vec3(1.,.95,.86),g*g*.55),AL*al*tw));
 }`
 
-const STREAM_VS = `${HEAD}
+export const STREAM_VS = `${HEAD}
 uniform vec4 P[20];uniform int NP;uniform float NOW,WID,DUST,SZ,DIM;uniform vec3 EYE;
 vec4 at(int k){return P[clamp(k,0,NP-1)];}
 vec4 cr(float u,out vec3 tan){
@@ -135,7 +135,7 @@ void main(){
  put(p,mix(.014,.024,g)*C.w,vec4(mix(COL,vec3(1.,.97,.9),g*.5),AL*hold));
 }`
 
-const RAY_VS = `${HEAD}
+export const RAY_VS = `${HEAD}
 uniform vec4 C;uniform vec3 X,Y;uniform float RAY[8];uniform int NR;uniform float EY,AL;
 float n1(float x){float i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(h(i),h(i+1.),f);}
 float ray(int k){return max(RAY[k-(k/NR)*NR],0.);}
@@ -153,7 +153,7 @@ void main(){
  put(p,mix(.018,.038,g*g*g)*(C.w/1.6),vec4(mix(vec3(1.,.93,.82),vec3(1.,.68,.36),smoothstep(0.,.7,life)),al));
 }`
 
-const FS = `#version 300 es
+export const FLOW_FS = `#version 300 es
 precision mediump float;
 in vec4 c;out vec4 o;
 void main(){vec2 q=gl_PointCoord*2.-1.;float d=dot(q,q);if(d>1.)discard;float k=exp(-d*3.2)*(1.-d);o=vec4(c.rgb*c.a*k*1.5,0.);}`
@@ -167,11 +167,18 @@ export const MOOD_RGB: Readonly<Record<WordMood, readonly [number, number, numbe
 
 const GATHER_N = 3400
 
+export interface TimeFlowPrograms {
+  spot: WebGLProgram
+  stream: WebGLProgram
+  ray: WebGLProgram
+}
+
 export class TimeFlow {
   private readonly spot: WebGLProgram
   private readonly stream: WebGLProgram
-  private readonly gather: WebGLProgram
+  private gather: WebGLProgram | null = null
   private readonly ray: WebGLProgram
+  private readonly compileProgram: (vs: string, fs: string) => WebGLProgram
   private readonly bare: WebGLVertexArrayObject
   private readonly vao: WebGLVertexArrayObject
   private readonly buf: WebGLBuffer
@@ -180,11 +187,16 @@ export class TimeFlow {
   /** 光粒淡掉的高度（裁切座標 -1～1，底部操作列的上緣） */
   low = -1.2
 
-  constructor(private readonly gl: WebGL2RenderingContext, program: (vs: string, fs: string) => WebGLProgram) {
-    this.spot = program(SPOT_VS, FS)
-    this.stream = program(STREAM_VS, FS)
-    this.gather = program(GATHER_VS, FS)
-    this.ray = program(RAY_VS, FS)
+  constructor(
+    private readonly gl: WebGL2RenderingContext,
+    program: (vs: string, fs: string) => WebGLProgram,
+    precompiled?: TimeFlowPrograms,
+  ) {
+    this.compileProgram = program
+    this.spot = precompiled?.spot ?? program(SPOT_VS, FLOW_FS)
+    this.stream = precompiled?.stream ?? program(STREAM_VS, FLOW_FS)
+    this.ray = precompiled?.ray ?? program(RAY_VS, FLOW_FS)
+    // gather 只有靠近單一站點聚焦時才用到，延後到第一次 drawGather 才編譯
     this.bare = gl.createVertexArray()!
     this.vao = gl.createVertexArray()!
     this.buf = gl.createBuffer()!
@@ -289,6 +301,9 @@ export class TimeFlow {
 
   drawGather(from: FlowSpot, quad: Float32Array, camX: readonly number[], g: number, vp: Float32Array, t: number, px: number) {
     if (this.n === 0) return
+    if (!this.gather) {
+      try { this.gather = this.compileProgram(GATHER_VS, FLOW_FS) } catch { return }
+    }
     const gl = this.gl, p = this.gather
     this.begin(p, vp, t, px, false)
     gl.bindVertexArray(this.vao)
@@ -305,7 +320,7 @@ export class TimeFlow {
 
   destroy() {
     const gl = this.gl
-    for (const p of [this.spot, this.stream, this.gather, this.ray]) gl.deleteProgram(p)
+    for (const p of [this.spot, this.stream, this.gather, this.ray]) if (p) gl.deleteProgram(p)
     gl.deleteBuffer(this.buf); gl.deleteVertexArray(this.vao); gl.deleteVertexArray(this.bare)
   }
 }

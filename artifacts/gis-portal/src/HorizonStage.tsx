@@ -28,8 +28,11 @@ import { goBack, goto, gotoLateral, useScrollRestore } from './navBack'
 import { apiSearch, apiSearchLog } from './omniSearchApi'
 import { addRecent, loadRecent, parseQuery, saveRecent, type SearchHit } from './omniSearchModel'
 import { thingHash, type Stage } from './timeRulerModel'
+import { preloadSceneChunk } from './timelineCache'
 import type { WayData } from './WayPage'
 import './horizon.css'
+
+const TIMELINE_ROOMS = new Set(['day', 'tlWeek', 'tlMonth', 'tlQuarter', 'tlYear'])
 
 export interface HorizonStageProps {
   stage: Stage
@@ -65,6 +68,7 @@ export interface HorizonStageProps {
   onAsk: (prompt: string) => void
   onClassic: () => void
   onFail: () => void
+  onDimReady?: (ready: boolean) => void
 }
 
 /** 換到完整內容頁再回來，時間、搜尋詞與面向都還在 */
@@ -176,6 +180,14 @@ export function HorizonStage(p: HorizonStageProps) {
   if (page !== 'life') wantsHills.current = true
   const ready = p.scenic && p.settled && wantsHills.current
   const [dimReady, setDimReady] = useState(false)
+  const onDimReadyRef = useRef(p.onDimReady); onDimReadyRef.current = p.onDimReady
+  const handleDimReady = useCallback((v: boolean) => { setDimReady(v); onDimReadyRef.current?.(v) }, [])
+  // 在「記得什麼」頁趁空檔預載 3D 場景 chunk，點進時間軸時不必再等下載
+  useEffect(() => {
+    if (page !== 'find' || !p.scenic) return
+    const id = window.setTimeout(() => { void preloadSceneChunk().catch(() => {}) }, 200)
+    return () => window.clearTimeout(id)
+  }, [page, p.scenic])
   const shapeKey = useMemo(() => JSON.stringify([V.map((a) => a.map((v) => (v === null ? null : Math.round(v)))), camps.map((c) => c.id), todayIso]), [V, camps, todayIso])
   const powerRef = useRef(power); powerRef.current = power
   useEffect(() => {
@@ -276,7 +288,7 @@ export function HorizonStage(p: HorizonStageProps) {
         </ThoughtStage>
       )}
       {stage.page === 'life' && isRoom(stage.dim) && stage.dim !== 'thought' && (
-        <DimStage key={stage.dim === 'topic' || stage.dim === 'crew' ? `${stage.dim}:${stage.want}` : stage.dim} k={stage.dim} want={stage.want ?? null} onAsk={p.onAsk} time={time} pw={pw} dashboard={p.dashboard} host={host} scenic={p.scenic} covered={p.covered} save={power === 'save'} onReady={setDimReady}>
+        <DimStage key={TIMELINE_ROOMS.has(stage.dim) ? 'timeline' : stage.dim === 'topic' || stage.dim === 'crew' ? `${stage.dim}:${stage.want}` : stage.dim} k={stage.dim} want={stage.want ?? null} onAsk={p.onAsk} time={time} pw={pw} dashboard={p.dashboard} host={host} scenic={p.scenic} covered={p.covered} save={power === 'save'} onReady={handleDimReady}>
           <RoomFlat room={stage.dim} want={stage.want ?? null} pw={pw} />
         </DimStage>
       )}

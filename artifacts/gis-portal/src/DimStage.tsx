@@ -23,6 +23,7 @@ import { doorsOf, ROOMS, type RoomKey } from './rooms'
 import { apiFetchTemplateFile, saveBlob } from './templateApi'
 import type { TimelineLevel } from './timelineApi'
 import { LEVELS } from './timelineLogic'
+import { preloadSceneChunk } from './timelineCache'
 import { useDayScene } from './useDayScene'
 import { useDimStory } from './useDimStory'
 import { useGeolocation } from './useGeolocation'
@@ -213,22 +214,40 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
   const act = useRef({ pick, step, turn, pull: setPull, swipeDay, voyage: byHand })
   act.current = { pick, step, turn, pull: setPull, swipeDay, voyage: byHand }
   const saveRef = useRef(save); saveRef.current = save
-  const on = !flat && story !== null && !empty && host !== null
+  // 時間之海切換期別／層級時，新一期資料尚未回來前 story 會短暫為 null；此時保留現有 WebGL 場景不銷毀，等新資料到再原地 resetSetup
+  const hasTimelineScene = isTimeline && scene !== null
+  const on = !flat && host !== null && (story !== null ? !empty : hasTimelineScene)
+  // 一掛載就先預載場景 chunk，與 API 請求並行，不等資料回來才開始下載
+  useEffect(() => { if (!flat && host !== null) void preloadSceneChunk().catch(() => {}) }, [flat, host])
+  const storyRef = useRef(story); storyRef.current = story
+  const builtStoryRef = useRef<typeof story>(null)
+  const reuseTimelineScene = isTimeline && (story !== null ? (story.scene === 'sea' && Boolean(story.waterWords)) : hasTimelineScene)
+  const sceneIdentity: unknown = reuseTimelineScene ? 'timeline-sea-water' : story
   useEffect(() => {
-    if (!on || !layer.current || !hero.current) return
+    const cur = storyRef.current
+    if (!on || !cur || !layer.current || !hero.current) return
     let dead = false, made: DimScene | null = null
     const box = layer.current, stage = hero.current
     const fail = (e: unknown) => { if (dead) return; console.warn('面向場景起不來', e); broken = true; setFlat(true); setOpen(true) }
-    import('./dimscene/scene').then((m) => {
+    preloadSceneChunk().then((m) => {
       if (dead) return
-      made = m.createDimScene(box, stage, { kind: story.scene, things: story.things, ...(story.ridges ? { ridges: story.ridges } : {}), still, save: saveRef.current, altitude: story.altitude ?? 0, waterWords: Boolean(story.waterWords) }, {
+      const s0 = storyRef.current ?? cur
+      builtStoryRef.current = s0
+      made = m.createDimScene(box, stage, { kind: s0.scene, things: s0.things, ...(s0.ridges ? { ridges: s0.ridges } : {}), still, save: saveRef.current, altitude: s0.altitude ?? 0, waterWords: Boolean(s0.waterWords) }, {
         onPick: (i, n) => { setCruise(false); act.current.pick(i, n) }, onTurn: (n) => act.current.turn(n), onStep: (x) => act.current.step(x), onPull: (i) => act.current.pull(i), onNote: (n) => act.current.turn(n), onFail: fail,
-        ...(isTimeline ? { onSwipeDay: (dir: -1 | 1) => act.current.swipeDay(dir), ...(story.chapters ? { onVoyage: (dir: -1 | 1) => act.current.voyage(dir) } : {}) } : {}),
+        ...(isTimeline ? { onSwipeDay: (dir: -1 | 1) => act.current.swipeDay(dir), ...(s0.chapters ? { onVoyage: (dir: -1 | 1) => act.current.voyage(dir) } : {}) } : {}),
       })
       setScene(made)
     }).catch(fail)
-    return () => { dead = true; made?.destroy(); setScene(null) }
-  }, [on, story, still, isTimeline])
+    return () => { dead = true; builtStoryRef.current = null; made?.destroy(); setScene(null) }
+  }, [on, sceneIdentity, still, isTimeline])
+  // 時間之海換期別或日／週／月／季／年時，原地更新物件與鏡頭高度，不重建 WebGL2 context 與著色器
+  useEffect(() => {
+    if (!scene || !story || !reuseTimelineScene) return
+    if (builtStoryRef.current === story) return
+    builtStoryRef.current = story
+    scene.resetSetup(story.things, story.altitude ?? 0)
+  }, [scene, story, reuseTimelineScene])
   const ready = scene !== null || flat || empty
   useEffect(() => { onReady(ready); return () => onReady(false) }, [ready, onReady])
   const card = story && sel !== null && puts[sel] ? story.card(sel, at, day) : null

@@ -6,7 +6,7 @@ import { landMap, LAND_N } from './land'
 import { twMap, TW_N } from './taiwan'
 import { crestAt, dayX, ridgeBase, RIDGES, RIDGE_SPAN, RIDGE_X, SLOTS } from './ridge'
 import { drawIcon } from './icons'
-import { FLOW, flowExtent, flowModeOf, riseOf, TimeFlow, type FlowSpot } from './timeFlow'
+import { FLOW, FLOW_FS, flowExtent, flowModeOf, RAY_VS, riseOf, SPOT_VS, STREAM_VS, TimeFlow, type FlowSpot } from './timeFlow'
 import { FOCUS_WORD_ASPECT, moodVisual, WATER_WORD_ASPECT, WaterWordRenderer, type WaterWordRect } from './waterWords'
 import { clamp, mix, periodCamPose, type Cell, type Story, type Put, type SceneKind, type SkyNote, type Star, type Shape, type Thing, type WordMood } from './types'
 
@@ -56,6 +56,8 @@ export interface SceneHooks {
 }
 export interface DimScene {
   set: (s: SceneState) => void
+  /** 時間之海切換期別或日／週／月／季／年時原地更換物件與鏡頭高度，沿用 WebGL2 context 與已編譯著色器 */
+  resetSetup: (things: readonly Thing[], altitude?: number) => void
   setPaused: (on: boolean) => void
   focus: (i: number) => void
   destroy: () => void
@@ -128,7 +130,8 @@ const STAR_REACH = 30
 export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: SceneSetup, hooks: SceneHooks): DimScene {
   const { kind, still } = setup
   const useWaterWords = Boolean(setup.waterWords && kind === 'sea')
-  const things = setup.things.slice(0, MAX_THINGS)
+  let things = setup.things.slice(0, MAX_THINGS)
+  let curAltitude = setup.altitude ?? 0
   const cv = document.createElement('canvas')
   cv.className = 'ds-gl'; cv.setAttribute('aria-hidden', 'true')
   const glx = cv.getContext('webgl2', { failIfMajorPerformanceCaveat: true, antialias: false, alpha: false, powerPreference: 'high-performance' })
@@ -141,25 +144,67 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   const tags = document.createElement('div')
   tags.className = useWaterWords ? 'ds-tags is-water' : 'ds-tags'
 
-  const program = (vs: string, fs: string): WebGLProgram => {
-    const p = gl.createProgram()!
-    for (const [t, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) { const s = gl.createShader(t)!; gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s) ?? 'shader') }
-    gl.linkProgram(p)
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(p) ?? 'link')
-    return p
+  // 啟動平行著色器編譯擴充（若驅動支援，批次 compile/link 可在背景多執行緒重疊進行）
+  gl.getExtension('KHR_parallel_shader_compile')
+  const compilePrograms = (specs: ReadonlyArray<readonly [string, string]>): WebGLProgram[] => {
+    // 第一階段：全部送出 compileShader + linkProgram，中間不查詢狀態，避免主執行緒被逐支阻塞
+    const built = specs.map(([vs, fs]) => {
+      const p = gl.createProgram()!
+      const shaders: WebGLShader[] = []
+      for (const [t, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
+        const s = gl.createShader(t)!
+        gl.shaderSource(s, src)
+        gl.compileShader(s)
+        gl.attachShader(p, s)
+        shaders.push(s)
+      }
+      gl.linkProgram(p)
+      return { p, shaders }
+    })
+    // 第二階段：全部送完後再統一檢查狀態；任一支失敗即拋錯，照原規則退回平面版
+    for (const { p, shaders } of built) {
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) {
+        for (const s of shaders) {
+          if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? 'shader')
+        }
+        throw new Error(gl.getProgramInfoLog(p) ?? 'link')
+      }
+      for (const s of shaders) gl.deleteShader(s)
+    }
+    return built.map((b) => b.p)
   }
+  const program = (vs: string, fs: string): WebGLProgram => compilePrograms([[vs, fs]])[0]!
   let cells = 0
   const offs = things.map((t) => { const o = cells; cells = Math.min(MAX_CELLS, cells + t.cells.length); return o })
   const cols = cells > 160 ? 24 : 16, shrink = cells > 160 ? 170 / CELL_W : 1, cellW = Math.round(CELL_W * shrink), cellH = Math.round(CELL_H * shrink), rows = Math.max(1, Math.ceil(cells / cols))
   let main: WebGLProgram, stars: WebGLProgram | null = null, lines: WebGLProgram | null = null, wordProg: WebGLProgram | null = null
+  let flow: TimeFlow | null = null
   try {
-    main = program(FULL_VS, fragment(kind === 'sea' ? 0 : kind === 'ridge' ? 1 : kind === 'body' ? 3 : kind === 'map' ? 4 : 2, cols, rows, cellW))
-    if (kind === 'sky' || kind === 'sea') { stars = program(STAR_VS, STAR_FS); lines = program(STAR_VS, LINE_FS) }
-    if (useWaterWords) wordProg = program(WORD_VS, WORD_FS)
+    const mainFs = fragment(kind === 'sea' ? 0 : kind === 'ridge' ? 1 : kind === 'body' ? 3 : kind === 'map' ? 4 : 2, cols, rows, cellW)
+    if (useWaterWords) {
+      // 時間之海：只編首幀需要的 5 支程式（main + word + spot/stream/ray），同一批平行編譯；
+      // stars/lines（時間之海不畫星線）與 gather（聚焦才畫）延後到用到時才編。
+      const [pMain, pWord, pSpot, pStream, pRay] = compilePrograms([
+        [FULL_VS, mainFs],
+        [WORD_VS, WORD_FS],
+        [SPOT_VS, FLOW_FS],
+        [STREAM_VS, FLOW_FS],
+        [RAY_VS, FLOW_FS],
+      ])
+      main = pMain!; wordProg = pWord!
+      flow = new TimeFlow(gl, program, { spot: pSpot!, stream: pStream!, ray: pRay! })
+    } else if (kind === 'sky' || kind === 'sea') {
+      const [pMain, pStars, pLines] = compilePrograms([
+        [FULL_VS, mainFs],
+        [STAR_VS, STAR_FS],
+        [STAR_VS, LINE_FS],
+      ])
+      main = pMain!; stars = pStars!; lines = pLines!
+    } else {
+      main = program(FULL_VS, mainFs)
+    }
   } catch (e) { drop(); throw e }
   const water = useWaterWords && wordProg ? new WaterWordRenderer(gl, Math.max(1, things.length), wordProg) : null
-  let flow: TimeFlow | null = null
-  try { if (water) flow = new TimeFlow(gl, program) } catch (e) { drop(); throw e }
   /** 光粒聚成字走到哪：0＝剛散開、1＝字已經站好 */
   let gather = 1
   let lastWaterRects: WaterWordRect[] = []
@@ -173,9 +218,15 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   const locs = new Map<string, WebGLUniformLocation | null>()
   const U = (n: string, p = main) => { const k = `${p === main ? '' : p === stars ? 's' : 'l'}${n}`; if (!locs.has(k)) locs.set(k, gl.getUniformLocation(p, n)); return locs.get(k)! }
 
-  // ── 剪影圖集 ──
+  // ── 剪影圖集（時間之海全由光粒＋水上字呈現，不需畫剪影圖集，綁 1x1 占位貼圖即可） ──
   const ink = gl.createTexture()!
   const paint = () => {
+    if (useWaterWords) {
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, ink); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(1))
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+      return
+    }
     const c = document.createElement('canvas'); c.width = cols * cellW; c.height = rows * cellH
     const g = c.getContext('2d')!
     g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.textAlign = 'center'
@@ -266,7 +317,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   const fail = (why: 'slow' | 'lost') => { if (dead) return; destroy(); hooks.onFail(why) }
   const ripple = (x: number, z: number, a = 0.5) => { if (still || kind === 'ridge') return; rip = [{ x, z, t: now, a }, ...rip].slice(0, MAX_RIPPLES) }
 
-  const items: Item[] = things.map((t, i) => {
+  const makeItem = (t: Thing, i: number, off: number): Item => {
     const el = document.createElement('button'), b = document.createElement('b'), s = document.createElement('span')
     el.type = 'button'; el.className = 'ds-tag'; el.dataset['testid'] = 'ds-thing'; b.textContent = t.name; el.append(b, s); el.style.opacity = '0'
     el.onclick = () => hooks.onPick(st.sel === i ? null : i)
@@ -277,8 +328,9 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       el.onblur = () => { wake() }
     }
     tags.append(el)
-    return { el, b, sub: s, off: offs[i]!, w: [0, 0, 0], seen: false, s: 0, lit: 0, ember: 0, fog: 0, tilt: 0, tall: 0, spin: 0, first: 0, hot: -99, scr: null }
-  })
+    return { el, b, sub: s, off, w: [0, 0, 0], seen: false, s: 0, lit: 0, ember: 0, fog: 0, tilt: 0, tall: 0, spin: 0, first: 0, hot: -99, scr: null }
+  }
+  const items: Item[] = things.map((t, i) => makeItem(t, i, offs[i] ?? 0))
   const notes: Array<{ el: HTMLButtonElement; n: SkyNote }> = []
   tags.append(...limbs)
   host.append(cv, tags)
@@ -593,7 +645,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       const dim = st.sel !== null ? (i === st.sel || mate ? 1 : 0.3) : st.chipAt ? (st.chipAt[i]! >= 0 ? 1.15 : 0.1) : 1
       const lit = st.pulled === i ? 1 : i === st.sel && p.form ? Math.max(0.95, p.lit) : p.lit
       it.lit = mix(it.lit, Math.max(i === st.sel && shape !== 'star' ? 0.75 : 0, lit) * dim, ease(5)); it.ember = mix(it.ember, st.pulled === i ? 0 : p.ember ?? 0, ease(4)); it.fog = mix(it.fog, st.pulled === i ? 0 : i === st.sel ? 0 : p.fog ?? 0, ease(3))
-      const altNow = st.altitude ?? setup.altitude ?? 0
+      const altNow = st.altitude ?? curAltitude
       const baseS = i === st.sel && altNow > 0 ? Math.max(p.s, 0.85) : nw && M > 9 && st.sel === null && altNow === 0 ? p.s * 0.8 : p.s
       it.s = mix(it.s, (kind === 'ridge' && st.sel !== null && i !== st.sel) || inWay(i) || (st.sel !== null && sunk.has(i)) ? 0.001 : baseS, ease(4)); it.tall = mix(it.tall, p.tall ?? 0, ease(3)); it.tilt = mix(it.tilt, st.pulled === i ? 0 : p.tilt ?? 0, ease(3))
       const flick = still ? 1 : 1 + 0.05 * Math.sin(t * 5 + i * 9) * Math.sin(t * 2.3 + i)
@@ -683,7 +735,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       cp = [at + Math.sin(yaw) * 13, 6.8 + tilt * 0.4, nw ? 13.5 : 12.2]; ct = [at + (nw ? 0 : 0.3), nw ? 4.7 : 3.75 - 0.9 * clamp((780 - H) / 180, 0, 1), -8]
     } else {
       // 同一片海，愈看愈遠：alt 0=日、1=週、2=月、3=季、4=年 鏡頭逐級升高拉遠；日報倒影貼近水線清楚對照上下形體
-      const alt = clamp(st.altitude ?? setup.altitude ?? 0, 0, 4)
+      const alt = clamp(st.altitude ?? curAltitude, 0, 4)
       const isles = things[0]?.shape === 'isle'
       if (alt > 0) {
         const pose = periodCamPose(alt, nw)
@@ -716,7 +768,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       const k = ease(2.6)
       cam = cam.map((v, i) => mix(v, cp[i]!, k)) as V3; tar = tar.map((v, i) => mix(v, ct[i]!, k)) as V3; fov = mix(fov, ff, k)
     }
-    if (kind === 'sea' && st.sel === null && atmo.on > 0.5) lastSeaPose = { cam: [...cam], tar: [...tar], fov, alt: st.altitude ?? setup.altitude ?? 0, at: performance.now() }
+    if (kind === 'sea' && st.sel === null && atmo.on > 0.5) lastSeaPose = { cam: [...cam], tar: [...tar], fov, alt: st.altitude ?? curAltitude, at: performance.now() }
     const Z = unit(sub(cam, tar)), X = unit(cross([0, 1, 0], Z)), Y = cross(Z, X)
     ax = { X, Y, Z }
 
@@ -848,7 +900,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       const nearZ = Math.max(first[1] + 2.5, cam[2] - 3)
       const all = [[first[0] - 3.4, nearZ, first[2]], ...pts, [last[0] * 0.5 + (cam[0] + k * (cam[2] + 22)) * 0.5, Math.min(last[1] - 7, -20), last[2]], [cam[0] + k * (cam[2] + 60), -60, last[2]]] as Array<[number, number, number]>
       const reached = way.filter(({ p }) => (p.fog ?? 0) < 0.6 && p.y > -0.05).length
-      f.drawStream(all, reached >= way.length ? all.length : reached, 0.42 + 0.26 * (st.altitude ?? setup.altitude ?? 0), 1 + 0.32 * (st.altitude ?? setup.altitude ?? 0), st.sel === null ? 1 : 0.6, Math.round((st.sel === null ? 46000 : 20000) * (narrow() ? 0.65 : 1)), cam, vp, t, px, mir)
+      f.drawStream(all, reached >= way.length ? all.length : reached, 0.42 + 0.26 * (st.altitude ?? curAltitude), 1 + 0.32 * (st.altitude ?? curAltitude), st.sel === null ? 1 : 0.6, Math.round((st.sel === null ? 46000 : 20000) * (narrow() ? 0.65 : 1)), cam, vp, t, px, mir)
     } else f.drawStream([], 0, 0, 1, 0, 0, cam, vp, t, px, mir)
     // 倒影那一面：水上是今天、水下是當年
     const twins = mirror.flatMap((i) => { const s = spots.find((x) => x.seed === i + 1); return s ? [{ ...s, y: 0, under: true, count: s.count, lit: s.lit * 0.9 }] : [] })
@@ -1332,6 +1384,41 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     items.forEach((it, i) => it.el.setAttribute('aria-pressed', String(next.sel === i)))
     requestAnimationFrame(measure); wake()
   }
+  function resetSetup(nextThings: readonly Thing[], nextAltitude = 0) {
+    if (dead) return
+    const prevAlt = curAltitude
+    curAltitude = nextAltitude
+    things = nextThings.slice(0, MAX_THINGS)
+    // 複用現有 DOM button 節點，僅增刪差額，避免整批重建
+    while (items.length > things.length) items.pop()!.el.remove()
+    for (let i = 0; i < things.length; i++) {
+      const th = things[i]!
+      if (i < items.length) {
+        const it = items[i]!
+        it.b.textContent = th.name
+        it.sub.textContent = ''
+        it.w = [0, 0, 0]; it.seen = false; it.s = 0; it.lit = 0; it.ember = 0; it.fog = 0
+        it.tilt = 0; it.tall = 0; it.spin = 0; it.first = 0; it.hot = -99; it.scr = null
+        it.el.style.opacity = '0'
+        it.el.style.pointerEvents = 'none'
+      } else {
+        items.push(makeItem(th, i, 0))
+      }
+    }
+    water?.resizeCount(Math.max(1, things.length))
+    wordSpot.length = 0
+    sunk.clear()
+    hovered = null
+    spot = null
+    gather = 1
+    hopSel = null
+    vel.fill(0)
+    // 跨層級（如日→週→月）保留平滑高度過渡；同層級換期別直接定位
+    if (prevAlt === nextAltitude) first = true
+    lastWaterRects = []
+    wake()
+  }
+
   function destroy() {
     if (dead) return
     dead = true; cancelAnimationFrame(raf); clearInterval(timer)
@@ -1340,7 +1427,10 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     stage.style.cursor = ''; cv.remove(); tags.remove(); drop()
   }
   addEventListener('resize', size); stage.addEventListener('pointerdown', onDown); stage.addEventListener('pointermove', onMove); stage.addEventListener('pointerup', onUp); stage.addEventListener('pointercancel', onUp); stage.addEventListener('pointerleave', onLeave); stage.addEventListener('click', onClick); stage.addEventListener('touchstart', onTouch, { passive: false }); stage.addEventListener('wheel', onWheel, { passive: false }); cv.addEventListener('webglcontextlost', onLost)
+  const fontsLoadedAtStart = document.fonts?.status === 'loaded'
   paint(); size(); measure()
-  document.fonts?.ready.then(() => { if (!dead) { paint(); if (water) { water.syncAtlas(things.map((th, i) => ({ title: st.puts[i]?.wordTitle ?? th.name, sub: narrow() ? '' : st.puts[i]?.sub ?? '' })), true); if (st.focusCard) water.syncFocus(st.focusCard.title, st.focusCard.state, st.focusCard.now, narrow() || st.focusCard.solo === true, narrow() && st.focusCard.solo === true, true); wake() } } }).catch(() => {})
-  return { set, destroy, focus: (i) => items[i]?.el.focus({ preventScroll: true }), at: (i) => { const s = items[i]?.scr; return s ? [s[0], s[1]] : null }, waterWords: () => lastWaterRects, setPaused: (on) => { if (paused === on) return; paused = on; last = 0; tags.style.visibility = on ? 'hidden' : ''; if (on) { cancelAnimationFrame(raf); raf = 0 } else wake() } }
+  if (!fontsLoadedAtStart) {
+    document.fonts?.ready.then(() => { if (!dead) { paint(); if (water) { water.syncAtlas(things.map((th, i) => ({ title: st.puts[i]?.wordTitle ?? th.name, sub: narrow() ? '' : st.puts[i]?.sub ?? '' })), true); if (st.focusCard) water.syncFocus(st.focusCard.title, st.focusCard.state, st.focusCard.now, narrow() || st.focusCard.solo === true, narrow() && st.focusCard.solo === true, true); wake() } } }).catch(() => {})
+  }
+  return { set, resetSetup, destroy, focus: (i) => items[i]?.el.focus({ preventScroll: true }), at: (i) => { const s = items[i]?.scr; return s ? [s[0], s[1]] : null }, waterWords: () => lastWaterRects, setPaused: (on) => { if (paused === on) return; paused = on; last = 0; tags.style.visibility = on ? 'hidden' : ''; if (on) { cancelAnimationFrame(raf); raf = 0 } else wake() } }
 }

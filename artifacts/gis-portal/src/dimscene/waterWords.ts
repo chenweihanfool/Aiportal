@@ -161,8 +161,8 @@ export function moodVisual(mood: WordMood, depth = 0, focused = false): { rgb: [
 export class WaterWordRenderer {
   readonly gl: WebGL2RenderingContext
   readonly cols = COLS
-  readonly rows: number
-  readonly count: number
+  rows: number
+  count: number
   readonly atlasTex: WebGLTexture
   readonly focusTex: WebGLTexture
   readonly fA: { f: WebGLFramebuffer; t: WebGLTexture }
@@ -186,7 +186,7 @@ export class WaterWordRenderer {
   private fh = FOCUS_H
   bw = 1
   bh = 1
-  readonly metrics: CellMetrics[]
+  metrics: CellMetrics[]
   focusMetrics: FocusMetrics = { key: '', leftFrac: 0, rightFrac: 1, topFrac: 0, bottomFrac: 1, minFontFrac: 0.105, titleFontFrac: 0.17 }
   private anisoExt: EXT_texture_filter_anisotropic | null
   private anisoMax = 1
@@ -240,6 +240,34 @@ export class WaterWordRenderer {
       minFontFrac: 40 / BASE_CH,
     }))
     this.updateDpr(window.devicePixelRatio || 1)
+  }
+
+  /** 切換期別／層級時原地調整站點數量，沿用同一份貼圖與 FBO，不重建 WebGL 物件 */
+  resizeCount(nextCount: number) {
+    const n = Math.max(1, nextCount)
+    const needRows = Math.max(1, Math.ceil(n / COLS))
+    this.count = n
+    if (this.metrics.length < n) {
+      while (this.metrics.length < n) {
+        this.metrics.push({
+          title: '',
+          sub: '',
+          usedWFrac: 0.7,
+          usedHFrac: 0.7,
+          topFrac: 0.15,
+          bottomFrac: 0.9,
+          minFontFrac: 40 / BASE_CH,
+        })
+      }
+    } else if (this.metrics.length > n) {
+      this.metrics.length = n
+    }
+    if (needRows > this.rows) {
+      this.rows = needRows
+      const prevScale = this.dprScale
+      this.dprScale = 0
+      this.updateDpr(prevScale || window.devicePixelRatio || 1)
+    }
   }
 
   /** 寫好的字：灰階點陣與版面。前後兩站趁空檔先寫好，換站那一格就只剩上傳 */
