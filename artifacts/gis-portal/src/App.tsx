@@ -137,7 +137,7 @@ export default function App() {
   // ── 依路由決定主畫面（全部包在 MeridianShell 內，維持頂欄與工具層一致） ──
   // 一片海（7.0.0）：今天與 #sea／#isles／#isle／#case 都在同一片海上，只移動鏡頭；沒解鎖或拿不到海圖時退回原本的首頁
   const sea = !!unlockedPassword && !seaDown && isSeaHash(hashRoute)
-  const stage = parseStage(isSeaHash(hashRoute) ? '' : hashRoute)
+  const stage = parseStage(sea ? '' : hashRoute)
   const { content, embed } = ((): { content: ReactNode; embed: boolean } => {
     if (sea) return { embed: false, content: null }
     // 山海頁：今天、過得怎樣、記得什麼、往哪裡走、事情頁，共用同一個元件與場景

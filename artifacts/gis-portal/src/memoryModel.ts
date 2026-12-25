@@ -26,7 +26,7 @@ export const MEM_KINDS: ReadonlyArray<{ id: MemKind; label: string; more?: { lab
   { id: 'person', label: '人', more: { label: '看海上的人', hash: '#past/dossier' } },
   { id: 'insight', label: '心得', more: { label: '看心得的星空', hash: '#past/islands' } },
   { id: 'topic', label: '知識', more: { label: '去知識群島', hash: '#knowledge' } },
-  { id: 'diary', label: '日記', more: { label: '沿著日子走', hash: '#past/timeline' } },
+  { id: 'diary', label: '日記', more: { label: '沿著日子走', hash: '#time/day' } },
   { id: 'place', label: '去過的地方', more: { label: '在海上的地圖看', hash: '#dim/travel?map=' } },
   { id: 'report', label: '報告', more: { label: '看海上的瓶中信', hash: '#past/reports' } },
   { id: 'idea', label: '想法', more: { label: '看天上的燈', hash: '#ideas' } },
@@ -263,7 +263,7 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
       title: day(id), from: '日記', date: id, say: own.length > 0 ? `那天記下了 ${own.length} 件事。` : '那天沒有整理出來的事。',
       steps: own.slice(0, STEPS).map((n) => ({ date: id, title: n.title, sub: n.meta.split('・')[1] ?? '', href: noteHref(n), here: false, dim: n.dim, read: { kind: 'diary' as const, id }, folk: n.kin.map((x) => ({ label: x.label, href: x.href })) })),
       kin: uniq(own.flatMap((n) => n.kin.map((x) => ({ label: x.label, href: x.href })))).slice(0, 8), moves: dims.map((k) => lifeOf(k, '那天有屬於這個面向的事')),
-      full: { label: '從這一天沿著日子走', hash: `#graph/timeline/day/${id}` },
+      full: { label: '從這一天沿著日子走', hash: `#time/day/${id}` },
     }
   }
   if (kind === 'note') {
@@ -277,7 +277,7 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
       steps: (near.includes(n) ? near : [n, ...near]).map((x) => ({ date: x.date, title: x.title, sub: x.meta, href: x === n ? null : noteHref(x), here: x === n, dim: x.dim, read: { kind: 'diary' as const, id: x.date }, folk: x.kin.map((l) => ({ label: l.label, href: l.href })) })),
       kin: n.kin.map((x) => ({ label: x.label, href: x.href })),
       moves: [...(goal ? [{ label: goal.title, sub: '這個方向的依據', href: `#goal/${goal.code}` }] : []), ...(n.dim === null ? [] : [lifeOf(n.dim, '屬於這個面向')])],
-      full: { label: '從這一天沿著日子走', hash: `#graph/timeline/day/${n.date}` },
+      full: { label: '從這一天沿著日子走', hash: `#time/day/${n.date}` },
     }
   }
   if (kind === 'trip') {

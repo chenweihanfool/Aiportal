@@ -119,6 +119,37 @@ function scoreVisual(p) {
   return { col: [0.96, 0.94, 0.88], lamp: 0.75 };
 }
 
+/** 把單期支流各站建為 THINGS（初建與點進後增補共用） */
+export function makeStopThings(pThing, rawStops, riverAt) {
+  const [rx, rz] = riverAt(pThing.midAge * LEVEL_BY_ID[pThing.periodLevel].perDay);
+  return (Array.isArray(rawStops) ? rawStops : []).map((st, si) => {
+    const [bx, bz] = branchPos(rx, rz, si);
+    return {
+      place: 'days',
+      id: `${pThing.periodLevel}:${pThing.periodId}:${si}`,
+      key: `days/${pThing.periodLevel}:${pThing.periodId}:${si}`,
+      periodLevel: pThing.periodLevel,
+      periodId: pThing.periodId,
+      isStop: true,
+      stopIdx: si,
+      parentPeriod: pThing,
+      text: smartCut(st.title, 14),
+      full: st.title,
+      x: bx,
+      z: bz,
+      y: 0.14,
+      h: 1.02,
+      col: [0.98, 0.94, 0.84],
+      lamp: 0.85,
+      d: st.d || pThing.raw.end || pThing.raw.start,
+      raw: st,
+      a: 0,
+      hw: 0,
+      lit: 1,
+    };
+  });
+}
+
 /** 建立五層級、月／季界標、365 天分數真燈與全部支流站的 THINGS（全部一次建進圖集） */
 export function buildTimeRiverThings(life, riverAt) {
   const periods = life.periods;
@@ -179,31 +210,11 @@ export function buildTimeRiverThings(life, riverAt) {
       periodMap.set(`${lv.id}/${p.id}`, pThing);
 
       // 建立該期支流的各站（保持資料原本的時間先後順序）
-      const rawStops = Array.isArray(p.stops) ? p.stops : [];
-      rawStops.forEach((st, si) => {
-        const [bx, bz] = branchPos(rx, rz, si);
-        const stThing = {
-          place: 'days',
-          id: `${lv.id}:${p.id}:${si}`,
-          periodLevel: lv.id,
-          periodId: p.id,
-          isStop: true,
-          stopIdx: si,
-          parentPeriod: pThing,
-          text: smartCut(st.title, 14),
-          full: st.title,
-          x: bx,
-          z: bz,
-          y: 0.14,
-          h: 1.02,
-          col: [0.98, 0.94, 0.84],
-          lamp: 0.85,
-          d: st.d || p.end || p.start,
-          raw: st,
-        };
+      const stList = makeStopThings(pThing, p.stops, riverAt);
+      for (const stThing of stList) {
         things.push(stThing);
         pThing.stops.push(stThing);
-      });
+      }
     });
   }
 
@@ -306,6 +317,22 @@ export class TimeRiverController {
 
     // 沒有報告的水面漣漪：單一 draw call 畫環形波紋
     this._initRipples(gl);
+  }
+
+  /** 後補資料時就地換上新的光河資料，保留目前層級與展開的支流，不重建場景也不彈鏡頭 */
+  updateMeta(newMeta) {
+    const prevKey = this.activePeriod ? `${this.activePeriod.periodLevel}/${this.activePeriod.periodId}` : null;
+    const prevFocusKey = this.focusedPeriod ? `${this.focusedPeriod.periodLevel}/${this.focusedPeriod.periodId}` : null;
+    this.meta = newMeta;
+    this.activePeriod = prevKey ? (newMeta.periodMap.get(prevKey) || null) : null;
+    this.focusedPeriod = prevFocusKey ? (newMeta.periodMap.get(prevFocusKey) || null) : null;
+    if (this.activePeriod) {
+      this.activeStopIdx = clamp(this.activeStopIdx, 0, Math.max(0, this.activePeriod.stops.length - 1));
+      this._snapPositions(this.level);
+      this._placeBranchStops(this.activePeriod);
+    } else {
+      this._snapPositions(this.level);
+    }
   }
 
   _initRipples(gl) {

@@ -95,29 +95,41 @@ export function taskStatus(t: GanttTask, today: string): { status: GanttStatus; 
   return { status: d <= SOON_DAYS ? 'soon' : 'normal', overdueDays: null }
 }
 
+export interface NormalizedTaskDates {
+  start: string | null
+  end: string | null
+  deadline: string | null
+  kind: 'bar' | 'point' | 'none'
+}
+
+/** 整理任務起訖日：起訖顛倒時自動對調，無日期回 kind='none'；甘特圖與一片海共用。 */
+export function normalizeTaskDates(t: Pick<GanttTask, 'start' | 'end' | 'due'>): NormalizedTaskDates {
+  const rawEnd = t.end ?? t.due
+  if (t.start && rawEnd) {
+    const [start, end] = t.start <= rawEnd ? [t.start, rawEnd] : [rawEnd, t.start]
+    return { start, end, deadline: t.due ?? t.end, kind: 'bar' }
+  }
+  const one = t.start ?? rawEnd
+  if (!one) return { start: null, end: null, deadline: null, kind: 'none' }
+  return { start: one, end: one, deadline: t.due ?? t.end, kind: 'point' }
+}
+
 /** 這一列畫在視窗 [winFrom, winFrom+days) 的哪裡；整列在視窗外就回 null（未完成又逾期的例外：貼在左緣）。 */
 export function layoutTask(t: GanttTask, today: string, winFrom: string, days: number): GanttLayout | null {
-  const end = t.end ?? t.due
-  let a: string, b: string, kind: 'bar' | 'point'
-  if (t.start && end) {
-    ;[a, b] = t.start <= end ? [t.start, end] : [end, t.start]
-    kind = 'bar'
-  } else {
-    a = b = (t.start ?? end)!
-    kind = 'point'
-  }
-  if (!a) return null
+  const norm = normalizeTaskDates(t)
+  if (norm.kind === 'none' || !norm.start || !norm.end) return null
+  const a = norm.start, b = norm.end, kind = norm.kind
   const { status, overdueDays } = taskStatus(t, today)
   let from = dayDiff(winFrom, a), to = dayDiff(winFrom, b)
   if (from >= days) return null
   if (to < 0) {
     if (status !== 'overdue') return null
-    return { kind: 'point', from: 0, to: 0, clippedLeft: true, clippedRight: false, status, overdueDays, deadline: t.due ?? t.end }
+    return { kind: 'point', from: 0, to: 0, clippedLeft: true, clippedRight: false, status, overdueDays, deadline: norm.deadline }
   }
   const clippedLeft = from < 0, clippedRight = to >= days
   from = Math.max(0, from)
   to = Math.min(days - 1, to)
-  return { kind, from, to, clippedLeft, clippedRight, status, overdueDays, deadline: t.due ?? t.end }
+  return { kind, from, to, clippedLeft, clippedRight, status, overdueDays, deadline: norm.deadline }
 }
 
 export interface GanttRow { task: GanttTask; layout: GanttLayout }

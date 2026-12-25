@@ -53,6 +53,11 @@ export function routeLabel(hash: string, names: NavNames = {}): string {
   if (h === '#graph/timeline') return '時間軸'
   const tm = /^#graph\/timeline\/day\/([^/]+)$/.exec(h)
   if (tm) return `時間軸 ${dec(tm[1]!)}`
+  if (h === '#sea/ahead' || h.startsWith('#sea/ahead/')) return '往前'
+  if (h === '#time' || h.startsWith('#time/')) {
+    const segs = h.slice('#time'.length).split('/').filter(Boolean)
+    return segs[1] ? `日子 ${dec(segs[1])}` : '日子'
+  }
   if (h === '#year' || h.startsWith('#year/')) return '年度回顧'
   if (h === '#food/nearby') return '附近美食'
   if (h === '#food' || h.startsWith('#food/')) return '美食地圖'

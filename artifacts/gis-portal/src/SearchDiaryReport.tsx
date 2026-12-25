@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { MarkdownView } from './MarkdownView'
 import { ReportBody } from './ReportBody'
 import { DIARY_EVENTS_MAX, isDiaryDate } from './omniSearchModel'
-import { buildTimelineDayLink } from './timelineLink'
+import { seaTimeDayHash } from './sea/seaRoute'
 import { apiFetchTimelineDetail, type TimelineDetail } from './timelineApi'
 
 // 搜尋閱讀面板裡「日記」的日報圖表版（跟時間軸日報對話框同一套 ReportBody）。
@@ -22,7 +22,7 @@ export function SearchDiaryReport({ date, pw, from = '' }: { date: string; pw: s
     return () => { alive = false }
   }, [date, pw, valid])
 
-  const link = <a className="om-gh om-rp-link" href={buildTimelineDayLink(date, from)}>在時間軸看 →</a>
+  const link = <a className="om-gh om-rp-link" href={seaTimeDayHash(date)}>在時間軸看 →</a>
   let body: ReactNode
   if (!valid) body = <p className="om-one om-dim">這一筆沒有對應的日報。</p>
   else if (!pw) body = <p className="om-one om-dim">解鎖後可看那天的日報圖表</p>

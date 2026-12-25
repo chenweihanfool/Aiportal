@@ -74,8 +74,8 @@ function roomOf(h: string): Stage | null {
   if (year) return life('year', year[1])
   if (under(h, '#architecture')) return life('route', rest('#architecture'))
   if (h === '#food' || under(h, '#present/food')) return life('travel', 'map')
-  // 日／週／月／季／年全部進同一片海的互動場景（鏡頭逐級拉遠）
-  const tlMatch = /^#(?:past|graph)\/timeline\/(day|week|month|quarter|year)(?:\/([^/]+))?$/.exec(h)
+  // 日／週／月／季／年全部進同一片海的互動場景（鏡頭逐級拉遠）；沒有 WebGL 退回文字版時 #time/… 也走同一支
+  const tlMatch = /^#(?:(?:past|graph)\/timeline|time)\/(day|week|month|quarter|year)(?:\/([^/]+))?/.exec(h)
   if (tlMatch) {
     const lv = tlMatch[1]!
     const key = tlMatch[2] ? dec(tlMatch[2]) : undefined
@@ -83,7 +83,8 @@ function roomOf(h: string): Stage | null {
     const roomKey = lv === 'week' ? 'tlWeek' : lv === 'month' ? 'tlMonth' : lv === 'quarter' ? 'tlQuarter' : 'tlYear'
     return life(roomKey, key)
   }
-  if (under(h, '#graph/timeline', '#past/timeline')) return life('day')
+  if (under(h, '#graph/timeline', '#past/timeline', '#time')) return life('day')
+  if (h === '#sea/ahead' || h.startsWith('#sea/ahead/')) return life('calm')
   return null
 }
 

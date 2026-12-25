@@ -89,7 +89,7 @@ export type OpenAction =
 export interface OmniCommand { id: string; label: string; hint: string; keywords: string[]; action: OpenAction }
 
 export const COMMANDS: readonly OmniCommand[] = [
-  { id: 'timeline', label: '時間軸', hint: '日／週／月／季／年報', keywords: ['時間軸', '日報', '週報', '月報', 'timeline'], action: { type: 'hash', hash: 'graph/timeline' } },
+  { id: 'timeline', label: '時間軸', hint: '日／週／月／季／年報', keywords: ['時間軸', '日報', '週報', '月報', 'timeline'], action: { type: 'hash', hash: 'time/day' } },
   { id: 'reports', label: '報告庫', hint: '定稿的 HTML 報告（過去 → 報告）', keywords: ['報告', '報告庫', '簡報', 'report', 'reports'], action: { type: 'hash', hash: 'past/reports' } },
   { id: 'ideas', label: '想法庫', hint: '來龍去脈、全部想法與狀態', keywords: ['想法', '想法庫', '想法地圖', 'ideas'], action: { type: 'ideas' } },
   { id: 'relations', label: '卷宗', hint: '案件／人物卷宗', keywords: ['關係', '人', '案件', '卷宗'], action: { type: 'hash', hash: 'dossier' } },

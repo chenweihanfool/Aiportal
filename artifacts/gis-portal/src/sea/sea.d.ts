@@ -30,9 +30,20 @@ export interface SeaEnv {
   fullPage(t: SeaThing): { text: string; hash: string } | null
   go(hash: string): void
   searchAll(q: string): void
+  /** 點進單期時才抓報告詳情；force=true 表示按「再試一次」重抓 */
+  loadPeriodDetail?(level: TimeLevel, periodId: string, force?: boolean): void
   onError(e: unknown): void
   /** 畫布失效（顯示卡重置），要整個重掛 */
   onLost(): void
 }
-export interface SeaApi { pause(): void; resume(): void; destroy(): void; focusSearch(): void }
+export interface SeaApi {
+  pause(): void
+  resume(): void
+  destroy(): void
+  focusSearch(): void
+  /** 背景抓到列表或甘特圖時增補進場景，不重建、不閃、不彈鏡頭 */
+  patchTimeData(patch: { periods?: SeaPeriods; plan?: SeaPlan | null }): void
+  /** 點進單期抓到（或失敗）時增補支流各站或更新錯誤狀態 */
+  patchPeriodDetail(level: TimeLevel, periodId: string, item: SeaPeriodItem): void
+}
 export function mountSea(root: HTMLElement, env: SeaEnv): SeaApi

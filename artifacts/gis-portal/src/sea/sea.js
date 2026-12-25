@@ -10,6 +10,7 @@ import { World3D, buildThings, PLACES, riverAt } from './world3d.js';
 import { EYE, lookCam } from './sky.js';
 import { aheadSummary } from './ahead.js';
 import { TIME_LEVELS, LEVEL_BY_ID, levelCamera, branchStopCamera, timeRiverSummary } from './timeRiver.js';
+import { canonicalSeaTimeHash } from './seaRoute';
 
 const ISLES = '#isles';
 
@@ -25,7 +26,7 @@ const shellTakes = (e) => {
   return e.key === 'Escape' && [...document.querySelectorAll('[role="dialog"]')].some((d) => d.getClientRects().length > 0);
 };
 /** 這份資料這次有沒有拿到；沒有的地方不列出來，網址指到就回今天 */
-const hasPlace = (k) => (k === 'dims' ? !!LIFE.dims : k === 'ahead' ? !!(LIFE.plan && (LIFE.plan.tasks?.length || LIFE.plan.todayEvents?.length)) : k === 'days' ? !!(LIFE.periods || (Array.isArray(LIFE.days) && LIFE.days.length > 0)) : k === 'reefs' || !Array.isArray(LIFE[k]) || LIFE[k].length > 0);
+const hasPlace = (k) => (k === 'dims' ? !!LIFE.dims : k === 'ahead' ? !!LIFE.plan : k === 'days' ? !!(LIFE.periods || (Array.isArray(LIFE.days) && LIFE.days.length > 0)) : k === 'reefs' || !Array.isArray(LIFE[k]) || LIFE[k].length > 0);
 /** 全域事件：頁面不在這片海時不理，拆掉時一起移除 */
 const on = (target, type, fn, opts) => target.addEventListener(type, (e) => { if (active && !(type === 'keydown' && shellTakes(e))) fn(e); }, { ...(typeof opts === 'object' ? opts : { capture: !!opts }), signal: ctl.signal });
 const $ = (id) => root.querySelector('#' + id);
@@ -62,6 +63,8 @@ const state = {
   timePeriod: null, // 支流展開中的期別
   timeStopIdx: 0,
   _timeFocusS: null,
+  _pendingTimeAnchor: null, // 帶錨點進單期但詳情尚未載完時暫存
+  _pendingTimeHash: null,   // 背景列表尚未回來前暫存目標期別網址
 };
 
 let scene3d = null;
@@ -1768,37 +1771,48 @@ function applyMode({ immediate = false, preserveCamera = false } = {}) {
   syncCameraUI();
 }
 
-// ── Hash 路由（支援 #case/<案名編碼>/<段序>、#isle/<業務id>/<站id>、#time/<層級>/<期別>/<站>） ──
+function resolveStopIndex(stops, rawStop) {
+  if (!Array.isArray(stops) || !stops.length || rawStop === undefined || rawStop === null || rawStop === '') return 0;
+  const s = String(rawStop).trim();
+  if (/^\d+$/.test(s)) return clamp(parseInt(s, 10), 0, stops.length - 1);
+  const low = s.toLowerCase();
+  const byId = stops.findIndex((st) => String(st.raw?.id || '').toLowerCase() === low);
+  if (byId >= 0) return byId;
+  const byCh = stops.findIndex((st) => String(st.raw?.chapter || '').toLowerCase() === low);
+  if (byCh >= 0) return byCh;
+  const byTitle = stops.findIndex((st) => String(st.raw?.title || st.full || '').toLowerCase().includes(low));
+  return byTitle >= 0 ? byTitle : 0;
+}
+
+// ── Hash 路由（支援 #case/<案名編碼>/<段序>、#isle/<業務id>/<站id>、#time/<層級>/<期別>/<站> 與舊時間軸別名） ──
 function parseHash(rawInput) {
-  const raw = (rawInput !== undefined ? rawInput : window.location.hash).replace(/^#/, '').trim();
+  const inputStr = rawInput !== undefined ? rawInput : window.location.hash;
+  const canonicalTime = canonicalSeaTimeHash(inputStr);
+  const raw = (canonicalTime ?? inputStr).replace(/^#/, '').trim();
   if (!raw) return { mode: 'place', place: 'today', thing: null };
   const parts = raw.split('/');
   if (parts[0] === 'time' && LIFE.periods) {
     const lv = LEVEL_BY_ID[parts[1]] ? parts[1] : 'day';
     let pKey = parts[2] || '';
     try { pKey = decodeURIComponent(pKey); } catch (_) {}
-    if (!pKey) return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: null };
+    let stopRef = parts[3] !== undefined ? parts.slice(3).join('/') : '';
+    try { stopRef = decodeURIComponent(stopRef); } catch (_) {}
+    if (!pKey) return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: null, canonicalTime };
     const pThing = THINGS.find((t) => t.isPeriod && t.periodLevel === lv && t.periodId === pKey) || null;
-    if (!pThing) return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: null };
-    if (pThing.stops?.length) {
-      const idx = parts[3] !== undefined ? clamp(parseInt(parts[3], 10) || 0, 0, pThing.stops.length - 1) : 0;
-      return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: pThing, timeStopIdx: idx, thing: pThing.stops[idx] };
+    if (!pThing) {
+      return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: null, canonicalTime, pendingTimeHash: canonicalTime };
     }
-    return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: pThing };
+    if (pThing.stops?.length) {
+      const idx = resolveStopIndex(pThing.stops, stopRef);
+      return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: pThing, timeStopIdx: idx, thing: pThing.stops[idx], canonicalTime };
+    }
+    return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: pThing, canonicalTime, pendingAnchor: stopRef || null };
   }
-  if (parts[0] === 'sea' && (!Object.hasOwn(PLACES, parts[1] || '') || !hasPlace(parts[1]))) return { mode: 'place', place: 'today', thing: null };
+  if (parts[0] === 'sea' && (!Object.hasOwn(PLACES, parts[1] || '') || !hasPlace(parts[1]))) {
+    return { mode: 'place', place: 'today', thing: null, pendingTimeHash: parts[1] === 'ahead' ? inputStr : null };
+  }
   if (parts[0] === 'sea') {
     let id = parts.slice(2).join('/'); try { id = decodeURIComponent(id); } catch (_) {}
-    // 舊的 #sea/days/<日期> 相容落到 #time/day/<日期>
-    if (parts[1] === 'days' && LIFE.periods) {
-      if (!id) return { mode: 'place', place: 'days', timeLevel: 'day', timePeriod: null, timeStopIdx: 0, thing: null };
-      const pThing = THINGS.find((t) => t.isPeriod && t.periodId === id) || null;
-      if (pThing) {
-        if (pThing.stops?.length) return { mode: 'place', place: 'days', timeLevel: pThing.periodLevel, timePeriod: pThing, timeStopIdx: 0, thing: pThing.stops[0] };
-        return { mode: 'place', place: 'days', timeLevel: pThing.periodLevel, timePeriod: null, timeStopIdx: 0, thing: pThing };
-      }
-      return { mode: 'place', place: 'days', timeLevel: 'day', timePeriod: null, timeStopIdx: 0, thing: null };
-    }
     return { mode: 'place', place: parts[1], thing: THINGS.find((t) => !t.sign && t.key === `${parts[1]}/${id}`) || null };
   }
   if (parts[0] === 'case' && parts[1]) {
@@ -2261,6 +2275,19 @@ function bindEvents() {
     }
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
+    // [ / ] 快捷鍵改成留在海上循環切換海上的地方，不離開海景
+    if ((e.key === '[' || e.key === ']') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const places = PLACE_ORDER.filter(hasPlace);
+      if (places.length > 1) {
+        e.preventDefault();
+        const cur = state.mode === 'place' ? state.place : 'isles';
+        const ix = Math.max(0, places.indexOf(cur));
+        const next = places[(ix + (e.key === ']' ? 1 : -1) + places.length) % places.length];
+        if (next === 'isles') goIsles(); else goPlace(next);
+      }
+      return;
+    }
+
     if (state.mode === 'place' && state.thing && ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'PageDown', 'PageUp'].includes(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); stepThing(/Down|Right/.test(e.key) ? 1 : -1); return; }
     if (state.mode === 'voyage') {
       if (e.key === 'ArrowDown' || e.key === 'PageDown') {
@@ -2296,6 +2323,14 @@ function bindEvents() {
     state.timeLevel = parsed.timeLevel || state.timeLevel || 'day';
     state.timePeriod = parsed.timePeriod || null;
     state.timeStopIdx = parsed.timeStopIdx || 0;
+    state._pendingTimeAnchor = parsed.pendingAnchor || null;
+    state._pendingTimeHash = parsed.pendingTimeHash || null;
+    if (parsed.canonicalTime && window.location.hash !== parsed.canonicalTime) {
+      history.replaceState(history.state, '', parsed.canonicalTime);
+    }
+    if (state.thing?.isPeriod && !state.thing.missing && !state.thing.raw.detailLoaded && !state.thing.raw.loading) {
+      env.loadPeriodDetail?.(state.thing.periodLevel, state.thing.periodId, false);
+    }
     applyMode({ immediate: false, preserveCamera: preserve });
   };
   routeNow = onRoutePop;
@@ -2326,9 +2361,8 @@ const formatDayHeading = (d) => {
   return `${m} 月 ${k} 日 ${wd}`;
 };
 
-function prepareThings() {
-  THINGS = buildThings(LIFE, ARCH);
-  for (const t of THINGS) {
+function indexThingHay(list) {
+  for (const t of list) {
     if (t.sign || t.isStop || (t.place === 'today' && !t.bird)) continue;
     const r = t.raw;
     if (t.isPeriod) {
@@ -2342,15 +2376,19 @@ function prepareThings() {
     }
     t.hay = [t.full, t.d, r.w, t.place === 'days' ? r.full : '', t.ridge ? '六維 幸福指數' : '', r.one, ...(r.judge || []), ...(r.pits || []), r.q, t.trip?.name, ...(r.ev || []).map((e) => e.t)].filter(Boolean).join(' ').toLowerCase();
   }
+}
+
+function rebuildPlacesNav() {
   const nav = $('places');
+  nav.innerHTML = '';
   for (const k of PLACE_ORDER.filter(hasPlace)) {
     const b = document.createElement('button');
     b.type = 'button'; b.dataset.place = k; b.textContent = k === 'isles' ? '業務' : PLACES[k].name;
     b.addEventListener('click', () => (k === 'isles' ? goIsles() : goPlace(k)));
     nav.appendChild(b);
   }
-  if (LIFE.periods) {
-    const lvNav = $('time-levels');
+  const lvNav = $('time-levels');
+  if (LIFE.periods && lvNav.children.length === 0) {
     for (const lv of TIME_LEVELS) {
       const b = document.createElement('button');
       b.type = 'button'; b.dataset.level = lv.id; b.textContent = lv.label;
@@ -2358,6 +2396,12 @@ function prepareThings() {
       lvNav.appendChild(b);
     }
   }
+}
+
+function prepareThings() {
+  THINGS = buildThings(LIFE, ARCH);
+  indexThingHay(THINGS);
+  rebuildPlacesNav();
   $('sun-spot').addEventListener('click', () => goPlace('sun'));
   $('isles-spot').addEventListener('click', goIsles);
 }
@@ -2542,10 +2586,14 @@ function goThing(t, replace = false) {
   let h;
   if (t.isPeriod) {
     state.timeLevel = t.periodLevel;
+    state._pendingTimeAnchor = null;
     if (t.stops?.length) {
       state.timePeriod = t; state.timeStopIdx = 0; state.thing = t.stops[0];
     } else {
       state.timePeriod = null; state.timeStopIdx = 0; state.thing = t;
+      if (!t.missing && !t.raw.detailLoaded && !t.raw.loading) {
+        env.loadPeriodDetail?.(t.periodLevel, t.periodId, false);
+      }
     }
     h = `#time/${t.periodLevel}/${encodeURIComponent(t.periodId)}`;
   } else if (t.isStop) {
@@ -2643,6 +2691,17 @@ function renderThingNote() {
   } else if (t.isPeriod && t.missing) {
     const headWhen = r.level === 'day' ? formatDayHeading(r.start || r.id) : r.label;
     out.push(`<div class="tn-when">${esc(headWhen)}</div><h2>沒有報告</h2><p>這段時間沒有留下報告紀錄。</p>`);
+  } else if (t.isPeriod) {
+    const headWhen = r.level === 'day' ? formatDayHeading(r.start || r.id) : r.label;
+    const scoreTxt = typeof r.score === 'number' ? `<span class="tn-score">${r.level === 'day' ? '' : '均 '}${Math.round(r.score)} 分</span>` : '';
+    const statusLine = r.loadError
+      ? `<p class="tn-err" role="alert">${esc(r.loadError)}</p>`
+      : r.loading
+        ? `<p class="tn-summary">正在載入這期報告內容…</p>`
+        : r.detailLoaded
+          ? `<p class="tn-summary">這期報告沒有可展開的分段內容。</p>`
+          : `<p class="tn-summary">正在載入這期報告內容…</p>`;
+    out.push(`<div class="tn-when">${esc(headWhen)}</div><h2>${esc(r.title || headWhen)}${scoreTxt}</h2>${r.summary ? `<p>${esc(r.summary)}</p>` : ''}${statusLine}`);
   } else if (t.aheadKind === 'task') {
     const range = r.start && r.due ? `${r.start.slice(5)} ～ ${r.due.slice(5)}` : (r.due || r.start || '').slice(5);
     const statusCls = t.isOverdue ? 'is-overdue' : t.isSoon ? 'is-soon' : 'is-open';
@@ -2673,6 +2732,9 @@ function renderThingNote() {
   el.innerHTML = out.join('');
   const links = document.createElement('div'); links.className = 'tn-links';
   const link = (text, fn, cls = '') => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.className = cls; b.addEventListener('click', fn); links.appendChild(b); };
+  if (t.isPeriod && r.loadError) {
+    link('再試一次', () => { env.loadPeriodDetail?.(t.periodLevel, t.periodId, true); }, 'is-case');
+  }
   if (t.isStop && Array.isArray(r.links)) {
     for (const lk of r.links) {
       if (!lk.t || !lk.to) continue;
@@ -2835,10 +2897,18 @@ function init() {
       bindHover();
       try { WORLD = new World3D(scene3d, THINGS, env.loadPhoto); WORLD.obstacles = () => [...cachedHudObstacles, ...(thingNote.rect ? [thingNote.rect] : []), ...(state.mode === 'place' ? [] : WORLD.domPlaced || [])]; scene3d.world = WORLD; } catch (err) { console.error('海上的字畫不出來：', err); }
     } else {
+      if (canonicalSeaTimeHash(window.location.hash)) {
+        env.onError(new Error('WebGL2 unavailable'));
+        return;
+      }
       setTextView(true);
       return;
     }
   } catch (err) {
+    if (canonicalSeaTimeHash(window.location.hash)) {
+      env.onError(err);
+      return;
+    }
     console.warn('WebGL2 啟動失敗，切換文字版：', err);
     setTextView(true);
     return;
@@ -2855,6 +2925,14 @@ function init() {
   state.timeLevel = parsed.timeLevel || 'day';
   state.timePeriod = parsed.timePeriod || null;
   state.timeStopIdx = parsed.timeStopIdx || 0;
+  state._pendingTimeAnchor = parsed.pendingAnchor || null;
+  state._pendingTimeHash = parsed.pendingTimeHash || null;
+  if (parsed.canonicalTime && window.location.hash !== parsed.canonicalTime) {
+    history.replaceState(history.state, '', parsed.canonicalTime);
+  }
+  if (state.thing?.isPeriod && !state.thing.missing && !state.thing.raw.detailLoaded && !state.thing.raw.loading) {
+    env.loadPeriodDetail?.(state.thing.periodLevel, state.thing.periodId, false);
+  }
   applyMode({ immediate: true });
   scene3d.start();
 }
@@ -2869,6 +2947,106 @@ const api = {
   },
   destroy() { stopAutoSail(); if (WORLD) WORLD.gone = true; clearTimeout(searchFrameTimer); active = false; ctl.abort(); scene3d?.stop(); scene3d?.gl?.getExtension('WEBGL_lose_context')?.loseContext(); if (window.__chart?.root === root) delete window.__chart; root.innerHTML = ''; },
   focusSearch() { $('search-input')?.focus(); },
+  patchTimeData(patch) {
+    if (!LIFE || !WORLD) return;
+    let changed = false;
+    if (patch.periods !== undefined) {
+      const prevSelKey = state.thing?.key || null;
+      const prevPeriodKey = state.timePeriod ? `${state.timePeriod.periodLevel}/${state.timePeriod.periodId}` : null;
+      const prevStopIdx = state.timeStopIdx;
+      LIFE.periods = patch.periods;
+      THINGS = WORLD.updateTimeRiver(LIFE);
+      indexThingHay(THINGS.filter((t) => t.place === 'days'));
+      if (prevPeriodKey) {
+        const np = WORLD.timeRiver?.meta.periodMap.get(prevPeriodKey) || null;
+        state.timePeriod = np;
+        if (np?.stops?.length) {
+          state.timeStopIdx = clamp(prevStopIdx, 0, np.stops.length - 1);
+          state.thing = np.stops[state.timeStopIdx];
+        } else {
+          state.thing = np;
+        }
+        WORLD.sel = state.thing;
+      } else if (prevSelKey && state.thing?.place === 'days') {
+        state.thing = WORLD.byKey.get(prevSelKey) || null;
+        WORLD.sel = state.thing;
+      }
+      changed = true;
+    }
+    if (patch.plan !== undefined) {
+      const prevSelKey = state.thing?.place === 'ahead' ? state.thing.key : null;
+      LIFE.plan = patch.plan || undefined;
+      THINGS = WORLD.updateAhead(LIFE);
+      indexThingHay(THINGS.filter((t) => t.place === 'ahead'));
+      if (prevSelKey) {
+        state.thing = WORLD.byKey.get(prevSelKey) || null;
+        WORLD.sel = state.thing;
+      }
+      changed = true;
+    }
+    if (!changed) return;
+    rebuildPlacesNav();
+    syncPlaces();
+    syncTimeBars();
+    // 若使用者一進來就直達尚未到位的期別或 #sea/ahead，資料補齊後平順接上（不強彈已手動移開的鏡頭）
+    if (state._pendingTimeHash) {
+      const target = state._pendingTimeHash;
+      const parsed = parseHash(target);
+      if (!parsed.pendingTimeHash) {
+        state._pendingTimeHash = null;
+        state.mode = parsed.mode;
+        state.place = parsed.place || null;
+        state.thing = parsed.thing || null;
+        state.timeLevel = parsed.timeLevel || state.timeLevel || 'day';
+        state.timePeriod = parsed.timePeriod || null;
+        state.timeStopIdx = parsed.timeStopIdx || 0;
+        state._pendingTimeAnchor = parsed.pendingAnchor || null;
+        if (state.thing?.isPeriod && !state.thing.missing && !state.thing.raw.detailLoaded && !state.thing.raw.loading) {
+          env.loadPeriodDetail?.(state.thing.periodLevel, state.thing.periodId, false);
+        }
+        applyMode({ immediate: false, preserveCamera: true });
+        return;
+      }
+    }
+    renderThingNote();
+    refreshCachedMetrics();
+    scene3d?.renderNow();
+  },
+  patchPeriodDetail(level, periodId, item) {
+    if (!LIFE || !WORLD) return;
+    const pThing = WORLD.updatePeriodStops(level, periodId, item);
+    if (!pThing) return;
+    THINGS = WORLD.things;
+    indexThingHay([pThing]);
+    const viewingThis = state.mode === 'place' && state.place === 'days' && (
+      state.timePeriod === pThing ||
+      state.thing === pThing ||
+      (state.thing?.isStop && state.thing.parentPeriod === pThing)
+    );
+    if (viewingThis) {
+      if (pThing.stops?.length) {
+        const idx = state._pendingTimeAnchor
+          ? resolveStopIndex(pThing.stops, state._pendingTimeAnchor)
+          : clamp(state.timeStopIdx, 0, pThing.stops.length - 1);
+        state._pendingTimeAnchor = null;
+        state.timePeriod = pThing;
+        state.timeStopIdx = idx;
+        state.thing = pThing.stops[idx];
+        WORLD.timeRiver?.setBranch(pThing, idx);
+        WORLD.sel = state.thing;
+        const cam = thingCamera(state.thing);
+        scene3d.placeCam = cam;
+        flyFar(cam, 650);
+      } else {
+        state.thing = pThing;
+        WORLD.sel = pThing;
+      }
+      syncTimeBars();
+      renderThingNote();
+      refreshCachedMetrics();
+      scene3d?.renderNow();
+    }
+  },
 };
 // 顯示卡重置、休眠醒來：畫布已經沒用了，請外層整個重掛
 $('sea').addEventListener('webglcontextlost', () => env.onLost(), { signal: ctl.signal });

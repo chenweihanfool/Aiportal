@@ -4,7 +4,7 @@ import { Ridges, placeRidges, DIMS_C } from './ridge.js';
 import { SkyLife, EYE, STAR_YAW, STAR_EL, dirOf, lookCam } from './sky.js';
 import { GLSL_COMMON } from './scene3d.js';
 import { AheadRenderer, aheadPlaceCam, buildAheadThings } from './ahead.js';
-import { TimeRiverController, buildTimeRiverThings } from './timeRiver.js';
+import { TimeRiverController, buildTimeRiverThings, makeStopThings } from './timeRiver.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ATLAS = 4096, ROW = 64, FONT = 42, PAD = 14;
 const SANS = '"Noto Sans TC","Noto Sans CJK TC","PingFang TC","Microsoft JhengHei",sans-serif';
@@ -194,25 +194,21 @@ export class World3D {
   }
   _atlas() {
     const gl = this.gl, cv = document.createElement('canvas'); cv.width = cv.height = ATLAS;
-    const compact = this.things.length > 320;
+    const compact = true;
     const row = compact ? 52 : ROW, font = compact ? 34 : FONT, pad = compact ? 10 : PAD;
     this._padRatio = pad / row;
+    this._atlasCv = cv;
+    this._atlasRow = row;
+    this._atlasFont = font;
+    this._atlasPad = pad;
+    this._atlasSeen = new Map();
+    this._atlasX = 0;
+    this._atlasY = 0;
     const c = cv.getContext('2d'); c.fillStyle = '#000'; c.fillRect(0, 0, ATLAS, ATLAS); c.fillStyle = '#fff'; c.font = `500 ${font}px ${SANS}`; c.textBaseline = 'middle';
-    const seen = new Map();
-    let x = 0, y = 0;
-    for (const t of this.things) {
-      const hit = seen.get(t.text);
-      if (hit) { t.uv = hit.uv; t.asp = hit.asp; continue; }
-      const w = Math.ceil(c.measureText(t.text).width) + pad * 2;
-      if (x + w > ATLAS) { x = 0; y += row; }
-      if (y + row > ATLAS) { t.uv = null; continue; }
-      c.fillText(t.text, x + pad, y + row / 2 + 2);
-      const uv = [x / ATLAS, y / ATLAS, w / ATLAS, row / ATLAS], asp = w / row;
-      t.uv = uv; t.asp = asp; seen.set(t.text, { uv, asp }); x += w;
-    }
-    this.txt = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.txt); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, cv); gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    this._atlasCtx = c;
+    this.txt = gl.createTexture();
+    this._drawAtlasItems(this.things);
+    this._uploadAtlas();
     // 照片：一張一格，載好一張補一張
     const ph = this.things.filter((t) => t.photo), CW = 480, CH = 640, cols = 6, rows = Math.max(1, Math.ceil(ph.length / cols));
     this.pic = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.pic); gl.texStorage2D(gl.TEXTURE_2D, 6, gl.RGBA8, CW * cols, CH * rows);
@@ -235,6 +231,100 @@ export class World3D {
     };
     // 先讓海面跑順再抓照片，一次最多三張
     setTimeout(() => { for (let k = 0; k < 3; k++) void one(); }, 1200);
+  }
+  _drawAtlasItems(items) {
+    const c = this._atlasCtx, seen = this._atlasSeen, row = this._atlasRow, pad = this._atlasPad;
+    let dirty = false;
+    for (const t of items) {
+      if (!t.text) { t.uv = null; continue; }
+      const hit = seen.get(t.text);
+      if (hit) { t.uv = hit.uv; t.asp = hit.asp; continue; }
+      const w = Math.ceil(c.measureText(t.text).width) + pad * 2;
+      if (this._atlasX + w > ATLAS) { this._atlasX = 0; this._atlasY += row; }
+      if (this._atlasY + row > ATLAS) { t.uv = null; continue; }
+      c.fillText(t.text, this._atlasX + pad, this._atlasY + row / 2 + 2);
+      const uv = [this._atlasX / ATLAS, this._atlasY / ATLAS, w / ATLAS, row / ATLAS], asp = w / row;
+      t.uv = uv; t.asp = asp; seen.set(t.text, { uv, asp }); this._atlasX += w;
+      dirty = true;
+    }
+    return dirty;
+  }
+  _uploadAtlas() {
+    const gl = this.gl;
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, this.txt);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, this._atlasCv);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.activeTexture(gl.TEXTURE0);
+  }
+  _ensureBufferCapacity() {
+    const need = Math.max(64, this.things.length * 2 * 14);
+    if (need <= this.data.length) return;
+    const gl = this.gl;
+    this.data = new Float32Array(Math.ceil(need * 1.5));
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+    gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
+  }
+  /** 增補新文字進現有圖集，不重建整個場景、不閃 */
+  appendAtlas(items) {
+    const dirty = this._drawAtlasItems(items);
+    this._ensureBufferCapacity();
+    if (dirty) this._uploadAtlas();
+    this.s.lastInputTime = performance.now();
+  }
+  /** 後補光河五層資料（不重建 WebGL 場景、不彈鏡頭） */
+  updateTimeRiver(life) {
+    const tr = buildTimeRiverThings(life, riverAt);
+    if (!tr) return this.things;
+    for (const t of tr.things) { t.key = `${t.place}/${t.id}`; t.a = 0; t.hw = 0; t.lit = 1; }
+    // 保留非 days 物件，替換 days 物件
+    const kept = this.things.filter((t) => t.place !== 'days');
+    for (const old of this.things) { if (old.place === 'days') this.byKey.delete(old.key); }
+    for (const t of tr.things) { kept.push(t); this.byKey.set(t.key, t); }
+    this.things = kept;
+    this.appendAtlas(tr.things);
+    if (this.timeRiver) this.timeRiver.updateMeta(tr);
+    else this.timeRiver = new TimeRiverController(this.gl, tr, riverAt);
+    return this.things;
+  }
+  /** 點進單期抓到詳情後，增補該期支流各站到現有圖集與場景 */
+  updatePeriodStops(level, periodId, updatedRaw) {
+    const pThing = this.timeRiver?.meta.periodMap.get(`${level}/${periodId}`);
+    if (!pThing) return null;
+    pThing.raw = updatedRaw;
+    pThing.missing = !!updatedRaw.missing;
+    if (pThing.stops?.length) {
+      const oldSet = new Set(pThing.stops);
+      this.things = this.things.filter((t) => !oldSet.has(t));
+      for (const s of oldSet) this.byKey.delete(s.key);
+      pThing.stops = [];
+    }
+    const newStops = makeStopThings(pThing, updatedRaw.stops, riverAt);
+    for (const st of newStops) {
+      this.things.push(st);
+      this.byKey.set(st.key, st);
+      pThing.stops.push(st);
+    }
+    this.appendAtlas(newStops);
+    if (this.timeRiver?.activePeriod === pThing) {
+      this.timeRiver._placeBranchStops(pThing);
+    }
+    return pThing;
+  }
+  /** 後補往前航道資料（不重建 WebGL 場景、不彈鏡頭） */
+  updateAhead(life) {
+    const kept = this.things.filter((t) => t.place !== 'ahead');
+    for (const old of this.things) { if (old.place === 'ahead') this.byKey.delete(old.key); }
+    const ah = life.plan ? buildAheadThings(life, NOW, riverAt) : { things: [], meta: null };
+    for (const t of ah.things) { t.key = `${t.place}/${t.id}`; t.a = 0; t.hw = 0; t.lit = 1; kept.push(t); this.byKey.set(t.key, t); }
+    this.things = kept;
+    this.appendAtlas(ah.things);
+    if (this.ahead) { this.ahead.dispose(); this.ahead = null; }
+    if (ah.meta) this.ahead = new AheadRenderer(this.gl, ah.meta);
+    return this.things;
   }
   drawUnder(t) { this.sky.move(this.s.reducedMotion ? 0 : t); this.sky.under(this.s, t, this.hot || this.sel); }
   drawRidges(t) {

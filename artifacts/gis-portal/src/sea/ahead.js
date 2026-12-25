@@ -45,33 +45,45 @@ export function deltaToS(delta) {
   return Math.min(delta, 40) * DAY_STEP;
 }
 
-/** 算副標一句話：「16 件排著，3 件晚了，這週到期 4 件；還有 3 件沒排日期」 */
+/** 算副標一句話：「16 件排著，3 件晚了，7 天內到期 4 件・還有 3 件沒排日期」 */
 export function aheadSummary(plan, nowStr) {
-  if (!plan || !Array.isArray(plan.tasks)) return '';
-  const nowD = dnum(nowStr);
-  let scheduled = 0, overdue = 0, thisWeek = 0, undated = 0;
+  if (!plan || !Array.isArray(plan.tasks)) return ''
+  const nowD = dnum(nowStr)
+  let scheduled = 0, overdue = 0, next7 = 0, undated = 0
   for (const t of plan.tasks) {
-    if (!t.due && !t.start) { undated++; continue; }
-    scheduled++;
-    if (t.due) {
-      const dd = dnum(t.due) - nowD;
-      if (dd < 0) overdue++;
-      else if (dd <= 7) thisWeek++;
+    if (!t.due && !t.start) { undated++; continue }
+    scheduled++
+    const deadline = t.due || t.start
+    if (deadline) {
+      const dd = dnum(deadline) - nowD
+      if (Number.isFinite(dd)) {
+        if (dd < 0) overdue++
+        else if (dd <= 7) next7++
+      }
     }
   }
-  if (typeof plan.unscheduled === 'number') undated = plan.unscheduled;
-  const parts = [`${scheduled} 件排著`];
-  if (overdue > 0) parts.push(`${overdue} 件晚了`);
-  if (thisWeek > 0) parts.push(`這週到期 ${thisWeek} 件`);
-  let out = parts.join('，');
-  if (undated > 0) out += `・還有 ${undated} 件沒排日期`;
-  return out;
+  if (typeof plan.unscheduled === 'number') undated = plan.unscheduled
+  const parts = []
+  if (scheduled === 0) {
+    parts.push('目前沒有排定日期的任務')
+  } else {
+    parts.push(`${scheduled} 件排著`)
+    if (overdue > 0) parts.push(`${overdue} 件晚了`)
+    if (next7 > 0) parts.push(`7 天內到期 ${next7} 件`)
+  }
+  const extra = []
+  if (undated > 0) extra.push(`還有 ${undated} 件沒排日期`)
+  if (typeof plan.truncated === 'number' && plan.truncated > 0) extra.push(`另有 ${plan.truncated} 件超出上限未顯示`)
+  if (plan.calendarNote) extra.push(plan.calendarNote)
+  let out = parts.join('，')
+  if (extra.length) out += `・${extra.join('・')}`
+  return out
 }
 
 /** 建立往前的航道 THINGS 與幾何資料（給 AheadRenderer 畫線與浮標光柱） */
 export function buildAheadThings(life, nowPos, riverAt) {
   const plan = life.plan;
-  if (!plan || (!plan.tasks?.length && !plan.todayEvents?.length)) return { things: [], meta: null };
+  if (!plan) return { things: [], meta: null };
   const nowStr = life.now;
   const nowD = dnum(nowStr);
   const T = [];
@@ -93,9 +105,10 @@ export function buildAheadThings(life, nowPos, riverAt) {
     list.sort((a, b) => (a.due || a.start || '').localeCompare(b.due || b.start || ''));
   }
 
-  // 計算每個任務的橫向位置（同專案相鄰，專案間留空隙）
-  const LANE_GAP = 2.6;
-  const PROJ_GAP = 5.2;
+  // 計算每個任務的橫向位置（同專案相鄰，專案間留空隙；上百任務時收緊間距避免超出可視範圍）
+  const denseScale = scheduled.length > 40 ? clamp(40 / scheduled.length, 0.38, 1) : 1;
+  const LANE_GAP = 2.6 * denseScale;
+  const PROJ_GAP = 5.2 * denseScale;
   const projSpans = [];
   let cursor = 0;
   const taskLats = new Map();
@@ -109,7 +122,7 @@ export function buildAheadThings(life, nowPos, riverAt) {
     });
     projSpans.push({ name: p, minLat: startLat, maxLat: cursor, midLat: (startLat + cursor) * 0.5 });
   });
-  const halfSpan = cursor * 0.5;
+  const halfSpan = scheduled.length ? cursor * 0.5 : 12;
   for (const [id, lat] of taskLats) taskLats.set(id, lat - halfSpan);
   for (const sp of projSpans) { sp.minLat -= halfSpan; sp.maxLat -= halfSpan; sp.midLat -= halfSpan; }
   const minLat = -halfSpan - 3.6;
@@ -162,10 +175,14 @@ export function buildAheadThings(life, nowPos, riverAt) {
 
   for (const t of scheduled) {
     const lat = taskLats.get(t.id) ?? 0;
-    const hasStart = !!t.start;
-    const hasDue = !!t.due;
-    const refDate = t.due || t.start;
+    let tStart = t.start || null;
+    let tDue = t.due || null;
+    if (tStart && tDue && tStart > tDue) [tStart, tDue] = [tDue, tStart];
+    const hasStart = !!tStart;
+    const hasDue = !!tDue;
+    const refDate = tDue || tStart;
     const dueDelta = dnum(refDate) - nowD;
+    if (!Number.isFinite(dueDelta)) continue;
     const isOverdue = hasDue && dueDelta < 0;
     const isSoon = hasDue && dueDelta >= 0 && dueDelta <= 7;
     const sDue = deltaToS(dueDelta);
@@ -175,8 +192,8 @@ export function buildAheadThings(life, nowPos, riverAt) {
     const myIdx = idIdx++;
 
     // 有起訖兩日且 start < due → 畫發光航線
-    if (hasStart && hasDue && t.start < t.due) {
-      const startDelta = dnum(t.start) - nowD;
+    if (hasStart && hasDue && tStart < tDue) {
+      const startDelta = dnum(tStart) - nowD;
       let sStart = deltaToS(startDelta);
       if (isOverdue) sStart = Math.min(sStart, sDue - 2.2);
       const [sx, sz] = aheadAt(nowPos, sStart, lat);
@@ -433,6 +450,16 @@ export class AheadRenderer {
     gl.bindVertexArray(null);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
+  }
+
+  dispose() {
+    const gl = this.gl;
+    if (!gl) return;
+    if (this.vao) gl.deleteVertexArray(this.vao);
+    if (this.buf) gl.deleteBuffer(this.buf);
+    if (this.p) gl.deleteProgram(this.p);
+    this.vao = this.buf = this.p = null;
+    this.vertCount = 0;
   }
 
   /** 水流細光點：從航道遠處持續往你漂、在腳邊轉彎接進光河，零配置 */

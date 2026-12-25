@@ -1,10 +1,17 @@
-// 一片海要的資料一次抓齊：海圖是必要的，想法、遊記、六維各自抓不到就先沒有那一塊。
+// 一片海要的資料：海圖、想法、遊記、六維先開海；時間列表、甘特圖、行程平行背景補入，單期內容點進才抓。
+import type { PeriodChildInfo, PeriodLevel } from '../dimscene/period'
 import { apiFetchHermesRaw } from '../hermesDocApi'
+import { apiFetchTasksDone, type TasksDone } from '../milestones'
 import { apiFetchHappinessHistory, type DashboardSummary } from '../portalApi'
+import { apiFetchCalendarToday } from '../pushTriggersApi'
+import { apiFetchGantt } from '../taskGanttModel'
 import { apiFetchTemplateFile, saveBlob } from '../templateApi'
 import { apiFetchThought } from '../thoughtApi'
+import type { TimelineItem } from '../timelineApi'
+import { fetchTimelineDetailCached, fetchTimelineListCached } from '../timelineCache'
 import { apiFetchTrips } from '../tripsApi'
-import { dimsOf, ideasOf, parseSeaWorld, tripsOf, type SeaFile, type SeaLife, type SeaWorldData } from './seaData'
+import { dimsOf, ideasOf, parseSeaWorld, tripsOf, type SeaFile, type SeaLife, type SeaPeriodItem, type SeaPeriods, type SeaPlan, type SeaWorldData, type TimeLevel } from './seaData'
+import { buildDayStops, buildPeriodStops, buildSeaPlan, buildSeaPeriodsFromLists, initialPeriodsFromSeaWorld, taipeiToday } from './seaTimeData'
 
 const API_BASE = import.meta.env.BASE_URL ?? '/'
 
@@ -22,10 +29,116 @@ export async function loadSea(pw: string, signal: AbortSignal, whole = false): P
   }
   const [sea, thought, trips, history] = await Promise.all([chart(), soft(apiFetchThought(pw, signal)), soft(apiFetchTrips(pw)), soft(apiFetchHappinessHistory(pw, 90))])
   if (!sea) return null
-  return { world: sea.world, life: { ...sea.life, ...ideasOf(thought), trips: tripsOf(trips?.trips ?? []) }, history: history ?? [] }
+  const periods = initialPeriodsFromSeaWorld(sea.life)
+  return { world: sea.world, life: { ...sea.life, periods, ...ideasOf(thought), trips: tripsOf(trips?.trips ?? []) }, history: history ?? [] }
 }
 
 export const seaLife = (b: SeaBase, dashboard: readonly DashboardSummary[]): SeaLife => ({ ...b.life, dims: dimsOf(dashboard, b.history) })
+
+/** 背景平行抓甘特圖、今天行程、完成任務，不擋首屏 */
+export async function loadSeaAhead(
+  pw: string,
+  world: SeaWorldData,
+): Promise<{ plan: SeaPlan | null; tasksDone: TasksDone | null }> {
+  const today = taipeiToday()
+  const [gantt, calendar, tasksDone] = await Promise.all([
+    apiFetchGantt(pw).catch(() => null),
+    apiFetchCalendarToday(pw).catch(() => null),
+    apiFetchTasksDone(pw).catch(() => null),
+  ])
+  return {
+    plan: buildSeaPlan({ gantt, calendar, tasksDone, today, voyages: world.voyages }),
+    tasksDone,
+  }
+}
+
+/** 背景平行抓五層時間軸列表，不擋首屏 */
+export async function loadSeaTimelineLists(
+  pw: string,
+  fallback?: SeaPeriods | null,
+): Promise<{ periods: SeaPeriods; lists: Partial<Record<TimeLevel, TimelineItem[]>> }> {
+  const levels: readonly TimeLevel[] = ['day', 'week', 'month', 'quarter', 'year']
+  const results = await Promise.all(levels.map((lv) => fetchTimelineListCached(pw, lv).catch(() => [] as TimelineItem[])))
+  const lists: Partial<Record<TimeLevel, TimelineItem[]>> = {}
+  levels.forEach((lv, i) => { lists[lv] = results[i]! })
+  return { periods: buildSeaPeriodsFromLists(lists, fallback), lists }
+}
+
+/** 點進單期才抓報告詳情；失敗回帶 loadError 的物件，供畫面顯示說明與「再試一次」 */
+export async function loadSeaPeriodDetail(
+  pw: string,
+  level: TimeLevel,
+  periodId: string,
+  baseItem: SeaPeriodItem,
+  ctx: {
+    world: SeaWorldData
+    people: SeaLife['people']
+    periods: SeaPeriods | null
+    tasksDone: TasksDone | null
+  },
+  force = false,
+): Promise<SeaPeriodItem> {
+  const { detail, err } = await fetchTimelineDetailCached(pw, level, periodId, { force })
+  if (err) {
+    return { ...baseItem, loading: false, loadError: '這份報告暫時讀不到。' }
+  }
+  if (!detail || !detail.hasReport) {
+    return { ...baseItem, missing: true, title: '沒有報告', summary: '', loading: false, loadError: null, detailLoaded: true, stops: [] }
+  }
+  const today = taipeiToday()
+  const knownDays = new Set((ctx.periods?.day ?? []).map((d) => d.id))
+  const knownPeriods = new Set<string>()
+  for (const lv of ['day', 'week', 'month', 'quarter', 'year'] as const) {
+    for (const p of ctx.periods?.[lv] ?? []) knownPeriods.add(`${lv}/${p.id}`)
+  }
+
+  let stops
+  if (level === 'day') {
+    stops = buildDayStops(detail, {
+      today,
+      tasksDone: ctx.tasksDone,
+      voyages: ctx.world.voyages,
+      knownDays,
+    })
+  } else {
+    const childLv: TimeLevel = level === 'week' ? 'day' : level === 'month' ? 'week' : level === 'quarter' ? 'month' : 'quarter'
+    const childPool = ctx.periods?.[childLv] ?? []
+    const children: PeriodChildInfo[] = childPool
+      .filter((c) => c.start <= detail.endDate && c.end >= detail.startDate)
+      .sort((a, b) => a.start.localeCompare(b.start))
+      .map((c) => ({
+        level: childLv,
+        periodKey: c.id,
+        startDate: c.start,
+        endDate: c.end,
+        title: c.title,
+        summary: c.summary ?? '',
+        hasReport: !c.missing,
+        score: c.score ?? null,
+      }))
+    stops = buildPeriodStops(level as PeriodLevel, detail, {
+      today,
+      children,
+      tasksDone: ctx.tasksDone,
+      voyages: ctx.world.voyages,
+      people: ctx.people,
+      knownDays,
+      knownPeriods,
+    })
+  }
+
+  return {
+    ...baseItem,
+    title: detail.title || baseItem.title,
+    summary: detail.summary || baseItem.summary,
+    score: level === 'day' ? (detail.reportScore?.total ?? baseItem.score ?? null) : (baseItem.score ?? null),
+    missing: false,
+    loading: false,
+    loadError: null,
+    detailLoaded: true,
+    stops,
+  }
+}
 
 /** 遊記照片：站內媒體要帶登入資訊，外部網址照一般方式抓 */
 export async function loadPhoto(pw: string, url: string): Promise<ImageBitmap> {
