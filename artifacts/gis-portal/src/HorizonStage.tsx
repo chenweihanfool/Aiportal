@@ -11,6 +11,7 @@ import { FindPage, HomePage, LifeList, tagOf, titleOf } from './HorizonPages'
 import { RIVER_STEP, RIVER_TAP, ThingPage, type RiverItem } from './ThingPage'
 import { WayPage } from './WayPage'
 import type { DimLink } from './DimensionPage'
+import type { IdeaItem } from './boardApi'
 import type { DashboardSummary } from './portalApi'
 import { DIMENSIONS } from './dimensions'
 import { dimHash } from './dimensionPageModel'
@@ -20,7 +21,7 @@ import {
   type EclipseView, type Note, type Power, type Terrain,
 } from './horizonModel'
 import type { HorizonScene, SeaItem } from './horizonScene'
-import { noteHref, pickMemory, type MemItem, type MemKind, memKindOf, type Thing } from './memoryModel'
+import { ideaDoor, noteHref, pickMemory, type MemItem, type MemKind, memKindOf, type Thing } from './memoryModel'
 import type { TodaySignal } from './meridianHomeModel'
 import { openMemory, openOmni, SEA_OPEN, type Find } from './horizonActions'
 import { goBack, goto, gotoLateral, useScrollRestore } from './navBack'
@@ -43,6 +44,7 @@ export interface HorizonStageProps {
   creed: { claim: string; name: string; date: string; href: string } | null
   brief: string
   memory: readonly MemItem[]
+  ideas: readonly IdeaItem[]
   way: WayData
   thingOf: (kind: string, id: string) => Thing | null
   /** 蓋不蓋立體場景；不蓋就是文字版面 */
@@ -99,6 +101,7 @@ export function HorizonStage(p: HorizonStageProps) {
   const findRef = useRef<HTMLInputElement>(null)
   const narrow = useNarrow(), page = stage.page
   const climb = ridgeOf(stage, V)
+  const ideas = useMemo(() => ideaDoor(p.ideas), [p.ideas])
   if (climb !== null) kept.dim = climb
 
   useEffect(() => { setHost(document.querySelector<HTMLElement>('.m-shell') ?? document.body) }, [])
@@ -146,7 +149,7 @@ export function HorizonStage(p: HorizonStageProps) {
   }, [find, parsed, pw, raw, remember])
 
   // ── 引擎的回呼都走 ref，場景不必因為資料更新重建 ──
-  const act = useRef({ ridge: (_k: number, _i: number) => {}, sea: (_id: string) => {}, evidence: (_id: string) => {}, disc: () => {}, fail: () => {} })
+  const act = useRef({ ridge: (_k: number, _i: number) => {}, sea: (_id: string) => {}, evidence: (_id: string) => {}, disc: () => {}, lamp: () => {}, fail: () => {} })
   act.current = {
     ridge: (k, i) => { setDay(i); if (climb === null) goto(dimHash(DIMENSIONS[k]!.key)); else if (k !== climb) gotoLateral(dimHash(DIMENSIONS[k]!.key)) },
     sea: (id) => {
@@ -163,6 +166,7 @@ export function HorizonStage(p: HorizonStageProps) {
       if (page === 'way') document.getElementById('hsk-see')?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' })
       else goto(eclipse.code ? `#goal/${encodeURIComponent(eclipse.code)}` : '#future')
     },
+    lamp: () => goto('#ideas'),
     fail: p.onFail,
   }
 
@@ -184,7 +188,7 @@ export function HorizonStage(p: HorizonStageProps) {
         dims: DIMENSIONS.map((d) => ({ label: d.label, color: d.color })), heights: buildHeights(V), values: V,
         camps: camps.map((c) => ({ id: c.id, title: c.title, dim: c.dim!, i: c.i })), dayLabel: (i) => sayDay(i, todayIso),
       }, {
-        onRidge: (k, i) => act.current.ridge(k, i), onSea: (id) => act.current.sea(id), onEvidence: (id) => act.current.evidence(id), onDisc: () => act.current.disc(), onFail: () => act.current.fail(),
+        onRidge: (k, i) => act.current.ridge(k, i), onSea: (id) => act.current.sea(id), onEvidence: (id) => act.current.evidence(id), onDisc: () => act.current.disc(), onLamp: () => act.current.lamp(), onFail: () => act.current.fail(),
       }, { still: prefersReducedMotion(), save: powerRef.current === 'save' })
       setScene(made)
     }).catch((e: unknown) => { if (!dead) { console.warn('立體場景起不來', e); act.current.fail() } })
@@ -204,8 +208,9 @@ export function HorizonStage(p: HorizonStageProps) {
       sel: picked ? `s:${picked.id}` : null, near: eclipse.near, rough: waveOf(calm),
       // 對準度只有今天的值：看過去的日子就不寫遠近。目標頁的標題已經寫了目標，圓面上只寫遠近
       disc: page === 'way' ? { title: eclipse.word, word: eclipse.evidence.length > 0 ? '看是哪些事' : '最近沒寫到' } : { title: shortTitle(eclipse.title, 14), word: day === TODAY ? eclipse.word : '只有今天量得到遠近' },
+      lamp: { title: '想法庫', word: ideas },
     })
-  }, [scene, page, day, climb, shown, words, thing, pageKey, picked, eclipse, calm, todayIso])
+  }, [scene, page, day, climb, shown, words, thing, pageKey, picked, eclipse, calm, todayIso, ideas])
   useEffect(() => { scene?.setSave(power === 'save') }, [power, scene])
   useEffect(() => { scene?.setPaused(p.covered || page === 'life') }, [p.covered, page, scene])
 
@@ -263,7 +268,7 @@ export function HorizonStage(p: HorizonStageProps) {
         </CardBox>, host, 'hsk-card')}
 
       {page === 'home' && (
-        <HomePage {...p} time={time} power={power} onPower={(v) => { setPower(v); savePower(v) }} />
+        <HomePage {...p} ideaLine={ideas} time={time} power={power} onPower={(v) => { setPower(v); savePower(v) }} />
       )}
       {stage.page === 'life' && stage.dim === 'thought' && (
         <ThoughtStage k="thought" onAsk={p.onAsk} time={time} pw={pw} dashboard={p.dashboard} host={host} scenic={p.scenic} covered={p.covered} save={power === 'save'} onReady={setDimReady}>

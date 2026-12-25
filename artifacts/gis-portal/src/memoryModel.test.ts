@@ -3,7 +3,7 @@ import type { HermesGraphData } from './hermesGraphApi'
 import type { Goal } from './goalsModel'
 import { TODAY, type Note, type Terrain, type ThingDims } from './horizonModel'
 import type { Insight } from './insightModel'
-import { buildMemory, buildThing, memKindOf, mergeThing, noteHref, pickMemory, thatDay, type ThingSources } from './memoryModel'
+import { buildMemory, buildThing, memKindOf, mergeThing, noteHref, pickMemory, thatDay, type ThingSources, ideaDoor } from './memoryModel'
 import { parseStage } from './timeRulerModel'
 
 const T = '2026-12-22'
@@ -105,4 +105,9 @@ describe('河上的每一步都點得開', () => {
     expect(buildThing('insight', 'i1', src({ insights: [insight('i1', '2026-12-15', '心得')] }))!.steps[0]!.read).toEqual({ kind: 'diary', id: '2026-12-15' })
     expect(buildThing('insight', 'i1', src({ insights: [insight('i1', '亂寫', '心得')] }))!.steps[0]!.read).toBeUndefined()
   })
+})
+
+it('首頁通往想法庫的那句話：幾個、最新是哪個；沒有就請人去看', () => {
+  expect(ideaDoor([{ title: '舊的', bornAt: '2026-11-01' }, { title: '新的點子', bornAt: '2026-12-20' }])).toBe('2 個想法，最新：新的點子')
+  expect(ideaDoor([])).toBe('看天上的燈')
 })

@@ -74,7 +74,7 @@ function Scrub({ time, out, tail }: { time: Time; out: string; tail?: ReactNode 
 }
 
 // ── 今天 ──
-export function HomePage(p: HorizonStageProps & { time: Time; power: Power; onPower: (v: Power) => void }) {
+export function HomePage(p: HorizonStageProps & { ideaLine: string; time: Time; power: Power; onPower: (v: Power) => void }) {
   const { day, todayIso, terrain: { V, total } } = p.time
   const shown = total[day]!, diff = change(total, day, 7), label = sayDay(day, todayIso)
   const calmK = DIMENSIONS.findIndex((d) => d.key === 'calm')
@@ -102,6 +102,7 @@ export function HomePage(p: HorizonStageProps & { time: Time; power: Power; onPo
                 {p.signals.map((s) => <li key={s.id} data-testid="today-signal-item"><button type="button" onClick={() => p.onOpenSignal(s)}><b>{titleOf(s)}</b><span>{s.body}</span></button></li>)}
               </ul>
               <button type="button" className="hsk-row" data-testid="home-brief-open" aria-haspopup="dialog" onClick={p.onOpenBrief}><b>明日報告</b><span>{p.brief}</span></button>
+              <button type="button" className="hsk-row" data-testid="home-ideas" onClick={() => goto('#ideas')}><b>想法庫</b><span>{p.ideaLine}</span></button>
             </section>
             <section><h2>六個面向<span className="hsk-src">近 30 天，跟兩週前比</span></h2><DimLines V={V} /></section>
           </div>
