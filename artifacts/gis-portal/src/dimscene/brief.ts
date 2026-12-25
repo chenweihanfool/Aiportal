@@ -387,7 +387,8 @@ export function buildBriefCard(opts: BriefCardOpts): CardView {
   if (!now) {
     const whole = cleanEdges(stripMarkdownNoise(opts.rawLine ?? '').replace(/\s+/g, ' ')).replace(/…/g, '')
     const cap = Math.min(MAX_LINE_CHARS, budget)
-    const fit = countChars(whole) <= cap ? whole : shortenPhrase(whole, cap)
+    let fit = whole
+    for (let w = cap; w >= 4 && countChars(fit) > cap; w -= 1) fit = shortenPhrase(whole, w)
     if (fit && countChars(fit) <= cap && normalizeCompare(fit) !== normalizeCompare(title)) now = fit
   }
 

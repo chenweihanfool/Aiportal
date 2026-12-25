@@ -4,14 +4,15 @@ import type { FoodPlace } from '../foodMap'
 import type { Wish } from '../hhiV4Api'
 import { groupEvents, starsText, WORK_KINDS, type PlayData, type WorkKind } from '../playView'
 import type { Trip } from '../tripsApi'
+import { tripStops } from '../tripStopsModel'
 import { mapStory } from './atlasmap'
 import { iconFor, type IconKey } from './icons'
-import { ago, clamp, cut, dayIx, isoAt, LAST, md, sayMd, seaX, spread, type CardRow, type Cell, type Ctx, type Say, type Story, type Thing } from './types'
+import { ago, clamp, cut, dayIx, isoAt, LAST, md, sayMd, seaX, spread, type CardLink, type CardRow, type CardView, type Cell, type Ctx, type Say, type Story, type Thing } from './types'
 
 const WORK_ICON: Record<WorkKind, IconKey | null> = { game: 'pad', movie: 'film', series: 'tv', book: 'book', show: 'show', other: null }
 const kindLabel = (k: WorkKind | undefined): string => WORK_KINDS.find((x) => x.value === k)?.label ?? '作品'
 type Kind = 'trip' | 'food' | 'work' | 'want'
-interface Isle { kind: Kind; name: string; ix: number | null; /** 起點分數與半衰期：餘味 */ points: number; half: number; cells: Cell[]; card: (at: number, day: number) => { state: string; now: string; nowSub?: string; rows: CardRow[]; link?: { label: string; hash: string } }; future: boolean }
+interface Isle { /** 一站一站走的遊記 */ walk?: boolean; kind: Kind; name: string; ix: number | null; /** 起點分數與半衰期：餘味 */ points: number; half: number; cells: Cell[]; card: (at: number, day: number) => { state: string; now: string; nowSub?: string; rows: CardRow[]; link?: { label: string; hash: string }; links?: CardLink[]; trip?: CardView['trip'] }; future: boolean }
 const CHIPS: ReadonlyArray<{ key: Kind; label: string; icon: IconKey }> = [{ key: 'trip', label: '旅行', icon: 'hill' }, { key: 'food', label: '吃的', icon: 'meal' }, { key: 'work', label: '作品', icon: 'pad' }, { key: 'want', label: '還沒玩到', icon: 'star' }]
 /** 旅行＝山、吃的＝有港口燈火的矮島、作品＝一面平崖 */
 const LAND = { trip: 'peaks', food: 'harbour', work: 'mesa' } as const
@@ -23,12 +24,14 @@ export function playStory(today: string, play: PlayData | null, trips: readonly 
   for (const t of [...trips].filter((x) => dayIx(x.start, today) > -60).sort((a, b) => b.start.localeCompare(a.start)).slice(0, 6)) {
     tripName.add(t.name)
     const from = dayIx(t.start, today), to = dayIx(t.end, today), future = from > LAST, got = iconFor(t.name)
-    const days = t.days.filter((d) => d.title || d.entries.length > 0).slice(0, 12), said = days.map((d) => d.title ?? d.entries[0]!.text)
-    const cells: Cell[] = days.length > 0 ? days.map((d, i) => { const g = iconFor(said[i]!); return { icon: g.icon, text: g.icon ? g.text : cut(said[i]!, 12), foot: md(d.date), strong: true } }) : [{ icon: got.icon, text: cut(t.name, 10), foot: md(t.start), strong: true }]
-    const span = `${sayMd(t.start)}${t.end === t.start ? '' : `到 ${sayMd(t.end)}`}`
+    // 島上每一站一格剪影：走到哪一站，島就轉到那一面
+    const stops = tripStops(t).slice(0, 60), span = `${sayMd(t.start)}${t.end === t.start ? '' : `到 ${sayMd(t.end)}`}`
+    // 第一面是整趟的封面，遠看認得出是哪一趟；認不出圖的那一站刻時間，名字旁邊就有
+    const cover: Cell = { icon: got.icon, text: cut(t.name, 10), foot: md(t.start), strong: true }
+    const cells: Cell[] = stops.length > 0 ? [cover, ...stops.map((x) => { const g = iconFor(x.title); return { icon: g.icon, text: g.icon ? g.text : x.time || cut(x.title, 6), foot: g.icon && x.time ? x.time : md(x.date), strong: true } })] : [cover]
     isles.push({
-      kind: future ? 'want' : 'trip', name: t.name, ix: future ? from : Math.min(to, LAST), points: 4 * Math.max(1, to - from + 1), half: 10, cells, future,
-      card: (at) => ({ state: `${span}${t.area ? `，${t.area}` : ''}`, now: days.length > 0 ? cut(said[at] ?? said[0]!, 60) : t.summary ? cut(t.summary, 60) : future ? '已經排好，等著出發' : t.name, ...(days[at] ? { nowSub: sayMd(days[at]!.date), facts: days[at]!.entries.filter((e) => e.text !== said[at]).map((e) => ({ text: cut(e.text, 80), foot: e.time })) } : {}), rows: days.length > 0 ? days.map((d, i) => ({ text: cut(said[i]!, 24), foot: md(d.date) })) : [], link: { label: '看它在哪裡', hash: 'map' } }),
+      kind: future ? 'want' : 'trip', name: t.name, ix: future ? from : Math.min(to, LAST), points: 4 * Math.max(1, to - from + 1), half: 10, cells, future, walk: stops.length > 0,
+      card: (at) => ({ state: `${span}${t.area ? `，${t.area}` : ''}`, ...(stops.length > 0 ? { trip: { stops, at: Math.min(at, stops.length) }, links: [{ label: '看完整紀錄', hash: `trips/${encodeURIComponent(t.id)}` }] } : {}), now: stops.length > 0 ? at > 0 && stops[at - 1] ? cut(stops[at - 1]!.title, 60) : t.name : t.summary ? cut(t.summary, 60) : future ? '已經排好，等著出發' : t.name, rows: [], link: { label: '看它在哪裡', hash: 'map' } }),
     })
   }
   const events = groupEvents(play?.events ?? []).filter((e) => e.kind !== 'trip' || !tripName.has(e.title))
@@ -87,7 +90,7 @@ export function playStory(today: string, play: PlayData | null, trips: readonly 
     put: (i, c) => {
       const x = isles[i]!
       if (!on(x, c.day)) return null
-      const pulled = c.pull === i, at = spot.get(x)!, base = { x: seaX(at.ang, at.D, c.narrow), y: at.s * 1.05, z: 3 - at.D, s: at.s, first: 0, n: x.cells.length, top: 1.0, zoom: 6.5 * at.s }
+      const pulled = c.pull === i, at = spot.get(x)!, base = { x: seaX(at.ang, at.D, c.narrow), y: at.s * 1.05, z: 3 - at.D, s: at.s, first: 0, n: x.cells.length, top: 1.0, zoom: 6.5 * at.s, ...(x.walk ? { aside: 0.34 } : {}) }
       if (x.future) {
         const wait = x.ix === null ? null : x.ix - c.day
         return { ...base, lit: pulled ? 1 : 0.6, fog: pulled ? 0 : wait === null ? 0.9 : 0.35 + 0.55 * clamp(wait / 60, 0, 1), sub: wait === null ? '還沒去' : wait > 0 ? `還有 ${wait} 天` : '可以玩了' }
@@ -98,9 +101,9 @@ export function playStory(today: string, play: PlayData | null, trips: readonly 
     chips: CHIPS.filter((k) => isles.some((x) => x.kind === k.key)),
     inChip: (i, chip, day) => (isles[i]!.kind === chip && on(isles[i]!, day) ? 0 : -1),
     canPull: (i) => isles[i]!.future,
-    card: (i, at, day) => { const x = isles[i]!, k = x.card(at, day), r = remain(x, day); return { title: x.name, ...k, rows: [...k.rows, ...(x.future ? [] : [{ text: '這天還剩', foot: `${pts(r)} 點餘味` }])] } },
+    card: (i, at, day) => { const x = isles[i]!, k = x.card(at, day), r = remain(x, day); return { title: x.name, ...k, rows: k.trip ? [] : [...k.rows, ...(x.future ? [] : [{ text: '這天還剩', foot: `${pts(r)} 點餘味` }])] } },
     note: (day) => { const l = isles.filter((x) => !x.future && x.ix === day).map((x) => x.name); return l.length > 0 ? `島上亮起了燈：${cut(l.join('、'), 30)}` : '' },
-    rough: () => 0.3, hint: '島上的燈是還剩的餘味，點一座靠近看', turnHint: '左右拖動，看這趟的每一天',
+    rough: () => 0.3, hint: '島上的燈是還剩的餘味，點一座靠近看', turnHint: '左右拖動，換下一面',
     empty: '海上還沒有島。跟 HERMES 說玩了什麼、去了哪裡，那座島就會亮起燈。',
   }
 }

@@ -287,6 +287,10 @@ describe('日蝕結尾留哪一句', () => {
     expect(all.some((x) => /人工核對/.test(x.c.now ?? ''))).toBe(true)
     expect(all.some((x) => /改做別的/.test(x.c.now ?? ''))).toBe(true)
   })
+  it('寫成條列或引言時，不露出記號', () => {
+    expect(end(swap('✨ 靈光一閃：', '- 把路線存成地圖。', '- 第一步：先加按鈕')).c.now).toMatch(/^把路線存成地圖/)
+    expect(end(swap('💬 留下的一句：', '> 「慢慢來比較快」')).c.now).toMatch(/^「慢慢來/)
+  })
   it('舊日報照舊留靈魂一問', () => expect(end(FULL_DAY).c.title).toBe('靈魂一問'))
   it('點子和原話不會被當成當天做的事', () => {
     const d = parseDay({ date: '2026-12-25', today: '2026-12-25', detail: makeDetail('2026-12-25', swap(kept, spark)), diaryBody: null })

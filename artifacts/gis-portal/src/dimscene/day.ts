@@ -242,7 +242,7 @@ export function shortenPhrase(raw: string, maxW: number): string {
   if (edge >= 3) best = edge
   while (best > 3 && NO_SPLIT_PAIRS.has((chars[best - 1] ?? '') + (chars[best] ?? ''))) best--
   while (best > 2 && (STICK_TO_NEXT.has(chars[best - 1]!) || /[，、；：:—–＋+/\s]/.test(chars[best - 1]!))) best--
-  return fixUnclosedQuote(cleanTail(chars.slice(0, best).join('').replace(/(.{3,}?)(?:成為|成)?(?:單一|一個)$/, '$1')), firstClause)
+  return fixUnclosedQuote(cleanTail(chars.slice(0, best).join('').replace(/(?:(?:單一|一個)|(?<![完形變做達構組促養現集合生])成(?:單一|一個)?)$/, (m, ix: number) => (ix >= 3 ? '' : m))), firstClause)
 }
 
 /** 副標完整句：只取第一兩句或自然子句，略過「兩個焦點：」這種空泛前綴，絕不加「…」 */
@@ -439,6 +439,9 @@ function packWeekMask(cells: readonly boolean[]): number {
 }
 
 /** 日報 Detail ＋ 日記 fallback → 結構化單日資料（保證不漏任何一段、任何子項，缺什麼就不編什麼） */
+/** 結尾那句直接立在水面上：行首的條列、引言記號先拿掉 */
+const plainLine = (body: string): string => stripNoise(body.split('\n').map((l) => l.replace(/^\s*(?:(?:>|[-*•・](?=\s)|\d+[.、)](?=\s))\s*)+/, '')).join('\n'))
+
 export function parseDay(input: DayInput): ParsedDay {
   const { date, detail, diaryBody } = input
   const rawBodyMd = detail?.bodyMd?.trim() ?? ''
@@ -572,10 +575,10 @@ export function parseDay(input: DayInput): ParsedDay {
       const q = stripNoise(s.body)
       if (q && !NONE_RE.test(q)) question = q
     } else if (/靈光一閃/.test(s.title)) {
-      const idea = stripNoise(s.body.split('\n').filter((l) => !/^第一步\s*[｜|：:]/.test(l.replace(/\*\*|__/g, '').replace(/^\s*(?:(?:[-*•・]|\d+[.、)])\s*)*/, ''))).join('\n'))
+      const idea = plainLine(s.body.split('\n').filter((l) => !/^第一步\s*[｜|：:]/.test(l.replace(/\*\*|__/g, '').replace(/^\s*(?:(?:[-*•・]|\d+[.、)])\s*)*/, ''))).join('\n'))
       if (idea && !NONE_RE.test(idea)) spark = idea
     } else if (/留下的一句/.test(s.title)) {
-      const w = stripNoise(s.body)
+      const w = plainLine(s.body)
       if (w && !NONE_RE.test(w)) kept = w
     } else if (s.kind === 'joke') {
       const j = stripNoise(s.body)

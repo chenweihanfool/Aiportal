@@ -116,9 +116,9 @@
 .hsk   .ds-where { align-self: flex-start; min-height: 44px; font-size: 17px; font-weight: 700; color: var(--hsk-now); }
 .ds-facts { margin: 6px 0 4px; font-size: 16px; }
 .ds-facts div { display: flex; gap: 12px; padding: 3px 0; }
-.ds-facts dt { color: #dfe6e5; flex: none; }
+.ds-facts dt { color: #dfe6e5; min-width: 0; overflow-wrap: anywhere; }
 .ds-card > .ds-turn:last-child { flex: 0 1 auto; min-height: 44px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #ffd2a055 transparent; }
-.ds-facts dd { margin: 0; color: #ffd9a8; }
+.ds-facts dd { margin: 0; flex: none; color: #ffd9a8; }
 
 /* 選到的東西發生過的每一次：浮在時間軸上的光點 */
 .ds-marks { position: absolute; inset: 50% 6px auto; height: 0; pointer-events: none; }
