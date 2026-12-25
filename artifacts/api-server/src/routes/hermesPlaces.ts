@@ -1,6 +1,8 @@
 import { Router, type Request, type Response } from "express";
 import { db, hermesPlacesSnapshotTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
+import { setClocks } from "../lib/contentVersion";
+import { confirmedAt, readReceipt } from "../lib/pushReceipt";
 import { isAuthorized } from "../lib/adminSession";
 import { sanitizePlacesPayload } from "../lib/hermesPlaces";
 
@@ -31,11 +33,13 @@ router.get("/hermes-places", async (req: Request, res: Response) => {
   if (!row) {
     return res.json({ available: false, places: [], generatedAt: null, receivedAt: null });
   }
+  const at = confirmedAt(row.receivedAt, await readReceipt("hermes-places")).toISOString();
+  setClocks(res, at);
   return res.json({
     available: true,
     places: row.places,
     generatedAt: row.generatedAt,
-    receivedAt: row.receivedAt.toISOString(),
+    receivedAt: at,
   });
 });
 
