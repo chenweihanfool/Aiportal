@@ -174,8 +174,8 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
     const full = known && !self ? fullOf(kind, id) : null
     return (
       <section className="hsk-hero hsk-in" aria-label="一件事">
-        <div>{back}<h1 data-testid="thing-title">{wait ? '打開中…' : bad ? '這件事暫時讀不到' : self ? '這是你自己' : '找不到這件事'}</h1>
-          {!wait && <p className="hsk-lead">{bad ? '知識庫沒有回應，等一下再試。' : self ? SELF_NOTE : '它可能改了名字、還沒被整理進知識庫，或資料暫時讀不到。'}{full && <button type="button" className="hsk-link" onClick={() => goto(full.hash)}>{full.label}</button>}</p>}
+        <div>{back}<h1 data-testid="thing-title">{wait ? '打開中…' : self ? '這是你自己' : bad ? '這件事暫時讀不到' : '找不到這件事'}</h1>
+          {!wait && <p className="hsk-lead">{self ? SELF_NOTE : bad ? '知識庫沒有回應，等一下再試。' : '它可能改了名字、還沒被整理進知識庫，或資料暫時讀不到。'}{full && <button type="button" className="hsk-link" onClick={() => goto(full.hash)}>{full.label}</button>}</p>}
         </div>
       </section>
     )

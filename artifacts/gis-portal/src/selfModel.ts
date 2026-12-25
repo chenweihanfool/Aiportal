@@ -5,6 +5,8 @@ import type { HermesGraphData } from './hermesGraphApi'
 
 const SELF_NAMES: ReadonlySet<string> = new Set(['陳韋翰', '使用者', '我', '自己'])
 export const isSelf = (name: string | null | undefined): boolean => typeof name === 'string' && SELF_NAMES.has(name.trim())
+/** 名單裡本人佔了幾個（同一別名重複只算一次） */
+export const selfCount = (names: readonly string[]): number => new Set(names.filter(isSelf).map((n) => n.trim())).size
 /** 舊連結點到本人時的說明 */
 export const SELF_NOTE = '這是你自己。所有事情都跟你有關，所以不另外列一頁。'
 

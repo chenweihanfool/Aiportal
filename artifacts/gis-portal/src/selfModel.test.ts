@@ -51,8 +51,8 @@ describe('本人不當人物', () => {
   })
   it('心得連結與陪伴的名單也排除，人數跟著減', () => {
     expect(parseInsightLinks({ people: [{ id: 'P1', name: '我', dossier: '陳韋翰' }, { id: 'P2', name: '阿明' }] }).people.map((p) => p.name)).toEqual(['阿明'])
-    const c = parseCompanion({ available: true, payload: { computedAt: 'x', onThisDay: [], quietPeople: [{ name: '陳韋翰' }, { name: '阿明' }], socialDays: [{ date: '2026-12-01', people: 2, names: ['陳韋翰', '阿明'] }, { date: '2026-12-02', people: 1 }] } })!
+    const c = parseCompanion({ available: true, payload: { computedAt: 'x', onThisDay: [], quietPeople: [{ name: '陳韋翰' }, { name: '阿明' }], socialDays: [{ date: '2026-12-01', people: 2, names: ['陳韋翰', '阿明'] }, { date: '2026-12-03', people: 2, names: ['陳韋翰', '我'] }, { date: '2026-12-02', people: 1 }] } })!
     expect(c.quietPeople.map((q) => q.name)).toEqual(['阿明'])
-    expect(c.socialDays).toEqual([{ date: '2026-12-01', people: 1, names: ['阿明'] }, { date: '2026-12-02', people: 1 }])
+    expect(c.socialDays).toEqual([{ date: '2026-12-01', people: 1, names: ['阿明'] }, { date: '2026-12-03', people: 0, names: [] }, { date: '2026-12-02', people: 1 }])
   })
 })

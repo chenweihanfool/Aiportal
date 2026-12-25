@@ -36,8 +36,8 @@ const router = Router();
 // Events/2026-09-08_People-alias手動併檔完成使用者併入陳韋翰.md）——他幾乎
 // 是每一筆事件的參與者，「這陣子最活躍」這個指標的意義是「最近誰跟我互動
 // 最多」，不是「我自己最活躍」，本人自己永遠奪冠對這個問題沒有任何資訊
-// 量，所以只在算 mostActivePerson 時把他濾掉；人物節點本身、degree、其他
-// 統計都不受影響，他仍然正常出現在圖上跟人數計算裡。
+// 量，所以算 mostActivePerson 與 newPeopleThisWeek 時把他濾掉。圖譜仍原樣送出，
+// 由前端進門時濾掉本人（gis-portal 的 selfModel.ts），才知道哪些事件只有本人參與。
 
 // Windows SCHED_S_TASK_RUNNING / SCHED_S_TASK_HAS_NOT_RUN — same two magic
 // result codes App.tsx's isTaskFailed() treats as "not actually a failure".

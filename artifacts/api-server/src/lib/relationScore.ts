@@ -185,7 +185,7 @@ export function computeRelation(src: RelationSources, today: string): RelationRe
   const by = new Map<string, Contact[]>();
   for (const c of contacts) by.set(c.name, [...(by.get(c.name) ?? []), c]);
   // 釘選但沒有紀錄的人也要在圈內（照顧率＝0，提醒去聯絡）
-  for (const [n, m] of marks) if (m.pinned && !by.has(n)) by.set(n, []);
+  for (const [n, m] of marks) if (m.pinned && !isSelfPerson(n) && !by.has(n)) by.set(n, []);
 
   const firstDate = relationSinceOf(src.companion) ?? contacts[0]?.date ?? today;
   const availMonths = clamp(Math.ceil((t - dayNo(firstDate) + 1) / 30), 1, 12);
