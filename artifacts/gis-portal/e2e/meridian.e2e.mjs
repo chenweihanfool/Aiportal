@@ -290,6 +290,78 @@ async function openApp(viewport, goalsState) {
     if (p === '/api/hermes-graph') return json(HERMES_GRAPH)
     if (p === '/api/board/pipeline') return json({ stages: [] })
     if (p === '/api/board/status') return json({ pushers: [] })
+    if (p === '/api/hermes-status') {
+      return json({
+        available: true,
+        cpuPercent: 24,
+        memPercent: 48,
+        disks: [{ drive: '/', percentUsed: 42, freeGb: 120, totalGb: 200 }],
+        containers: [{ name: 'portal', status: 'running', health: 'healthy' }],
+        scheduledTasks: [],
+        storage: [],
+        stale: false,
+        computedAt: `${TODAY}T08:58:00Z`,
+        pushers: [
+          {
+            feed: 'feed-sea-world',
+            label: '海圖',
+            page: '一片海',
+            path: '/api/admin/feed/sea-world',
+            lastOk: `${TODAY}T08:58:00Z`,
+            lastFail: null,
+            lastError: null,
+            ageMin: 2,
+            expectedEveryMin: 10,
+            bytes: 24000,
+            okCount: 20,
+            failCount: 0,
+            level: 'warn',
+            lastChange: `${TODAY}T08:50:00Z`,
+            lastSent: `${TODAY}T08:58:00Z`,
+            items: 412,
+            reason: '昨晚還有 8 則事件沒判讀完',
+          },
+          {
+            feed: 'feed-topics',
+            label: '主題頁',
+            page: '知識',
+            path: '/api/admin/feed/topics',
+            lastOk: `${TODAY}T06:00:00Z`,
+            lastFail: `${TODAY}T08:55:00Z`,
+            lastError: 'HTTP 400 Bad Request',
+            ageMin: 180,
+            expectedEveryMin: 60,
+            bytes: 18000,
+            okCount: 5,
+            failCount: 2,
+            level: 'crit',
+            lastChange: `${TODAY}T06:00:00Z`,
+            lastSent: `${TODAY}T06:00:00Z`,
+            items: 86,
+            reason: null,
+          },
+          {
+            feed: 'hermes-status',
+            label: '主機狀態',
+            page: '系統',
+            path: '/api/admin/hermes-status',
+            lastOk: `${TODAY}T08:58:00Z`,
+            lastFail: null,
+            lastError: null,
+            ageMin: 2,
+            expectedEveryMin: 10,
+            bytes: 4096,
+            okCount: 100,
+            failCount: 0,
+            level: 'ok',
+            lastChange: null,
+            lastSent: `${TODAY}T08:50:00Z`,
+            items: null,
+            reason: null,
+          },
+        ],
+      })
+    }
     if (p === '/api/hermes-usage') return json({ models: [], balance: null })
 
     // Goals CRUD mock
@@ -436,6 +508,41 @@ try {
   if (await opsTab.count()) await opsTab.first().click()
   await page.waitForSelector('[data-testid="cell-stale-case"]', { timeout: 8000 })
   await page.waitForSelector('[data-testid="cell-orphans"]', { timeout: 8000 })
+  // 7.1.0：推送健康改版——上方摘要、有事清單（crit 在前、英文錯誤轉白話）、依頁面收合
+  await page.waitForSelector('[data-testid="push-health-panel"]', { timeout: 5000 })
+  const phCheck = await page.evaluate(() => {
+    const headline = document.querySelector('[data-testid="push-health-headline"]')?.textContent ?? ''
+    const sub = document.querySelector('[data-testid="push-health-sub"]')?.textContent ?? ''
+    const issues = [...document.querySelectorAll('[data-testid^="push-issue-"]')].map((el) => ({
+      id: el.getAttribute('data-testid'),
+      text: el.textContent ?? '',
+      whyTitle: el.querySelector('.ph-why')?.getAttribute('title') ?? '',
+    }))
+    return { headline, sub, issues }
+  })
+  check(
+    '推送健康顯示摘要、有事清單（異常在注意前、英文錯誤翻白話並保留原文 title）',
+    phCheck.headline === '2 件事要看一下' &&
+      phCheck.sub.includes('3 種資料') &&
+      phCheck.sub.includes('2 分鐘前全部檢查過') &&
+      phCheck.sub.includes('這一輪有 1 種內容更新') &&
+      phCheck.issues.length === 2 &&
+      phCheck.issues[0].id === 'push-issue-feed-topics' &&
+      phCheck.issues[0].text.includes('入口網拒收：內容格式不符') &&
+      phCheck.issues[0].whyTitle === 'HTTP 400 Bad Request' &&
+      phCheck.issues[1].id === 'push-issue-feed-sea-world',
+    JSON.stringify(phCheck),
+  )
+  await page.locator('[data-testid="push-group-一片海"] > summary').click()
+  const seaRowTxt = await page.locator('[data-testid="push-row-feed-sea-world"]').innerText()
+  await page.locator('[data-testid="push-group-系統"] > summary').click()
+  const sysRowTxt = await page.locator('[data-testid="push-row-hermes-status"]').innerText()
+  check(
+    '展開頁面群組顯示筆數、內容變動與確認時間（無變動紀錄不寫剛變）',
+    seaRowTxt.includes('海圖') && seaRowTxt.includes('412 筆') && seaRowTxt.includes('確認過') && sysRowTxt.includes('沒有變動紀錄'),
+    JSON.stringify({ seaRowTxt, sysRowTxt }),
+  )
+  await page.locator('[data-testid="push-health-panel"]').screenshot({ path: path.join(SHOTS, 'push-health-1440.png') })
   const cellsTxt = await page.evaluate(() => Object.fromEntries(['cell-abstractions', 'cell-orphans', 'cell-relations', 'cell-stale-case'].map(k => [k, document.querySelector(`[data-testid="${k}"]`)?.textContent ?? null])))
   check('戰情室四格都出現且數值正確', cellsTxt['cell-abstractions']?.includes('6') && cellsTxt['cell-abstractions']?.includes('候選 10') && cellsTxt['cell-orphans']?.includes('2')
     && cellsTxt['cell-relations']?.includes('牽涉 3 人') && cellsTxt['cell-stale-case']?.includes('74 天') && cellsTxt['cell-stale-case']?.includes('冷案'), JSON.stringify(cellsTxt))

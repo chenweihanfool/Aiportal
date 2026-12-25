@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { parsePushers } from "./pusherHealth"
+import { FEED_PAGES } from "../feeds/registry"
+import { enrichPushers, NON_FEED_META, parsePushers } from "./pusherHealth"
 
 describe("parsePushers", () => {
   it("returns null when the pusher does not send the field", () => {
@@ -14,6 +15,8 @@ describe("parsePushers", () => {
     ])!
     expect(r.map((x) => x.feed)).toEqual(["hermes-graph", "hermes-usage"])
     expect(r[0]).toMatchObject({ level: "ok", ageMin: 3.2, okCount: 5, failCount: 0, path: null })
+    expect(r[0]).not.toHaveProperty("label")
+    expect(r[0]).not.toHaveProperty("page")
     expect(r[1]!.level).toBe("warn")
     expect(r[1]!.lastError).toHaveLength(200)
   })
@@ -28,5 +31,36 @@ describe("parsePushers", () => {
     expect(r[1]).toHaveProperty("dataEveryMin", null)
     expect(r[2]).not.toHaveProperty("dataEveryMin")
     expect(r[3]!.dataEveryMin).toBeNull()
+  })
+})
+
+describe("enrichPushers", () => {
+  it("null／undefined 原樣回 null", () => {
+    expect(enrichPushers(null)).toBeNull()
+    expect(enrichPushers(undefined)).toBeNull()
+  })
+  it("feed-* 讀 FEED_REGISTRY、非 feed 讀小表、不認得的保留原代號並歸其他", () => {
+    const rows = parsePushers([
+      { feed: "feed-topics", level: "ok" },
+      { feed: "feed-sea-world", level: "warn" },
+      { feed: "hermes-graph", level: "ok" },
+      { feed: "ollama-balance", level: "ok" },
+      { feed: "future-new-source", level: "crit" },
+    ])!
+    const out = enrichPushers(rows)!
+    expect(out.map((r) => [r.feed, r.label, r.page])).toEqual([
+      ["feed-topics", "主題頁", "知識"],
+      ["feed-sea-world", "海圖", "一片海"],
+      ["hermes-graph", "關係圖", "知識"],
+      ["ollama-balance", "餘額", "系統"],
+      ["future-new-source", "future-new-source", "其他"],
+    ])
+  })
+  it("非 feed 小表每筆都有純中文名稱與合法頁面", () => {
+    for (const [k, v] of Object.entries(NON_FEED_META)) {
+      expect(v.label.trim().length, k).toBeGreaterThan(0)
+      expect(/[A-Za-z]/.test(v.label.replace(/AI/g, "")), `${k}: ${v.label}`).toBe(false)
+      expect(FEED_PAGES.includes(v.page), `${k}: ${v.page}`).toBe(true)
+    }
   })
 })

@@ -16,7 +16,7 @@ import {
   type HermesPipelineLayerStatus,
 } from "@workspace/db";
 import { desc, eq } from "drizzle-orm";
-import { parsePushers } from "../lib/pusherHealth";
+import { enrichPushers, parsePushers } from "../lib/pusherHealth";
 import { setClocks } from "../lib/contentVersion";
 import { confirmedAt, readReceipt } from "../lib/pushReceipt";
 import { isAuthorized } from "../lib/adminSession";
@@ -258,7 +258,7 @@ router.get("/hermes-status", async (req: Request, res: Response) => {
     diskForecast: forecast,
     diskAlert: diskAlertLevel(worst?.percentUsed ?? null, worst?.freeGb ?? null, forecast.daysUntilFull),
     scheduledTasks: row.scheduledTasks ?? [],
-    pushers: row.pushers ?? null,
+    pushers: enrichPushers(row.pushers),
     computedAt: row.computedAt.toISOString(),
     stale,
   });

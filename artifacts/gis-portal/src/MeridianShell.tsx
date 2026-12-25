@@ -6,7 +6,8 @@ import { OMNI_OPEN, openOmni, SEA_OPEN } from './horizonActions'
 import { OmniSearch } from './OmniSearch'
 import { VersionHistory } from './VersionHistory'
 import { prefillHermesChat } from './chatView'
-import { FEED_LABEL, PusherHealthPanel, pusherSummary } from './DesktopBoard'
+import { PushHealthPanel } from './PushHealthPanel'
+import { feedLabelOf, pusherSummary } from './pushHealthModel'
 import { PaidServicesPanel } from './PaidServices'
 import { ReposSection } from './RepoSection'
 import { HermesWarRoomSection } from './WarRoom'
@@ -92,7 +93,7 @@ export function MeridianShell({
     status: { data: status.data, error: status.error },
     usage: { data: usage.data, error: usage.error },
     pusher,
-    badFeeds: badFeedNames(status.data?.pushers, (f) => FEED_LABEL[f] ?? f),
+    badFeeds: badFeedNames(status.data?.pushers, feedLabelOf(status.data?.pushers)),
     deadBlocks: [],
   }), [nowMs, pipeline.data, pipeline.error, status.data, status.error, usage.data, usage.error, pusher])
   const alert = !!pw && (light.level === 'warn' || light.level === 'crit')
@@ -350,7 +351,7 @@ export function MeridianShell({
               <>
                 {sysTab === 'ops' && (
                   <div className="m-drawer-section">
-                    <PusherHealthPanel pw={pw} />
+                    <PushHealthPanel pw={pw} status={status.data} onLeave={() => setSysOpen(false)} />
                     <HermesWarRoomSection unlocked={unlocked} unlockedPassword={unlockedPassword} onRequestUnlock={onRequestUnlock} />
                   </div>
                 )}

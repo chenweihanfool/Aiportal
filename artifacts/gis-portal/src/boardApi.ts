@@ -89,6 +89,18 @@ export interface PusherHealth {
   okCount: number
   failCount: number
   level: 'ok' | 'warn' | 'crit'
+  /** 內容最後一次真的不同（7.1.0 起，舊版推送端沒帶） */
+  lastChange?: string | null
+  /** 最後一次真的送出整份（7.1.0 起，舊版推送端沒帶） */
+  lastSent?: string | null
+  /** 主要清單的筆數（7.1.0 起，舊版推送端沒帶） */
+  items?: number | null
+  /** 為什麼要看一下（level 不是 ok 時；7.1.0 起） */
+  reason?: string | null
+  /** 顯示用中文名（後端 GET /api/hermes-status 依登記表補上） */
+  label?: string
+  /** 所屬頁面分組（後端 GET /api/hermes-status 依登記表補上） */
+  page?: string
 }
 
 export async function apiFetchBoardStatus(pw: string): Promise<BoardStatus> {

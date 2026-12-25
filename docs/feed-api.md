@@ -3,7 +3,7 @@
 新資料不再各開一張表＋一支端點＋一套前端型別：先走這條。既有的專用 feed（`hermes-places`、`hermes-trips`、`hermes-ideas` 等）不搬。
 
 ## 新增一種資料的步驟
-1. 在 `artifacts/api-server/src/feeds/registry.ts` 的 `FEED_REGISTRY` 加一筆：名稱（`^[a-z][a-z0-9-]{1,39}$`）、`version`、`description`、`maxBytes`（選填，預設 1 MiB）、JSON Schema。
+1. 在 `artifacts/api-server/src/feeds/registry.ts` 的 `FEED_REGISTRY` 加一筆：名稱（`^[a-z][a-z0-9-]{1,39}$`）、`version`、`label`（給人看的中文名，不含英文代號；「AI」可以）、`page`（所屬頁面：一片海／知識／想法／心得／時間／生活／工作／系統）、`description`、`maxBytes`（選填，預設 1 MiB）、JSON Schema。推送健康頁會自動讀 `label` 與 `page`，不用改前端。
 2. `UPDATE_SCHEMAS=1 pnpm --filter @workspace/api-server test` 重新輸出 `schemas/feeds/<名稱>.v<版本>.schema.json`（給推送端用；測試保證它與登記表一致，不漂移）。
 3. 推送端：`kbcore.portal_push.push_feed(名稱, 版本, payload)`。
 4. 前端讀 `GET /api/feed/<名稱>`。
