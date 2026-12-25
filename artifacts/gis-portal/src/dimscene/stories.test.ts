@@ -134,6 +134,17 @@ describe('心智', () => {
     expect(s.card(0, 1, LAST)).toMatchObject({ now: '乙', link: { hash: '#thing/insight/INS-20' } })
     expect(s.inChip(0, 'refine', LAST)).toBe(1)
     expect(s.card(1, 0, LAST).state).toBe('2 個想法，做完 1 個。')
+    expect(s.card(1, 1, LAST).link).toEqual({ label: '看它的來龍去脈', hash: '#thing/idea/b' })
+  })
+  it('每顆星、每句話都指到它說的那一則；拖時間、篩選後也是', () => {
+    const list = [ins(1, '甲'), ins(20, '乙', { relation: 'refine' }), ins(50, '丙')]
+    const s = mindStory(T, { total: 3, thisMonth: 2, clusters: [{ id: 'c1', name: '時間', count: 3 }], insights: list }, [idea('a', 2), idea('b', 30)])
+    const now = (to: readonly [number, number] | null | undefined, day = LAST) => s.card(to![0], to![1], day).now
+    expect(s.sky!(C()).stars.map((x) => now(x.of))).toEqual(['甲', '乙', '丙', '想法a', '想法b'])
+    const old = LAST - 25; expect(s.sky!(C({ day: old })).stars.map((x) => now(x.of, old))).toEqual(['丙', '想法b'])
+    expect(s.sky!(C({ chip: 'refine' })).stars.flatMap((x) => (x.of ? [now(x.of)] : []))).toEqual(['乙'])
+    const said = s.say(C()); expect(said.links!.map((x) => now(x.to))).toEqual(['甲', '想法a']); expect(said.links!.map((x) => x.text).join('')).toBe(said.p); expect(said.hTo).toEqual([0, 0])
+    expect(now(s.noteTo!(LAST - 20), LAST - 20)).toBe('乙'); expect(s.noteTo!(LAST - 3)).toBeNull()
     sound(s)
   })
   it('沒有心得也沒有想法', () => { expect(mindStory(T, null, []).things).toEqual([]) })

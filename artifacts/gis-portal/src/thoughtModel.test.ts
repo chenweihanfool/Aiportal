@@ -15,7 +15,7 @@ describe('parseThought', () => {
       months: [{ m: '2026-11', counts: { A: 2, Z: 5, B: 0 } }, { m: 'x', counts: {} }],
     })!
     expect(p.sources).toHaveLength(1)
-    expect(p.ideas).toEqual([{ id: 'IDEA-0001', t: '虛構想法', w: '', o: '?', b: 'open', born: '2026-11-01', e: null }])
+    expect(p.ideas).toEqual([{ id: 'IDEA-0001', t: '虛構想法', w: '', o: '?', b: 'open', born: '2026-11-01', e: null, s: '', f: [] }])
     expect(p.claims).toEqual([{ id: 'c0a1b2c3d', text: '虛構句', ev: '', link: 's4' }])
     expect(p.months).toEqual([{ m: '2026-11', counts: { A: 2 } }])
   })

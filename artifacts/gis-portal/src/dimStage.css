@@ -20,6 +20,12 @@
 .ds-card { user-select: text; -webkit-user-select: text; }
 .ds-hero:active { cursor: grabbing; }
 .ds-hero :is(.ds-say, .ds-score, .ds-words) { pointer-events: none; }
+/* 說到哪一個就點得到哪一個 */
+.hsk .ds-point { display: inline; padding: 0; font: inherit; color: inherit; text-align: left; text-shadow: inherit; pointer-events: auto; cursor: pointer; text-decoration: underline 1px #ffd2a070; text-underline-offset: 5px; }
+.hsk .ds-point:hover { color: var(--hsk-now); }
+/* 字與字中間的空白讓手指穿過去，點得到後面的星 */
+.ds-chips, .ds-bar { pointer-events: none; }
+.ds-chips > *, .ds-bar :is(button, input) { pointer-events: auto; }
 .ds-say { max-width: min(24em, 31vw); text-shadow: 0 0 18px #03060a, 0 0 5px #03060a; }
 .ds-score { width: fit-content; display: flex; align-items: baseline; gap: 16px; }
 .hsk .ds-hero .hsk-n { font-size: clamp(60px, min(11vw, 17vh), 150px); line-height: 0.88; letter-spacing: -0.04em; }
@@ -110,7 +116,8 @@
 .hsk   .ds-where { align-self: flex-start; min-height: 44px; font-size: 17px; font-weight: 700; color: var(--hsk-now); }
 .ds-facts { margin: 6px 0 4px; font-size: 16px; }
 .ds-facts div { display: flex; gap: 12px; padding: 3px 0; }
-.ds-facts dt { color: #dfe6e5; }
+.ds-facts dt { color: #dfe6e5; flex: none; }
+.ds-card > .ds-turn:last-child { flex: 0 1 auto; min-height: 44px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #ffd2a055 transparent; }
 .ds-facts dd { margin: 0; color: #ffd9a8; }
 
 /* 選到的東西發生過的每一次：浮在時間軸上的光點 */
@@ -141,7 +148,7 @@
 .ds-photo[data-media-state="failed"] { display: none; }
 @media (max-height: 680px) and (min-aspect-ratio: 4/5) { .ds-photo { display: none; } .ds-card { top: 3vh; max-height: calc(100% - 3vh - 168px); } 
   /* 還是放不下就整張卡自己捲，底下的時間軸照樣按得到 */
-  .ds-now { flex: none; max-height: none; } .ds-card { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #ffd2a055 transparent; right: -8px; padding: 0 8px; background: radial-gradient(closest-side, #04080cd0, #04080cb0 70%, #04080c00); } .ds-card::before { content: none; }
+  .ds-now, .ds-card > .ds-turn:last-child { flex: none; max-height: none; } .ds-card { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #ffd2a055 transparent; right: -8px; padding: 0 8px; background: radial-gradient(closest-side, #04080cd0, #04080cb0 70%, #04080c00); } .ds-card::before { content: none; }
   .ds-card ol { min-height: 40px; } .hsk .ds-hero .hsk-n { font-size: clamp(56px, 14vh, 92px); } }
 .ds-now { white-space: pre-line; }
 
@@ -239,3 +246,14 @@
 
 .ds-aside { width: fit-content; margin-top: 4px; font-size: 16px; color: #d9cdbd; text-shadow: 0 0 10px #000, 0 0 3px #000; }
 @media (max-width: 600px) { .hsk-life .hsk-hero.ds-solo::before { inset: 70% -20px 0; } } /* 手機：暗影只墊在按鈕底下，不壓到那一句話 */
+/* 找：一行字，底下是點了就找的字 */
+.ds-find { width: min(24em, 31vw); margin-top: 14px; cursor: auto; }
+.ds-find input { width: 100%; min-height: 44px; padding: 4px 2px; font: inherit; font-size: 18px; color: #f4f6f3; background: none; border: 0; border-bottom: 1px solid #ffd2a088; border-radius: 0; text-shadow: 0 0 8px #000; }
+.ds-find input::placeholder { color: #b9c7ca; opacity: 1; }
+.ds-find input:focus-visible { outline: none; border-bottom: 2px solid var(--hsk-now); }
+.ds-find div { display: flex; flex-wrap: wrap; gap: 0 16px; max-height: 88px; overflow: hidden; }
+.ds-find button { min-height: 44px; text-shadow: 0 0 8px #000, 0 0 3px #000; }
+.ds-find button:hover, .ds-find [aria-pressed="true"] { color: var(--hsk-now); }
+.ds-find [aria-pressed="true"] { font-weight: 700; }
+@media (max-aspect-ratio: 4/5) { .ds-find { width: 100%; margin-top: 6px; } .ds-find div { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .ds-find button { flex: none; } }
+@media (max-height: 680px) and (min-aspect-ratio: 4/5) { .ds-find div { max-height: 44px; } }

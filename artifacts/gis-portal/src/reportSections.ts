@@ -14,7 +14,7 @@ const EMOJI_BOLD_LINE = /^((?:\p{Extended_Pictographic}[\uFE0E\uFE0F\u200D]*)+)\
 const DAILY_MODULE = /^(?:[-*]\s*)?((?:\p{Extended_Pictographic}[\uFE0E\uFE0F\u200D]*)+)\s*([^：:（(]{1,30}?)\s*(?:[（(][^）)]*[）)])?\s*[：:]\s*(.*)$/u
 // 模型沒照格式時的寫法：模組名自成一行、沒有冒號，內文另起一段（2026-12-15 日報）。
 // 只認日報固定的模組名，免得「🌙 每日精煉洞察 2026-12-15」這種標題行或一般 emoji 句被當成模組
-export const DAILY_MODULE_NAMES = ['當日總結', '狀態與決策', '盲點與懸浮', '高槓桿行動', '歷史共鳴', '靈魂一問', '當日段子'] as const
+export const DAILY_MODULE_NAMES = ['當日總結', '狀態與決策', '盲點與懸浮', '高槓桿行動', '歷史共鳴', '靈魂一問', '當日段子', '留下的一句', '靈光一閃'] as const
 const DAILY_BARE_HEAD = new RegExp(
   `^(?:[-*]\\s*)?((?:\\p{Extended_Pictographic}[\\uFE0E\\uFE0F\\u200D]*)+)\\s*(${DAILY_MODULE_NAMES.join('|')})\\s*(?:[（(][^）)]*[）)])?\\s*$`, 'u')
 const SCORE_BARE_HEAD = /^\s*📊\s*今日評分\s*$/u

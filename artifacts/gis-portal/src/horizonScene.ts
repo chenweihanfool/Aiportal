@@ -2,7 +2,7 @@
 // 由 HorizonStage.tsx 懶載入，各頁共用同一個，換頁只換鏡頭。資料怎麼來見 horizonModel.ts；著色器在 horizonGlsl.ts。
 // 座標：x＝時間（-13 是 90 天前、0 是今天），z＝六道山脊（k 由後往前），y＝高度，水面 y=0。
 import { SHADERS } from './horizonGlsl'
-import { LABEL_H, placeLabels, rowLabels, type Box } from './horizonModel'
+import { LABEL_H, nearestBox, placeLabels, riverLayout, rowLabels, type Box } from './horizonModel'
 
 type V3 = [number, number, number]
 export interface SceneNote { id: string; title: string; dim: number; i: number }
@@ -267,8 +267,9 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
 
   let q = save ? 0.6 : 1, slow = 0, crawl = 0
   let F0: { ms: Target; sc: Target; rf: Target; ry: Target; bl: Target[] } | null = null
+  let madeH = H
   const size = () => {
-    W = innerWidth; H = innerHeight
+    W = innerWidth; H = madeH = innerHeight
     const r = Math.min(devicePixelRatio || 1, 1.5) * q
     cv.width = Math.max(2, Math.round(W * r)); cv.height = Math.max(2, Math.round(H * r)); asp = W / H
     if (F0) [F0.ms, F0.sc, F0.rf, F0.ry, ...F0.bl].forEach((x) => x.free.forEach((f) => f()))
@@ -339,13 +340,16 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     x.font = `500 46px ${SANS}`; x.globalAlpha = 0.85; x.fillText(meta, 768, y + (w <= 1240 && title.length < 18 ? 160 : 192), 1440); x.globalAlpha = 1
     return clamp(w, 300, 1440)
   }
+  // 窄螢幕：底下的按鈕與上面的說明各佔到哪裡，水面的字排在中間，不跟按鈕疊在一起
+  let bed: { oarTop: number | null; textBottom: number } = { oarTop: null, textBottom: 0 }, bedAt = 0, bedY = 0.75
+  const lay = () => riverLayout({ W, H, folk: folk.length, oarTop: bed.oarTop })
   /** 離眼前第 u 件的位置：0＝眼前、越遠越靠近日蝕底下，負的從腳邊流走 */
   const along = (u: number): [number, number, number] => {
     const k = u >= 0 ? 1 - Math.exp(-u * 0.52) : u * 0.55, m = W < 900
-    return m ? [0.5 + 0.1 * k, 0.75 - 0.29 * k, (W < 600 ? 21 : 30) * (1 - 0.5 * Math.max(0, k))] : [0.585 + 0.155 * k, 0.79 - 0.5 * k, 37 * (1 - 0.56 * Math.max(0, k))]
+    return m ? [0.5 + 0.1 * k, bedY - (bedY - 0.46) * k, (W < 600 ? 21 : 30) * (1 - 0.5 * Math.max(0, k))] : [0.585 + 0.155 * k, 0.79 - 0.5 * k, 37 * (1 - 0.56 * Math.max(0, k))]
   }
   /** 從眼前那件事岔出去的支流字 */
-  const fork = (i: number, n: number): [number, number, number] => (W < 900 ? [n === 1 ? 0.5 : 0.22 + (i / (n - 1)) * 0.56, 0.822, W < 600 ? 15 : 20] : [0.885 - i * 0.012, 0.86 - i * 0.105, 23 - i * 1.3])
+  const fork = (i: number): [number, number, number] => (W < 900 ? lay().folk[i] ?? [0.5, 0.8, 15] : [Math.min(0.885 - i * 0.012, 1 - (((folk[i]?.tw ?? 300) * (23 - i * 1.3)) / FONT_PX / 2 + 56) / W), 0.86 - i * 0.105, 23 - i * 1.3])
   /** 每一則在基準鏡頭下的畫面位置（0～1）與字級（px） */
   const spot = (i: number, n: number): [number, number, number] => {
     if (view.page === 'home') return [Math.min(0.83, 1 - 250 / W), (view.day < N - 10 ? [0.59, 0.665, 0.74] : [0.635, 0.725, 0.825])[i] ?? 0.8, [21, 24, 27][i] ?? 24]
@@ -569,10 +573,21 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
         w.a += ((expo > 0.5 ? (river.read ? 0 : hot ? 1 : 0.72) : 0) - w.a) * E(4); w.d += ((hot ? 0 : 0.12) - w.d) * E(4)
       }
       if (fresh) { gl.bindTexture(gl.TEXTURE_2D, seaTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, page2d); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE) }
+      if (W < 900) {
+        // 捲過最後一件之後按鈕會跟著往上走，那時不重量
+        if (now > bedAt && s === 0) {
+          bedAt = now + 250
+          const oar = scroller.querySelector('.hsk-oar'), text = scroller.querySelector('.hsk-bank-in')
+          bed = { oarTop: oar ? oar.getBoundingClientRect().top : null, textBottom: text ? text.getBoundingClientRect().bottom : 0 }
+        }
+        const y = lay().stoneY; bedY = Math.abs(y - bedY) > 0.2 ? y : bedY + (y - bedY) * E(6)
+      }
       for (const x of stones) {
         if (!x) continue
-        const u = x.at - flow, hot = hotWord === x.id, lit = (u < 0 ? clamp(1 + u * (W < 900 ? 3.4 : 1.9), 0, 1) : clamp(1.1 - u * 0.24, 0, 1)) * (river.read ? 0 : 1)
-        x.a += ((expo > 0.5 ? (hot && !river.read ? 1 : lit) : 0) - x.a) * E(5); x.d += ((hot ? 0 : clamp(Math.abs(u) * 0.09, 0, 0.5)) - x.d) * E(5)
+        const u = x.at - flow, hot = hotWord === x.id, at = along(u)
+        // 會壓到上面說明的那幾件先不浮出來，往回走就會輪到
+        const under = W < 900 && u > 0.5 && at[1] * H - at[2] < bed.textBottom, lit = under ? 0 : (u < 0 ? clamp(1 + u * (W < 900 ? 3.4 : 1.9), 0, 1) : clamp(1.1 - u * 0.24, 0, 1)) * (river.read ? 0 : 1)
+        x.a += ((expo > 0.5 ? (hot && !river.read && !under ? 1 : lit) : 0) - x.a) * E(5); x.d += ((hot ? 0 : clamp(Math.abs(u) * 0.09, 0, 0.5)) - x.d) * E(5)
         if (Math.abs(u) < 0.3 && !x.rung && x.c) { x.rung = true; drop(x.c[0], x.c[1], 0.07, 0.6) }
         if (Math.abs(u) > 0.8) x.rung = false
       }
@@ -595,7 +610,7 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
     show.forEach((it, i) => {
       if (!it) return
       const side = river !== null && i >= ROWS, u0 = river && !side ? (it as Word & { at: number }).at - flow : 0
-      const [x, y, fs] = side ? fork(i - ROWS, folk.length) : river ? along(u0) : spot(i, words.length), z = fs / FONT_PX, hh = ROW_H * z / 2 / H
+      const [x, y, fs] = side ? fork(i - ROWS) : river ? along(u0) : spot(i, words.length), z = fs / FONT_PX, hh = ROW_H * z / 2 / H
       const c = onWater(sb[0], bb, x, y), u = onWater(sb[0], bb, x, Math.max(0.12, y - hh)), d = onWater(sb[0], bb, x, y + hh)
       if (!c || !u || !d) { it.el.style.visibility = 'hidden'; return }
       it.c = c
@@ -721,7 +736,11 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
   }
   const ctl = new AbortController(), on = { signal: ctl.signal }
   // 時間之河的字不擋捲頁：點選與滑過都由捲動區自己算
-  const stoneAt = (x: number, y: number) => [...folk, ...stones].find((w) => { if (!w || w.el.style.visibility === 'hidden') return false; const b = w.el.getBoundingClientRect(); return x > b.left && x < b.right && y > b.top && y < b.bottom }) ?? null
+  const stoneAt = (x: number, y: number): Word | null => {
+    const seen = [...folk, ...stones].filter((w): w is NonNullable<typeof w> => !!w && w.el.style.visibility !== 'hidden')
+    const i = nearestBox(seen.map((w) => { const b = w.el.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom] as const }), x, y)
+    return i === null ? null : seen[i]!
+  }
   addEventListener('pointermove', (e) => {
     lastInput = performance.now()
     if (stoneKey && e.pointerType === 'mouse') { const w = bare(e) ? stoneAt(e.clientX, e.clientY) : null; hotWord = w?.id ?? null; scroller.style.cursor = w ? 'pointer' : '' }
@@ -764,13 +783,13 @@ export function createHorizonScene(host: HTMLElement, scroller: HTMLElement, dat
   }, on)
   // 標籤層不在捲動區裡，滾輪要轉交過去
   tags.addEventListener('wheel', (e) => { scroller.scrollBy(0, e.deltaY) }, { ...on, passive: true })
-  addEventListener('resize', () => { rowLock = false; if (innerWidth !== W || Math.abs(innerHeight - H) > 90 || !small) size() }, on)
+  addEventListener('resize', () => { rowLock = false; if (innerWidth !== W || Math.abs(innerHeight - madeH) > 90 || !small) size(); else { H = innerHeight; asp = W / H } bedAt = 0 }, on)
   document.addEventListener('visibilitychange', () => { cancelAnimationFrame(raf); raf = 0; wake() }, on)
   cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fail('lost') }, on)
 
   const set = (v: SceneView) => {
     const prev = view
-    view = v; lastInput = performance.now(); textAt = 0; setBeams(v.evidence)
+    view = v; lastInput = performance.now(); textAt = 0; bedAt = 0; setBeams(v.evidence)
     if (v.day !== prev.day || v.page !== prev.page || v.climb !== prev.climb) { rowLock = false; setAt = lastInput }
     dimEls.forEach((e, k) => { const x = data.values[k][v.day]; e.v.textContent = x === null ? '—' : String(Math.round(x)); e.w = 0 })
     if (v.day !== prev.day) data.values.forEach((a, k) => { const x = a[v.day], y = a[prev.day]; if (x !== null && y !== null && Math.abs(x - y) > 0.5) drop(2.1, ridgeZ(k), Math.min(0.07, Math.abs(x - y) * 0.02), 0.35) })

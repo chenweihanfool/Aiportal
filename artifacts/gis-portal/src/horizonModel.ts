@@ -321,3 +321,32 @@ export const readHomeStyle = (s: Store | null = local()): HomeStyle => (read('ho
 export const saveHomeStyle = (v: HomeStyle, s: Store | null = local()): void => write('home-style', v, s)
 export const readPower = (s: Store | null = local()): Power => (read('horizon-power', s) === 'save' ? 'save' : 'full')
 export const savePower = (v: Power, s: Store | null = local()): void => write('horizon-power', v, s)
+
+// ── 時間之河在窄螢幕的排法 ──
+/** 手指點得到的最小高度 */
+export const TAP = 44
+/** 水面一排字（標題＋下面一行）的高度是字級的幾倍；跟 horizonScene 的 ROW_H / FONT_PX 一致 */
+const ROW_K = 208 / 84
+/** 連到的字排在按鈕上面（放不下就換行），眼前那件再往上；回傳畫面比例 0～1 與字級 px */
+export function riverLayout({ W, H, folk, oarTop }: { W: number; H: number; folk: number; oarTop: number | null }): { stoneY: number; folk: Array<[number, number, number]> } {
+  const big = W >= 600, cols = Math.max(1, Math.min(folk, big && W >= 780 ? 3 : 2))
+  // 標題最多 12 個字：字級跟著欄寬縮，兩欄才不會疊到、也不會跑出螢幕
+  const fs = Math.min(big ? 20 : 15, (W / cols - 18) / 12), pitch = Math.max(TAP, fs * ROW_K + 6), rows = Math.ceil(folk / cols)
+  const bottom = Math.min(oarTop ?? H * 0.87, H) - 6
+  const out = Array.from({ length: folk }, (_, i): [number, number, number] => {
+    const r = Math.floor(i / cols), n = Math.min(cols, folk - r * cols)
+    return [((i % cols) + 0.5) / n, (bottom - (rows - r - 0.5) * pitch) / H, fs]
+  })
+  return { stoneY: Math.min(0.75, (bottom - rows * pitch - ((big ? 30 : 21) * ROW_K) / 2 - 2) / H), folk: out }
+}
+/** 點在哪個字上：小的字放大到手指點得到；重疊時選中心最近的 */
+export function nearestBox(boxes: readonly Box[], x: number, y: number): number | null {
+  let best: number | null = null, bd = Infinity
+  boxes.forEach(([l, t, r, b], i) => {
+    const hw = Math.max(TAP, r - l + 12) / 2, hh = Math.max(TAP, b - t + 8) / 2, dx = Math.abs(x - (l + r) / 2), dy = Math.abs(y - (t + b) / 2)
+    if (dx > hw || dy > hh) return
+    const d = Math.hypot(dx / hw, dy / hh)
+    if (d < bd) { bd = d; best = i }
+  })
+  return best
+}

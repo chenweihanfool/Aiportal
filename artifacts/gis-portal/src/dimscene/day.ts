@@ -16,7 +16,7 @@ export { DAY_FORM, type DayFormKey } from './sceneHints'
 export const TIME_SLOTS = ['清晨', '早上', '上午', '中午', '下午', '傍晚', '晚上', '深夜'] as const
 export type TimeSlot = (typeof TIME_SLOTS)[number]
 export const DEEP_NIGHT = TIME_SLOTS.length - 1
-/** 打開某一天時預設停在晚上（白天的事都浮出來了，往右一步到深夜看靈魂一問） */
+/** 打開某一天時預設停在晚上（白天的事都浮出來了，往右一步到深夜看最後那一句） */
 const DEFAULT_STOP = DEEP_NIGHT
 /** 整片海看過去時的天光 */
 const EVENING = 6
@@ -65,6 +65,10 @@ export interface ParsedDay {
   echoThreads: DayThreadItem[]
   echoLead: string
   question: string | null
+  /** ✨ 靈光一閃（2026-12-25 起取代靈魂一問）：只取點子那句，「第一步」留在原文 */
+  spark: string | null
+  /** 💬 留下的一句：他當天的原話 */
+  kept: string | null
   joke: string | null
   score: { total: number | null; parts: ScorePart[] }
   events: TimelineEventChip[]
@@ -440,6 +444,8 @@ export function parseDay(input: DayInput): ParsedDay {
   const echoThreads: DayThreadItem[] = []
   let echoLead = ''
   let question: string | null = null
+  let spark: string | null = null
+  let kept: string | null = null
   let joke: string | null = null
   let scoreTotal: number | null = null
   let scoreParts: ScorePart[] = []
@@ -552,6 +558,12 @@ export function parseDay(input: DayInput): ParsedDay {
     } else if (s.kind === 'question') {
       const q = stripNoise(s.body)
       if (q && !NONE_RE.test(q)) question = q
+    } else if (/靈光一閃/.test(s.title)) {
+      const idea = stripNoise(s.body.split('\n').filter((l) => !/^\s*(?:[-*]\s*)?第一步\s*[｜|：:]/.test(l)).join('\n'))
+      if (idea && !NONE_RE.test(idea)) spark = idea
+    } else if (/留下的一句/.test(s.title)) {
+      const w = stripNoise(s.body)
+      if (w && !NONE_RE.test(w)) kept = w
     } else if (s.kind === 'joke') {
       const j = stripNoise(s.body)
       if (j && !NONE_RE.test(j)) joke = j
@@ -620,12 +632,12 @@ export function parseDay(input: DayInput): ParsedDay {
   const events = (detail?.events ?? []).filter((e) => !slots.some((sl) => sl.text.includes(e.title)))
 
   const title = stripNoise(detail?.title && detail.title !== date ? detail.title : summaryLead.split(/[。！？]/)[0] || slots[0]?.text || '')
-  const hasContent = slots.length > 0 || spectrums.length > 0 || Boolean(decisionLead) || stucks.length > 0 || Boolean(blindLead) || orderedActions.length > 0 || Boolean(actionLead) || echoDays.length > 0 || echoThreads.length > 0 || Boolean(echoLead) || Boolean(question) || Boolean(joke) || scoreTotal !== null || events.length > 0
+  const hasContent = slots.length > 0 || spectrums.length > 0 || Boolean(decisionLead) || stucks.length > 0 || Boolean(blindLead) || orderedActions.length > 0 || Boolean(actionLead) || echoDays.length > 0 || echoThreads.length > 0 || Boolean(echoLead) || Boolean(question) || Boolean(spark) || Boolean(kept) || Boolean(joke) || scoreTotal !== null || events.length > 0
 
   return {
     date, title, summaryLead, slots, spectrums, decisionLead, stucks, blindLead,
     actions: orderedActions, actionLead, echoDays, echoThreads, echoLead,
-    question, joke, score: { total: scoreTotal, parts: scoreParts }, events, extraSections,
+    question, spark, kept, joke, score: { total: scoreTotal, parts: scoreParts }, events, extraSections,
     hints: sceneHints, fromDiaryOnly, hasContent,
   }
 }
@@ -720,8 +732,9 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
   // 7. 段子（水面經過的折紙小船，碰到才講）
   if (day.joke) push({ kind: 'joke', text: day.joke })
 
-  // 8. 日蝕：水流的終點，這一天的總結（總分、為什麼、五項、最後那一問）
-  if (day.score.total !== null || day.score.parts.length > 0 || day.question) push({ kind: 'eclipse' })
+  // 8. 日蝕：水流的終點，只留一句。新日報留靈光一閃，沒有就留他自己說的那句；舊日報留靈魂一問
+  const last = day.question ? { name: '靈魂一問', text: day.question } : day.spark ? { name: '靈光一閃', text: day.spark } : day.kept ? { name: '留下的一句', text: day.kept } : null
+  if (day.score.total !== null || day.score.parts.length > 0 || last) push({ kind: 'eclipse' })
 
   interface DayStep { title?: string; label: string; text: string; hintLine?: string | null; exactLine?: string; rawQuery: string }
 
@@ -803,7 +816,7 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
         return steps
       }
       case 'eclipse': {
-        return [{ label: '總結', text: day.question || day.summaryLead, rawQuery: (day.question || day.summaryLead).slice(0, 24) || '評分' }]
+        return [{ label: '總結', text: last?.text || day.summaryLead, rawQuery: (last?.text || day.summaryLead).slice(0, 24) || '評分' }]
       }
       case 'joke': {
         const jh = matchSceneHint(day.hints, e.text)
@@ -833,7 +846,7 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
       case 'action':
         return { id: `act:${idx}`, name: shortTitle(e.item.hintTitle || e.item.text, 10), shape: 'tower', cells: makeCells(st, true) }
       case 'eclipse':
-        return { id: 'eclipse', name: day.question ? '靈魂一問' : '這天總結', shape: 'star', cells: makeCells(st, true) }
+        return { id: 'eclipse', name: last?.name ?? '這天總結', shape: 'star', cells: makeCells(st, true) }
       case 'joke':
         return { id: 'joke', name: '小插曲', shape: 'boat', cells: makeCells(st, true) }
     }
@@ -1126,10 +1139,10 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
           ...stepMeta,
         })
       case 'eclipse': {
-        // 一天的結尾只留一句：有靈魂一問就留那一問，沒有才放當日總結
-        const [before, ask] = day.question ? splitAsk(day.question) : ['', pickOneSentence(day.summaryLead, { maxChars: 36, title: day.title }) || day.title]
+        // 一天的結尾只留一句：有點子（或舊日報的那一問、他的原話）就留那句，沒有才放當日總結
+        const [before, ask] = last ? splitAsk(last.text) : ['', pickOneSentence(day.summaryLead, { maxChars: 36, title: day.title }) || day.title]
         return {
-          title: day.question ? '靈魂一問' : '這一天', state: before, now: ask, rows: [], turn: false, solo: true,
+          title: last?.name ?? '這一天', state: before, now: ask, rows: [], turn: false, solo: true,
           ...(day.score.parts.length > 0 ? { aside: day.score.parts.map((x) => `${x.label} ${x.value}`).join('　') } : {}),
           links: [{ label: '讀原文', rawQuery: cur.rawQuery }],
         }
@@ -1189,7 +1202,7 @@ function buildMainStory(day: ParsedDay, input: DayInput): Story {
     waterWords: true,
     hint: '',
     turnHint: '',
-    chapters: chaptersOf(entries, [['這一天', ['slot', 'event']], ['取捨', ['spectrum']], ['懸著的事', ['stuck']], ['下一步', ['action']], ['小插曲', ['joke']], [day.question ? '靈魂一問' : '總結', ['eclipse']]]),
+    chapters: chaptersOf(entries, [['這一天', ['slot', 'event']], ['取捨', ['spectrum']], ['懸著的事', ['stuck']], ['下一步', ['action']], ['小插曲', ['joke']], [last?.name ?? '總結', ['eclipse']]]),
     empty: input.loadError ? '這天暫時讀不到，等一下再試。' : '那天沒寫到。',
   })
 }

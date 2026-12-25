@@ -132,10 +132,10 @@ feed('insight-principles', { generatedAt: `${TODAY}T00:00:00Z`, insights: INS.le
 ] })
 const OR = [['A', '工作上卡住', '做事卡關時冒出來的'], ['B', '家裡的事', '跟家人生活時想到的'], ['C', '看到別人做的', '文章、影片、別人的作品'], ['D', '自己用得不順', '自己做的工具不好用'], ['E', '聊天聊出來的', '跟人講話時想到的'], ['F', '突然想到', '散步、洗澡的時候']]
 const OUTC = { A: 'llldlo', B: 'lolodl', C: 'ddodld', D: 'lllllo', E: 'dolddo', F: 'dddood' }
-const TI = OR.flatMap(([k], g) => Array.from({ length: 5 + ((g * 3) % 7) }, (_, i) => { const x = IDEA_T[(g * 5 + i) % 17], o = OUTC[k][i % 6]; return { id: `IDEA-${String((g * 5 + i) % 34).padStart(4, '0')}`, t: x[0], w: x[1], o: k, b: o === 'l' ? 'land' : o === 'd' ? 'drop' : 'open', born: at(3 + g * 2 + i * 8), e: 1 + ((i + g) % 5) } }))
+const TI = OR.flatMap(([k], g) => Array.from({ length: 5 + ((g * 3) % 7) }, (_, i) => { const x = IDEA_T[(g * 5 + i) % 17], o = OUTC[k][i % 6]; return { id: `IDEA-${String((g * 5 + i) % 34).padStart(4, '0')}`, t: x[0], w: x[1], o: k, b: o === 'l' ? 'land' : o === 'd' ? 'drop' : 'open', born: at(3 + g * 2 + i * 8), e: 1 + ((i + g) % 5), s: o === 'l' ? 'done' : o === 'd' ? 'dropped' : 'new', ...(g === 0 && i === 0 ? { f: ['IDEA-0001'] } : {}) } }))
 const cnt = (l) => { const land = l.filter((x) => x.b === 'land').length, drop = l.filter((x) => x.b === 'drop').length; return { total: l.length, land, drop, open: l.length - land - drop, rate: land / Math.max(1, land + drop) } }
 feed('thought-context', { generatedAt: `${TODAY}T00:00:00Z`, updatedAt: TODAY, trackSince: at(89), sources: OR.map(([k, name, d]) => ({ k, name, d })), kpi: { ideas: TI.length, land: 18, medianDays: 2, sameDay: 6, within5Pct: 70 },
-  byOrigin: OR.map(([k]) => ({ k, ...cnt(TI.filter((x) => x.o === k)) })), byEffort: [1, 2, 3, 4, 5].map((e) => ({ e, ...cnt(TI.filter((x) => x.e === e)) })), months: [], returns: [], ideas: TI,
+  byOrigin: OR.map(([k]) => ({ k, ...cnt(TI.filter((x) => x.o === k)) })), byEffort: [1, 2, 3, 4, 5].map((e) => ({ e, ...cnt(TI.filter((x) => x.e === e)) })), months: [], returns: [{ name: '同一件事想了又想', note: '第二次才想通', chain: ['IDEA-0003', 'IDEA-0002'] }], ideas: TI,
   moves: [['先問為什麼要做', '動手前先弄清楚是誰要用', ['這個做出來誰會打開？', '先不要做，先問他每天怎麼弄']], ['換成自己的話', '看不懂的先改寫成白話', ['你講的跟我講的是同一件事嗎']], ['拿實際的例子試', '找一筆真的資料走一遍', ['不要用假的，拿上禮拜那筆', '走一遍就知道哪裡卡']], ['想三個月後', '現在省事，以後會不會麻煩', ['三個月後我還看得懂嗎']], ['砍到剩一個', '功能越少越會用', ['只留一個按鈕就好', '其他的先拿掉看看']]].map(([k, d, q]) => ({ k, d, q: q.map((text, i) => ({ date: at(10 + i * 14), text })) })),
   repos: [['field-notes', 5, '外業紀錄自動整理', '同行'], ['tile-check', 20, '圖磚檢查', '同行'], ['coord-helper', 41, '坐標換算小工具', '同行'], ['meeting-digest', 12, '會議重點整理', '同事'], ['form-filler', 33, '表單自動填', '同事'], ['menu-today', 9, '今天吃什麼', '任何人'], ['garden-log', 3, '陽台菜園日記', '自己'], ['money-river', 15, '看錢流去哪', '自己'], ['book-shelf', 52, '讀過的書', '自己'], ['run-map', 70, '跑過的路', '自己']].map(([name, n, d, to]) => ({ name, date: at(n), d, to })),
   claims: ['做工具是為了把時間還給人', '慢慢來的東西留得比較久', '先讓一個人好用，再想給大家用', '記下來的事才會長大', '簡單不是少做，是想清楚才做', '麻煩的事做一次就好，之後交給機器'].map((text, i) => ({ id: `c0000000${i + 1}`, text, ev: ['從七個自己用的小工具看出來的', '從菜園和相簿兩件事看出來的', '每次都先給家人試用', '心得和日記一直沒有斷', '每次改版都在拿掉東西', '備份、對帳、整理照片都是這樣'][i], link: 's1' })) })
@@ -267,7 +267,8 @@ const DAY_MOCK = (d, n) => {
     `  - [[${echo2}]]（14 天前）兩週前協調欄位沒有留紀錄 → 今天改把規格寫成固定格式`,
     `  - 〔圖資整理〕${chain}（近 12 週出現 ${[...chain].filter((c) => c === '■').length} 週）逢交件週就會密集浮現`,
     '',
-    `💭 靈魂一問：${hi ? '如果明天完全不用補救舊洞，你最想把時間花在哪裡？' : '今天被插單吃掉的那兩小時，其實有哪件事可以不用立刻接？'}`,
+    // 2026-12-25 起的日報：靈魂一問換成靈光一閃，另有一句原話；較早的日子照舊格式
+    ...(n === 0 ? ['💬 留下的一句：「欄位先講清楚，後面才不會一直重來」', '✨ 靈光一閃：把河堤複測走過的路線和當天的照片疊在一起，一年後就是一張看得到河在變的地圖。', '  - 第一步｜先挑三張同角度的照片'] : [`💭 靈魂一問：${hi ? '如果明天完全不用補救舊洞，你最想把時間花在哪裡？' : '今天被插單吃掉的那兩小時，其實有哪件事可以不用立刻接？'}`]),
     '',
     `😄 當日段子：${hi ? '保修場師傅說你的煞車皮比你的排程表還準時見底。' : '欄位對照表長得像迷宮，連寫它的人都要帶手電筒。'}`,
     '',
@@ -408,4 +409,34 @@ for (const [l, items] of Object.entries(TLI)) {
   responses['/api/hermes-pipeline'] = { available: true, computedAt: `${TODAY}T00:50:00Z`, layers: { L1: L('ok', 4, ['30 10,20 * * *']), L2: L('ok', 4, ['0 21 * * *']), L3: L('ok', 6, ['30 21 * * *']), L4: L('crit', 0, ['0 3 * * *'], '有兩份掃描檔打不開'), L5: L('ok', 3, ['0 4 * * *']) } }
   const M = (...l) => ({ metrics: l.map(([label, value, hint]) => ({ label, value, ...(hint ? { hint } : {}) })), error: null })
   responses['/api/feed/kb-arch-stats'] = { available: true, payload: { computedAt: `${TODAY}T00:52:00Z`, nodes: { diary: M(['日記', 412], ['今天新增', 3]), raw: M(['待處理', 2]), L1: M(['今天候選', 4]), L2: M(['佇列', 0]), L3: M(['累計寫入', 2318]), vault: M(['事件', 2318], ['人物', 142], ['案件', 57]), ledger: M(['邊', 9120]), kbindex: M(['文件', 3904]), pushers: M(['今天推送', 288]) } } }
+}
+
+// ── 6.5.0：圖解三種、步驟範本、美食標籤與其他地區（全虛構） ──
+{
+  const n = (id, label, src, o = {}) => ({ id, label, src, ...o }), st = (id, label, lane, phase, src, o = {}) => n(id, label, src, { lane, phase, shape: 'step', ...o })
+  T1.diagram = { type: 'flow', version: 1, lanes: ['測量員', '現場夥伴', '辦公室'], phases: ['出發前', '到現場', '選點', '測量', '回來整理'], nodes: [
+    st('n1', '看空照圖', 0, 0, [2], { note: '先圈出十個可能的地方，現場只剩三四個能用。' }), st('n2', '借儀器', 2, 0, [3]), st('n3', '繞一圈', 0, 1, [1, 2]), st('n4', '問附近的人', 1, 1, [4], { sub: '最近會不會施工' }),
+    st('n5', '看得到天空嗎', 0, 2, [1, 2], { shape: 'decision', note: '抬頭要有一半以上沒有遮蔽，不夠就往路口移。' }), st('n6', '取得同意', 1, 2, [4], { shape: 'decision' }), st('n7', '釘點、拍照', 0, 3, [1, 3], { pitfall: true, note: '釘在人孔蓋旁邊半年後就被挖掉，離管線至少兩公尺。' }), st('n8', '測兩次', 1, 3, [2]), st('n9', '畫點位圖', 0, 4, [3]), st('n10', '歸檔', 2, 4, [3]), st('n11', '巷子裡收得到嗎', 1, 4, [2], { unknown: true, ai: true }),
+  ], edges: [['n1', 'n3'], ['n2', 'n3'], ['n3', 'n5'], ['n3', 'n4'], ['n4', 'n6'], ['n5', 'n7', '夠'], ['n5', 'n3', '不夠', true], ['n6', 'n7', '同意'], ['n7', 'n8'], ['n8', 'n9'], ['n8', 'n5', '差太多', true], ['n9', 'n10']].map(([from, to, label, back]) => ({ from, to, ...(label ? { label } : {}), ...(back ? { back } : {}) })) }
+  const doc = (k, family, docType, others = 0) => ({ templateId: `tpl_00000000a${k}`, family, docType, role: docType === '表單' ? '表單' : docType === '圖表' ? '圖表' : '公文', score: 0.9, others, evidence: [] })
+  T1.business = '控制測量'
+  T1.steps = [['先繞一圈', 'n3', []], ['看天空', 'n5', []], ['踩地面', null, []], ['問附近的人', 'n4', [doc(1, '借用土地同意書', '表單', 2)]], ['釘點拍四個方向', 'n7', [doc(2, '點位照片黏貼表', '表單')]], ['測兩次', 'n8', [doc(3, '外業觀測手簿', '表單', 1)]], ['畫點位圖', 'n9', [doc(4, '點位圖', '圖表', 3), doc(5, '成果送件函', '函')]]].map(([title, node, docs], i) => ({ id: `s${i + 1}`, title, claim: `c00${i + 1}`, node, docs, why: { rules: [], insights: [], pitfalls: [] }, cases: i === 0 ? [{ case: '圖資系統更新', date: at(40) }] : [] }))
+  for (let k = 1; k < 6; k++) responses[`/api/templates/tpl_00000000a${k}/file`] = { sample: true }
+  const src = (id, l) => l.map(([title, d], i) => ({ id: `${id}${i}`, title, month: at(d).slice(0, 7), date: at(d), type: 'event' }))
+  T2.sources = src('m', [['橋頭收工紀錄', 30], ['漏測補測', 44], ['新人陪測', 51], ['手簿檢討', 63]])
+  T2.diagram = { type: 'map', version: 1, core: '為什麼收工前要再看一次', observations: [n('o1', '漏測多在熟的時候', [1, 2]), n('o2', '補測要多跑半天', [2]), n('o3', '回辦公室才發現', [1, 4]), n('o4', '點名會打錯', [4]), n('o5', '新人反而少漏', [3])], frameworks: [n('f1', '熟了就會跳過', [1, 3]), n('f2', '越早發現越便宜', [2, 4]), n('f3', '記憶不可靠', [4], { ai: true })], judgments: [n('j1', '離開前花五分鐘', [1, 2], { note: '在現場多五分鐘，省下隔天半天。' }), n('j2', '照單子唸一遍', [3, 4]), n('j3', '讓新人來唸', [3]), n('j4', '手簿自動提醒', [4], { ai: true, unknown: true })], links: [['o1', 'f1'], ['o5', 'f1'], ['o2', 'f2'], ['o3', 'f2'], ['o3', 'f3'], ['o4', 'f3'], ['f1', 'j2'], ['f1', 'j3'], ['f2', 'j1'], ['f3', 'j2'], ['f3', 'j4']].map(([from, to]) => ({ from, to })) }
+  const T3 = ks.find((t) => t.name === '冷氣濾網'); T3.sources = src('c', [['冷氣保養紀錄', 200], ['電費單', 60], ['濾網清洗', 20]])
+  T3.body = '## 一句話\n- 濾網髒了就會變耗電\n\n## 為什麼存在\n- 不清洗，同樣的溫度要多花兩成電\n'
+  const it = (track, d, label, s = [1], o = {}) => ({ track, date: at(d), label, src: s, ...o })
+  T3.diagram = { type: 'timeline', version: 1, tracks: [{ id: 'a', label: '洗濾網' }, { id: 'b', label: '請人保養' }, { id: 'c', label: '出狀況' }], items: [it('a', 330, '第一次自己洗', [3]), it('a', 262, '洗濾網', [3]), it('a', 205, '洗濾網', [1, 3]), it('a', 140, '夏天前先洗', [1, 3], { note: '洗完那個月電費少了三百多。' }), it('a', 84, '洗濾網', [3]), it('a', 22, '洗濾網', [3]), it('b', 300, '師傅來洗內機', [1]), it('b', 118, '師傅來洗內機', [1], { end: at(117) }), it('c', 170, '有霉味', [1], { note: '兩個月沒洗，開機就有味道。' }), it('c', 131, '滴水', [1], { end: at(118) })], metrics: [{ label: '電費', unit: '元', points: [[340, 1320], [280, 1180], [220, 1460], [160, 2380], [100, 2050], [40, 1240]].map(([d, value]) => ({ date: at(d), value, src: [2] })) }] }
+  const P = responses['/api/hermes-places'].places, TAG = [['小吃', '一個人吃'], ['適合小孩'], ['老店'], ['適合小孩', '停車方便'], ['一個人吃'], ['老店', '停車方便']]
+  P.forEach((p, i) => { p.tags = TAG[i % TAG.length] })
+  const far = (id, name, area, lat, lng, status, cuisine, why, tags, d, kind = 'food') => ({ ...P[0], id, name, kind, area, address: null, lat, lng, status, cuisine, why, tags, source: '老陳', mustTry: [], rating: null, addedAt: at(d), visitedAt: status === 'want' ? null : at(d), photos: [], mapUrl: null, priceLevel: 2 })
+  P.push(far('Z1', '海線牛肉湯', '苗栗 通霄', 24.4895, 120.6781, 'want', '牛肉湯', '老陳說凌晨四點就開', ['老店'], 210), far('Z2', '鐵道旁碗粿', '苗栗 通霄', 24.4911, 120.6802, 'visited', '碗粿', '甜的那種', ['小吃', '老店'], 90), far('Z3', '海邊沙灘車', '苗栗 通霄', 24.4992, 120.6704, 'want', null, '孩子想玩', ['適合小孩'], 45, 'sight'), far('Z4', '神社步道', '苗栗 通霄', 24.4938, 120.6839, 'visited', null, '樓梯不多', ['適合小孩', '停車方便'], 130, 'sight'), far('Z5', '虎頭山麵店', '苗栗 通霄', 24.4925, 120.6821, 'skip', '麵', '等了一小時，湯是冷的', ['小吃'], 300), far('Z6', '小傑說的牛肉湯', null, null, null, 'want', '牛肉湯', '只記得在南部', ['老店'], 33))
+  // 人多事多的一件：看關係與每週節奏
+  const big = '老街重測', gang = ['老陳', '小芳', '阿明', '小傑', '廠商林小姐', '里長', '地主王太太', '小美'], what = ['架儀器測三角點', '跟里長說明', '補測廟口', '開會對圖', '會勘界址', '整理觀測手簿', '算坐標', '送初稿']
+  gg.cases.push({ name: big, eventCount: 34, status: null, taskState: '進行中' }); gg.objects.push({ name: '全站儀', type: '儀器', eventCount: 9 }, { name: '舊地籍圖', type: '文件', eventCount: 5 })
+  for (let i = 0; i < 34; i++) { const id = `B${i}`, d = Math.round(1 + i * 3.1 + 14 * Math.sin(i / 3) ** 2), title = what[i % 8]; gg.events.push({ id, date: at(d), title, status: null, tags: [], case: big, domain: 'work' }); gg.caseEdges.push({ eventId: id, case: big }); gang.filter((_, p) => (i * 7 + p * 5) % (p + 2) === 0 || (p === 5 && i % 9 === 2)).forEach((person) => gg.edges.push({ person, eventId: id, role: '一起' })); if (i % 4 === 0) gg.objectEdges.push({ eventId: id, object: '全站儀' }); if (i % 7 === 0) gg.objectEdges.push({ eventId: id, object: '舊地籍圖' }) }
+  for (const p of gang) if (!gg.people.some((x) => x.name === p)) gg.people.push({ name: p, eventCount: 3 })
+  T1.sources.push({ id: 'd5', title: '老街重測檢討', month: at(9).slice(0, 7), date: at(9), type: 'event', case: big }); T3.sources[0].case = big
 }

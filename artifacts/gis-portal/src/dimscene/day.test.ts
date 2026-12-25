@@ -252,3 +252,29 @@ describe('日報解析與立體場景映射', () => {
     expect(JSON.stringify(p)).not.toContain('scene v1')
   })
 })
+
+describe('日蝕結尾留哪一句', () => {
+  const spark = '- ✨ 靈光一閃：把散步路線和當天聊到的事一起存，一年後就是一張走過的路地圖。\n  - 第一步｜先加一顆散步按鈕'
+  const kept = '- 💬 留下的一句：「我想做十年後還看得下去的東西」'
+  const end = (md: string) => { const s = dayStory({ date: '2026-12-25', today: '2026-12-25', detail: makeDetail('2026-12-25', md), diaryBody: null }), i = s.things.findIndex((t) => t.id === 'eclipse'); return { s, i, c: s.card(i, 0, DEEP_NIGHT) } }
+  const swap = (...lines: string[]) => FULL_DAY.replace(/💭 靈魂一問.*/, lines.join('\n'))
+
+  it('新日報留靈光一閃，不把第一步混進去', () => {
+    const { s, c } = end(swap(kept, spark))
+    expect(c.title).toBe('靈光一閃')
+    expect(`${c.state}${c.now}`).toContain('走過的路地圖')
+    expect(JSON.stringify(c)).not.toContain('第一步')
+    expect(s.chapters!.at(-1)!.label).toBe('靈光一閃')
+    sound(s)
+  })
+  it('沒有點子就留他自己說的那句；都沒有才留總結', () => {
+    expect(end(swap(kept)).c.now).toContain('十年後還看得下去')
+    expect(end(swap('')).c.title).toBe('這一天')
+  })
+  it('舊日報照舊留靈魂一問', () => expect(end(FULL_DAY).c.title).toBe('靈魂一問'))
+  it('點子和原話不會被當成當天做的事', () => {
+    const d = parseDay({ date: '2026-12-25', today: '2026-12-25', detail: makeDetail('2026-12-25', swap(kept, spark)), diaryBody: null })
+    expect(d.extraSections).toEqual([])
+    expect(d.slots.some((x) => /散步|十年後/.test(x.text))).toBe(false)
+  })
+})

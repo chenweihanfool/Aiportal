@@ -1,6 +1,7 @@
 // 面向場景（6.3.0）的共同型別。每個面向是一個 Story：有哪些東西、那一天各自在哪、點了要說什麼；引擎（scene.ts）只管畫與手勢。
 import type { IconKey } from './icons'
 import type { Land } from './land'
+import type { Origin } from './around'
 
 /** 場景的時間軸跟首頁同一條：0＝89 天前、89＝今天 */
 export const LAST = 89
@@ -32,13 +33,16 @@ export interface Put {
   /** 平時收起標籤、滑過／碰到／此刻才顯示；focus＝此刻這件預設顯示 */
   quiet?: boolean; focus?: boolean
 }
-export interface Ctx { day: number; narrow: boolean; chip: string | null; sel: number | null; at: number; pull: number | null }
-export interface Say { h: string; p: string }
+export interface Ctx { day: number; narrow: boolean; chip: string | null; sel: number | null; at: number; pull: number | null; /** 正在找的字 */ look?: string }
+/** hTo、links＝那句話說的是哪個東西的第幾格，點了就靠過去看它；links 接起來就是 p */
+export interface Say { h: string; p: string; hTo?: Spot; links?: ReadonlyArray<{ text: string; to: Spot }> }
+/** [東西, 從看得到的第一格算起第幾格] */
+export type Spot = readonly [number, number]
 export interface CardRow { text: string; foot?: string; dim?: boolean; /** 第幾天（0～89）。整排都有的時候畫成時間軸上的光點，不列清單 */ ix?: number }
 export interface CardView { title: string; state: string; now?: string; nowSub?: string; /** 這一件的一句話與細節 */ say?: string; facts?: readonly CardRow[]; /** 那個地方的相片 */ photo?: string; rows: readonly CardRow[]; /** 往前、往後翻的按鈕字 */ turn?: readonly [string, string] | false; link?: CardLink; /** 其他去處 */ links?: readonly CardLink[] }
 /** ask＝打開跟 HERMES 的對話，這句先寫好 */
-export interface CardLink { label: string; hash?: string; href?: string; ask?: string; /** 場景自己的動作：重新定位 */ act?: 'locate' }
-export interface Star { x: number; y: number; z: number; size: number; lit: number; cool: number }
+export interface CardLink { label: string; hash?: string; href?: string; ask?: string; /** 場景自己的動作：重新定位、站到別的地方看、下載範本（arg＝地區或範本編號、name＝存檔名） */ act?: 'locate' | 'stand' | 'download'; arg?: string; name?: string }
+export interface Star { x: number; y: number; z: number; size: number; lit: number; cool: number; /** 這顆星是誰：點到它就打開它；沒有＝點不到（被篩掉的） */ of?: Spot }
 export interface SkyNote { id: number; text: string; x: number; y: number; z: number; /** 還沒去：冷光 */ cold?: boolean }
 
 export interface Story {
@@ -52,6 +56,8 @@ export interface Story {
   card: (i: number, at: number, day: number) => CardView
   /** 那天發生什麼；空字串＝沒有 */
   note: (day: number) => string
+  /** 那句話說的是誰 */
+  noteTo?: (day: number) => Spot | null
   hint: string
   turnHint: string
   /** cells＝翻同一個東西的每一格；things＝換下一個東西 */
@@ -79,12 +85,16 @@ export interface Story {
   viewAt?: number
   /** 底下那條線不是近九十天時：有幾格、一開始停在哪格、每格叫什麼（年度回顧走一年、架構走八站、附近看走多遠） */
   axis?: { n: number; home: number; label: (i: number) => string; end: string; /** 回到一開始那格的按鈕字 */ back?: string; play?: string; aria: string }
+  /** 站到某一區時的位置 */
+  stand?: (area: string) => Origin | null
+  /** 找東西：words＝點了就找的字；hit＝符不符合；reach＝要走到第幾格才看得到全部符合的 */
+  search?: { placeholder: string; words: readonly string[]; hit: (i: number, look: string) => boolean; reach: (look: string) => number | null }
   /** 大數字後面的字、退回全景的按鈕字 */
   unit?: string
   wide?: string
   find?: (name: string) => [number, number] | null
   /** 左上角的大數字：不是面向分數的場景（想法庫）自己給 */
-  count?: (day: number) => number | null
+  count?: (day: number, look?: string, chip?: string | null) => number | null
   /** 編號 → 標題，給返回鈕用 */
   nameOf?: (id: string) => string | undefined
   /** 單日場景的天氣、時刻與水面翻轉 */
@@ -133,6 +143,9 @@ export const dayIx = (date: string, today: string): number => LAST - Math.round(
 export const isoAt = (ix: number, today: string): string => new Date(Date.parse(`${today}T00:00:00Z`) + (ix - LAST) * DAY_MS).toISOString().slice(0, 10)
 export const md = (iso: string): string => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
 export const sayMd = (iso: string): string => `${Number(iso.slice(5, 7))} 月 ${Number(iso.slice(8, 10))} 日`
+/** 不是今年的就把年份寫出來 */
+export const sayYmd = (iso: string, today: string): string => (iso.slice(0, 4) === today.slice(0, 4) ? sayMd(iso) : `${iso.slice(0, 4)} 年 ${sayMd(iso)}`)
+export const ymd = (iso: string, today: string): string => (iso.slice(0, 4) === today.slice(0, 4) ? md(iso) : `${iso.slice(0, 4)}/${md(iso)}`)
 export const ago = (d: number): string => (d < 1 ? '今天' : `${Math.round(d)} 天前`)
 export const cut = (s: string, n: number): string => { const a = [...s.trim()]; return a.length <= n ? a.join('') : `${a.slice(0, n - 1).join('')}…` }
 /** 名字不要被斷成兩行（中間夾不可斷的零寬字元） */
@@ -202,3 +215,12 @@ export const chaptersOf = <E extends { kind: string }>(entries: readonly E[], or
     const count = items.reduce((n, i) => n + 1 + ((entries[i] as { extra?: readonly unknown[] }).extra?.length ?? 0), 0)
     return items.length > 0 ? [{ label, items, count }] : []
   })
+/** 擠在一起的互相讓開；第 0 個（中間那個）不動 */
+export function settle(all: Array<[number, number]>, gap: number): void {
+  for (let k = 0; k < 60; k++) for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+    const dx = all[j]![0] - all[i]![0] || 0.01 * (j - i), dz = (all[j]![1] - all[i]![1] || 0.01) * 0.8, d = Math.hypot(dx, dz), push = gap - d
+    if (push <= 0) continue
+    const w = i === 0 ? 0 : 0.5, ux = (dx / d) * push, uz = (dz / d) * push
+    all[i]![0] -= ux * w; all[i]![1] -= uz * w; all[j]![0] += ux * (1 - w); all[j]![1] += uz * (1 - w)
+  }
+}

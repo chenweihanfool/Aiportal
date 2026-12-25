@@ -4,6 +4,7 @@ import { caseDomain, caseNowSentence, entityNowSentence, isClosed, topicsForCase
 import { relatedRanked } from '../dossier'
 import type { Topic } from '../knowledgeViewModel'
 import { thingHash } from '../timeRulerModel'
+import { crewHash } from './crew'
 import { iconFor } from './icons'
 import { ago, clamp, cut, dayIx, isoAt, md, room, sayMd, seaX, spread, type CardLink, type CardRow, type Story, type Thing } from './types'
 
@@ -41,7 +42,7 @@ export function deskStory(today: string, g: GraphIndex | null, topics: readonly 
       card: (i, at, day) => {
         const h = hulls[i]!, l = seen(h, day), e = l[at], folk = relatedRanked(g!, kind, h.name, 40).filter((r) => r.kind === (boat ? 'person' : 'case') && r.name !== SELF).slice(0, 3), know = boat ? topicsForCase([...topics], h.name, 2) : []
         const facts: CardRow[] = [...(folk.length > 0 ? [{ text: boat ? '一起做的人' : '一起的案子', foot: folk.map((r) => cut(r.name, 10)).join('、') }] : []), ...(know.length > 0 ? [{ text: '用得到的知識', foot: know.map((k) => cut(k.topic.name, 12)).join('、') }] : [])]
-        const links: CardLink[] = [...(e ? [{ label: '看這件事', hash: thingHash('event', e.id) }] : []), ...know.slice(0, 1).map((k) => ({ label: `翻「${cut(k.topic.name, 8)}」`, hash: `#knowledge/${encodeURIComponent(k.topic.id)}` })), ...(boat && !h.closed && day - (l[0]?.ix ?? day) > 30 ? [{ label: '跟 HERMES 說結案了', ask: `案件「${h.name}」已經結案，請更新。` }] : [])]
+        const links: CardLink[] = [{ label: boat ? '看誰在船上' : '看常一起的人', hash: crewHash(kind, h.name) }, ...(e ? [{ label: '看這件事', hash: thingHash('event', e.id) }] : []), ...know.slice(0, 1).map((k) => ({ label: `翻「${cut(k.topic.name, 8)}」`, hash: `#knowledge/${encodeURIComponent(k.topic.id)}` })), ...(boat && !h.closed && day - (l[0]?.ix ?? day) > 30 ? [{ label: '跟 HERMES 說結案了', ask: `案件「${h.name}」已經結案，請更新。` }] : [])]
         return { title: h.name, state: cut(boat ? caseNowSentence(g!, h.name) : entityNowSentence(g!, 'person', h.name), 60), ...(e ? { now: e.title, nowSub: sayMd(isoAt(e.ix, today)) } : {}), facts, rows: l.map((q): CardRow => ({ text: cut(q.title, 24), foot: md(isoAt(q.ix, today)), ix: q.ix })), link: { label: boat ? '走進這件案子' : '走進跟他的事', hash: thingHash(kind, h.name) }, links }
       },
       note: (day) => { const l = hulls.flatMap((h) => h.events.filter((e) => e.ix === day)); return l[0] ? `${cut(l[0].title, 26)}${l.length > 1 ? `，還有 ${l.length - 1} 件` : ''}` : '' },

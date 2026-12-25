@@ -42,7 +42,8 @@ export interface SceneState {
   axis?: { cur: number; end: number } | null
 }
 export interface SceneHooks {
-  onPick: (i: number | null) => void
+  /** k＝指名第幾格（點到某一顆星） */
+  onPick: (i: number | null, k?: number) => void
   onTurn: (at: number) => void
   onStep: (dir: 1 | -1) => void
   onPull: (i: number | null) => void
@@ -120,6 +121,9 @@ function drawCell(g: CanvasRenderingContext2D, c: Cell, x: number, y: number) {
   if (c.foot) { g.font = `700 34px ${FONT}`; g.fillText(c.foot, x + CELL_W / 2, y + 362) }
   g.globalAlpha = 1
 }
+
+/** 手指離一顆星多近算點到它（像素） */
+const STAR_REACH = 30
 
 export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: SceneSetup, hooks: SceneHooks): DimScene {
   const { kind, still } = setup
@@ -329,6 +333,12 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   const project = (p: V3): [number, number, number] | null => { const v = sub(p, cam), z = -dot(v, ax.Z); return z < 0.3 ? null : [W / 2 + dot(v, ax.X) / z / fov * H / 2, H / 2 - dot(v, ax.Y) / z / fov * H / 2, z] }
   const ray = (x: number, y: number): V3 => { const u = (x * 2 - W) / H * fov, v = (H - y * 2) / H * fov; return unit([0, 1, 2].map((k) => ax.X[k]! * u + ax.Y[k]! * v - ax.Z[k]!) as V3) }
   const sea = (x: number, y: number): [number, number] | null => { const d = ray(x, y); if (d[1] > -0.012) return null; const t = -cam[1] / d[1]; return [cam[0] + d[0] * t, cam[2] + d[2] * t] }
+  /** 離手指最近的那顆星：點哪顆開哪顆，不是開那一群 */
+  const starAt = (x: number, y: number): readonly [number, number] | null => {
+    let best: readonly [number, number] | null = null, bd = STAR_REACH
+    for (const s of st.sky?.stars ?? []) { const p = s.of && project([s.x, s.y, s.z]); if (!p) continue; const d = Math.hypot(p[0] - x, p[1] - y); if (d < bd) { bd = d; best = s.of! } }
+    return best
+  }
   const hit = (x: number, y: number): number | null => {
     if (water && st.sel === null) {
       for (const wr of lastWaterRects) {
@@ -341,13 +351,17 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       }
     }
     let best: number | null = null, bd = 1
+    // 星星點得到的時候，一群星的中心是空的天空，不算東西
+    const starry = st.sky?.stars.some((s) => s.of) === true
     items.forEach((it, i) => {
       const p = st.puts[i]
+      if (starry && things[i]!.shape === 'star' && i !== st.sel) return
       if (!it.scr || !p || (st.sel !== null && i !== st.sel && !st.mates.some(([m]) => m === i))) return
-      if (p.y < -0.25 && p.form !== 19) return
+      const own = p.form !== undefined // 只有時間軸的東西有 form
+      if (own && p.y < -0.25 && p.form !== 19) return
       const wide = p.form === 14 || p.form === 20 || p.form === 32 ? 2.2 : p.form === 22 || p.form === 29 || p.form === 31 || p.form === 33 ? 1.55 : 1
-      const rx = Math.max(isEnvForm(p.form) ? 44 : 30, it.scr[2] * wide)
-      const ry = Math.max(isEnvForm(p.form) ? 44 : 32, it.scr[2] * (p.form === 19 ? 1.75 : 1.35))
+      const rx = own ? Math.max(isEnvForm(p.form) ? 44 : 30, it.scr[2] * wide) : Math.max(24, it.scr[2])
+      const ry = own ? Math.max(isEnvForm(p.form) ? 44 : 32, it.scr[2] * (p.form === 19 ? 1.75 : 1.35)) : Math.max(28, it.scr[2] * 1.4)
       const d = Math.hypot((it.scr[0] - x) / rx, (it.scr[1] - y) / ry)
       if (d < bd) { bd = d; best = i }
     })
@@ -369,8 +383,8 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
   const onMove = (e: PointerEvent) => {
     if (!drag || e.pointerId !== drag.id) {
       if (e.pointerType === 'mouse') {
-        const h = (e.target as HTMLElement).closest('button,a,input,summary,[data-ds-text]') ? null : hit(e.clientX, e.clientY)
-        stage.style.cursor = h !== null ? 'pointer' : ''
+        const off = (e.target as HTMLElement).closest('button,a,input,summary,[data-ds-text]') !== null, h = off ? null : hit(e.clientX, e.clientY)
+        stage.style.cursor = h !== null || (!off && starAt(e.clientX, e.clientY) !== null) ? 'pointer' : ''
         if (h !== hovered) { hovered = h; wake() }
       }
       return
@@ -476,8 +490,9 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     const c = tap
     tap = null
     if (!c) return
-    const word = wordAt(c.x, c.y)
+    const word = wordAt(c.x, c.y), solid = c.i !== null && things[c.i]!.shape !== 'star', star = word || solid ? null : starAt(c.x, c.y)
     if (word) word.click()
+    else if (star) { if (star[0] === st.sel) hooks.onTurn(star[1]); else hooks.onPick(star[0], star[1]) }
     else if (c.i !== null) hooks.onPick(st.sel === c.i ? null : c.i)
     else {
       if (useWaterWords && st.sel !== null) { hooks.onPick(null); wake(); return }
@@ -1200,7 +1215,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     const text: B[] = avoid.map((r) => [r.left - 6, r.top - 4, r.width + 12, r.height + 8])
     const order = items.map((it, i) => ({ it, i })).sort((a, b) => {
       const pa = st.puts[a.i], pb = st.puts[b.i]
-      const pri = (idx: number, p: Put | null | undefined) => (idx === hovered || document.activeElement === items[idx]!.el ? 3 : idx === st.pulled ? 2 : p?.focus ? 1 : 0)
+      const pri = (idx: number, p: Put | null | undefined) => (p?.form === undefined ? 0 : idx === hovered || document.activeElement === items[idx]!.el ? 3 : idx === st.pulled ? 2 : p?.focus ? 1 : 0)
       const dp = pri(b.i, pb) - pri(a.i, pa)
       if (dp !== 0) return dp
       return names < 99 ? b.it.lit - a.it.lit : b.it.w[2] - a.it.w[2]
@@ -1208,21 +1223,21 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     // 山壁上的刻痕：名字寫在它右邊的岩面（右邊是還沒到的日子，不會壓到舊刻痕），放不下才換左邊或上面
     const carved: Array<{ i: number; b: B }> = !['carve', 'isle'].includes(things[0]?.shape ?? '') ? [] : items.flatMap((it, i) => { const isle = things[i]!.shape === 'isle', c = st.puts[i] && project([it.w[0], it.w[1] - it.s * (isle ? 0.13 : 0.75), it.w[2]]); if (!c) return []; const r = (it.s / c[2] / fov) * H / 2 * (isle ? 0.42 : 1); return [{ i, b: [c[0] - r * 0.72, c[1] - r * 0.72, r * 1.44, r * 1.44] as B }] })
     if (kind === 'body') { bodyLabels(nw, text); return }
-    const maxY = H - (nw ? 80 : 12)
     for (const { it, i } of order) {
-      const p = st.puts[i], e = it.el
+      // form 只有時間軸的東西才有：讓位、沉在水下不出名字這些只管它們，別頁照原本的排法
+      const p = st.puts[i], e = it.el, own = p?.form !== undefined, pad = own ? 4 : 0, edge = own ? 6 : 4, maxY = own ? H - (nw ? 80 : 12) : Infinity
       it.scr = p ? project(aimOf(i)) : null
       if (it.scr) it.scr[2] = p?.form === 22 ? Math.max(48, Math.min(W, H) * 0.08) : (it.s / it.scr[2] / fov) * H / 2
       const quietOk = !p?.quiet || i === hovered || i === st.pulled || p.focus === true || document.activeElement === e || (st.sel !== null && st.mates.some(([m]) => m === i))
       const shown = p && (st.sel === null || st.mates.some(([m]) => m === i)) && quietOk
       const top = p ? project(p.form === 22 ? [it.w[0], it.w[1] - 2.6, it.w[2]] : [it.w[0], it.w[1] + (p.top ?? it.s * 1.5), it.w[2]]) : null
       const none = () => { e.style.opacity = '0'; e.style.pointerEvents = 'none'; e.tabIndex = p && (st.sel === null || st.mates.some(([m]) => m === i)) ? 0 : -1 }
-      if (!p || !it.scr || !top || top[0] < -40 || top[0] > W + 40 || (p.y < -0.25 && p.form !== 19)) { none(); continue }
+      if (!p || !it.scr || !top || top[0] < -40 || top[0] > W + 40 || (own && p.y < -0.25 && p.form !== 19)) { none(); continue }
       if (it.sub.textContent !== p.sub) it.sub.textContent = p.sub
       e.classList.toggle('is-late', p.late === true)
       // 手機上島一多，名字寫在島的外側、只留一行
       const pack = nw && things.length > 4 && things[i]!.shape === 'isle' && st.sel === null; e.classList.toggle('is-pack', pack)
-      const w = e.offsetWidth || 60, h = e.offsetHeight || 44, x = clamp(top[0] - w / 2, 6, W - w - 6)
+      const w = e.offsetWidth || 60, h = e.offsetHeight || 44, x = clamp(top[0] - w / 2, edge, W - w - edge)
       let y = top[1] - h
       if (!shown || names <= 0) { none(); continue }
       const mine = carved.find((c) => c.i === i)?.b
@@ -1243,10 +1258,10 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       }
       // 疊到字就往上讓；讓太多就先收起名字（清單與鍵盤照樣找得到）
       let lift = 0
-      for (let g = 0; g < 7; g++) { const o = used.find((b) => hits([x - 4, y - 4, w + 8, h + 8], b)); if (!o) break; lift += y - (o[1] - h - 4); y = o[1] - h - 4 }
-      if (text.some((b) => hits([x - 4, y - 4, w + 8, h + 8], b)) || y < 58) { y = it.scr[1] + Math.max(22, it.scr[2] * 1.15); lift = 0 }
-      const box: B = [x - 4, y - 4, w + 8, h + 8]
-      if (lift > (nw ? 74 : 96) || y < 58 || y + h > maxY || x < 4 || x + w > W - 4 || text.some((b) => hits(box, b)) || used.some((b) => hits(box, b))) { none(); continue }
+      for (let g = 0; g < 7; g++) { const o = used.find((b) => hits([x - pad, y - pad, w + pad * 2, h + pad * 2], b)); if (!o) break; lift += y - (o[1] - h - pad); y = o[1] - h - pad }
+      if (text.some((b) => hits([x - pad, y - pad, w + pad * 2, h + pad * 2], b)) || (own && y < 58)) { y = it.scr[1] + (own ? Math.max(22, it.scr[2] * 1.15) : it.scr[2] * 1.25); lift = 0 }
+      const box: B = [x - pad, y - pad, w + pad * 2, h + pad * 2]
+      if (lift > (nw ? 74 : 96) || y < (own ? 58 : 56) || y + h > maxY || (own && (x < 4 || x + w > W - 4)) || text.some((b) => hits(box, b)) || used.some((b) => hits(box, b))) { none(); continue }
       used.push(box); names--
       e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`
       e.style.opacity = st.chipAt && st.sel === null && st.chipAt[i]! < 0 ? '0.4' : '1'; e.style.pointerEvents = ''; e.tabIndex = 0

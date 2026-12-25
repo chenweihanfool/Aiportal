@@ -99,7 +99,7 @@ export function HomePage(p: HorizonStageProps & { time: Time; power: Power; onPo
               <h2>今天知道這些就好</h2>
               {p.signals.length === 0 && <p className="hsk-src">今天沒有要特別留意的事。</p>}
               <ul className="hsk-do" data-testid="today-signals">
-                {p.signals.map((s) => <li key={s.id} data-testid="today-signal-item"><button type="button" onClick={() => goto(s.href)}><b>{titleOf(s)}</b><span>{s.body}</span></button></li>)}
+                {p.signals.map((s) => <li key={s.id} data-testid="today-signal-item"><button type="button" onClick={() => p.onOpenSignal(s)}><b>{titleOf(s)}</b><span>{s.body}</span></button></li>)}
               </ul>
               <button type="button" className="hsk-row" data-testid="home-brief-open" aria-haspopup="dialog" onClick={p.onOpenBrief}><b>明日報告</b><span>{p.brief}</span></button>
             </section>

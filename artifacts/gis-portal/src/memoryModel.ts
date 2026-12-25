@@ -139,6 +139,9 @@ export interface ThingSources {
 /** 玩樂頁的海上地圖，直接點亮某個地方 */
 export const mapHash = (name = ''): string => `#dim/travel?map=${encodeURIComponent(name)}`
 
+/** 同一張地圖，只亮想去、還沒去的 */
+export const WANT_MAP = `${mapHash()}&chip=want`
+
 /** 一條時間之河最多放幾件；放得下就全部，不再叫人去別頁看剩下的 */
 const STEPS = 400
 const uniq = (ls: Link[]): Link[] => ls.filter((l, i) => ls.findIndex((x) => x.href === l.href) === i)
@@ -170,6 +173,8 @@ function dimsAcross(ids: readonly string[], s: ThingSources): Link[] {
 export function buildThing(kind: string, id: string, s: ThingSources): Thing | null {
   const g = s.graph?.graph
   const day = (d: string | null) => (d ? sayDate(d, s.todayIso) : '日期不明')
+  /** 沒有自己原文的那一步：點了就讀那天的日記，不要點了沒反應 */
+  const dayOf = (d: string | null | undefined): Pick<Step, 'read'> => { const id = okDate(d ?? null); return id ? { read: { kind: 'diary', id } } : {} }
   const eventStep = (e: { id: string; date: string; title: string }, here = false): Step => ({ date: okDate(e.date), title: e.title, sub: day(okDate(e.date)), href: here ? null : thingHash('event', e.id), here, dim: s.things?.get(`event:${e.id}`)?.dims[0] ?? null, read: { kind: 'event', id: e.id },
     folk: uniq([
       ...(g?.edges ?? []).filter((x) => x.eventId === e.id).map((x) => ({ label: x.person, sub: x.role || '在場', href: thingHash('person', x.person) })),
@@ -223,7 +228,7 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
     const line = x.thread ? s.insights.filter((i) => i.thread === x.thread && i.cluster === x.cluster) : [x]
     return {
       title: x.text, from: `${day(okDate(x.date))}・心得`, date: okDate(x.date), say: line.length > 1 ? `「${x.thread}」這條線上的一則，前後共 ${line.length} 則。` : '',
-      steps: [...line].sort((a, b) => later(a.date, b.date)).slice(0, STEPS).map((i) => ({ date: okDate(i.date), title: i.text, sub: `${day(okDate(i.date))}・${RELATION_LABEL[i.relation]}`, href: i.id === id ? null : thingHash('insight', i.id), here: i.id === id })),
+      steps: [...line].sort((a, b) => later(a.date, b.date)).slice(0, STEPS).map((i) => ({ date: okDate(i.date), title: i.text, sub: `${day(okDate(i.date))}・${RELATION_LABEL[i.relation]}`, href: i.id === id ? null : thingHash('insight', i.id), here: i.id === id, ...(i.id === id ? dayOf(i.date) : {}) })),
       kin: uniq([
         ...x.links.ideas.map((l) => ({ label: l.title, sub: '想法', href: thingHash('idea', l.id) })),
         ...x.links.topics.map((l) => ({ label: l.name, sub: '知識', href: thingHash('topic', l.id) })),
@@ -235,10 +240,10 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
     const x = s.ideas.find((i) => i.id === id)
     if (!x) return null
     const k = dimAt(x.dimension)
-    const born: Step = { date: okDate(x.bornAt), title: '第一次想到', sub: day(okDate(x.bornAt)), href: null, here: false }
+    const born: Step = { date: okDate(x.bornAt), title: '第一次想到', sub: day(okDate(x.bornAt)), href: null, here: false, ...dayOf(x.bornAt) }
     return {
       title: x.title, from: `${day(okDate(x.bornAt))}・想法`, date: okDate(x.bornAt), say: x.why ?? '',
-      steps: [...[...x.history].sort((a, b) => later(a.at, b.at)).map((h) => ({ date: okDate(h.at), title: `變成「${(STATUS_LABEL as Record<string, string>)[h.status] ?? h.status}」`, sub: day(okDate(h.at)), href: null, here: false })), born].slice(0, STEPS),
+      steps: [...[...x.history].sort((a, b) => later(a.at, b.at)).map((h) => ({ date: okDate(h.at), title: `變成「${(STATUS_LABEL as Record<string, string>)[h.status] ?? h.status}」`, sub: day(okDate(h.at)), href: null, here: false, ...dayOf(h.at) })), born].slice(0, STEPS),
       kin: uniq(s.insights.filter((i) => i.links.ideas.some((l) => l.id === id)).slice(0, 6).map((i) => ({ label: shortTitle(i.text, 24), sub: `${day(okDate(i.date))}・心得`, href: thingHash('insight', i.id) }))),
       moves: [...rootsOf('idea', id, s), ...(k >= 0 ? [lifeOf(k, '這個想法屬於這個面向')] : [])], full: { label: '看它在天上的樣子', hash: `#ideas/${encodeURIComponent(id)}` },
     }
@@ -285,7 +290,7 @@ export function buildThing(kind: string, id: string, s: ThingSources): Thing | n
     if (gone[0] && p.photos.length > 0) gone[0].photos = p.photos
     return {
       title: p.name, from: [p.area, p.cuisine, went ? '去過' : '還沒去'].filter(Boolean).join('・'), date: days[0] ?? null, say: [p.why, p.mustTry.length > 0 ? `必點：${p.mustTry.join('、')}。` : ''].filter(Boolean).join(' '),
-      steps: [...gone, ...(p.addedAt && !days.includes(okDate(p.addedAt) ?? '') ? [{ date: okDate(p.addedAt), title: '第一次記下它', sub: day(okDate(p.addedAt)), href: null, here: false }] : [])],
+      steps: [...gone, ...(p.addedAt && !days.includes(okDate(p.addedAt) ?? '') ? [{ date: okDate(p.addedAt), title: '第一次記下它', sub: day(okDate(p.addedAt)), href: null, here: false, ...dayOf(p.addedAt) }] : [])],
       kin: trips, moves: [], full: { label: '看它在哪裡', hash: mapHash(p.name) },
     }
   }

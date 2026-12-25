@@ -4,8 +4,6 @@ import { apiFetchInsightDetail } from './insightApi'
 import { PROVENANCE_LABEL, RELATION_LABEL, type InsightDetail, type ThreadDot } from './insightModel'
 import { SearchDiaryReport } from './SearchDiaryReport'
 import { buildTimelineDayLink } from './timelineLink'
-import { PinButton } from './PinButton'
-import { pinTargetFor } from './pushTriggers'
 import { TemplateAnswer, TopicAnswer } from './SearchAnswerPanel'
 import type { Topic } from './knowledgeViewModel'
 import { CTX_H, CTX_W, contextLayout, ctxLabel, highlightSegments, kindLabel, openAction, type PreviewRelated, type SearchKind, type SearchPreview } from './omniSearchModel'
@@ -124,7 +122,7 @@ export function OmniSearchReader({ item, preview, q, expanded, onToggleExpand, o
   onToggleExpand: () => void
   onOpen: () => void
   onJump: (r: PreviewRelated) => void
-  /** 解鎖後的密碼；有給才會顯示 📌 需要時提醒我 */
+  /** 解鎖後的密碼；讀原文用 */
   pw?: string | null
   /** 方法頁資料（OmniSearch 已抓的 topics feed）；null＝還沒載入 */
   topics?: readonly Topic[] | null
@@ -177,7 +175,6 @@ export function OmniSearchReader({ item, preview, q, expanded, onToggleExpand, o
         {p?.bodyMd != null && !inPanel && (
           <button type="button" className="om-gh" onClick={onToggleExpand}>{rawBtn ? (expanded ? '收合原文' : '看原文') : (expanded ? '收合全文' : '展開全文')}</button>
         )}
-        <PinButton pw={pw ?? null} target={pinTargetFor(item)} />
         {item.kind === 'topic' && <a className="om-gh" href={`#knowledge/${encodeURIComponent(item.id)}`}>✎ 這頁有錯</a>}
       </div>
       {expanded && p?.bodyMd != null && (

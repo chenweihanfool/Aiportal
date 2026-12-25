@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DIMENSIONS } from './dimensions'
 import { evidenceId, type Goal, type GoalAiFeed } from './goalsModel'
 import {
-  buildHeights, buildNotes, buildTerrain, campsOf, change, dateAt, dayIndex, DAYS, depthOf, eclipseOf, headline, LABEL_H, MAX_CAMPS, notesNear, parseThingDims, placeLabels, rowLabels, readHomeStyle, readPower,
+  buildHeights, buildNotes, buildTerrain, campsOf, change, dateAt, dayIndex, DAYS, depthOf, eclipseOf, headline, LABEL_H, MAX_CAMPS, nearestBox, notesNear, parseThingDims, placeLabels, riverLayout, rowLabels, readHomeStyle, readPower,
   sayDate, seaHits, seaWords, shortTitle, TODAY, waveOf, type Box, type Note,
 } from './horizonModel'
 import type { SearchHit, SearchResponse } from './omniSearchModel'
@@ -158,5 +158,21 @@ describe('placeLabels 面向標籤', () => {
     expect(placeLabels([{ x: 0, y: 310, w: 80 }], [[0, 100, 200, 400]], 84)).toEqual([null])
     expect(placeLabels([{ x: 0, y: 90, w: 80 }], [[0, 85, 200, 100]], 84)).toEqual([null])
     expect(placeLabels([null, { x: 5, y: 200, w: 80 }], [], 84)).toEqual([null, { x: 5, y: 200 }])
+  })
+})
+
+describe('時間之河在手機上', () => {
+  it('連到的字在按鈕上面、不跑出螢幕、不互相疊；眼前那件在它們上面', () => {
+    for (const [W, H, oarTop] of [[412, 682, 554], [360, 560, 432], [390, 844, 716], [820, 1180, 1050]] as const) for (const folk of [0, 1, 2, 3, 4]) {
+      const l = riverLayout({ W, H, folk, oarTop }), hh = (fs: number) => (fs * 208) / 84 / 2, boxes = l.folk.map(([x, y, fs]) => [x * W - fs * 6, y * H - hh(fs), x * W + fs * 6, y * H + hh(fs)] as const)
+      expect(boxes).toHaveLength(folk)
+      for (const b of boxes) { expect(b[0]).toBeGreaterThan(0); expect(b[2]).toBeLessThan(W); expect(b[3]).toBeLessThanOrEqual(oarTop) }
+      boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => expect(a[2] < b[0] || b[2] < a[0] || a[3] <= b[1] || b[3] <= a[1]).toBe(true)))
+      expect(l.stoneY * H + hh(W < 600 ? 21 : 30)).toBeLessThanOrEqual(Math.min(oarTop, ...boxes.map((b) => b[1])) + 1)
+    }
+  })
+  it('小字點旁邊一點也算；靠在一起時選最近的；離太遠不算', () => {
+    const a: Box = [100, 100, 160, 120], b: Box = [100, 130, 160, 150]
+    expect(nearestBox([a, b], 130, 92)).toBe(0); expect(nearestBox([a, b], 130, 122)).toBe(0); expect(nearestBox([a, b], 130, 129)).toBe(1); expect(nearestBox([a, b], 130, 60)).toBeNull(); expect(nearestBox([], 1, 1)).toBeNull()
   })
 })
