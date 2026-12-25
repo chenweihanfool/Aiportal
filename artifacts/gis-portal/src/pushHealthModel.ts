@@ -14,9 +14,9 @@ export const FEED_DEST: Readonly<Record<string, readonly [string, string]>> = {
   'hermes-ideas': ['想法庫', '#ideas'], 'feed-idea-map': ['想法庫', '#ideas'],
   'feed-idea-collisions': ['可能的想法', '#future/maybe'], 'feed-thought-context': ['思想脈絡', '#past/thought'],
   'feed-insight-principles': ['判準', '#past/principles'], 'feed-insight-views': ['人生觀', '#past/views'],
-  'hermes-timeline': ['時間軸', '#past/timeline'], 
+  'hermes-timeline': ['日子', '#time/day'],
   'feed-works': ['玩樂', '#dim/travel'], 'feed-goal-ai': ['往哪裡走', '#future'],
-  'feed-vikunja-gantt': ['從容', '#dim/calm'], 'feed-tasks-done': ['週報', '#past/timeline/week'], 'feed-companion': ['關係', '#dim/social'], 'feed-repo-tree': ['倉庫', '#repos'],
+  'feed-vikunja-gantt': ['往前', '#sea/ahead'], 'feed-calendar-today': ['往前', '#sea/ahead'], 'feed-tasks-done': ['日子', '#time/week'], 'feed-companion': ['關係', '#dim/social'], 'feed-repo-tree': ['倉庫', '#repos'],
 }
 
 /** 舊版後端還沒補 label 時的保底對照（新版一律優先用後端回傳的 row.label）。 */

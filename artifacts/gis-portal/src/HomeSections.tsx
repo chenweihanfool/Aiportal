@@ -235,7 +235,7 @@ const kbNum = (n: number | null) => (n === null ? '—' : n.toLocaleString('en-U
 /** 成長軌跡標題列的入口（新增一個頁面入口＝加一筆） */
 export const GROWTH_LINKS: ReadonlyArray<{ href: string; label: string; testId?: string }> = [
   { href: '#year', label: '年度回顧', testId: 'hm-year-link' },
-  { href: '#graph/timeline', label: '時間軸' },
+  { href: '#time/day', label: '時間軸' },
   { href: '#dossier', label: '卷宗' },
   { href: '#architecture', label: '知識庫架構', testId: 'hm-arch-link' },
 ]

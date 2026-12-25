@@ -201,7 +201,7 @@ export function buildNotes(s: NoteSources): Note[] {
     add({ id: `tr:${t.id}`, date: t.start, from: '遊記', title: t.name, body: t.summary ?? t.name, dim: play, href: `#trips/${encodeURIComponent(t.id)}`, kin: [] })
   }
   for (const d of Object.values(s.life ?? {})) {
-    const day = `#graph/timeline/day/${d.date}`
+    const day = `#time/day/${d.date}`
     if (d.workouts.length > 0) add({ id: `wk:${d.date}`, date: d.date, from: '運動紀錄', title: d.workouts.join('、'), body: `這天練了 ${d.workouts.join('、')}。`, dim: body, href: day, kin: [] })
     const met = [...new Set([...d.coreNames, ...d.reconnected])]
     if (met.length > 0) add({ id: `so:${d.date}`, date: d.date, from: '日記', title: `跟${met.slice(0, 3).join('、')}在一起`, body: d.reconnected.length > 0 ? `久違地跟${d.reconnected.join('、')}碰面。` : `這天好好陪了${met.join('、')}。`, dim: close, href: day, kin: [] })

@@ -2,11 +2,14 @@
 // 引擎在 sea.js；這裡只管掛上／暫停／拆掉、把資料交進去、跟外殼接起來。離開海面去別頁時只暫停，回來不必重載。
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { openOmni, SEA_OPEN } from '../horizonActions'
+import type { TasksDone } from '../milestones'
 import { goto } from '../navBack'
-import type { DashboardSummary } from '../portalApi'
+import type { DashboardSummary, HappinessHistoryPoint } from '../portalApi'
+import type { TimelineDetail } from '../timelineApi'
 import { mountSea, type SeaApi } from './sea.js'
-import { loadPhoto, loadSea, openSeaFile, seaLife, type SeaBase } from './seaApi'
-import { fullPageOf } from './seaData'
+import { assembleSeaPeriodDetail, loadPhoto, loadSea, loadSeaAhead, loadSeaHappiness365, loadSeaPeriodDetail, loadSeaTimelineLists, openSeaFile, seaLife, type SeaBase } from './seaApi'
+import { fullPageOf, type SeaPeriodItem, type SeaPeriods, type TimeLevel } from './seaData'
+import { applyHappinessScores, taipeiToday } from './seaTimeData'
 import { SEA_MARKUP } from './seaMarkup'
 import { isSeaHash } from './seaRoute'
 import './sea.css'
@@ -27,11 +30,18 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
   const fail = useRef(onFail)
   useEffect(() => { fail.current = onFail }, [onFail])
 
+  // 背景增補狀態（不觸發整頁重掛，直接 patch 進引擎）
+  const periodsRef = useRef<SeaPeriods | null>(null)
+  const happinessRef = useRef<HappinessHistoryPoint[]>([])
+  const tasksDoneRef = useRef<TasksDone | null>(null)
+  const rawDetailsRef = useRef<Map<string, { level: TimeLevel; periodId: string; detail: TimelineDetail }>>(new Map())
+  const detailReqSeq = useRef<Map<string, number>>(new Map())
+
   useEffect(() => {
     if (!wanted) return
     const ctl = new AbortController()
     const t = window.setTimeout(() => setWaited(true), DASH_WAIT_MS)
-    loadSea(pw, ctl.signal).then((b) => { if (ctl.signal.aborted) return; if (b) { checked.current = Date.now(); shown.current = JSON.stringify(b); setBase(b) } else fail.current() }, () => { if (!ctl.signal.aborted) fail.current() })
+    loadSea(pw, ctl.signal).then((b) => { if (ctl.signal.aborted) return; if (b) { checked.current = Date.now(); shown.current = JSON.stringify(b); periodsRef.current = b.life.periods ?? null; happinessRef.current = b.history; setBase(b) } else fail.current() }, () => { if (!ctl.signal.aborted) fail.current() })
     return () => { ctl.abort(); window.clearTimeout(t) }
   }, [pw, wanted])
 
@@ -48,6 +58,7 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
         const now = JSON.stringify(b)
         if (!b || ctl.signal.aborted || now === shown.current) return
         shown.current = now
+        periodsRef.current = b.life.periods ?? null
         setBase(b)
         setMounted(false) // 引擎拆掉時會清空容器，要連容器一起重來
       }, () => { /* 抓不到就留著手上這份 */ })
@@ -72,7 +83,81 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
     const el = root.current
     if (!mounted || !el || !base) return
     let a: SeaApi | null = null
+    let alive = true
     withDims.current = latest.current.some((d) => d.subsystemId === 'hhi' && d.data !== null)
+
+    const findPeriod = (level: TimeLevel, periodId: string): SeaPeriodItem | null => {
+      const list = periodsRef.current?.[level] ?? []
+      return list.find((p) => p.id === periodId) ?? null
+    }
+    const savePeriod = (level: TimeLevel, item: SeaPeriodItem) => {
+      const cur = periodsRef.current
+      if (!cur) return
+      const list = cur[level]
+      if (!list) return
+      const ix = list.findIndex((p) => p.id === item.id)
+      if (ix >= 0) list[ix] = item
+    }
+
+    const rebuildLoadedDetails = () => {
+      const cur = periodsRef.current
+      if (!cur || rawDetailsRef.current.size === 0) return false
+      let rebuilt = false
+      for (const { level, periodId, detail } of rawDetailsRef.current.values()) {
+        const existing = findPeriod(level, periodId)
+        if (!existing) continue
+        const updated = assembleSeaPeriodDetail(level, detail, existing, {
+          world: base.world,
+          people: base.life.people,
+          periods: cur,
+          tasksDone: tasksDoneRef.current,
+        })
+        savePeriod(level, updated)
+        rebuilt = true
+      }
+      return rebuilt
+    }
+
+    const loadPeriodDetail = (level: TimeLevel, periodId: string, force = false) => {
+      const existing = findPeriod(level, periodId)
+      if (!existing) return
+      const key = `${level}/${periodId}`
+      const seq = (detailReqSeq.current.get(key) ?? 0) + 1
+      detailReqSeq.current.set(key, seq)
+      const loadingItem: SeaPeriodItem = { ...existing, loading: true, loadError: null }
+      savePeriod(level, loadingItem)
+      api.current?.patchPeriodDetail(level, periodId, loadingItem)
+
+      void loadSeaPeriodDetail(
+        pw,
+        level,
+        periodId,
+        loadingItem,
+        {
+          world: base.world,
+          people: base.life.people,
+          periods: periodsRef.current,
+          tasksDone: tasksDoneRef.current,
+        },
+        force,
+      ).then(({ item: updated, rawDetail }) => {
+        if (!alive || detailReqSeq.current.get(key) !== seq) return
+        if (rawDetail) rawDetailsRef.current.set(key, { level, periodId, detail: rawDetail })
+        // 若在抓取期間五層列表或 tasksDone 剛好回來，用最新完整資料立刻組裝一次
+        const latestExisting = findPeriod(level, periodId) ?? updated
+        const finalItem = rawDetail
+          ? assembleSeaPeriodDetail(level, rawDetail, latestExisting, {
+              world: base.world,
+              people: base.life.people,
+              periods: periodsRef.current,
+              tasksDone: tasksDoneRef.current,
+            })
+          : updated
+        savePeriod(level, finalItem)
+        api.current?.patchPeriodDetail(level, periodId, finalItem)
+      })
+    }
+
     try {
       a = mountSea(el, {
         world: base.world,
@@ -84,6 +169,7 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
         fullPage: fullPageOf,
         go: (h) => { goto(h) },
         searchAll: openOmni,
+        loadPeriodDetail,
         onError: () => fail.current(),
         onLost: () => { if (++lost.current > 3) fail.current(); else setMounted(false) },
       })
@@ -93,7 +179,38 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
       return
     }
     api.current = a
-    return () => { api.current = null; a?.destroy() }
+
+    // 列表、甘特圖、365 天幸福指數平行背景補進來（不重建場景、不閃、不彈鏡頭）
+    void loadSeaAhead(pw, base.world).then(({ plan, tasksDone }) => {
+      if (!alive) return
+      tasksDoneRef.current = tasksDone
+      const rebuilt = rebuildLoadedDetails()
+      if (plan || rebuilt) {
+        api.current?.patchTimeData({
+          ...(plan ? { plan } : {}),
+          ...(rebuilt && periodsRef.current ? { periods: periodsRef.current } : {}),
+        })
+      }
+    })
+    void loadSeaTimelineLists(pw, periodsRef.current, happinessRef.current).then(({ periods }) => {
+      if (!alive) return
+      periodsRef.current = happinessRef.current.length > 0
+        ? applyHappinessScores(periods, happinessRef.current, taipeiToday())
+        : periods
+      rebuildLoadedDetails()
+      api.current?.patchTimeData({ periods: periodsRef.current, listsReady: true })
+    })
+    void loadSeaHappiness365(pw).then((hist365) => {
+      if (!alive || !hist365 || hist365.length === 0) return
+      happinessRef.current = hist365
+      if (periodsRef.current) {
+        periodsRef.current = applyHappinessScores(periodsRef.current, hist365, taipeiToday())
+        rebuildLoadedDetails()
+        api.current?.patchTimeData({ periods: periodsRef.current })
+      }
+    })
+
+    return () => { alive = false; api.current = null; a?.destroy() }
   }, [mounted, base, pw])
 
   // 等不到六維就先出海；後來才到的話重掛一次補上那幾座山。要排在掛載之後，才看得到這次掛上時有沒有六維

@@ -17,6 +17,73 @@ export interface SeaHarbour {
 export interface SeaVoyage { name: string; harbour: string; also: string[]; legs: Array<{ stop: string | null; items: Array<{ d: string; t: string }> }>; events: number; ref: number; undated: number; from: string | null; to: string | null; at: string | null }
 export interface SeaWorldData { today: string; harbours: SeaHarbour[]; links: string[][]; voyages: SeaVoyage[]; visits: Record<string, number> }
 interface Period { id: string; end: string; t: string; full: string }
+export type TimeLevel = 'day' | 'week' | 'month' | 'quarter' | 'year'
+export interface SeaPeriodStop {
+  id: string
+  chapter: string
+  title: string
+  d?: string
+  say: string[]
+  links?: Array<{ t: string; to: string }>
+}
+export interface SeaPeriodItem {
+  id: string
+  level: TimeLevel
+  label: string
+  start: string
+  end: string
+  title: string
+  summary?: string
+  score?: number | null
+  missing?: boolean
+  noReportYet?: boolean
+  loading?: boolean
+  loadError?: string | null
+  detailLoaded?: boolean
+  stops?: SeaPeriodStop[]
+}
+export interface SeaPeriods {
+  day?: SeaPeriodItem[]
+  week?: SeaPeriodItem[]
+  month?: SeaPeriodItem[]
+  quarter?: SeaPeriodItem[]
+  year?: SeaPeriodItem[]
+  dailyScores?: Array<{ d: string; score: number | null }>
+}
+export interface SeaPlanTask {
+  id: string
+  title: string
+  project: string
+  start?: string | null
+  due?: string | null
+  pct?: number
+  case?: string
+  href?: string
+}
+export interface SeaPlanEvent {
+  id: string
+  time: string
+  title: string
+  place?: string
+  project?: string
+  note?: string
+}
+export interface SeaDoneToday {
+  id: string
+  title: string
+  taskId?: string
+  project?: string
+  stopId?: string
+}
+export interface SeaPlan {
+  tasks: SeaPlanTask[]
+  todayEvents?: SeaPlanEvent[]
+  doneToday?: SeaDoneToday[]
+  unscheduled?: number
+  truncated?: number
+  calendarNote?: string
+  loadError?: string
+}
 export interface SeaDim { id: string; t: string; color: string; score: number; figs: Array<[string, string]>; series: Array<[string, number | null]> }
 export interface SeaLife {
   now: string
@@ -25,6 +92,8 @@ export interface SeaLife {
   days: Array<{ id: string; t: string; full: string; ph: string[] }>
   weeks: Period[]
   months: Period[]
+  periods?: SeaPeriods
+  plan?: SeaPlan
   trips: Array<{ id: string; name: string; start: string; end: string; stops: Array<{ id: string; d: string; tm: string; t: string; q: string; img: string }> }>
   people: Array<{ id: string; t: string; n: number; last: string; ev: Array<{ d: string; t: string }> }>
   goal: Array<{ d: string; g: string; t: string }>
@@ -140,8 +209,8 @@ export function fullPageOf(t: { place: string; id: string; star?: boolean; reef?
   if (t.place === 'ideas') return { text: '到想法庫看 ›', hash: `#ideas/${id}` }
   // 週的代號：知識庫檔名是「2026-第52週」，報告頁用「2026-W52」
   const week = /^(\d{4})-第(\d+)週$/.exec(t.raw.id)
-  if (t.place === 'days' && week) return { text: '看這週的週報 ›', hash: `#past/timeline/week/${week[1]}-W${week[2]!.padStart(2, '0')}` }
-  if (t.place === 'days') return { text: ISO.test(t.raw.id) ? '看這天的日報 ›' : '看這個月的月報 ›', hash: `#past/timeline/${ISO.test(t.raw.id) ? 'day' : 'month'}/${id}` }
+  if (t.place === 'days' && week) return { text: '看這週的週報 ›', hash: `#time/week/${week[1]}-W${week[2]!.padStart(2, '0')}` }
+  if (t.place === 'days') return { text: ISO.test(t.raw.id) ? '看這天的日報 ›' : '看這個月的月報 ›', hash: `#time/${ISO.test(t.raw.id) ? 'day' : 'month'}/${id}` }
   if (t.place === 'trips' && t.trip) return { text: '看整趟遊記 ›', hash: `#trips/${encodeURIComponent(t.trip.id)}` }
   if (t.place === 'people') return { text: '看往來的每件事 ›', hash: `#dossier/person/${id}` }
   if (t.place === 'dims') return { text: '看這個面向的全部 ›', hash: `#dim/${id}` }

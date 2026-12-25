@@ -4,6 +4,10 @@ export const SEA_MARKUP = `
 
   <div id="stage" role="region" aria-label="海上">
     <nav id="places" aria-label="海上的地方"></nav>
+    <div id="time-bars" hidden>
+      <nav id="time-chapters" aria-label="這期章節" hidden></nav>
+      <nav id="time-levels" aria-label="時間層級"></nav>
+    </div>
     <button id="sun-spot" type="button" aria-label="日蝕：看目標"><span>目標</span></button>
     <button id="isles-spot" type="button">業務群島</button>
     <section id="thing-note" aria-label="這一件的內容" hidden></section>

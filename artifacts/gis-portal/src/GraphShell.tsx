@@ -20,7 +20,7 @@ export function GraphShell({ tab, onBack, extra, children }: { tab: GraphTab; on
           <button type="button" aria-current={tab === 'dossier' ? 'page' : undefined} style={tabStyle(tab === 'dossier')}
             onClick={() => { goto('#dossier') }}>卷宗</button>
           <button type="button" aria-current={tab === 'timeline' ? 'page' : undefined} style={tabStyle(tab === 'timeline')}
-            onClick={() => { goto('#graph/timeline') }}>時間軸</button>
+            onClick={() => { goto('#time/day') }}>時間軸</button>
         </nav>
         {extra}
       </div>

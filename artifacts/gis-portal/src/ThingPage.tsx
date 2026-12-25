@@ -47,7 +47,7 @@ function usePassage(pw: string, src: Source | null, want: Want, body: string | n
   return had.key === key ? had.got : WAIT
 }
 const silence = (r: Read, src: Source | null): string => (r.state === 'loading' ? '正在浮上來…' : r.state === 'error' ? '原文暫時讀不到，等一下再試。' : r.state === 'cut' ? '那天的日記很長，後半段這裡讀不到，前面沒有寫到這件事。' : src?.kind === 'diary' ? '那天的日記沒有單獨寫到這件事。' : '這件事只記了標題，沒有更多內容。')
-const dayPage = (date: string): string => `#graph/timeline/day/${date}`
+const dayPage = (date: string): string => `#time/day/${date}`
 
 /** 文字版：同一段原文排在那一件底下 */
 function Rise({ pw, title, sub, src: from, want, body, date, onClose }: { pw: string; title: string; sub: string; src: Source | null; want: Want; body: string | null; date: string | null; onClose: () => void }) {
@@ -182,7 +182,7 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
   }
   const say = plain(t.say)
   const crew = (kind === 'case' || kind === 'person' || kind === 'object') && steps.length > 0 && <p className="hsk-moves"><button type="button" className="hsk-link" data-testid="thing-crew" onClick={() => goto(crewHash(kind, id))}>{kind === 'case' ? '看誰在船上' : kind === 'person' ? '看常一起的人和案子' : '看跟它有關的人和案子'}</button></p>
-  const levels = level && <p className="hsk-moves" role="group" aria-label="一次走多遠" data-testid="river-levels">{LEVELS.map((x) => <button key={x.level} type="button" aria-pressed={x.level === level} onClick={() => gotoLateral(`#past/timeline/${x.level}`)}>一{x.label}</button>)}</p>
+  const levels = level && <p className="hsk-moves" role="group" aria-label="一次走多遠" data-testid="river-levels">{LEVELS.map((x) => <button key={x.level} type="button" aria-pressed={x.level === level} onClick={() => gotoLateral(`#time/${x.level}`)}>一{x.label}</button>)}</p>
   if (river) {
     const cur = at ?? NOTHING, beat = lines?.beats[Math.min(now, last)], part = lines ? lines.parts.filter((x) => x.at <= now).length - 1 : 0, date = reading && !reading.all ? cur.date : null, text = pre.data?.bodyMd ?? null
     return (

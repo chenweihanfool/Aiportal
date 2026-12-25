@@ -141,7 +141,7 @@ export function MeridianShell({
         else openSearch()
         return
       }
-      if (omniOpen || sysOpen) return
+      if (omniOpen || sysOpen || sea) return
       const target = e.target as HTMLElement | null
       const dir = axisKeyDirection(e, target?.tagName, !!target?.isContentEditable)
       if (dir !== 0) {
@@ -154,7 +154,7 @@ export function MeridianShell({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [activeZone, omniOpen, sysOpen, openSearch])
+  }, [activeZone, omniOpen, sysOpen, sea, openSearch])
 
   const openHermes = useCallback(() => {
     if (!pw) { onRequestUnlock(); return }
