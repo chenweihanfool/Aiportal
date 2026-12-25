@@ -359,7 +359,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       if (i === st.sel) g = st.turn === 'cells' ? st.at : 0
       else if (mate) g = mate[1]
       else if (st.chipAt) g = Math.max(0, st.chipAt[i]!)
-      else if (!still && !st.playing && st.sel === null && st.pulled === null && !['carve', 'part', 'spot'].includes(things[i]!.shape)) g = Math.floor(t / 5 + i * 0.37) % Math.max(1, Math.min(3, p.n))
+      else if (!still && !st.playing && st.sel === null && st.pulled === null && !['carve', 'part', 'spot', 'isle'].includes(things[i]!.shape)) g = Math.floor(t / 5 + i * 0.37) % Math.max(1, Math.min(3, p.n))
       if (!(drag && i === st.sel && drag.far >= 7)) it.spin = mix(it.spin, p.first + Math.min(g, Math.max(0, p.n - 1)), ease(3.5))
       const w = targetOf(i, p, t), k = kind === 'body' ? 1 : ease(pull?.i === i ? 14 : 3.2)
       it.w = [mix(it.w[0], w[0], k), mix(it.w[1], w[1], k), mix(it.w[2], w[2], k)]
@@ -396,7 +396,7 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
       else { const R = nw ? 17 : 12.4; cp = [(nw ? 0 : -1.5) + Math.sin(yaw) * R, (nw ? 14.5 : 11.4) + tilt * 0.4, Z_MAP + Math.cos(yaw) * R]; ct = [nw ? 0 : -1.5, 0, Z_MAP + (nw ? 1.4 : 1.15)] }
     } else if (s) {
       cp = [s.w[0] + (nw ? 0.1 : 0.2), s.w[1] + (kind === 'ridge' ? 0.5 : 0.8), s.w[2] + z * (nw ? 1.12 : 1)]
-      ct = nw ? [s.w[0] - 0.06, s.w[1] + z * 0.012, s.w[2]] : [s.w[0] + z * 0.115, s.w[1] + 0.1, s.w[2]]
+      ct = nw ? [s.w[0] - 0.06, s.w[1] + z * 0.012, s.w[2]] : [s.w[0] + z * (st.puts[on!]!.aside ?? 0.115), s.w[1] + 0.1, s.w[2]]
     } else if (kind === 'ridge') {
       // 站在那一天旁邊看：拖時間就是沿著山走
       const at = dx - (nw ? 1.7 : 4.3)
@@ -550,6 +550,11 @@ export function createDimScene(host: HTMLElement, stage: HTMLElement, setup: Sce
     st = next
     if (kind === 'body' && (next.sel !== old.sel || next.face !== old.face)) { GI.drag = 0; if (drag) drag.spin = 0 }
     if (next.sel !== null && next.sel !== old.sel) { const it = items[next.sel]; if (it) ripple(it.w[0], it.w[2]) }
+    // 離開島回到群島時，島上剪影立刻轉回第 0 面（趟名封面）
+    if (next.sel === null && old.sel !== null && things[old.sel]?.shape === 'isle') {
+      const it = items[old.sel]
+      if (it) it.spin = next.puts[old.sel]?.first ?? 0
+    }
     if (next.sky !== old.sky) {
       const want = next.sky?.notes ?? []
       while (notes.length > want.length) notes.pop()!.el.remove()

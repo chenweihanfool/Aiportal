@@ -2,6 +2,7 @@
 import type { IconKey } from './icons'
 import type { Land } from './land'
 import type { Origin } from './around'
+import type { TripStop } from '../tripStopsModel'
 
 /** 場景的時間軸跟首頁同一條：0＝89 天前、89＝今天 */
 export const LAST = 89
@@ -24,6 +25,8 @@ export interface Put {
   sub: string; late?: boolean
   /** 標籤離中心多高、靠近看時鏡頭多遠 */
   top?: number; zoom?: number
+  /** 靠近看時讓到畫面左邊多少（預設 0.115），右邊留給相片 */
+  aside?: number
 }
 export interface Ctx { day: number; narrow: boolean; chip: string | null; sel: number | null; at: number; pull: number | null; /** 正在找的字 */ look?: string }
 /** hTo、links＝那句話說的是哪個東西的第幾格，點了就靠過去看它；links 接起來就是 p */
@@ -31,7 +34,7 @@ export interface Say { h: string; p: string; hTo?: Spot; links?: ReadonlyArray<{
 /** [東西, 從看得到的第一格算起第幾格] */
 export type Spot = readonly [number, number]
 export interface CardRow { text: string; foot?: string; dim?: boolean; /** 第幾天（0～89）。整排都有的時候畫成時間軸上的光點，不列清單 */ ix?: number }
-export interface CardView { title: string; state: string; now?: string; nowSub?: string; /** 這一件的一句話與細節 */ say?: string; facts?: readonly CardRow[]; /** 那個地方的相片 */ photo?: string; rows: readonly CardRow[]; /** 往前、往後翻的按鈕字 */ turn?: readonly [string, string] | false; link?: CardLink; /** 其他去處 */ links?: readonly CardLink[] }
+export interface CardView { /** 遊記：整趟的每一站與現在走到第幾站（0＝封面，1 起算是第一站） */ trip?: { stops: readonly TripStop[]; at: number }; title: string; state: string; now?: string; nowSub?: string; /** 這一件的一句話與細節 */ say?: string; facts?: readonly CardRow[]; /** 那個地方的相片 */ photo?: string; rows: readonly CardRow[]; /** 往前、往後翻的按鈕字 */ turn?: readonly [string, string] | false; link?: CardLink; /** 其他去處 */ links?: readonly CardLink[] }
 /** ask＝打開跟 HERMES 的對話，這句先寫好 */
 export interface CardLink { label: string; hash?: string; href?: string; ask?: string; /** 場景自己的動作：重新定位、站到別的地方看、下載範本（arg＝地區或範本編號、name＝存檔名） */ act?: 'locate' | 'stand' | 'download'; arg?: string; name?: string }
 export interface Star { x: number; y: number; z: number; size: number; lit: number; cool: number; /** 這顆星是誰：點到它就打開它；沒有＝點不到（被篩掉的） */ of?: Spot }

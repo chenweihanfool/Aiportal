@@ -1,0 +1,132 @@
+/* 遊記之海（TripStage）：字直接壓在海上，沒有底板、卡片、面板或縮圖格 */
+.hsk .hsk-hero[hidden] { display: none !important; }
+.trs-layer { font-family: "Noto Sans TC", var(--sans); }
+.trs-layer .ds-gl { z-index: 0; }
+
+.hsk .hsk-hero.trs-hero {
+  position: relative;
+  z-index: 2;
+  width: auto;
+  margin: 0;
+  min-height: 0;
+  padding-inline: max(20px, calc((100% - 1320px) / 2));
+  padding-block: 3vh 10px;
+  touch-action: none;
+  justify-content: space-between;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.hsk .trs-hero:active { cursor: grabbing; }
+
+/* 開場上方趟名與日期站數：直接壓在海上，無底板 */
+.trs-head {
+  pointer-events: none;
+  text-shadow: 0 0 18px #03060a, 0 0 6px #03060a, 0 1px 2px #000;
+  transition: opacity 0.55s;
+}
+.trs-head.is-off { opacity: 0; }
+.hsk .trs-head h1 {
+  margin: 0;
+  width: fit-content;
+  max-width: min(18em, 86vw);
+  font-size: clamp(24px, min(2.8vw, 5vh), 42px);
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.trs-meta {
+  margin: 6px 0 0;
+  font-size: 16px;
+  color: #dbe3e1;
+}
+
+/* 視覺隱藏的 aria-live 區 */
+.trs-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 底部操作區：天數、小字操作列、六面向列，字直接壓在海上 */
+.trs-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  pointer-events: none;
+}
+.trs-foot button {
+  pointer-events: auto;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  text-shadow: 0 0 10px #020508, 0 0 4px #020508, 0 1px 2px #000;
+}
+.trs-foot :focus-visible {
+  outline: 2px solid var(--hsk-now);
+  outline-offset: 2px;
+}
+
+.trs-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+.trs-days button {
+  min-height: 36px;
+  padding: 2px 2px;
+  font-size: 15px;
+  color: #cdd6d6;
+  border-bottom: 2px solid transparent;
+}
+.trs-days button span {
+  margin-left: 4px;
+  font-size: 13px;
+  color: #aab8bb;
+}
+.trs-days button:hover,
+.trs-days button[aria-current="true"] {
+  color: var(--hsk-now);
+}
+.trs-days button[aria-current="true"] {
+  border-color: var(--hsk-now);
+  font-weight: 700;
+}
+
+.trs-ops {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+}
+.trs-ops button {
+  min-height: 40px;
+  padding: 0;
+  font-size: 15px;
+  color: var(--hsk-now);
+}
+.trs-ops button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.trs-ops button:not(:disabled):hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+@media (max-aspect-ratio: 4/5) {
+  .hsk .hsk-hero.trs-hero { padding-inline: 14px; padding-block: 12px 82px; }
+  .hsk .trs-head h1 { font-size: 25px; }
+  .trs-meta { font-size: 14px; }
+  .trs-days { flex-wrap: nowrap; overflow-x: auto; gap: 0 14px; scrollbar-width: none; }
+  .trs-days button { flex: none; font-size: 14px; min-height: 34px; }
+  .trs-ops { flex-wrap: nowrap; justify-content: space-between; gap: 0 8px; }
+  .trs-ops button { font-size: 14px; min-height: 38px; white-space: nowrap; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trs-head { transition: none; }
+}

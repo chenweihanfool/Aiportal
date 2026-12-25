@@ -153,11 +153,11 @@ describe('心智', () => {
 describe('玩樂', () => {
   const play = { score: 70, pool: 5, anticipation: 0, hasUpcomingTrip: false, upcomingWishes: [], events: [{ date: at(2), kind: 'work' as const, title: '星海旅人', workKind: 'game' as const, stars: 5, points: 4, halfLife: 10, remain: 3.5 }, { date: at(40), kind: 'work' as const, title: '舊電影', workKind: 'movie' as const, stars: 4, points: 2, halfLife: 5, remain: 0 }] }
   const trip = { id: 'T', name: '南投兩日', start: at(13), end: at(12), status: 'done' as const, area: '南投', summary: null, cover: null, placeIds: [], days: [{ date: at(13), title: '清境看羊', placeIds: [], entries: [] }, { date: at(12), title: null, placeIds: [], entries: [{ time: '08:00', text: '早上去爬山', photos: [], photosPending: 0 }] }] }
-  it('餘味越多越亮；旅行每天一格；想玩的在霧裡、有倒數', () => {
+  it('餘味越多越亮；旅行一站一格、第一格是封面；想玩的在霧裡、有倒數', () => {
     const s = playStory(T, play, [trip], [], [{ id: null, title: '新作', kind: 'game', releaseDate: at(-14), since: null }]), i = (n: string) => s.things.findIndex((x) => x.name === n)
     expect(s.put(i('星海旅人'), C())!.lit).toBeGreaterThan(s.put(i('舊電影'), C())!.lit)
-    expect(s.things[i('南投兩日')]!.cells.map((c) => c.icon)).toEqual([null, 'hill'])
-    expect(s.card(i('南投兩日'), 1, LAST).now).toBe('早上去爬山')
+    expect(s.things[i('南投兩日')]!.cells.map((c) => c.icon)).toEqual([null, null, 'hill'])
+    expect(s.card(i('南投兩日'), 2, LAST).now).toBe('早上去爬山')
     expect(s.put(i('新作'), C())).toMatchObject({ sub: '還有 14 天' }); expect(s.canPull!(i('新作'), LAST)).toBe(true)
     expect(s.put(i('星海旅人'), C({ day: LAST - 5 }))).toBeNull()
     // 島不會漂：拖到哪一天、試算哪一座，位置都不變；日子近了只是霧變薄

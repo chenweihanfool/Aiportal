@@ -1,0 +1,65 @@
+/* 遊記（6.7.0）：相片沒有框，邊緣融進海裡；字是當時說的話 */
+.ds-hero > .ds-card.tw-card { width: min(50vw, 940px); top: 2vh; max-height: calc(100% - 2vh - 150px); --tall: min(62vh, calc(100vh - 372px)); }
+.tw-card::before { inset: -60px -160px -70px -150px; }
+.tw-trip { color: #dbe3e1; margin: 0 0 12px; }
+.tw-card .ds-turn { text-shadow: 0 0 8px #000, 0 0 3px #000, 0 0 2px #000; }
+.tw-trip b { color: #f4f6f3; font-size: 20px; margin-right: 14px; }
+.tw-stop { display: flex; gap: 26px; align-items: flex-end; }
+.hsk .tw-photo { flex: none; display: block; width: auto; height: auto; max-width: 60%; max-height: var(--tall); animation: tw-in 0.5s both; mask-image: linear-gradient(transparent, #000 4%, #000 92%, transparent), linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); mask-composite: intersect; }
+.hsk .tw-photo[data-media-state="loading"] { width: 45%; height: var(--tall); opacity: 0; animation: none; }
+.hsk .tw-photo[data-media-state="failed"] { display: none; }
+@keyframes tw-in { from { opacity: 0; } }
+.tw-said { flex: 1 1 0; min-width: 0; padding-bottom: 14px; }
+.tw-when { margin: 0 0 4px; color: var(--hsk-now); font-size: 17px; }
+.tw-when time { margin-left: 12px; font-variant-numeric: tabular-nums; }
+.tw-words { font-size: clamp(24px, 2vw, 36px); font-weight: 700; line-height: 1.4; margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.tw-words.is-long { font-size: clamp(19px, 1.4vw, 25px); line-height: 1.55; }
+/* 上引號左半邊是空的，往外掛才對得齊 */
+.tw-words.is-quote { text-indent: -0.5em; }
+.tw-words.is-alone { font-size: clamp(28px, 2.9vw, 50px); line-height: 1.35; margin-bottom: 10px; }
+.tw-words.is-alone.is-long { font-size: clamp(23px, 2vw, 34px); }
+/* 相片就是鈕：一站好幾張、整趟攤開都一樣 */
+.tw-more, .tw-all { display: flex; flex-wrap: wrap; gap: 6px; }
+.tw-more { margin-top: 14px; }
+.tw-more button { width: 56px; height: 56px; padding: 0; opacity: 0.55; border-bottom: 2px solid transparent; }
+.tw-more button:is(:hover, [aria-pressed="true"]) { opacity: 1; }
+.tw-more [aria-pressed="true"] { border-color: var(--hsk-now); }
+.tw-all { flex: 0 1 auto; min-height: 0; max-height: var(--tall); overflow-y: auto; scrollbar-width: thin; scrollbar-color: #ffd2a055 transparent; }
+.ds-card > .tw-all { flex: 0 1 auto; }
+.tw-all button { width: clamp(66px, 5vw, 96px); aspect-ratio: 1; padding: 0; opacity: 0.86; transition: opacity 0.2s; }
+.tw-all button:is(:hover, :focus-visible) { opacity: 1; outline: 2px solid var(--hsk-now); outline-offset: -2px; }
+:is(.tw-more, .tw-all) img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tw-ahead { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
+.tw-ahead img { width: 1px; height: 1px; }
+
+.tw-route { margin-top: auto; cursor: auto; text-shadow: 0 0 8px #000; }
+.tw-days { position: relative; height: 44px; margin: 0 8px; }
+.tw-days button { position: absolute; top: 0; min-height: 44px; margin-left: -5px; overflow: hidden; text-align: left; white-space: nowrap; color: #cdd6d6; }
+/* 最後一天只有一兩站時，字靠右寫才放得下 */
+.tw-days button.is-end { transform: translateX(calc(-100% + 10px)); text-align: right; }
+.tw-days span { margin-left: 8px; font-size: 15px; color: #b9c7ca; }
+.tw-days [aria-current] { color: var(--hsk-now); font-weight: 700; }
+.tw-line { position: relative; height: 44px; margin: 0 8px; }
+.tw-dots { position: absolute; inset: 50% 0 auto; height: 1px; background: #ffd2a044; pointer-events: none; }
+.tw-dots b { position: absolute; left: 0; top: 0; height: 1px; background: var(--hsk-now); }
+.tw-dots i { position: absolute; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: #8a6d55; transition: transform 0.25s; }
+.tw-dots i.has { width: 10px; height: 10px; margin: -5px; }
+.tw-dots i.been { background: var(--hsk-now); }
+.tw-dots i.at { z-index: 1; transform: scale(1.7); background: #fff4e0; box-shadow: 0 0 14px 3px #ffb870cc; }
+/* 拖桿蓋在路上：看得到的是光點，摸得到的是整條路 */
+.tw-line input { position: absolute; inset: 0 -8px; width: calc(100% + 16px); height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.tw-line:has(input:focus-visible) { outline: 2px solid var(--hsk-now); outline-offset: 2px; }
+
+@media (max-aspect-ratio: 4/5) {
+  .ds-hero > .ds-card.tw-card { width: auto; max-height: none; --tall: max(200px, calc(100dvh - 530px)); }
+  /* 放不下就往下長，不要把標題擠到頂欄後面 */
+  .hsk .ds-hero.ds-trip { height: auto; min-height: calc(100dvh - 56px); justify-content: flex-start; }
+  .tw-stop { display: block; }
+  .hsk .tw-photo { max-width: 100%; margin-bottom: 10px; }
+  .hsk .tw-photo[data-media-state="loading"] { width: 75%; }
+  .tw-said { padding-bottom: 0; }
+  .tw-days span { display: none; }
+  .tw-all button { width: calc(20% - 6px); }
+}
+@media (max-height: 680px) and (min-aspect-ratio: 4/5) { .ds-hero > .ds-card.tw-card { --tall: max(150px, calc(100vh - 350px)); background: none; } .tw-all button { width: 72px; } }
+@media (prefers-reduced-motion: reduce) { .tw-photo { animation: none; } .tw-dots i { transition: none; } }
