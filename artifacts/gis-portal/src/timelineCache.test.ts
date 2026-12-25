@@ -11,7 +11,7 @@ import {
   sameDetail,
   sameTimelineList,
 } from './timelineCache'
-import { resolveChildKeysToFetch } from './usePeriodScene'
+import { childSignature, resolveChildKeysToFetch } from './usePeriodScene'
 import type { TimelineDetail, TimelineItem } from './timelineApi'
 
 const mkItem = (level: TimelineItem['level'], periodKey: string, startDate: string, endDate: string, hasReport = true): TimelineItem => ({
@@ -145,5 +145,16 @@ describe('resolveChildKeysToFetch', () => {
       '2026-12-21',
       '2026-12-23',
     ])
+  })
+})
+
+describe('childSignature', () => {
+  it('下級清單晚到、層級不對或報告有無改變時都認得出來，才會補抓下級詳情', () => {
+    const w = (has: boolean) => [mkItem('week', '2026-第48週', '2026-11-23', '2026-11-29', has)]
+    const late = childSignature('month', { forLevel: 'week', items: [] })
+    const here = childSignature('month', { forLevel: 'week', items: w(true) })
+    expect(here).not.toBe(late)
+    expect(childSignature('month', { forLevel: 'week', items: w(false) })).not.toBe(here)
+    expect(childSignature('month', { forLevel: 'day', items: w(true) })).toBe('')
   })
 })

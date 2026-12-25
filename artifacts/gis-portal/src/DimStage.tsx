@@ -8,7 +8,7 @@ import { DIMENSIONS } from './dimensions'
 import { dimHash } from './dimensionPageModel'
 import { ICON_KEYS, drawIcon, type IconKey } from './dimscene/icons'
 import { plainPeriodLabel, type PeriodLevel } from './dimscene/period'
-import type { DimScene } from './dimscene/scene'
+import type { DimScene, SceneState } from './dimscene/scene'
 import type { Origin } from './dimscene/around'
 import { md, type CardLink, type CardView, type Ctx, type Spot } from './dimscene/types'
 import { distanceM } from './foodMap'
@@ -259,16 +259,29 @@ export function DimStage({ k, want = null, time, pw, dashboard, host, scenic, co
     if (sel === null) return [...say(route[0], 0), ...(route.length > 1 ? say(route.at(-1), 0) : []), ...chapters.slice(1, -1).flatMap((c) => say(c.items[0], 0)).slice(0, 4)] // 第一站、最後的日蝕、再來是中間幾章
     return [...(at < count - 1 ? say(sel, at + 1) : say(route[ix + 1], 0)), ...(at > 0 ? say(sel, at - 1) : ix > 0 ? say(route[ix - 1], Math.max(0, (puts[route[ix - 1]!]?.n ?? 1) - 1)) : [])]
   }, [story, useWaterWords, route, chapters, sel, at, count, puts, day])
+  const lastSet = useRef<SceneState | null>(null)
   useEffect(() => {
     if (!scene || !story) return
-    scene.set({
+    const next: SceneState = {
       puts, sel, at, turn: story.turn, mates: sel !== null && story.mates ? story.mates(sel, at, day) : [], chipAt: chip || look ? story.things.map((_, i) => (puts[i] && lit(i) ? Math.max(0, chip ? story.inChip(i, chip, day) : 0) : -1)) : null,
       pullable: story.things.map((_, i) => puts[i] !== null && story.things[i]!.shape !== 'isle' && story.canPull?.(i, day) === true), pulled: pull, rough: story.rough?.(ctx) ?? 0.4, beam: story.beam?.(day) ?? null, day: axis ? (day / Math.max(1, end)) * TODAY : day, playing: play, sky: story.sky?.(ctx) ?? null, face: story.face?.(ctx) ?? 0, atmo: story.atmo?.(ctx) ?? null, altitude: story.altitude ?? 0, zones: story.zones?.(ctx) ?? [],
       focusCard: useWaterWords && card ? seaWords(card) : null,
       soon,
       axis: axis ? { cur: day, end } : null,
-    })
+    }
+    lastSet.current = next
+    scene.set(next)
   }, [scene, story, puts, ctx, sel, at, chip, look, lit, pull, day, play, axis, end, useWaterWords, card, soon])
+
+  // 下一期等超過 0.3 秒還沒來：海留著，上一期的字先退掉，免得看成是新一期的
+  useEffect(() => {
+    if (!scene || !isTimeline || story) return
+    const t = window.setTimeout(() => {
+      const was = lastSet.current
+      if (was) scene.set({ ...was, puts: was.puts.map(() => null), sel: null, at: 0, mates: [], chipAt: null, pullable: was.puts.map(() => false), pulled: null, beam: null, zones: [], focusCard: null, soon: [] })
+    }, 300)
+    return () => clearTimeout(t)
+  }, [scene, story, isTimeline])
 
   // 往下捲到清單：標籤先收起來，場景看不到就停
   const [down, setDown] = useState<0 | 1 | 2>(0)

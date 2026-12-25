@@ -69,6 +69,12 @@ export function resolveChildKeysToFetch(
     .map((x) => x.periodKey)
 }
 
+/** 下級清單的識別：層級對得上才算到貨；哪幾期、有沒有報告變了就不同 */
+export function childSignature(level: PeriodLevel | null, childList: { forLevel: TimelineLevel | null; items: readonly TimelineItem[] }): string {
+  if (!level || childList.forLevel !== CHILD_LEVEL[level]) return ''
+  return childList.items.map((x) => `${x.periodKey}${x.hasReport ? '+' : '-'}`).join('|')
+}
+
 function sameChildDetails(
   a: Record<string, TimelineDetail | null>,
   b: Record<string, TimelineDetail | null>,
@@ -191,6 +197,8 @@ export function usePeriodScene(level: PeriodLevel | null, pw: string, want: stri
     () => (level && activeKey && list.forLevel === level ? list.items.find((x) => x.periodKey === activeKey) ?? null : null),
     [level, activeKey, list],
   )
+  // 下級清單可能比主報告晚到：到貨（或內容變了）就要再補抓下級詳情，否則各站的說明會缺一段
+  const childSig = useMemo(() => childSignature(level, childList), [level, childList])
   const childListRef = useRef(childList)
   childListRef.current = childList
 
@@ -212,13 +220,11 @@ export function usePeriodScene(level: PeriodLevel | null, pw: string, want: stri
         const ck = peekTimelineDetail(pw, clv, k)
         if (ck) cachedKids[k] = ck.detail
       }
-      setFetched({
-        forId: targetId,
-        detail: cachedMain.detail,
-        childDetails: cachedKids,
-        loading: false,
-        loadError: cachedMain.err,
-      })
+      setFetched((was) => (
+        was.forId === targetId && !was.loading && was.loadError === cachedMain.err && sameDetail(was.detail, cachedMain.detail) && sameChildDetails(was.childDetails, cachedKids)
+          ? was
+          : { forId: targetId, detail: cachedMain.detail, childDetails: cachedKids, loading: false, loadError: cachedMain.err }
+      ))
     } else {
       setFetched((was) => ({ ...was, loading: true, loadError: false }))
     }
@@ -264,7 +270,7 @@ export function usePeriodScene(level: PeriodLevel | null, pw: string, want: stri
         return { forId: targetId, detail, childDetails, loading: false, loadError: false }
       })
     })
-  }, [level, activeKey, targetId, pw, activeListItem?.startDate, activeListItem?.endDate])
+  }, [level, activeKey, targetId, pw, activeListItem?.startDate, activeListItem?.endDate, childSig])
 
   // 空檔背景預抓上一期／下一期（含下級詳情）與其他層級清單，讓切換瞬間完成
   useEffect(() => {
