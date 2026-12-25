@@ -42,7 +42,7 @@ export interface SeaApi {
   destroy(): void
   focusSearch(): void
   /** 背景抓到列表或甘特圖時增補進場景，不重建、不閃、不彈鏡頭 */
-  patchTimeData(patch: { periods?: SeaPeriods; plan?: SeaPlan | null }): void
+  patchTimeData(patch: { periods?: SeaPeriods; plan?: SeaPlan | null; listsReady?: boolean }): void
   /** 點進單期抓到（或失敗）時增補支流各站或更新錯誤狀態 */
   patchPeriodDetail(level: TimeLevel, periodId: string, item: SeaPeriodItem): void
 }

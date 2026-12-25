@@ -58,7 +58,6 @@ export interface SeaPlanTask {
   due?: string | null
   pct?: number
   case?: string
-  src?: string
   href?: string
 }
 export interface SeaPlanEvent {
@@ -83,6 +82,7 @@ export interface SeaPlan {
   unscheduled?: number
   truncated?: number
   calendarNote?: string
+  loadError?: string
 }
 export interface SeaDim { id: string; t: string; color: string; score: number; figs: Array<[string, string]>; series: Array<[string, number | null]> }
 export interface SeaLife {

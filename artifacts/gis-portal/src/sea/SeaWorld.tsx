@@ -5,8 +5,9 @@ import { openOmni, SEA_OPEN } from '../horizonActions'
 import type { TasksDone } from '../milestones'
 import { goto } from '../navBack'
 import type { DashboardSummary, HappinessHistoryPoint } from '../portalApi'
+import type { TimelineDetail } from '../timelineApi'
 import { mountSea, type SeaApi } from './sea.js'
-import { loadPhoto, loadSea, loadSeaAhead, loadSeaHappiness365, loadSeaPeriodDetail, loadSeaTimelineLists, openSeaFile, seaLife, type SeaBase } from './seaApi'
+import { assembleSeaPeriodDetail, loadPhoto, loadSea, loadSeaAhead, loadSeaHappiness365, loadSeaPeriodDetail, loadSeaTimelineLists, openSeaFile, seaLife, type SeaBase } from './seaApi'
 import { fullPageOf, type SeaPeriodItem, type SeaPeriods, type TimeLevel } from './seaData'
 import { applyHappinessScores, taipeiToday } from './seaTimeData'
 import { SEA_MARKUP } from './seaMarkup'
@@ -33,6 +34,7 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
   const periodsRef = useRef<SeaPeriods | null>(null)
   const happinessRef = useRef<HappinessHistoryPoint[]>([])
   const tasksDoneRef = useRef<TasksDone | null>(null)
+  const rawDetailsRef = useRef<Map<string, { level: TimeLevel; periodId: string; detail: TimelineDetail }>>(new Map())
   const detailReqSeq = useRef<Map<string, number>>(new Map())
 
   useEffect(() => {
@@ -97,6 +99,25 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
       if (ix >= 0) list[ix] = item
     }
 
+    const rebuildLoadedDetails = () => {
+      const cur = periodsRef.current
+      if (!cur || rawDetailsRef.current.size === 0) return false
+      let rebuilt = false
+      for (const { level, periodId, detail } of rawDetailsRef.current.values()) {
+        const existing = findPeriod(level, periodId)
+        if (!existing) continue
+        const updated = assembleSeaPeriodDetail(level, detail, existing, {
+          world: base.world,
+          people: base.life.people,
+          periods: cur,
+          tasksDone: tasksDoneRef.current,
+        })
+        savePeriod(level, updated)
+        rebuilt = true
+      }
+      return rebuilt
+    }
+
     const loadPeriodDetail = (level: TimeLevel, periodId: string, force = false) => {
       const existing = findPeriod(level, periodId)
       if (!existing) return
@@ -119,10 +140,21 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
           tasksDone: tasksDoneRef.current,
         },
         force,
-      ).then((updated) => {
+      ).then(({ item: updated, rawDetail }) => {
         if (!alive || detailReqSeq.current.get(key) !== seq) return
-        savePeriod(level, updated)
-        api.current?.patchPeriodDetail(level, periodId, updated)
+        if (rawDetail) rawDetailsRef.current.set(key, { level, periodId, detail: rawDetail })
+        // 若在抓取期間五層列表或 tasksDone 剛好回來，用最新完整資料立刻組裝一次
+        const latestExisting = findPeriod(level, periodId) ?? updated
+        const finalItem = rawDetail
+          ? assembleSeaPeriodDetail(level, rawDetail, latestExisting, {
+              world: base.world,
+              people: base.life.people,
+              periods: periodsRef.current,
+              tasksDone: tasksDoneRef.current,
+            })
+          : updated
+        savePeriod(level, finalItem)
+        api.current?.patchPeriodDetail(level, periodId, finalItem)
       })
     }
 
@@ -152,20 +184,28 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
     void loadSeaAhead(pw, base.world).then(({ plan, tasksDone }) => {
       if (!alive) return
       tasksDoneRef.current = tasksDone
-      if (plan) api.current?.patchTimeData({ plan })
+      const rebuilt = rebuildLoadedDetails()
+      if (plan || rebuilt) {
+        api.current?.patchTimeData({
+          ...(plan ? { plan } : {}),
+          ...(rebuilt && periodsRef.current ? { periods: periodsRef.current } : {}),
+        })
+      }
     })
     void loadSeaTimelineLists(pw, periodsRef.current, happinessRef.current).then(({ periods }) => {
       if (!alive) return
       periodsRef.current = happinessRef.current.length > 0
         ? applyHappinessScores(periods, happinessRef.current, taipeiToday())
         : periods
-      api.current?.patchTimeData({ periods: periodsRef.current })
+      rebuildLoadedDetails()
+      api.current?.patchTimeData({ periods: periodsRef.current, listsReady: true })
     })
     void loadSeaHappiness365(pw).then((hist365) => {
       if (!alive || !hist365 || hist365.length === 0) return
       happinessRef.current = hist365
       if (periodsRef.current) {
         periodsRef.current = applyHappinessScores(periodsRef.current, hist365, taipeiToday())
+        rebuildLoadedDetails()
         api.current?.patchTimeData({ periods: periodsRef.current })
       }
     })

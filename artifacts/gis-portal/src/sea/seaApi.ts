@@ -7,7 +7,7 @@ import { apiFetchCalendarToday } from '../pushTriggersApi'
 import { apiFetchGantt } from '../taskGanttModel'
 import { apiFetchTemplateFile, saveBlob } from '../templateApi'
 import { apiFetchThought } from '../thoughtApi'
-import type { TimelineItem } from '../timelineApi'
+import type { TimelineDetail, TimelineItem } from '../timelineApi'
 import { fetchTimelineDetailCached, fetchTimelineListCached } from '../timelineCache'
 import { apiFetchTrips } from '../tripsApi'
 import { dimsOf, ideasOf, parseSeaWorld, tripsOf, type SeaFile, type SeaLife, type SeaPeriodItem, type SeaPeriods, type SeaPlan, type SeaWorldData, type TimeLevel } from './seaData'
@@ -42,13 +42,15 @@ export async function loadSeaAhead(
   world: SeaWorldData,
 ): Promise<{ plan: SeaPlan | null; tasksDone: TasksDone | null }> {
   const today = taipeiToday()
+  let ganttError = false
+  let calendarError = false
   const [gantt, calendar, tasksDone] = await Promise.all([
-    apiFetchGantt(pw).catch(() => null),
-    apiFetchCalendarToday(pw).catch(() => null),
+    apiFetchGantt(pw).catch(() => { ganttError = true; return null }),
+    apiFetchCalendarToday(pw).catch(() => { calendarError = true; return null }),
     apiFetchTasksDone(pw).catch(() => null),
   ])
   return {
-    plan: buildSeaPlan({ gantt, calendar, tasksDone, today, voyages: world.voyages }),
+    plan: buildSeaPlan({ gantt, calendar, tasksDone, today, voyages: world.voyages, ganttError, calendarError }),
     tasksDone,
   }
 }
@@ -71,24 +73,20 @@ export async function loadSeaTimelineLists(
   return { periods: buildSeaPeriodsFromLists(lists, fallback, history, taipeiToday()), lists }
 }
 
-/** 點進單期才抓報告詳情；失敗回帶 loadError 的物件，供畫面顯示說明與「再試一次」 */
-export async function loadSeaPeriodDetail(
-  pw: string,
+export interface SeaPeriodBuildCtx {
+  world: SeaWorldData
+  people: SeaLife['people']
+  periods: SeaPeriods | null
+  tasksDone: TasksDone | null
+}
+
+/** 用已抓到的原始詳情與目前完整的五層列表重組單期支流各站（純函式，供首次載入與列表到齊後重組共用） */
+export function assembleSeaPeriodDetail(
   level: TimeLevel,
-  periodId: string,
+  detail: TimelineDetail | null,
   baseItem: SeaPeriodItem,
-  ctx: {
-    world: SeaWorldData
-    people: SeaLife['people']
-    periods: SeaPeriods | null
-    tasksDone: TasksDone | null
-  },
-  force = false,
-): Promise<SeaPeriodItem> {
-  const { detail, err } = await fetchTimelineDetailCached(pw, level, periodId, { force })
-  if (err) {
-    return { ...baseItem, loading: false, loadError: '這份報告暫時讀不到。' }
-  }
+  ctx: SeaPeriodBuildCtx,
+): SeaPeriodItem {
   if (!detail || !detail.hasReport) {
     return { ...baseItem, missing: true, title: '', summary: '', loading: false, loadError: null, detailLoaded: true, stops: [] }
   }
@@ -147,6 +145,25 @@ export async function loadSeaPeriodDetail(
     loadError: null,
     detailLoaded: true,
     stops,
+  }
+}
+
+/** 點進單期才抓報告詳情；失敗回帶 loadError 的物件，供畫面顯示說明與「再試一次」 */
+export async function loadSeaPeriodDetail(
+  pw: string,
+  level: TimeLevel,
+  periodId: string,
+  baseItem: SeaPeriodItem,
+  ctx: SeaPeriodBuildCtx,
+  force = false,
+): Promise<{ item: SeaPeriodItem; rawDetail: TimelineDetail | null }> {
+  const { detail, err } = await fetchTimelineDetailCached(pw, level, periodId, { force })
+  if (err) {
+    return { item: { ...baseItem, loading: false, loadError: '這份報告暫時讀不到。' }, rawDetail: null }
+  }
+  return {
+    item: assembleSeaPeriodDetail(level, detail, baseItem, ctx),
+    rawDetail: detail ?? null,
   }
 }
 

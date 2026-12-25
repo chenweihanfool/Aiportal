@@ -48,6 +48,7 @@ export function deltaToS(delta) {
 /** 算副標一句話：「16 件排著，3 件晚了，7 天內到期 4 件・還有 3 件沒排日期」 */
 export function aheadSummary(plan, nowStr) {
   if (!plan || !Array.isArray(plan.tasks)) return ''
+  if (plan.loadError) return plan.loadError
   const nowD = dnum(nowStr)
   let scheduled = 0, overdue = 0, next7 = 0, undated = 0
   for (const t of plan.tasks) {

@@ -2630,10 +2630,11 @@ export class Scene3D {
     // 滾輪：一般模式朝游標拉近拉遠；開船模式改管前後一站（Ctrl+滾輪才縮放！）
     el.addEventListener('wheel', (e) => {
       if (e.target.closest?.('input, textarea, #text-view, #all-cases-panel')) return;
-      const scroller = e.target.closest?.('#voyage-float, #isle-float, #thing-note');
+      const note = e.target.closest?.('#thing-note');
+      const scroller = note ? (note.querySelector('.tn-body') || note) : e.target.closest?.('#voyage-float, #isle-float');
       if (scroller && scroller.scrollHeight > scroller.clientHeight + 2) {
-        const atTop = scroller.scrollTop <= 0 && e.deltaY < 0;
-        const atBot = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1 && e.deltaY > 0;
+        const atTop = scroller.scrollTop <= 1 && e.deltaY < 0;
+        const atBot = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2 && e.deltaY > 0;
         if (!atTop && !atBot) return;
       }
 

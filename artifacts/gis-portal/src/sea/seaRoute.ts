@@ -151,5 +151,5 @@ export function seaTimeDayHash(date: string): string {
 
 export function isSeaHash(hash: string): boolean {
   const h = hash.replace(/^#/, '').split('?')[0]!.split('#')[0]!
-  return h === '' || h === 'isles' || /^(sea|isle|case|time)\/./.test(h) || isLegacyTimelineHash(hash)
+  return h === '' || h === 'isles' || h === 'time' || h === 'time/' || /^(sea|isle|case|time)\/./.test(h) || isLegacyTimelineHash(hash)
 }

@@ -1290,6 +1290,7 @@ button, a, .cr-name, .ac-name, .s-title { transition: color 0.16s, text-shadow 0
 #thing-note[hidden] { display: none; }
 #thing-note.is-on { opacity: 1; pointer-events: auto; }
 .tn-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.tn-body.has-more { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 34px), transparent 100%); mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 34px), transparent 100%); }
 #thing-note h2 { margin: 2px 0 8px; font-size: 21px; line-height: 1.4; font-weight: 700; color: #fff; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 #thing-note p { margin: 0 0 8px; font-size: 16px; line-height: 1.62; color: var(--ink); }
 .tn-when { font-size: 14px; color: var(--gold); margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

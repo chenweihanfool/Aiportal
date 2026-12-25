@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
+import { parseAheadFlatTarget } from '../AheadFlat'
 import type { TasksDone } from '../milestones'
+import { filterCommands } from '../omniSearchModel'
 import type { HappinessHistoryPoint } from '../portalApi'
 import { FEED_DEST } from '../pushHealthModel'
 import type { CalendarFeed } from '../pushTriggers'
 import type { GanttData } from '../taskGanttModel'
 import type { TimelineDetail, TimelineItem } from '../timelineApi'
 import { aheadSummary, buildAheadThings } from './ahead.js'
-import type { SeaVoyage } from './seaData'
+import { assembleSeaPeriodDetail } from './seaApi'
+import type { SeaPeriodItem, SeaPeriods, SeaVoyage, SeaWorldData } from './seaData'
 import { canonicalSeaTimeHash, isLegacyTimelineHash, isSeaHash, normalizePeriodKey } from './seaRoute'
 import {
   applyHappinessScores,
@@ -15,12 +18,16 @@ import {
   buildRawSectionStops,
   buildSeaPeriodsFromLists,
   buildSeaPlan,
+  groupAheadForText,
+  hasSubstantiveText,
   initialPeriodsFromSeaWorld,
   isoWeekRange,
   periodHeadline,
   pickBriefSentences,
   shortSeaHeadline,
+  stripHtmlComments,
   stripLeadingTime,
+  stripTableSerial,
   taipeiToday,
 } from './seaTimeData'
 import { formatPeriodSeaText, scoreVisual, timeRiverSummary } from './timeRiver.js'
@@ -533,5 +540,275 @@ describe('FEED_DEST 指向一片海新位置', () => {
     expect(FEED_DEST['feed-tasks-done']).toEqual(['日子', '#time/week'])
     expect(FEED_DEST['feed-vikunja-gantt']).toEqual(['往前', '#sea/ahead'])
     expect(FEED_DEST['feed-calendar-today']).toEqual(['往前', '#sea/ahead'])
+  })
+})
+
+describe('擋上線與小問題回歸測試（皆以虛構資料驗證）', () => {
+  it('擋上線 1：原始詳情在五層列表補齊後重組，站清單與直接用完整列表組裝完全相同，且 phase 站用穩定 id', () => {
+    const world: SeaWorldData = { today: '2026-12-25', harbours: [], links: [], voyages: VOYAGES, visits: {} }
+    const weekDetail: TimelineDetail = {
+      level: 'week',
+      periodKey: '2026-W52',
+      startDate: '2026-12-21',
+      endDate: '2026-12-27',
+      hasReport: true,
+      title: '核對北岸圖層並收尾',
+      summary: '這週把圖層邊界補齊。',
+      bodyMd: [
+        '## 本週概覽',
+        '這週把圖層邊界補齊。',
+        '## 關鍵轉折',
+        '- 2026-12-23 完成東側水線核對並確認座標一致。',
+      ].join('\n'),
+      events: [],
+      reportScore: null,
+    }
+    const baseItem: SeaPeriodItem = {
+      id: '2026-W52',
+      level: 'week',
+      label: '第 52 週',
+      start: '2026-12-21',
+      end: '2026-12-27',
+      title: '核對北岸圖層並收尾',
+      summary: '這週把圖層邊界補齊。',
+      score: 78,
+      missing: false,
+      detailLoaded: false,
+    }
+    const partialPeriods: SeaPeriods = {
+      day: [
+        { id: '2026-12-21', level: 'day', label: '12-21', start: '2026-12-21', end: '2026-12-21', title: '整理草圖清單', summary: '上午完成草圖盤點。', score: 75, missing: false },
+      ],
+      week: [baseItem],
+      month: [],
+      quarter: [],
+      year: [],
+      dailyScores: [],
+    }
+    const fullPeriods: SeaPeriods = {
+      day: [
+        ...partialPeriods.day!,
+        { id: '2026-12-22', level: 'day', label: '12-22', start: '2026-12-22', end: '2026-12-22', title: '實測水線誤差', summary: '實測東側水線誤差低於預期。', score: 82, missing: false },
+      ],
+      week: [baseItem],
+      month: [],
+      quarter: [],
+      year: [],
+      dailyScores: [],
+    }
+
+    const builtEarly = assembleSeaPeriodDetail('week', weekDetail, baseItem, { world, people: [], periods: partialPeriods, tasksDone: null })
+    const rebuiltAfterLists = assembleSeaPeriodDetail('week', weekDetail, builtEarly, { world, people: [], periods: fullPeriods, tasksDone: null })
+    const builtDirectWithFull = assembleSeaPeriodDetail('week', weekDetail, baseItem, { world, people: [], periods: fullPeriods, tasksDone: null })
+
+    expect(builtEarly.stops!.length).toBeLessThan(builtDirectWithFull.stops!.length)
+    expect(rebuiltAfterLists.stops).toEqual(builtDirectWithFull.stops)
+    // phase 站使用穩定 id（含子期別日期，而非單純序號）
+    const phaseIds = rebuiltAfterLists.stops!.filter((s) => s.chapter === '每一天').map((s) => s.id)
+    expect(phaseIds).toContain('phase-2026-12-21')
+    expect(phaseIds).toContain('phase-2026-12-22')
+  })
+
+  it('擋上線 3：無 WebGL 往前文字版正確分出逾期、今天行程、7 天內、之後、沒排日期，並解析任務目標網址', () => {
+    const gantt: GanttData = {
+      computedAt: '2026-12-25T09:00:00Z',
+      baseUrl: 'https://tasks.example.test',
+      doneDays: 30,
+      undatedOpen: 3,
+      truncated: 0,
+      projects: [{ id: 1, title: '北岸整備', color: null }],
+      tasks: [
+        { id: 11, title: '補送過期勘查表', projectId: 1, start: null, end: null, due: '2026-12-22', done: false, doneAt: null, priority: 2, percentDone: 0 },
+        { id: 26, title: '確認七日內圖層核章', projectId: 1, start: '2026-12-24', end: null, due: '2026-12-28', done: false, doneAt: null, priority: 1, percentDone: 40 },
+        { id: 33, title: '下月年度檢核', projectId: 1, start: null, end: null, due: '2027-01-20', done: false, doneAt: null, priority: 1, percentDone: 0 },
+      ],
+    }
+    const cal: CalendarFeed = {
+      computedAt: '2026-12-25T08:00:00+08:00',
+      date: '2026-12-25',
+      events: [{ start: '2026-12-25T10:30:00+08:00', end: '', allDay: false, title: '北岸圖層審查會', location: '第三會議室' }],
+    }
+    const g = groupAheadForText({ gantt, calendar: cal, today: '2026-12-25' })
+    expect(g.overdue.map((x) => x.id)).toEqual(['t-11'])
+    expect(g.todayEvents.map((x) => x.title)).toEqual(['北岸圖層審查會'])
+    expect(g.within7.map((x) => x.id)).toEqual(['t-26'])
+    expect(g.later.map((x) => x.id)).toEqual(['t-33'])
+    expect(g.undatedCount).toBe(3)
+    expect(g.loadError).toBeNull()
+
+    expect(parseAheadFlatTarget('#sea/ahead')).toBeNull()
+    expect(parseAheadFlatTarget('#sea/ahead/t-26')).toBe('t-26')
+    expect(parseAheadFlatTarget('#sea/ahead/26')).toBe('26')
+  })
+
+  it('擋上線 4：清掉垃圾站名／表格序號／檔頭內文／「第 4 季・目前有 10 月」，沒有實質內容就不造站', () => {
+    expect(stripTableSerial('3：核對南岸界線')).toBe('核對南岸界線')
+    expect(stripTableSerial('08:03 核對界線')).toBe('08:03 核對界線')
+    expect(hasSubstantiveText('10')).toBe(false)
+    expect(hasSubstantiveText('季報｜2026 年 Q3（資料範圍：7–9 月）')).toBe(false)
+
+    const yearDetail: TimelineDetail = {
+      level: 'year',
+      periodKey: '2026',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      hasReport: true,
+      title: '完成全區圖層整備',
+      summary: '今年重心在建立穩定流程。',
+      bodyMd: [
+        '## 年度節奏',
+        '- 10：',
+        '- Q3：季報｜2026 年 Q3（資料範圍：7–9 月）',
+        '## 關鍵轉折',
+        '- 3：正式啟用新版邊界核對表。',
+        '- 季報｜2026 年 Q3（資料範圍：7–9 月）',
+      ].join('\n'),
+      events: [],
+      reportScore: null,
+    }
+    const stops = buildPeriodStops('year', yearDetail, {
+      today: '2026-10-15',
+      children: [
+        {
+          level: 'quarter',
+          periodKey: '2026-Q4',
+          startDate: '2026-10-01',
+          endDate: '2026-10-15',
+          title: '第 4 季還沒有季報',
+          summary: '目前有 10 月 的紀錄，可先看現有月份。',
+          hasReport: true,
+          score: 80,
+        },
+      ],
+    })
+    // 標題只有「10」且無實質內文的站不可造
+    expect(stops.some((s) => s.title === '10' || s.title.startsWith('10・'))).toBe(false)
+    // 檔頭不可當非原文站的內文
+    const nonRaw = stops.filter((s) => s.chapter !== '讀原文')
+    expect(nonRaw.some((s) => s.say.some((line) => line.includes('季報｜2026 年 Q3')))).toBe(false)
+    // 表格序號「3：」應去掉
+    const turn = stops.find((s) => s.chapter === '轉折')
+    expect(turn?.say[0]).toBe('正式啟用新版邊界核對表。')
+    expect(turn?.title).not.toContain('3：')
+    // 「第 4 季・目前有 10 月」不可出現
+    expect(stops.some((s) => s.title.includes('目前有'))).toBe(false)
+  })
+
+  it('年報沒摘到句子的季，只要有季報可看就留站，四季不跳號', () => {
+    const q = (n: number, title: string) => ({
+      level: 'quarter' as const, periodKey: `2026-Q${n}`, startDate: `2026-${String(n * 3 - 2).padStart(2, '0')}-01`, endDate: `2026-${String(n * 3).padStart(2, '0')}-28`,
+      title, summary: title, hasReport: true, score: 70,
+    })
+    const stops = buildPeriodStops('year', {
+      level: 'year', periodKey: '2026', startDate: '2026-01-01', endDate: '2026-12-31', hasReport: true,
+      title: '整備圖層的一年', summary: '整備圖層的一年。', bodyMd: '## 總結\n整備圖層的一年。', events: [], reportScore: null,
+    }, {
+      today: '2026-12-31',
+      children: [q(1, '年初先盤點舊圖層。'), q(2, '⚠️ 資料範圍：缺四月'), q(3, '🗓️ 季報｜2026 年 Q3（7 月 — 9 月）'), q(4, '年底完成交付。')],
+      knownPeriods: new Set([1, 2, 3, 4].map((n) => `quarter/2026-Q${n}`)),
+    })
+    const seasons = stops.filter((s) => s.id.startsWith('phase-'))
+    expect(seasons.map((s) => s.links?.[0]?.to)).toEqual([1, 2, 3, 4].map((n) => `#time/quarter/2026-Q${n}`))
+    expect(seasons[1]!.title).toBe('第 2 季')
+  })
+
+  it('擋上線 5：HTML 註解（含跨行）在組站前全部濾掉', () => {
+    const md = [
+      '<!-- 單行內部註解 -->',
+      '## 本日摘要',
+      '<!--',
+      '跨行 scene v1 註解',
+      '不該出現在海面上',
+      '-->',
+      '上午完成北岸圖層核對。',
+    ].join('\n')
+    expect(stripHtmlComments(md)).not.toContain('<!--')
+    expect(stripHtmlComments(md)).not.toContain('scene v1')
+
+    const rawStops = buildRawSectionStops(md, '2026-12-25')
+    const allRawText = rawStops.flatMap((s) => [s.title, ...s.say]).join('\n')
+    expect(allRawText).not.toContain('<!--')
+    expect(allRawText).not.toContain('scene v1')
+    expect(allRawText).toContain('上午完成北岸圖層核對。')
+
+    const dayDetail: TimelineDetail = {
+      level: 'day',
+      periodKey: '2026-12-25',
+      startDate: '2026-12-25',
+      endDate: '2026-12-25',
+      hasReport: true,
+      title: '<!-- 註解 -->北岸圖層核對完成',
+      summary: '<!-- 跨行\n註解 -->上午完成核對。',
+      bodyMd: md,
+      events: [],
+      reportScore: null,
+    }
+    const dayStops = buildDayStops(dayDetail, { today: '2026-12-25' })
+    const allDayText = dayStops.flatMap((s) => [s.title, ...s.say]).join('\n')
+    expect(allDayText).not.toContain('<!--')
+    expect(allDayText).not.toContain('scene v1')
+    expect(periodHeadline('day', dayDetail)).toBe('北岸圖層核對完成')
+  })
+
+  it('小問題：甘特圖讀取失敗說「任務清單暫時讀不到」、裸 #time 落到 #time/day、表格轉欄名：值、人物案件限兩句、>時間軸指令', () => {
+    // 1. 甘特圖失敗不可說「沒有任務」
+    const failedPlan = buildSeaPlan({ gantt: null, calendar: null, tasksDone: null, today: '2026-12-25', ganttError: true })!
+    expect(failedPlan).not.toBeNull()
+    expect(aheadSummary(failedPlan, '2026-12-25')).toBe('任務清單暫時讀不到')
+    expect(aheadSummary(failedPlan, '2026-12-25')).not.toContain('沒有')
+
+    const failedFlat = groupAheadForText({ gantt: null, calendar: null, today: '2026-12-25', ganttError: true })
+    expect(failedFlat.loadError).toBe('任務清單暫時讀不到')
+
+    // 2. 裸 #time 視為海上路由並正規化到 #time/day
+    expect(isSeaHash('#time')).toBe(true)
+    expect(canonicalSeaTimeHash('#time')).toBe('#time/day')
+
+    // 3. 讀原文 markdown 表格轉為逐列「欄名：值」短句，不顯示 |---|
+    const tblMd = [
+      '## 案件進度表',
+      '| 序號 | 案名 | 狀態 |',
+      '| --- | --- | --- |',
+      '| 1 | 北岸圖層更新案 | 已完成初審 |',
+      '| 2 | 南岸碼頭整修案 | 待補測量圖 |',
+    ].join('\n')
+    const tblStops = buildRawSectionStops(tblMd, '2026-12-25')
+    expect(tblStops).toHaveLength(1)
+    expect(tblStops[0]!.say.join('\n')).not.toContain('|---|')
+    expect(tblStops[0]!.say[0]).toBe('案名：北岸圖層更新案；狀態：已完成初審')
+    expect(tblStops[0]!.say[1]).toBe('案名：南岸碼頭整修案；狀態：待補測量圖')
+
+    // 4. 人物與案件站內文限一到兩句
+    const periodWithLongCards: TimelineDetail = {
+      level: 'week',
+      periodKey: '2026-W52',
+      startDate: '2026-12-21',
+      endDate: '2026-12-27',
+      hasReport: true,
+      title: '北岸推進週',
+      summary: '推進重點案。',
+      bodyMd: [
+        '## 案件進度',
+        '- **北岸圖層更新案**',
+        '  - 進展：第一句完成初版圖層核對。第二句已送交承辦確認。第三句預計下週上線。第四句同步更新說明檔。',
+        '  - 卡關：第五句等待外部回傳座標。',
+        '## 人事協同',
+        '- **林小海**',
+        '  - 觀察：第一句回應速度明顯加快。第二句主動提出邊界修正建議。第三句協助整理會議紀錄。第四句確認下週排程。',
+      ].join('\n'),
+      events: [],
+      reportScore: null,
+    }
+    const stops = buildPeriodStops('week', periodWithLongCards, { today: '2026-12-25', voyages: VOYAGES })
+    const caseStop = stops.find((s) => s.chapter === '案件')
+    const personStop = stops.find((s) => s.chapter === '人')
+    expect(caseStop).toBeDefined()
+    expect(caseStop!.say.length).toBeLessThanOrEqual(2)
+    expect(personStop).toBeDefined()
+    expect(personStop!.say.length).toBeLessThanOrEqual(2)
+
+    // 5. >時間軸 指令直接對應 #time/day
+    const cmds = filterCommands('時間軸')
+    expect(cmds[0]?.action).toEqual({ type: 'hash', hash: 'time/day' })
   })
 })

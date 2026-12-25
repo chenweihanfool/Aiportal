@@ -42,9 +42,19 @@ export function isoWeekRange(weekKey: string): [string, string] | null {
   return [start, end]
 }
 
-/** 去掉 markdown 語法、開頭的 >、#、清單符號與 emoji，保留原文內容 */
+/** 移除所有 HTML 註解（含跨行），避免註解出現在標題、站點或讀原文中 */
+export function stripHtmlComments(s: string): string {
+  return String(s ?? '').replace(/<!--[\s\S]*?-->/g, '')
+}
+
+/** 去掉表格序號前綴（例如「3：某事」→「某事」），不誤傷時間（08:03） */
+export function stripTableSerial(s: string): string {
+  return String(s ?? '').replace(/^\s*(?:#\s*)?\d{1,3}\s*[：:]\s*(?!\d{2}\b)/, '').trim()
+}
+
+/** 去掉 markdown 語法、HTML 註解、開頭的 >、#、清單符號與 emoji，保留原文內容 */
 export function stripMarkdownAndEmoji(s: string): string {
-  let out = String(s ?? '')
+  let out = stripHtmlComments(s)
     .replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, '$2')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/\*\*/g, '')
@@ -71,6 +81,18 @@ export function stripMarkdownAndEmoji(s: string): string {
 /** 清理 markdown 語法，保留報告原句（不改寫） */
 function cleanVerbatim(s: string): string {
   return stripMarkdownAndEmoji(s)
+}
+
+/** 判斷一段文字是否有實質內容（非空、非純數字、非純標點、非檔頭／警語） */
+export function hasSubstantiveText(raw: string): boolean {
+  const s = stripTableSerial(stripMarkdownAndEmoji(raw))
+  if (!s) return false
+  if (isNoiseHeadline(s)) return false
+  // 去掉空白與標點後，不可是空的或純數字（例如「10」「3」）
+  const core = s.replace(/[\s，。！？!?、；;：:「」『』（）()\[\]【】—–\-|｜/\\.#*•·]+/g, '')
+  if (core.length < 2) return false
+  if (/^\d+$/.test(core)) return false
+  return true
 }
 
 /** 剝除開頭純時間字樣（「早上 08:03 勾報差」→「勾報差」；若整段只有時間則回空字串） */
@@ -173,7 +195,7 @@ export function periodHeadline(level: TimeLevel, item: PeriodHeadlineInput): str
   if (item.hasReport === false || item.missing) return fallback
 
   // 1. 先檢視 title（若乾淨且非檔頭／警語，優先保留逐字原文）
-  const rawTitle = (item.title ?? '').trim()
+  const rawTitle = stripHtmlComments(item.title ?? '').trim()
   if (rawTitle && !isNoiseHeadline(rawTitle)) {
     let clean = stripMarkdownAndEmoji(rawTitle)
     if (level === 'day') clean = stripLeadingTime(clean)
@@ -181,7 +203,7 @@ export function periodHeadline(level: TimeLevel, item: PeriodHeadlineInput): str
   }
 
   // 2. title 是檔頭／警語／空的 → 從 bodyMd 依優先段落找第一句真正內容
-  const bodyMd = (item.bodyMd ?? '').trim()
+  const bodyMd = stripHtmlComments(item.bodyMd ?? '').trim()
   if (bodyMd) {
     const { intro, sections } = parseReportSections(bodyMd)
     for (const pat of PRIORITY_SECTION_PATTERNS) {
@@ -205,7 +227,7 @@ export function periodHeadline(level: TimeLevel, item: PeriodHeadlineInput): str
   }
 
   // 3. 列表只有 summary 時，從 summary 找第一句乾淨內容
-  const rawSummary = (item.summary ?? '').trim()
+  const rawSummary = stripHtmlComments(item.summary ?? '').trim()
   if (rawSummary) {
     const found = firstRealSentence(rawSummary, level)
     if (found) return found
@@ -374,18 +396,62 @@ function splitVerbatimLines(text: string, maxLines = 4): string[] {
   return out
 }
 
+const MD_TABLE_SEP_RE = /^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/
+const SERIAL_COL_RE = /^(?:#|序號|編號|項次|no\.?)$/i
+
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '')
+  return trimmed.split('|').map((c) => cleanVerbatim(c))
+}
+
+/** 把讀原文段落轉成乾淨行：先濾掉 HTML 註解；markdown 表格轉成逐列「欄名：值」短句，絕不輸出 |---| */
+function formatRawSectionLines(body: string): string[] {
+  const rawLines = stripHtmlComments(body).replace(/\r/g, '').split('\n')
+  const out: string[] = []
+  let i = 0
+  while (i < rawLines.length) {
+    const line = rawLines[i]!.trim()
+    if (!line) { i++; continue }
+    // 偵測 markdown 表格（表頭列 + |---| 分隔列 + 資料列）
+    if (line.includes('|') && i + 1 < rawLines.length && MD_TABLE_SEP_RE.test(rawLines[i + 1]!)) {
+      const headers = splitTableRow(line)
+      i += 2 // 跳過表頭與分隔列
+      while (i < rawLines.length) {
+        const rowLine = rawLines[i]!.trim()
+        if (!rowLine || !rowLine.includes('|')) break
+        if (MD_TABLE_SEP_RE.test(rowLine)) { i++; continue }
+        const cells = splitTableRow(rowLine)
+        const pairs: string[] = []
+        for (let c = 0; c < cells.length; c++) {
+          const val = cells[c] ?? ''
+          if (!val || /^[-–—]+$/.test(val)) continue
+          const head = headers[c] ?? ''
+          if (head && SERIAL_COL_RE.test(head) && /^\d+$/.test(val)) continue
+          pairs.push(head ? `${head}：${val}` : val)
+        }
+        if (pairs.length > 0) out.push(pairs.join('；'))
+        i++
+      }
+      continue
+    }
+    // 散落的表格分隔列直接略過
+    if (MD_TABLE_SEP_RE.test(line)) { i++; continue }
+    const clean = cleanVerbatim(line)
+    if (clean && !/^[-=*_]{3,}$/.test(clean)) out.push(clean)
+    i++
+  }
+  return out
+}
+
 /** 把報告原文拆成「讀原文」各站：同一段落併成一站多句，不另立「（續 2）」「（續 3）」站 */
 export function buildRawSectionStops(bodyMd: string, dateHint: string): SeaPeriodStop[] {
-  const trimmed = (bodyMd || '').trim()
+  const trimmed = stripHtmlComments(bodyMd || '').trim()
   if (!trimmed) return []
   const { sections } = parseReportSections(trimmed)
   const stops: SeaPeriodStop[] = []
   if (sections.length > 0) {
     sections.forEach((sec, idx) => {
-      const lines = sec.body
-        .split('\n')
-        .map((l) => cleanVerbatim(l))
-        .filter((l) => l && !/^[-*_]{3,}$/.test(l))
+      const lines = formatRawSectionLines(sec.body)
       if (!lines.length) return
       const cleanTitle = stripMarkdownAndEmoji(sec.title) || '原文'
       stops.push({
@@ -398,10 +464,7 @@ export function buildRawSectionStops(bodyMd: string, dateHint: string): SeaPerio
     })
   }
   if (stops.length > 0) return stops
-  const plain = trimmed
-    .split('\n')
-    .map((l) => cleanVerbatim(l))
-    .filter((l) => l && !/^[-*_]{3,}$/.test(l))
+  const plain = formatRawSectionLines(trimmed)
   if (plain.length > 0) {
     stops.push({
       id: 'raw-0',
@@ -755,18 +818,24 @@ export function buildDayStops(
   },
 ): SeaPeriodStop[] {
   if (!detail.hasReport) return []
-  const date = detail.periodKey
-  const parsed = parseDay({ date, today: opts.today, detail, diaryBody: null })
+  const cleanDetail: TimelineDetail = {
+    ...detail,
+    title: stripHtmlComments(detail.title),
+    summary: stripHtmlComments(detail.summary),
+    bodyMd: stripHtmlComments(detail.bodyMd),
+  }
+  const date = cleanDetail.periodKey
+  const parsed = parseDay({ date, today: opts.today, detail: cleanDetail, diaryBody: null })
   const stops: SeaPeriodStop[] = []
 
   // 1. 這一天（各時段）
   parsed.slots.forEach((slot, idx) => {
-    const say = [cleanVerbatim(slot.text)].filter(Boolean)
+    const say = [stripTableSerial(cleanVerbatim(slot.text))].filter(hasSubstantiveText)
     if (!say.length) return
     const vLinks = matchRealVoyages(slot.text, opts.voyages, date)
       .slice(0, 2)
       .map((v) => ({ t: `看 ${v.name} ›`, to: `#case/${encodeURIComponent(v.name)}/${v.legIdx}` }))
-    const contentShort = shortSeaHeadline(stripLeadingTime(slot.short || slot.text), 10)
+    const contentShort = shortSeaHeadline(stripLeadingTime(slot.short || say[0]!), 10)
     const title = slot.tag
       ? `${slot.slot}・${stripMarkdownAndEmoji(slot.tag)}`
       : (contentShort ? `${slot.slot}・${contentShort}` : slot.slot)
@@ -782,7 +851,7 @@ export function buildDayStops(
 
   // 2. 取捨（光譜）
   parsed.spectrums.forEach((sp, idx) => {
-    const say = [cleanVerbatim(sp.text)].filter(Boolean)
+    const say = [stripTableSerial(cleanVerbatim(sp.text))].filter(hasSubstantiveText)
     if (!say.length) return
     stops.push({
       id: `trade-${idx}`,
@@ -795,7 +864,7 @@ export function buildDayStops(
 
   // 3. 懸著的事（盲點／卡點）— 用該站自己的內容取名，不全部重複叫「懸著的事」
   parsed.stucks.forEach((st, idx) => {
-    const say = [cleanVerbatim(st.text)].filter(Boolean)
+    const say = [stripTableSerial(cleanVerbatim(st.text))].filter(hasSubstantiveText)
     if (!say.length) return
     const contentShort = shortSeaHeadline(stripLeadingTime(say[0]!), 12)
     const title = st.days
@@ -888,6 +957,8 @@ export function buildDayStops(
   // 9. 其他未分類段落
   parsed.extraSections.forEach((sec, idx) => {
     const lines = splitVerbatimLines(sec.body, 4)
+      .map(stripTableSerial)
+      .filter(hasSubstantiveText)
     if (!lines.length) return
     stops.push({
       id: `extra-${idx}`,
@@ -899,7 +970,7 @@ export function buildDayStops(
   })
 
   // 10. 讀原文（同一段落併成一站，不另立「續」站）
-  stops.push(...buildRawSectionStops(detail.bodyMd, date))
+  stops.push(...buildRawSectionStops(cleanDetail.bodyMd, date))
 
   return stops
 }
@@ -911,7 +982,12 @@ const PHASE_CHAPTER: Record<PeriodLevel, string> = {
   year: '每一季',
 }
 
-/** 從 phase 的各欄位挑出乾淨、非純時間、非檔頭、非 emoji 的內容短標 */
+/** 判斷這句是不是合成占位描述（例如「目前有 10 月的紀錄…」「12 月還沒有月報」），不可當作階段短標 */
+function isSyntheticStatusLine(s: string): boolean {
+  return /^(?:目前(?:有|累積|已有)|.*還沒有(?:日報|週報|月報|季報|年報))/.test(s)
+}
+
+/** 從 phase 的各欄位挑出乾淨、非純時間、非檔頭、非 emoji、非合成占位句的內容短標 */
 function phaseContentShort(
   level: PeriodLevel,
   ph: {
@@ -925,7 +1001,7 @@ function phaseContentShort(
   const childLv: TimeLevel = level === 'week' ? 'day' : level === 'month' ? 'week' : level === 'quarter' ? 'month' : 'quarter'
   const candidates: string[] = []
   if (ph.dayTitle) candidates.push(ph.dayTitle)
-  if (ph.child?.hasReport && ph.child.title) {
+  if (ph.child?.hasReport && ph.child.title && !isSyntheticStatusLine(ph.child.title)) {
     candidates.push(periodHeadline(childLv, {
       periodKey: ph.child.periodKey,
       title: ph.child.title,
@@ -935,21 +1011,21 @@ function phaseContentShort(
   }
   if (ph.text) candidates.push(ph.text)
   if (ph.daySummary) candidates.push(ph.daySummary)
-  if (ph.child?.summary) candidates.push(ph.child.summary)
+  if (ph.child?.summary && !isSyntheticStatusLine(ph.child.summary)) candidates.push(ph.child.summary)
 
   for (const raw of candidates) {
     if (!raw || isNoiseHeadline(raw)) continue
-    let clean = stripMarkdownAndEmoji(raw)
+    let clean = stripTableSerial(stripMarkdownAndEmoji(raw))
     if (level === 'week') clean = stripLeadingTime(clean)
-    if (!clean || isNoiseHeadline(clean)) continue
+    if (!clean || isNoiseHeadline(clean) || isSyntheticStatusLine(clean) || !hasSubstantiveText(clean)) continue
     if (clean === ph.label) continue
     // 去掉與 label 重複的開頭（例如 label=「7 月」而句子開頭是「7 月：...」）
     const escLbl = ph.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     clean = clean.replace(new RegExp(`^${escLbl}\\s*[：:・—–\\-]\\s*`), '').trim()
-    if (!clean || isNoiseHeadline(clean)) continue
+    if (!clean || isNoiseHeadline(clean) || isSyntheticStatusLine(clean) || !hasSubstantiveText(clean)) continue
     const maxPart = level === 'week' ? 9 : 11
     const short = shortSeaHeadline(clean, maxPart)
-    if (short && short !== ph.label) return short
+    if (short && short !== ph.label && !isSyntheticStatusLine(short)) return short
   }
   return ''
 }
@@ -969,51 +1045,78 @@ export function buildPeriodStops(
   },
 ): SeaPeriodStop[] {
   if (!detail.hasReport) return []
+  const cleanDetail: TimelineDetail = {
+    ...detail,
+    title: stripHtmlComments(detail.title),
+    summary: stripHtmlComments(detail.summary),
+    bodyMd: stripHtmlComments(detail.bodyMd),
+  }
   const parsed = parsePeriod({
     level,
-    periodKey: detail.periodKey,
+    periodKey: cleanDetail.periodKey,
     today: opts.today,
-    detail,
+    detail: cleanDetail,
     children: opts.children ?? [],
     milestones: null,
   })
   const stops: SeaPeriodStop[] = []
-  const endDate = detail.endDate || detail.startDate
+  const endDate = cleanDetail.endDate || cleanDetail.startDate
 
-  // 1. 每一天／週／月／季（每站必用自己乾淨的內容短標，不留空白、不留「早上」「早上 08:03」、不留 emoji 檔頭）
+  // 1. 每一天／週／月／季（每站必有實質內容；標題純數字且無內文不造；檔頭與表格序號去掉）
   const phaseChapter = PHASE_CHAPTER[level]
+  const usedPhaseIds = new Set<string>()
   parsed.phases.forEach((ph, idx) => {
-    const say = [ph.text, ph.daySummary && ph.daySummary !== ph.text ? ph.daySummary : '']
-      .map((x) => cleanVerbatim(x || ''))
-      .filter(Boolean)
-    if (!say.length && !ph.child?.hasReport) return
+    const cleanLabel = stripTableSerial(stripMarkdownAndEmoji(ph.label))
+    const rawSay = [
+      ph.text,
+      ph.daySummary && ph.daySummary !== ph.text ? ph.daySummary : '',
+      ph.child?.summary && ph.child.summary !== ph.text && ph.child.summary !== ph.daySummary ? ph.child.summary : '',
+    ]
+      .map((x) => stripTableSerial(cleanVerbatim(x || '')))
+      .filter((x) => hasSubstantiveText(x) && !isNoiseHeadline(x))
+    const contentShort = phaseContentShort(level, ph)
+    // 通則：沒有實質內容就不造站（標題純數字如「10」且內文空白更不可造）
+    const isDigitOnlyLabel = /^\d+$/.test(cleanLabel)
+    if (isDigitOnlyLabel && !rawSay.length) return
     const links: Array<{ t: string; to: string }> = []
     if (ph.child) {
       const ck = normalizePeriodKey(ph.child.level as TimeLevel, ph.child.periodKey)
       if (!opts.knownPeriods || opts.knownPeriods.has(`${ph.child.level}/${ck}`)) {
-        links.push({ t: `看 ${ph.label} ›`, to: `#time/${ph.child.level}/${encodeURIComponent(ck)}` })
+        links.push({ t: `看 ${cleanLabel || ph.label} ›`, to: `#time/${ph.child.level}/${encodeURIComponent(ck)}` })
       }
     }
-    const contentShort = phaseContentShort(level, ph)
-    const title = contentShort ? `${ph.label}・${contentShort}` : ph.label
+    const say = rawSay.length ? rawSay : contentShort ? [contentShort] : []
+    // 有下一層報告可看的（例如第 2 季）就算自己沒摘到句子也要留站，否則會從第 1 季直接跳到第 4 季
+    if (!say.some(hasSubstantiveText) && (!links.length || isDigitOnlyLabel)) return
+    const baseLabel = isDigitOnlyLabel ? '' : (cleanLabel || ph.label)
+    const title = baseLabel
+      ? (contentShort ? `${baseLabel}・${contentShort}` : baseLabel)
+      : contentShort
+    if (!title || /^\d+$/.test(title)) return
+    const rawKey = ph.child?.periodKey || ph.dateStart || ph.dateEnd || String(idx)
+    const safeKey = String(rawKey).replace(/[^A-Za-z0-9_-]/g, '') || String(idx)
+    let id = `phase-${safeKey}`
+    if (usedPhaseIds.has(id)) id = `phase-${safeKey}-${idx}`
+    usedPhaseIds.add(id)
     stops.push({
-      id: `phase-${idx}`,
+      id,
       chapter: phaseChapter,
       title,
       d: ph.dateEnd || ph.dateStart || endDate,
-      say: say.length ? say : [contentShort || ph.label],
+      say,
       ...(links.length ? { links } : {}),
     })
   })
 
-  // 2. 轉折（用該站自己的內容取名，絕不連續三個都叫「轉折」）
+  // 2. 轉折（去掉表格序號與檔頭；無實質內容不造站；用該站自己的內容取名）
   parsed.turns.forEach((tr, idx) => {
-    const say = [cleanVerbatim(tr.text)].filter(Boolean)
-    if (!say.length) return
+    const clean = stripTableSerial(cleanVerbatim(tr.text))
+    if (!hasSubstantiveText(clean)) return
+    const say = [clean]
     const links = tr.date && opts.knownDays?.has(tr.date)
       ? [{ t: `看 ${tr.date.slice(5)} 那天 ›`, to: `#time/day/${tr.date}` }]
       : undefined
-    const contentShort = shortSeaHeadline(stripLeadingTime(say[0]!), tr.date ? 9 : 13)
+    const contentShort = shortSeaHeadline(stripLeadingTime(clean), tr.date ? 9 : 13)
     const title = tr.date
       ? (contentShort ? `${tr.date.slice(5)}・${contentShort}` : `${tr.date.slice(5)} 轉折`)
       : (contentShort || '轉折')
@@ -1029,7 +1132,7 @@ export function buildPeriodStops(
 
   // 3. 取捨
   parsed.spectrums.forEach((sp, idx) => {
-    const say = [cleanVerbatim(sp.text)].filter(Boolean)
+    const say = [stripTableSerial(cleanVerbatim(sp.text))].filter(hasSubstantiveText)
     if (!say.length) return
     stops.push({
       id: `trade-${idx}`,
@@ -1040,12 +1143,13 @@ export function buildPeriodStops(
     })
   })
 
-  // 4. 案件（只在真的對到群島案件時給連結）
+  // 4. 案件（內文限一到兩句，其餘留給讀原文；只在真的對到群島案件時給連結）
   parsed.cases.forEach((c, idx) => {
-    const say = [c.progress, c.blocker, c.next, c.raw]
+    const rawSay = [c.progress, c.blocker, c.next, c.raw]
       .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
-      .map(cleanVerbatim)
-      .slice(0, 4)
+      .map((x) => stripTableSerial(cleanVerbatim(x)))
+      .filter(hasSubstantiveText)
+    const say = pickBriefSentences(rawSay, 2, 110)
     if (!say.length) return
     const cleanName = stripMarkdownAndEmoji(c.name) || c.name
     const matched = opts.voyages?.find((v) => v.name === cleanName || cleanName.includes(v.name) || v.name.includes(cleanName))
@@ -1060,15 +1164,16 @@ export function buildPeriodStops(
     })
   })
 
-  // 5. 人（排除使用者本人；只在真的對到人物時給連結）
+  // 5. 人（排除使用者本人；內文限一到兩句，其餘留給讀原文；只在真的對到人物時給連結）
   const peopleIds = new Set((opts.people ?? []).map((p) => p.id))
   parsed.people
     .filter((p) => !isSelf(p.name))
     .forEach((p, idx) => {
-      const say = [p.observe, p.guide, p.raw]
+      const rawSay = [p.observe, p.guide, p.raw]
         .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
-        .map(cleanVerbatim)
-        .slice(0, 4)
+        .map((x) => stripTableSerial(cleanVerbatim(x)))
+        .filter(hasSubstantiveText)
+      const say = pickBriefSentences(rawSay, 2, 110)
       if (!say.length) return
       const cleanName = stripMarkdownAndEmoji(p.name) || p.name
       const links = peopleIds.has(cleanName)
@@ -1120,16 +1225,23 @@ export function buildPeriodStops(
 
   // 8. 任務／主題
   if (parsed.tasks.length > 0) {
-    stops.push({
-      id: 'tasks',
-      chapter: '任務',
-      title: '報告中的任務',
-      d: endDate,
-      say: parsed.tasks.map((t) => cleanVerbatim(t.text)).slice(0, 4),
-    })
+    const say = parsed.tasks.map((t) => stripTableSerial(cleanVerbatim(t.text))).filter(hasSubstantiveText).slice(0, 4)
+    if (say.length > 0) {
+      stops.push({
+        id: 'tasks',
+        chapter: '任務',
+        title: '報告中的任務',
+        d: endDate,
+        say,
+      })
+    }
   }
   parsed.topics.forEach((tp, idx) => {
-    const say = [tp.lead, ...tp.bullets].map(cleanVerbatim).filter(Boolean).slice(0, 4)
+    const say = [tp.lead, ...tp.bullets]
+      .flatMap((x) => String(x || '').split('\n'))
+      .map((x) => stripTableSerial(cleanVerbatim(x)))
+      .filter(hasSubstantiveText)
+      .slice(0, 4)
     if (!say.length) return
     const cleanTitle = stripMarkdownAndEmoji(tp.title) || shortSeaHeadline(say[0]!, 12) || '主題'
     stops.push({
@@ -1142,7 +1254,11 @@ export function buildPeriodStops(
   })
 
   // 9. 接下來
-  const nextLines = [parsed.nextLead, ...parsed.nextBullets].map(cleanVerbatim).filter(Boolean).slice(0, 4)
+  const nextLines = [parsed.nextLead, ...parsed.nextBullets]
+    .flatMap((x) => String(x || '').split('\n'))
+    .map((x) => stripTableSerial(cleanVerbatim(x)))
+    .filter(hasSubstantiveText)
+    .slice(0, 4)
   if (nextLines.length > 0) {
     stops.push({
       id: 'next',
@@ -1155,6 +1271,8 @@ export function buildPeriodStops(
 
   // 10. 總結
   const overviewLines = splitVerbatimLines(parsed.overview, 4)
+    .map(stripTableSerial)
+    .filter(hasSubstantiveText)
   if (overviewLines.length > 0) {
     stops.push({
       id: 'sum',
@@ -1166,7 +1284,7 @@ export function buildPeriodStops(
   }
 
   // 11. 讀原文（同一段落併成一站，不另立「續」站）
-  stops.push(...buildRawSectionStops(detail.bodyMd, endDate))
+  stops.push(...buildRawSectionStops(cleanDetail.bodyMd, endDate))
 
   return stops
 }
@@ -1202,9 +1320,11 @@ export function buildSeaPlan(input: {
   tasksDone: TasksDone | null
   today: string
   voyages?: readonly SeaVoyage[]
+  ganttError?: boolean
+  calendarError?: boolean
 }): SeaPlan | null {
-  const { gantt, calendar, tasksDone, today, voyages } = input
-  if (!gantt && !calendar && !tasksDone) return null
+  const { gantt, calendar, tasksDone, today, voyages, ganttError, calendarError } = input
+  if (!gantt && !calendar && !tasksDone && !ganttError && !calendarError) return null
 
   const projById = new Map<number, string>()
   for (const p of gantt?.projects ?? []) projById.set(p.id, p.title)
@@ -1247,6 +1367,8 @@ export function buildSeaPlan(input: {
     } else if (calendar.date) {
       calendarNote = `行程資料日期為 ${calendar.date}（非今天），暫不顯示`
     }
+  } else if (calendarError) {
+    calendarNote = '行程暫時讀不到'
   }
 
   // 今天做完的事：優先取 tasks-done 的 titlesByDate[today]，無標題則回退 gantt 今日完成任務
@@ -1273,6 +1395,7 @@ export function buildSeaPlan(input: {
 
   const unscheduled = (gantt?.undatedOpen ?? 0) + (gantt?.undatedOpen ? 0 : extraUndated)
   const truncated = gantt?.truncated ?? 0
+  const loadError = ganttError || (calendarError && !gantt) ? '任務清單暫時讀不到' : undefined
 
   return {
     tasks,
@@ -1281,5 +1404,101 @@ export function buildSeaPlan(input: {
     unscheduled,
     ...(truncated > 0 ? { truncated } : {}),
     ...(calendarNote ? { calendarNote } : {}),
+    ...(loadError ? { loadError } : {}),
   }
+}
+
+export interface AheadFlatTask {
+  id: string
+  taskId: number
+  title: string
+  project: string
+  start: string | null
+  due: string
+  dueDelta: number
+  pct: number
+  href: string | null
+}
+
+export interface AheadFlatGroups {
+  overdue: AheadFlatTask[]
+  todayEvents: SeaPlanEvent[]
+  within7: AheadFlatTask[]
+  later: AheadFlatTask[]
+  undatedCount: number
+  truncated: number
+  calendarNote: string | null
+  loadError: string | null
+}
+
+/** 往前的文字版（無 WebGL 時使用）分組：逾期、今天行程、7 天內、之後、沒排日期 */
+export function groupAheadForText(input: {
+  gantt: GanttData | null
+  calendar: CalendarFeed | null
+  today: string
+  ganttError?: boolean
+  calendarError?: boolean
+}): AheadFlatGroups {
+  const { gantt, calendar, today, ganttError, calendarError } = input
+  const nowD = Date.parse(`${today}T00:00:00Z`) / DAY_MS
+  const projById = new Map<number, string>()
+  for (const p of gantt?.projects ?? []) projById.set(p.id, p.title)
+
+  const overdue: AheadFlatTask[] = []
+  const within7: AheadFlatTask[] = []
+  const later: AheadFlatTask[] = []
+  let extraUndated = 0
+
+  for (const t of gantt?.tasks ?? []) {
+    if (t.done) continue
+    const norm = normalizeTaskDates(t)
+    if (norm.kind === 'none' || !norm.end) {
+      extraUndated++
+      continue
+    }
+    const dueD = Date.parse(`${norm.end}T00:00:00Z`) / DAY_MS
+    const dueDelta = Number.isFinite(dueD) ? Math.round(dueD - nowD) : 0
+    const row: AheadFlatTask = {
+      id: `t-${t.id}`,
+      taskId: t.id,
+      title: t.title,
+      project: projById.get(t.projectId) ?? '其他',
+      start: norm.kind === 'bar' && norm.start && norm.start < norm.end ? norm.start : null,
+      due: norm.end,
+      dueDelta,
+      pct: t.percentDone,
+      href: gantt ? taskUrl(gantt, t.id) : null,
+    }
+    if (dueDelta < 0) overdue.push(row)
+    else if (dueDelta <= 7) within7.push(row)
+    else later.push(row)
+  }
+
+  const byDue = (a: AheadFlatTask, b: AheadFlatTask) => a.due.localeCompare(b.due) || a.taskId - b.taskId
+  overdue.sort(byDue)
+  within7.sort(byDue)
+  later.sort(byDue)
+
+  let todayEvents: SeaPlanEvent[] = []
+  let calendarNote: string | null = null
+  if (calendar) {
+    if (calendar.date === today) {
+      todayEvents = calendar.events.map((ev, idx) => ({
+        id: `ev-cal-${idx}`,
+        time: formatEventTime(ev.start, ev.allDay),
+        title: ev.title,
+        ...(ev.location ? { place: ev.location } : {}),
+      }))
+    } else if (calendar.date) {
+      calendarNote = `行程資料日期為 ${calendar.date}（非今天），暫不顯示`
+    }
+  } else if (calendarError) {
+    calendarNote = '行程暫時讀不到'
+  }
+
+  const undatedCount = (gantt?.undatedOpen ?? 0) + (gantt?.undatedOpen ? 0 : extraUndated)
+  const truncated = gantt?.truncated ?? 0
+  const loadError = ganttError || (calendarError && !gantt) ? '任務清單暫時讀不到' : null
+
+  return { overdue, todayEvents, within7, later, undatedCount, truncated, calendarNote, loadError }
 }

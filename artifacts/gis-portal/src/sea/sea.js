@@ -12,6 +12,7 @@ import { aheadSummary } from './ahead.js';
 import { TIME_LEVELS, LEVEL_BY_ID, levelCamera, branchStopCamera, timeRiverSummary } from './timeRiver.js';
 import { canonicalSeaTimeHash } from './seaRoute';
 import { pickBriefSentences } from './seaTimeData';
+import { filterCommands } from '../omniSearchModel';
 
 const ISLES = '#isles';
 
@@ -979,6 +980,44 @@ function renderSearchResults() {
     return;
   }
 
+  const trimmedQ = q.trim();
+  if (trimmedQ.startsWith('>')) {
+    const cmds = filterCommands(trimmedQ.slice(1));
+    if (WORLD) WORLD.match = null;
+    box.hidden = false;
+    box.innerHTML = '';
+    $('case-dock').hidden = true;
+    if (!cmds.length) {
+      box.innerHTML = `<div class="search-empty">沒有符合的指令</div>`;
+    } else {
+      for (const cmd of cmds) {
+        const el = document.createElement('button');
+        el.type = 'button';
+        el.className = 'search-item';
+        el.innerHTML = `<span class="s-tag is-cyan">令</span><span class="s-path">${esc(cmd.label)} ›</span><span class="s-title">${esc(cmd.hint)}</span>`;
+        el.addEventListener('click', () => {
+          clearSearch();
+          const act = cmd.action;
+          if (act.type === 'hash') {
+            const h = act.hash.startsWith('#') ? act.hash : `#${act.hash}`;
+            if (env.owns(h)) navigateSeaHash(h);
+            else env.go(h);
+          } else if (act.type === 'ideas') {
+            if (hasPlace('ideas')) goPlace('ideas');
+            else env.go('#ideas');
+          } else if (act.type === 'repoList') {
+            env.go('#repos');
+          } else {
+            env.searchAll(trimmedQ);
+          }
+        });
+        box.appendChild(el);
+      }
+    }
+    refreshCachedMetrics();
+    return;
+  }
+
   const { items, matchedIslands, matchedShips, things } = runSearch(q);
   if (WORLD) WORLD.match = things.length ? new Set(things.map((t) => t.key)) : null;
   box.hidden = false;
@@ -1775,10 +1814,10 @@ function applyMode({ immediate = false, preserveCamera = false } = {}) {
 function resolveStopIndex(stops, rawStop) {
   if (!Array.isArray(stops) || !stops.length || rawStop === undefined || rawStop === null || rawStop === '') return 0;
   const s = String(rawStop).trim();
-  if (/^\d+$/.test(s)) return clamp(parseInt(s, 10), 0, stops.length - 1);
   const low = s.toLowerCase();
   const byId = stops.findIndex((st) => String(st.raw?.id || '').toLowerCase() === low);
   if (byId >= 0) return byId;
+  if (/^\d+$/.test(s)) return clamp(parseInt(s, 10), 0, stops.length - 1);
   const byCh = stops.findIndex((st) => String(st.raw?.chapter || '').toLowerCase() === low);
   if (byCh >= 0) return byCh;
   const byTitle = stops.findIndex((st) => String(st.raw?.title || st.full || '').toLowerCase().includes(low));
@@ -1801,13 +1840,16 @@ function parseHash(rawInput) {
     if (!pKey) return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: null, canonicalTime };
     const pThing = THINGS.find((t) => t.isPeriod && t.periodLevel === lv && t.periodId === pKey) || null;
     if (!pThing) {
+      if (state._listsReady) {
+        return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: null, canonicalTime: `#time/${lv}`, invalidPeriodLevel: lv };
+      }
       return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: null, canonicalTime, pendingTimeHash: canonicalTime };
     }
     if (pThing.stops?.length) {
       const idx = resolveStopIndex(pThing.stops, stopRef);
-      return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: pThing, timeStopIdx: idx, thing: pThing.stops[idx], canonicalTime };
+      return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: pThing, timeStopIdx: idx, thing: pThing.stops[idx], canonicalTime, explicitStop: !!stopRef };
     }
-    return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: pThing, canonicalTime, pendingAnchor: stopRef || null };
+    return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: pThing, canonicalTime, pendingAnchor: stopRef || null, explicitStop: !!stopRef };
   }
   if (parts[0] === 'sea' && (!Object.hasOwn(PLACES, parts[1] || '') || !hasPlace(parts[1]))) {
     return { mode: 'place', place: 'today', thing: null, pendingTimeHash: parts[1] === 'ahead' ? inputStr : null };
@@ -2289,7 +2331,33 @@ function bindEvents() {
       return;
     }
 
-    if (state.mode === 'place' && state.thing && ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'PageDown', 'PageUp'].includes(e.key)) { e.preventDefault(); e.stopImmediatePropagation(); stepThing(/Down|Right/.test(e.key) ? 1 : -1); return; }
+    if (state.mode === 'place' && state.thing && ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'PageDown', 'PageUp'].includes(e.key)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        stepThing(e.key === 'ArrowRight' ? 1 : -1);
+        return;
+      }
+      const bd = $('thing-note')?.querySelector('.tn-body');
+      if (bd && bd.scrollHeight > bd.clientHeight + 2) {
+        const down = e.key === 'ArrowDown' || e.key === 'PageDown';
+        const step = (e.key === 'PageDown' || e.key === 'PageUp') ? Math.max(120, Math.round(bd.clientHeight * 0.8)) : 72;
+        const atTop = bd.scrollTop <= 1;
+        const atBot = bd.scrollTop + bd.clientHeight >= bd.scrollHeight - 2;
+        if (down && !atBot) {
+          bd.scrollTop = Math.min(bd.scrollHeight - bd.clientHeight, bd.scrollTop + step);
+          bd.dispatchEvent(new Event('scroll'));
+          return;
+        }
+        if (!down && !atTop) {
+          bd.scrollTop = Math.max(0, bd.scrollTop - step);
+          bd.dispatchEvent(new Event('scroll'));
+          return;
+        }
+      }
+      stepThing(/Down/.test(e.key) ? 1 : -1);
+      return;
+    }
     if (state.mode === 'voyage') {
       if (e.key === 'ArrowDown' || e.key === 'PageDown') {
         e.preventDefault();
@@ -2326,8 +2394,11 @@ function bindEvents() {
     state.timeStopIdx = parsed.timeStopIdx || 0;
     state._pendingTimeAnchor = parsed.pendingAnchor || null;
     state._pendingTimeHash = parsed.pendingTimeHash || null;
+    state._userSteppedStop = !!parsed.explicitStop;
+    state._invalidPeriodNotice = parsed.invalidPeriodLevel ? '沒有這一期' : null;
     if (parsed.canonicalTime && window.location.hash !== parsed.canonicalTime) {
       history.replaceState(history.state, '', parsed.canonicalTime);
+      routing = true; try { env.onRoute(parsed.canonicalTime); } finally { routing = false; }
     }
     if (state.thing?.isPeriod && !state.thing.missing && !state.thing.raw.detailLoaded && !state.thing.raw.loading) {
       env.loadPeriodDetail?.(state.thing.periodLevel, state.thing.periodId, false);
@@ -2411,7 +2482,11 @@ function syncPlaces() {
   const cur = state.mode === 'place' ? state.place : 'isles';
   for (const b of $('places').children) { if (b.dataset.place === (cur === 'reefs' ? 'isles' : cur)) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
   $('overview-title').textContent = cur === 'isles' ? '業務群島' : PLACES[cur].name;
-  const sub = $('place-sub'), text = cur === 'isles' ? '' : cur === 'today' ? (LIFE.days.length ? `最新一天的紀錄：${longDate(THINGS.find((t) => t.place === 'today' && !t.bird)?.d || LIFE.days[0].id)}` : '') : cur === 'dims' && LIFE.dims ? `幸福指數 ${LIFE.dims.total}・稜線是這 90 天的起伏，右端是今天` : cur === 'ahead' && LIFE.plan ? aheadSummary(LIFE.plan, LIFE.now) : cur === 'days' && LIFE.periods ? timeRiverSummary(LIFE.periods, state.timeLevel) : PLACES[cur].sub;
+  const baseSub = cur === 'isles' ? '' : cur === 'today' ? (LIFE.days.length ? `最新一天的紀錄：${longDate(THINGS.find((t) => t.place === 'today' && !t.bird)?.d || LIFE.days[0].id)}` : '') : cur === 'dims' && LIFE.dims ? `幸福指數 ${LIFE.dims.total}・稜線是這 90 天的起伏，右端是今天` : cur === 'ahead' && LIFE.plan ? aheadSummary(LIFE.plan, LIFE.now) : cur === 'days' && LIFE.periods ? timeRiverSummary(LIFE.periods, state.timeLevel) : PLACES[cur].sub;
+  const sub = $('place-sub');
+  const text = (cur === 'days' && !state.thing && state._invalidPeriodNotice)
+    ? (baseSub ? `${state._invalidPeriodNotice}・${baseSub}` : state._invalidPeriodNotice)
+    : baseSub;
   sub.textContent = text; sub.hidden = !text;
 }
 
@@ -2511,6 +2586,7 @@ function enterPlace(immediate, keep) {
 
 function goPlace(k) {
   stopAutoSail(); clearSearch();
+  state._invalidPeriodNotice = null;
   state.allCasesOpen = false; state.caseName = state.isleHarbourId = state.isleStopId = null;
   state.mode = 'place'; state.place = k; state.thing = null; state.timePeriod = null; state.timeStopIdx = 0;
   pushHash(k === 'today' ? '#' : (k === 'days' && LIFE.periods ? `#time/${state.timeLevel || 'day'}` : `#sea/${k}`));
@@ -2520,6 +2596,7 @@ function goPlace(k) {
 function goTimeLevel(newLevel) {
   if (!LIFE.periods || !LEVEL_BY_ID[newLevel]) return;
   stopAutoSail(); clearSearch();
+  state._invalidPeriodNotice = null;
   let curDate = state.timePeriod?.d || state.thing?.d || null;
   if (!curDate && state.place === 'days' && WORLD?.timeRiver && scene3d) {
     const closest = WORLD.timeRiver.findClosestPeriod(scene3d.cam.target);
@@ -2555,7 +2632,14 @@ function navigateSeaHash(hash) {
   state.timeLevel = parsed.timeLevel || state.timeLevel || 'day';
   state.timePeriod = parsed.timePeriod || null;
   state.timeStopIdx = parsed.timeStopIdx || 0;
-  pushHash(hash);
+  state._pendingTimeAnchor = parsed.pendingAnchor || null;
+  state._pendingTimeHash = parsed.pendingTimeHash || null;
+  state._invalidPeriodNotice = parsed.invalidPeriodLevel ? '沒有這一期' : null;
+  const targetHash = parsed.canonicalTime || hash;
+  pushHash(targetHash);
+  if (state.thing?.isPeriod && !state.thing.missing && !state.thing.raw.detailLoaded && !state.thing.raw.loading) {
+    env.loadPeriodDetail?.(state.thing.periodLevel, state.thing.periodId, false);
+  }
   applyMode();
 }
 
@@ -2582,12 +2666,14 @@ function goThing(t, replace = false) {
     }
   }
   stopAutoSail();
+  state._invalidPeriodNotice = null;
   state.allCasesOpen = false; state.caseName = state.isleHarbourId = state.isleStopId = null;
   state.mode = 'place'; state.place = t.place;
   let h;
   if (t.isPeriod) {
     state.timeLevel = t.periodLevel;
     state._pendingTimeAnchor = null;
+    state._userSteppedStop = false;
     if (t.stops?.length) {
       state.timePeriod = t; state.timeStopIdx = 0; state.thing = t.stops[0];
     } else {
@@ -2599,9 +2685,11 @@ function goThing(t, replace = false) {
     h = `#time/${t.periodLevel}/${encodeURIComponent(t.periodId)}`;
   } else if (t.isStop) {
     state.timeLevel = t.periodLevel; state.timePeriod = t.parentPeriod; state.timeStopIdx = t.stopIdx; state.thing = t;
+    state._userSteppedStop = true;
+    const stopSeg = t.raw?.id ? encodeURIComponent(t.raw.id) : String(t.stopIdx);
     h = t.stopIdx === 0
       ? `#time/${t.periodLevel}/${encodeURIComponent(t.periodId)}`
-      : `#time/${t.periodLevel}/${encodeURIComponent(t.periodId)}/${t.stopIdx}`;
+      : `#time/${t.periodLevel}/${encodeURIComponent(t.periodId)}/${stopSeg}`;
   } else {
     state.timePeriod = null; state.timeStopIdx = 0; state.thing = t;
     h = `#sea/${t.place}/${encodeURIComponent(t.id)}`;
@@ -2791,12 +2879,6 @@ function renderThingNote() {
     if (!r.href || r.href === '#') a.addEventListener('click', (e) => e.preventDefault());
     else { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
     links.appendChild(a);
-    if (r.src) {
-      const srcDay = LIFE.periods
-        ? THINGS.find((x) => x.isPeriod && x.periodLevel === 'day' && x.periodId === r.src)
-        : WORLD?.byKey.get(`days/${r.src}`);
-      if (srcDay) link(`從 ${r.src.slice(5)} 那天說起 ›`, () => goThing(srcDay), 'is-case');
-    }
     if (r.case && ARCH.shipByName.has(r.case)) {
       link('看這件案子的航程 ›', () => navigateToCase(r.case, 0), 'is-case');
     }
@@ -2840,7 +2922,19 @@ function renderThingNote() {
     nb('‹ 前一個', i > 0, () => stepThing(-1)); nb('後一個 ›', i < L.length - 1, () => stepThing(1)); nb(t.reef ? '回到群島' : `回到${PLACES[t.place].name}`, true, leaveThing);
   }
   el.appendChild(nav);
-  el.hidden = false; el.scrollTop = 0; const bd = el.querySelector('.tn-body'); if (bd) bd.scrollTop = 0; thingNote.key = t.key; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight;
+  el.hidden = false; el.scrollTop = 0;
+  const bd = el.querySelector('.tn-body');
+  if (bd) {
+    bd.scrollTop = 0;
+    const syncFade = () => {
+      const more = bd.scrollHeight > bd.clientHeight + 2 && bd.scrollTop + bd.clientHeight < bd.scrollHeight - 4;
+      bd.classList.toggle('has-more', more);
+    };
+    bd.addEventListener('scroll', syncFade, { passive: true });
+    syncFade();
+    requestAnimationFrame(syncFade);
+  }
+  thingNote.key = t.key; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight;
 }
 function renderSunNote(el) {
   el.innerHTML = `<div class="tn-when">最近往目標走的依據</div>${LIFE.goal.slice(0, state.mobile ? 4 : 6).map((g) => `<p><button type="button" class="tn-goal" data-d="${esc(g.d)}"><span class="tn-d">${esc(g.d.slice(5))}</span>${esc(g.t)}</button></p>`).join('')}`;
@@ -2906,7 +3000,13 @@ function init() {
   renderRecentCasesDock();
   bindEvents();
 
+  const wantsTextFallback = (h) => !!canonicalSeaTimeHash(h) || /^#sea\/ahead(?:\/|$)/.test(h);
+
   if (forceNoGL) {
+    if (wantsTextFallback(window.location.hash)) {
+      env.onError(new Error('WebGL2 disabled'));
+      return;
+    }
     setTextView(true);
     return;
   }
@@ -2937,7 +3037,7 @@ function init() {
       bindHover();
       try { WORLD = new World3D(scene3d, THINGS, env.loadPhoto); WORLD.obstacles = () => [...cachedHudObstacles, ...(thingNote.rect ? [thingNote.rect] : []), ...(state.mode === 'place' ? [] : WORLD.domPlaced || [])]; scene3d.world = WORLD; } catch (err) { console.error('海上的字畫不出來：', err); }
     } else {
-      if (canonicalSeaTimeHash(window.location.hash)) {
+      if (wantsTextFallback(window.location.hash)) {
         env.onError(new Error('WebGL2 unavailable'));
         return;
       }
@@ -2945,7 +3045,7 @@ function init() {
       return;
     }
   } catch (err) {
-    if (canonicalSeaTimeHash(window.location.hash)) {
+    if (wantsTextFallback(window.location.hash)) {
       env.onError(err);
       return;
     }
@@ -2990,9 +3090,11 @@ const api = {
   patchTimeData(patch) {
     if (!LIFE || !WORLD) return;
     let changed = false;
+    if (patch.listsReady) state._listsReady = true;
     if (patch.periods !== undefined) {
       const prevSelKey = state.thing?.key || null;
       const prevPeriodKey = state.timePeriod ? `${state.timePeriod.periodLevel}/${state.timePeriod.periodId}` : null;
+      const prevStopId = state.thing?.isStop ? (state.thing.raw?.id || null) : null;
       const prevStopIdx = state.timeStopIdx;
       LIFE.periods = patch.periods;
       THINGS = WORLD.updateTimeRiver(LIFE);
@@ -3001,8 +3103,13 @@ const api = {
         const np = WORLD.timeRiver?.meta.periodMap.get(prevPeriodKey) || null;
         state.timePeriod = np;
         if (np?.stops?.length) {
-          state.timeStopIdx = clamp(prevStopIdx, 0, np.stops.length - 1);
-          state.thing = np.stops[state.timeStopIdx];
+          const matchedById = (state._userSteppedStop && prevStopId)
+            ? np.stops.findIndex((s) => s.raw?.id === prevStopId)
+            : -1;
+          const nextIdx = matchedById >= 0 ? matchedById : (state._userSteppedStop ? clamp(prevStopIdx, 0, np.stops.length - 1) : 0);
+          state.timeStopIdx = nextIdx;
+          state.thing = np.stops[nextIdx];
+          WORLD.timeRiver?.setBranch(np, nextIdx);
         } else {
           state.thing = np;
         }
@@ -3024,16 +3131,32 @@ const api = {
       }
       changed = true;
     }
-    if (!changed) return;
+    if (!changed && !patch.listsReady) return;
     rebuildPlacesNav();
-    syncPlaces();
-    syncTimeBars();
     // 若使用者一進來就直達尚未到位的期別或 #sea/ahead，資料補齊後平順接上（不強彈已手動移開的鏡頭）
     if (state._pendingTimeHash) {
       const target = state._pendingTimeHash;
       const parsed = parseHash(target);
       if (!parsed.pendingTimeHash) {
         state._pendingTimeHash = null;
+        state._invalidPeriodNotice = parsed.invalidPeriodLevel ? '沒有這一期' : null;
+        if (parsed.invalidPeriodLevel) {
+          const fallbackHash = `#time/${parsed.invalidPeriodLevel}`;
+          if (window.location.hash !== fallbackHash) {
+            history.replaceState(history.state, '', fallbackHash);
+            routing = true; try { env.onRoute(fallbackHash); } finally { routing = false; }
+          }
+          state.timeLevel = parsed.invalidPeriodLevel;
+          state.timePeriod = null;
+          state.timeStopIdx = 0;
+          state.thing = null;
+          syncPlaces();
+          syncTimeBars();
+          renderThingNote();
+          refreshCachedMetrics();
+          scene3d?.renderNow();
+          return;
+        }
         state.mode = parsed.mode;
         state.place = parsed.place || null;
         state.thing = parsed.thing || null;
@@ -3048,12 +3171,16 @@ const api = {
         return;
       }
     }
+    syncPlaces();
+    syncTimeBars();
     renderThingNote();
     refreshCachedMetrics();
     scene3d?.renderNow();
   },
   patchPeriodDetail(level, periodId, item) {
     if (!LIFE || !WORLD) return;
+    const prevStopId = state.thing?.isStop ? (state.thing.raw?.id || null) : null;
+    const wasOnStop = !!(state.thing?.isStop && state.thing.parentPeriod?.periodLevel === level && state.thing.parentPeriod?.periodId === periodId);
     const pThing = WORLD.updatePeriodStops(level, periodId, item);
     if (!pThing) return;
     THINGS = WORLD.things;
@@ -3065,18 +3192,26 @@ const api = {
     );
     if (viewingThis) {
       if (pThing.stops?.length) {
-        const idx = state._pendingTimeAnchor
-          ? resolveStopIndex(pThing.stops, state._pendingTimeAnchor)
-          : clamp(state.timeStopIdx, 0, pThing.stops.length - 1);
+        let idx = 0;
+        if (state._pendingTimeAnchor) {
+          idx = resolveStopIndex(pThing.stops, state._pendingTimeAnchor);
+        } else if (wasOnStop && prevStopId) {
+          const matched = pThing.stops.findIndex((s) => s.raw?.id === prevStopId);
+          idx = matched >= 0 ? matched : clamp(state.timeStopIdx, 0, pThing.stops.length - 1);
+        } else {
+          idx = clamp(state.timeStopIdx, 0, pThing.stops.length - 1);
+        }
         state._pendingTimeAnchor = null;
         state.timePeriod = pThing;
         state.timeStopIdx = idx;
         state.thing = pThing.stops[idx];
         WORLD.timeRiver?.setBranch(pThing, idx);
         WORLD.sel = state.thing;
-        const cam = thingCamera(state.thing);
-        scene3d.placeCam = cam;
-        flyFar(cam, 650);
+        if (!wasOnStop) {
+          const cam = thingCamera(state.thing);
+          scene3d.placeCam = cam;
+          flyFar(cam, 650);
+        }
       } else {
         state.thing = pThing;
         WORLD.sel = pThing;
