@@ -36,12 +36,14 @@ export function validDay(v: unknown): string | null {
   return day;
 }
 
+// 建一次共用：格式器很貴，每筆事件各建兩個時，幾千筆事件會把整個伺服器卡住近一秒（2026-12-25 時間軸清單實測 1.08 秒）
+const TAIPEI_FMT = new Intl.DateTimeFormat("en-CA", { timeZone: TAIPEI, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
 function taipeiParts(iso: unknown): { date: string; hm: string } | null {
   if (typeof iso !== "string" || !iso) return null;
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return null;
-  const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: TAIPEI, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  const p = Object.fromEntries(fmt.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  const p = Object.fromEntries(TAIPEI_FMT.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
   return { date: `${p["year"]}-${p["month"]}-${p["day"]}`, hm: `${p["hour"]}:${p["minute"]}` };
 }
 

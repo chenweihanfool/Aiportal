@@ -5,6 +5,7 @@ import { isAuthorized } from "../lib/adminSession";
 import { taipeiDateString } from "../lib/summarySources";
 import { parseReportScore } from "../lib/reportScore";
 import { resolveEventDate } from "../lib/eventDate";
+import { versionedCache } from "../lib/versionedCache";
 import {
   CHILD_LEVEL,
   buildChildren,
@@ -47,17 +48,24 @@ async function loadRows(level: TimelineLevel): Promise<ReportRow[]> {
   return rows.map(({ bodyMd, ...r }) => ({ ...r, reportScore: parseReportScore(bodyMd) })) as ReportRow[];
 }
 
-async function loadEvents(): Promise<EventRef[]> {
-  const [snap] = await db
-    .select({ events: hermesGraphSnapshotTable.events })
-    .from(hermesGraphSnapshotTable)
-    .where(eq(hermesGraphSnapshotTable.id, "latest"))
-    .limit(1);
-  // 日期是 "null"／缺漏的事件用日記時戳、萃取時刻補一個日期，才排得進「當日事件」（lib/eventDate.ts）
-  return (snap?.events ?? []).map((e) => ({ id: e.id, date: resolveEventDate(e).date, title: e.title, createdAt: e.createdAt ?? null, writtenAt: e.writtenAt ?? null }));
-}
-
-
+// 事件整包有好幾千筆，清單與每一筆詳情都要用；快照沒有新推送就沿用上次整理好的，不要每個請求都重撈重算。
+// 版本取文字形式，保留微秒。
+const LATEST = eq(hermesGraphSnapshotTable.id, "latest");
+const SNAPSHOT_VERSION = sql<string>`${hermesGraphSnapshotTable.computedAt}::text`;
+const loadEvents = versionedCache<readonly EventRef[]>(
+  async () => {
+    const [snap] = await db.select({ version: SNAPSHOT_VERSION }).from(hermesGraphSnapshotTable).where(LATEST).limit(1);
+    return snap?.version ?? null;
+  },
+  async () => {
+    const [snap] = await db.select({ version: SNAPSHOT_VERSION, events: hermesGraphSnapshotTable.events }).from(hermesGraphSnapshotTable).where(LATEST).limit(1);
+    if (!snap) return null;
+    // 日期是 "null"／缺漏的事件用日記時戳、萃取時刻補一個日期，才排得進「當日事件」（lib/eventDate.ts）
+    const value = (snap.events ?? []).map((e) => ({ id: e.id, date: resolveEventDate(e).date, title: e.title, createdAt: e.createdAt ?? null, writtenAt: e.writtenAt ?? null }));
+    return { version: snap.version, value };
+  },
+  [],
+);
 
 router.post("/admin/hermes-timeline", async (req: Request, res: Response) => {
   if (!isAuthorized(req.headers["x-admin-password"])) {
