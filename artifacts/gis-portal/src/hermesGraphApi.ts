@@ -2,6 +2,8 @@
 // panel embedded in the HERMES 戰情室 section and by the dossier/search views.
 // Pulled out of App.tsx into its own module so those consumers can import it
 // without creating a circular import back into App.tsx.
+import { withoutSelf } from './selfModel'
+
 const API_BASE = import.meta.env.BASE_URL ?? '/'
 
 // firstSeenAt：人物頁首次進入 vault 的時間（ISO）；舊版 API／pusher 沒帶時為 null 或缺漏，「最近新增」退回用關聯事件的最早日期
@@ -88,6 +90,8 @@ export interface HermesGraphData {
     personRelations: HermesGraphPersonRelation[]
     hubNarratives: HermesGraphHubNarrative[]
     hubAssessments: HermesGraphHubAssessment[]
+    /** 本人參與的事件（withoutSelf 補的；本人的邊已拿掉） */
+    selfEventIds?: string[]
   }
 }
 
@@ -96,5 +100,5 @@ export async function apiFetchHermesGraph(adminPassword: string): Promise<Hermes
     headers: { 'x-admin-password': adminPassword },
   })
   if (!r.ok) throw new Error('Failed to fetch hermes graph')
-  return r.json() as Promise<HermesGraphData>
+  return withoutSelf(await r.json() as HermesGraphData)
 }

@@ -16,6 +16,7 @@ import { PhotoGallery } from './PhotoGallery'
 import { passageIn, passageOf, type Passage, type Want } from './passageModel'
 import { apiSearchPreview } from './omniSearchApi'
 import { isSearchKind, kindLabel, type SearchKind, type SearchPreview } from './omniSearchModel'
+import { isSelf, SELF_NOTE } from './selfModel'
 
 export interface RiverItem { id: string; title: string; meta: string; tint?: string | null; folk?: Array<{ id: string; title: string; meta: string }> }
 /** 捲多少像素走過一件事 */
@@ -169,11 +170,12 @@ export function ThingPage({ pw, kind, id, todayIso, terrain, local, settled, sce
   const back = <BackToOrigin className="hsk-back" fallback={<button type="button" className="nav-back hsk-back" data-testid="back-origin" onClick={() => goto('#past')}>‹ 回到 記得什麼</button>} />
   if (!t) {
     const wait = level ? days.state === 'loading' : pre.state === 'loading' || !settled, bad = level ? days.state === 'error' : pre.state === 'error'
+    const self = kind === 'person' && isSelf(id)
     const full = known ? fullOf(kind, id) : null
     return (
       <section className="hsk-hero hsk-in" aria-label="一件事">
-        <div>{back}<h1 data-testid="thing-title">{wait ? '打開中…' : bad ? '這件事暫時讀不到' : '找不到這件事'}</h1>
-          {!wait && <p className="hsk-lead">{bad ? '知識庫沒有回應，等一下再試。' : '它可能改了名字、還沒被整理進知識庫，或資料暫時讀不到。'}{full && <button type="button" className="hsk-link" onClick={() => goto(full.hash)}>{full.label}</button>}</p>}
+        <div>{back}<h1 data-testid="thing-title">{wait ? '打開中…' : bad ? '這件事暫時讀不到' : self ? '這是你自己' : '找不到這件事'}</h1>
+          {!wait && <p className="hsk-lead">{bad ? '知識庫沒有回應，等一下再試。' : self ? SELF_NOTE : '它可能改了名字、還沒被整理進知識庫，或資料暫時讀不到。'}{full && <button type="button" className="hsk-link" onClick={() => goto(full.hash)}>{full.label}</button>}</p>}
         </div>
       </section>
     )

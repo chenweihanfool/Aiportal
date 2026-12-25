@@ -26,6 +26,7 @@ import { notifyOnAlertTransition } from "../lib/notify";
 import { deriveAbstractions } from "../lib/hermesAbstractions";
 import { resolveEventDate } from "../lib/eventDate";
 import { sanitizeEventDomain } from "../lib/eventDomain";
+import { SELF_PERSON_NAME } from "../lib/selfPerson";
 import { isActiveCase, sanitizeCaseTaskState } from "../lib/caseTaskState";
 import { diskAlertLevel, forecastDisk, parseStorage } from "../lib/diskForecast";
 
@@ -37,7 +38,6 @@ const router = Router();
 // 最多」，不是「我自己最活躍」，本人自己永遠奪冠對這個問題沒有任何資訊
 // 量，所以只在算 mostActivePerson 時把他濾掉；人物節點本身、degree、其他
 // 統計都不受影響，他仍然正常出現在圖上跟人數計算裡。
-const SELF_PERSON_NAME = "陳韋翰";
 
 // Windows SCHED_S_TASK_RUNNING / SCHED_S_TASK_HAS_NOT_RUN — same two magic
 // result codes App.tsx's isTaskFailed() treats as "not actually a failure".

@@ -6,9 +6,10 @@ import type { GraphIndex } from '../graphInsights'
 import type { Topic } from '../knowledgeViewModel'
 import { thingHash } from '../timeRulerModel'
 import { iconFor } from './icons'
+import { isSelf } from '../selfModel'
 import { clamp, cut, dayIx, hash, isoAt, LAST, md, mix, room, sayYmd, seaX, settle, ymd, type Star, type Story, type Thing } from './types'
 
-const SELF = '陳韋翰', CELLS = 16, BEADS = 12
+const CELLS = 16, BEADS = 12
 export const crewHash = (kind: string, name: string): string => `#crew/${kind}/${encodeURIComponent(name)}`
 const WORD = { case: '件案子', person: '個人', object: '樣東西' } as const
 
@@ -18,7 +19,7 @@ export function crewOf(today: string, g: GraphIndex | null, topics: readonly Top
   const evs = (k: DossierKind, n: string) => (known ? eventIdsOf(g, k, n) : []).flatMap((id) => { const e = g!.eventById.get(id)!, ix = dayIx(e.date || 'x', today); return Number.isFinite(ix) && ix <= LAST ? [{ id, title: e.title, ix }] : [] }).sort((a, b) => b.ix - a.ix)
   const all = evs(kind, name), ids = new Set(all.map((e) => e.id)), oldest = all[all.length - 1]?.ix ?? LAST
   const W = clamp(Math.ceil((LAST - oldest + 1) / 7), 12, 52), week = (ix: number) => W - 1 - Math.floor((LAST - ix) / 7), start = (w: number) => LAST - (W - 1 - w) * 7 - 6
-  const kin = (known ? relatedRanked(g, kind, name, 400) : []).filter((r) => !(r.kind === 'person' && r.name === SELF)).map((r) => ({ ...r, l: evs(r.kind, r.name).filter((e) => ids.has(e.id)) })).filter((r) => r.l.length > 0).map((r) => ({ ...r, shared: r.l.length })).sort((a, b) => b.shared - a.shared || a.name.localeCompare(b.name))
+  const kin = (known ? relatedRanked(g, kind, name, 400) : []).filter((r) => !(r.kind === 'person' && isSelf(r.name))).map((r) => ({ ...r, l: evs(r.kind, r.name).filter((e) => ids.has(e.id)) })).filter((r) => r.l.length > 0).map((r) => ({ ...r, shared: r.l.length })).sort((a, b) => b.shared - a.shared || a.name.localeCompare(b.name))
   const know = !known ? [] : kind === 'case' ? topicsForCase([...(topics ?? [])], name, 3) : kind === 'person' ? topicsForPerson(g, [...(topics ?? [])], name, 3) : []
   const beat = Array.from({ length: W }, (_, w) => all.filter((e) => week(e.ix) === w).length), span = (w: number) => `${md(isoAt(start(w), today))} 到 ${md(isoAt(Math.min(LAST, start(w) + 6), today))}`
   // 只看得到最近五十二週：更早的不拿來比忙，也不編一個日期

@@ -4,6 +4,7 @@
 import { biggestDrag, type HhiRow } from './boardView'
 import type { HhiHistoryPoint } from './boardApi'
 import type { DailyLife } from './milestones'
+import { isSelf } from './selfModel'
 
 const API_BASE = import.meta.env.BASE_URL ?? '/'
 
@@ -36,7 +37,15 @@ export function parseCompanion(raw: unknown): CompanionData | null {
   if (!root || root.available !== true) return null
   const p = root.payload as Partial<CompanionData> | null
   if (!p || typeof p.computedAt !== 'string' || !Array.isArray(p.onThisDay) || !Array.isArray(p.quietPeople) || !Array.isArray(p.socialDays)) return null
-  return p as CompanionData
+  const c = p as CompanionData
+  return {
+    ...c,
+    quietPeople: c.quietPeople.filter((q) => !isSelf(q?.name)),
+    socialDays: c.socialDays.map((d) => {
+      const names = Array.isArray(d?.names) ? d.names.filter((n) => !isSelf(n)) : null
+      return names && names.length < d.names!.length ? { ...d, names, people: Math.max(names.length, d.people - (d.names!.length - names.length)) } : d
+    }),
+  }
 }
 
 /** 還沒部署（feed 不存在／沒資料）回 null；連不上丟錯 */

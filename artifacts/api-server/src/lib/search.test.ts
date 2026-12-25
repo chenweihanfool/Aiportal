@@ -207,6 +207,12 @@ describe("各 kind 轉換", () => {
     expect(list.find((x) => x.kind === "object" && x.id === "A地號")).toMatchObject({ date: "2026-10-01", snippet: "2026-10-01 舊事件" });
     expect(list.find((x) => x.id === "只在案件表")).toMatchObject({ date: null, snippet: "" });
   });
+  it("本人不當人物列出來，但事件與其他人照舊", () => {
+    const ev = { id: "e1", date: "2026-10-01", title: "開會", case: "王案", participants: [{ person: "陳韋翰" }, { person: "小明" }, { person: "我" }] };
+    const list = graphToCandidates({ events: [ev] });
+    expect(list.filter((x) => x.kind === "person").map((x) => x.id)).toEqual(["小明"]);
+    expect(list.find((x) => x.id === "王案")).toMatchObject({ snippet: "2026-10-01 開會" });
+  });
   it("event／concept／method／source（hermes_doc 列）", () => {
     expect(docRowToCandidate({ kind: "concept", docKey: "K", title: "概念", bodyMd: "內文", meta: { date: "2026-03-04" } }))
       .toEqual({ kind: "concept", id: "K", title: "概念", text: "內文", date: "2026-03-04" });

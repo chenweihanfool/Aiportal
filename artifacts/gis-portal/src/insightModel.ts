@@ -1,6 +1,7 @@
 // 心得資料模型與純函式：寬容解析 /api/insights、日期與統計。
 // 不碰 DOM、不用 Math.random，同一輸入永遠得到同一輸出。網路在 insightApi.ts，畫面的島嶼在 InsightIslands.tsx。
 // 名詞：心得＝一句話；群（cluster）＝主枝；脈絡（thread）＝同一體會的一串，長成一條枝；relation：new 新生／reinforce 印證／refine 修正／overturn 推翻。
+import { isSelf } from './selfModel'
 
 export type InsightRelation = 'new' | 'reinforce' | 'refine' | 'overturn'
 export type InsightProvenance = 'quote' | 'relay' | 'tag'
@@ -68,7 +69,7 @@ export function parseInsightLinks(raw: unknown): InsightLinks {
       if (!isRec(p)) continue
       const id = nonEmpty(p.id)
       const name = nonEmpty(p.name)
-      if (id === null || name === null || out.people.some((x) => x.id === id)) continue
+      if (id === null || name === null || isSelf(name) || isSelf(nonEmpty(p.dossier)) || out.people.some((x) => x.id === id)) continue
       out.people.push({ id, name, dossier: nonEmpty(p.dossier), sameSegment: p.sameSegment === true })
     }
   }

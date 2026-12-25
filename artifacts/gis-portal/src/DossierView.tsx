@@ -23,6 +23,7 @@ import { RELATION_LABEL, type Insight } from './insightModel'
 import './dossier.css'
 import { goto } from './navBack'
 import { BackToOrigin } from './BackToOrigin'
+import { isSelf, SELF_NOTE } from './selfModel'
 
 const go = (hash: string) => { goto(hash) }
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
@@ -157,6 +158,7 @@ function Dossier({ index, kind, name, pw, topicList, overrides, today }: {
     return () => { dead = true }
   }, [kind, name, pw])
   if (!sum) {
+    if (kind === 'person' && isSelf(name)) return <p className="dz-note">{SELF_NOTE}<a className="dz-link" href="#dossier">看案件桌</a></p>
     return <p className="dz-note">找不到「{name}」的卷宗。<a className="dz-link" href="#dossier">看案件桌</a></p>
   }
   const maxShared = Math.max(...related.map(r => r.shared), 1)

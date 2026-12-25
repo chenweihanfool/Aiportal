@@ -31,7 +31,7 @@ export interface OrphanEvent { id: string; date: string; title: string }
 /** 待認領事件＝沒有任何人物、也沒有案件（與後端 trueOrphanEventRatioPct 同一定義），新的在前 */
 export function orphanEvents(g: Graph | null | undefined): OrphanEvent[] {
   if (!g) return []
-  const withPerson = new Set(g.edges.map(e => e.eventId))
+  const withPerson = new Set([...g.edges.map(e => e.eventId), ...(g.selfEventIds ?? [])])
   const withCase = new Set(g.caseEdges.map(e => e.eventId))
   return g.events
     .filter(ev => !withPerson.has(ev.id) && !withCase.has(ev.id) && !(typeof ev.case === 'string' && ev.case.length > 0))
