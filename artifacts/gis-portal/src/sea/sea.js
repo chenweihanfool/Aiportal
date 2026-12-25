@@ -15,8 +15,13 @@ const ISLES = '#isles';
 export function mountSea(root, env) {
 const ctl = new AbortController();
 let active = true, routing = false, routeNow = () => {};
-/** 外殼開著抽屜、搜尋或對話框時，按鍵歸它；Esc 已經被別人用掉也不再處理 */
-const shellTakes = (e) => (e.key === 'Escape' && e.defaultPrevented) || document.querySelector('[aria-modal="true"]') !== null;
+/** 正在選字、外殼開著抽屜或對話、游標在海以外的輸入框時，按鍵歸它；Esc 已經被別人用掉也不再處理 */
+const shellTakes = (e) => {
+  if (e.isComposing || (e.key === 'Escape' && e.defaultPrevented) || document.querySelector('[aria-modal="true"]')) return true;
+  const at = document.activeElement;
+  if (at && !root.contains(at) && at.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return true;
+  return e.key === 'Escape' && [...document.querySelectorAll('[role="dialog"]')].some((d) => d.getClientRects().length > 0);
+};
 /** 這份資料這次有沒有拿到；沒有的地方不列出來，網址指到就回今天 */
 const hasPlace = (k) => (k === 'dims' ? !!LIFE.dims : k === 'reefs' || !Array.isArray(LIFE[k]) || LIFE[k].length > 0);
 /** 全域事件：頁面不在這片海時不理，拆掉時一起移除 */
