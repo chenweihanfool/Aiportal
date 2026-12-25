@@ -28,6 +28,21 @@
 ## GET /api/feed/:name
 標頭 `x-admin-password`（解鎖權杖）。還沒推送過：`{"available":false,"name":…,"schemaVersion":…,"payload":null,…}`；有資料：`{"available":true,"name","schemaVersion","payload","generatedAt","receivedAt"}`。沒登記的名稱回 404。
 
+`receivedAt` 是「確認到什麼時候」：推送端每輪都會重算並確認內容一樣，沒重送不代表舊；payload 自帶的 `computedAt` 也跟著換成確認時間。`changedAt` 是內容最後一次真的不同（還沒有收件紀錄時是 null）。
+
+## 先問再送：POST /api/admin/push-check
+整份覆寫的資料送出前先問 `{"feed":"feed-topics","digest":"<內容的 sha1>"}`，回 `{"need":true|false,"reason":…}`。**要不要重送由入口網決定**，推送端不必知道入口網改了什麼：
+
+| reason | 意思 |
+|---|---|
+| `new` | 沒有收件紀錄 |
+| `changed` | 內容跟上次收下的不同 |
+| `portal-updated` | api-server 改版過（build 不同）。改 schema、改解析方式後重建容器，每種資料會在下一輪自動重送一次，不必請人手動補推 |
+| `daily` | 距離上次整份收下超過 24 小時，保險起見重送 |
+| `null` | 不必送；同時把「確認時間」更新成現在 |
+
+真的送的時候在原本的 POST 多帶 `x-push-feed`、`x-push-digest` 兩個標頭，回 2xx 才記進 `push_receipt`。不帶標頭的推送照舊可用、只是不會被略過。推送端問不到（舊版入口網、逾時）就照送。新資料種類不必為這件事做任何登記。
+
 ## 改 schema 的規則
 - 欄位只增不改、不刪；不相容的改動升 `version`（舊版本推送會被 409 擋下，直到推送端跟上）。
 - 資料表 `feed_snapshot(name pk, version, payload jsonb, generated_at, received_at)`，migration `0024`；部署要先跑 `docker compose --profile migrate run --build --rm db-migrate`，再重建 api-server。

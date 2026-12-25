@@ -3,6 +3,7 @@ import { db, feedSnapshotTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { isAuthorized } from "../lib/adminSession";
 import { validateFeedRequest } from "../lib/feedValidate";
+import { confirmedAt, readReceipt, withConfirmedAt } from "../lib/pushReceipt";
 import { FEED_NAME, FEED_REGISTRY } from "../feeds/registry";
 
 const router = Router();
@@ -27,11 +28,15 @@ router.get("/feed/:name", async (req: Request, res: Response) => {
   const name = req.params["name"];
   if (typeof name !== "string" || !FEED_NAME.test(name)) return res.status(400).json({ message: "feed 名稱不合法" });
   if (!Object.prototype.hasOwnProperty.call(FEED_REGISTRY, name)) return res.status(404).json({ message: `沒有登記這種 feed：${name}` });
-  const [row] = await db.select().from(feedSnapshotTable).where(eq(feedSnapshotTable.name, name)).limit(1);
+  const [[row], receipt] = await Promise.all([
+    db.select().from(feedSnapshotTable).where(eq(feedSnapshotTable.name, name)).limit(1),
+    readReceipt(`feed-${name}`),
+  ]);
   if (!row) return res.json({ available: false, name, schemaVersion: FEED_REGISTRY[name]!.version, payload: null, generatedAt: null, receivedAt: null });
+  const at = confirmedAt(row.receivedAt, receipt);
   return res.json({
-    available: true, name, schemaVersion: row.version, payload: row.payload,
-    generatedAt: row.generatedAt, receivedAt: row.receivedAt.toISOString(),
+    available: true, name, schemaVersion: row.version, payload: withConfirmedAt(row.payload, at),
+    generatedAt: row.generatedAt, receivedAt: at.toISOString(), changedAt: receipt?.changedAt.toISOString() ?? null,
   });
 });
 

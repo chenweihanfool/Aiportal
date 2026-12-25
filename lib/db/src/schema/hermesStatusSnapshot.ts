@@ -20,6 +20,15 @@ export interface PusherHealth {
   okCount: number;
   failCount: number;
   level: "ok" | "warn" | "crit";
+  // 以下 7.1.0 起，舊版 pusher 沒帶＝undefined
+  /** 內容最後一次真的不同 */
+  lastChange?: string | null;
+  /** 最後一次真的送出整份（沒變就只確認、不送） */
+  lastSent?: string | null;
+  /** 主要清單的筆數 */
+  items?: number | null;
+  /** 為什麼要看一下（level 不是 ok 時） */
+  reason?: string | null;
 }
 
 export const hermesStatusSnapshotTable = pgTable("hermes_status_snapshot", {

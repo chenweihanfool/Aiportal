@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { db, happinessIndexHistoryTable, hermesIdeasSnapshotTable, hermesTimelineEntryTable } from "@workspace/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
+import { confirmedAt, readReceipt } from "../lib/pushReceipt";
 import { isAuthorized } from "../lib/adminSession";
 import { rankIdeas, sanitizeIdeasPayload } from "../lib/hermesIdeas";
 import { computeIdeasMind } from "../lib/ideasMind";
@@ -76,7 +77,7 @@ router.get("/hermes-ideas", async (req: Request, res: Response) => {
   return res.json({
     available: true,
     generatedAt: row.generatedAt,
-    receivedAt: row.receivedAt.toISOString(),
+    receivedAt: confirmedAt(row.receivedAt, await readReceipt("hermes-ideas")).toISOString(),
     weakest,
     ideas,
     top,

@@ -17,6 +17,7 @@ import {
 } from "@workspace/db";
 import { desc, eq } from "drizzle-orm";
 import { parsePushers } from "../lib/pusherHealth";
+import { confirmedAt, readReceipt } from "../lib/pushReceipt";
 import { isAuthorized } from "../lib/adminSession";
 import { describePostSource, hasArrayField, shouldRejectEmptyGraph } from "../lib/graphGuard";
 import { isNewPersonSince, sanitizePeopleFirstSeen } from "../lib/peopleFirstSeen";
@@ -463,7 +464,7 @@ router.get("/hermes-graph", async (req: Request, res: Response) => {
 
   return res.json({
     available: true,
-    computedAt: row.computedAt.toISOString(),
+    computedAt: confirmedAt(row.computedAt, await readReceipt("hermes-graph")).toISOString(),
     metrics: {
       peopleCount: people.length,
       eventsCount: events.length,
