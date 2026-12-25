@@ -1,5 +1,6 @@
 // 心得（insight）的純邏輯：把 hermes_doc kind='insight' 的列轉成列表／單筆回應。
 // 不碰 DB；routes/insights.ts 只負責撈資料與呼叫這裡。meta 一律當不可信：欄位型別不對就略過那一筆。
+import { isSelfPerson } from "./selfPerson";
 import { isRealDate, todayTpe } from "./pushFeedback";
 import { isObj, str } from "./search";
 
@@ -52,6 +53,7 @@ export function parseInsightLinks(raw: unknown): InsightLinks {
       if (!inLen(id, 1, 64) || seen.has(id as string)) continue;
       if (!inLen(p["name"], 1, 40)) continue;
       const dossier = p["dossier"];
+      if (isSelfPerson(p["name"] as string) || isSelfPerson(dossier as string | null)) continue;
       if (dossier !== null && !inLen(dossier, 1, 80)) continue;
       if (typeof p["sameSegment"] !== "boolean") continue;
       seen.add(id as string);

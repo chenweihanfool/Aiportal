@@ -4,6 +4,7 @@ import {
   SEARCH_KINDS, dateOf, graphEntities, isDocKind, isObj, narrativesOf, str, strList,
   type GraphEntity, type SearchKind,
 } from "./search";
+import { isSelfPerson } from "./selfPerson";
 
 export const ONE_MAX = 200;
 export const POINT_MAX = 120;
@@ -109,7 +110,7 @@ export function parseEvents(events: unknown): ParsedEvent[] {
     if (!id || !date || !title) continue;
     out.push({
       id, date, title, caseName: str(ev["case"]),
-      people: names(ev["participants"], "person"), objects: names(ev["objects"], "object"),
+      people: names(ev["participants"], "person").filter((n) => !isSelfPerson(n)), objects: names(ev["objects"], "object"),
       concepts: names(ev["concepts"], "name"), methods: names(ev["methods"], "name"),
     });
   }
@@ -120,6 +121,7 @@ type Graph = { events?: unknown; cases?: unknown; hubNarratives?: unknown };
 
 // ── case／person／object ───────────────────────────────────────────────────
 export function previewGraphEntity(graph: Graph, kind: "case" | "person" | "object", name: string): Preview | null {
+  if (kind === "person" && isSelfPerson(name)) return null;
   const ent: GraphEntity | undefined = graphEntities(graph).find((e) => e.kind === kind && e.name === name);
   const narr = (narrativesOf(graph.hubNarratives).get(`${kind}\u0000${name}`) ?? []);
   if (!ent && narr.length === 0) return null;

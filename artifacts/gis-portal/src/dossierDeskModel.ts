@@ -4,13 +4,13 @@ import type { GraphIndex } from './graphInsights'
 import { plainWikilinks, relatedRanked, type DossierKind } from './dossier'
 import { sortNewestFirst, toTimelineRow, type TimelineRow } from './nodeTimeline'
 import type { Topic } from './knowledgeViewModel'
+import { isSelf } from './selfModel'
 
 export type CaseDomain = 'work' | 'life' | 'system'
 export type StatusOverrides = Map<string, 'closed' | 'active'>
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const DAY_MS = 86400000
-const SELF_NAME = '陳韋翰'
 const MOVING_DAYS = 30
 const COLD_DAYS = 60
 const MOVING_MAX = 12
@@ -261,7 +261,7 @@ export interface DossierHero {
   recent: TimelineRow[]
   /** 近 12 週每週事件數，由舊到新 */
   weeks: number[]
-  /** 共同事件最多的人（前 6，不含本人陳韋翰） */
+  /** 共同事件最多的人（前 6，不含本人） */
   collaborators: string[]
 }
 
@@ -285,7 +285,7 @@ export function dossierHero(index: GraphIndex, kind: DossierKind, name: string, 
     lastDate,
     recent: sortNewestFirst(rowsAll).slice(0, 4),
     weeks: weeklyCounts(dates, today, 12),
-    collaborators: rel.filter(r => r.name !== SELF_NAME).slice(0, 6).map(r => r.name),
+    collaborators: rel.filter(r => !isSelf(r.name)).slice(0, 6).map(r => r.name),
   }
 }
 

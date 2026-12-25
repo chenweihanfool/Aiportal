@@ -1,6 +1,7 @@
 // 入口網「一個框搜全部」（GET /api/search）的純邏輯：參數驗證、切詞、比對、排序級別、snippet、
 // 各 kind 把原始資料轉成候選項、stats 計算、30 秒快取。不碰 DB；routes/search.ts 只負責取資料與套 SQL。
 // 所有 jsonb／payload 內容都當不可信資料：欄位型別不對就略過那一筆。
+import { isSelfPerson } from "./selfPerson";
 import type { TemplateHit, TemplateSearchResult } from "./templateSearch";
 
 /** groups 的固定順序（也是 best 同級時的優先順序）；範本排第一，其後心得。 */
@@ -382,7 +383,10 @@ export function graphEntities(graph: { events?: unknown; cases?: unknown }): Gra
       };
       add("case", str(ev["case"]));
       if (Array.isArray(ev["participants"])) {
-        for (const p of ev["participants"] as unknown[]) if (isObj(p)) add("person", str(p["person"]));
+        for (const p of ev["participants"] as unknown[]) {
+          const who = isObj(p) ? str(p["person"]) : null;
+          if (!isSelfPerson(who)) add("person", who);
+        }
       }
       if (Array.isArray(ev["objects"])) {
         for (const o of ev["objects"] as unknown[]) if (isObj(o)) add("object", str(o["object"]));

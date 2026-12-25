@@ -1,6 +1,7 @@
 // 關係：夜海走馬燈。每個人一盞燈，燈紙上是你們一起做的事；太久沒碰面就漂遠、轉紅，能拉回岸邊試算。
 import type { QuietPerson } from '../companion'
 import type { RelationData } from '../relationView'
+import { isSelf } from '../selfModel'
 import { iconFor, type IconKey } from './icons'
 import { ago, clamp, cut, dayIx, isoAt, keep, LAST, md, sayMd, seaX, spread, type Cell, type Ctx, type Put, type Say, type Story, type Thing } from './types'
 
@@ -9,7 +10,8 @@ export interface RelationDay { date: string; name: string; type: 'face_to_face' 
 export function parseRelationDays(companion: unknown): RelationDay[] {
   const raw = (companion as { relationDays?: unknown } | null)?.relationDays
   if (!Array.isArray(raw)) return []
-  return raw.filter((r): r is RelationDay => !!r && typeof r.date === 'string' && typeof r.name === 'string' && ['face_to_face', 'call', 'text'].includes(r.type) && typeof r.quality === 'string')
+  return raw.filter((r): r is RelationDay => !!r && typeof r.date === 'string' && typeof r.name === 'string' && ['face_to_face', 'call', 'text'].includes(r.type) && typeof r.quality === 'string' && !isSelf(r.name))
+    .map((r) => (Array.isArray(r.with) && r.with.some(isSelf) ? { ...r, with: r.with.filter((n) => !isSelf(n)) } : r))
 }
 
 interface Meet { ix: number; what: string; cell: Cell; mates: string[] }

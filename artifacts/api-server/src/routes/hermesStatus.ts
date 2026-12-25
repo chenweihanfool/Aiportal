@@ -26,6 +26,7 @@ import { notifyOnAlertTransition } from "../lib/notify";
 import { deriveAbstractions } from "../lib/hermesAbstractions";
 import { resolveEventDate } from "../lib/eventDate";
 import { sanitizeEventDomain } from "../lib/eventDomain";
+import { isSelfPerson } from "../lib/selfPerson";
 import { isActiveCase, sanitizeCaseTaskState } from "../lib/caseTaskState";
 import { diskAlertLevel, forecastDisk, parseStorage } from "../lib/diskForecast";
 
@@ -35,9 +36,8 @@ const router = Router();
 // Events/2026-09-08_People-alias手動併檔完成使用者併入陳韋翰.md）——他幾乎
 // 是每一筆事件的參與者，「這陣子最活躍」這個指標的意義是「最近誰跟我互動
 // 最多」，不是「我自己最活躍」，本人自己永遠奪冠對這個問題沒有任何資訊
-// 量，所以只在算 mostActivePerson 時把他濾掉；人物節點本身、degree、其他
-// 統計都不受影響，他仍然正常出現在圖上跟人數計算裡。
-const SELF_PERSON_NAME = "陳韋翰";
+// 量，所以算 mostActivePerson 與 newPeopleThisWeek 時把他濾掉。圖譜仍原樣送出，
+// 由前端進門時濾掉本人（gis-portal 的 selfModel.ts），才知道哪些事件只有本人參與。
 
 // Windows SCHED_S_TASK_RUNNING / SCHED_S_TASK_HAS_NOT_RUN — same two magic
 // result codes App.tsx's isTaskFailed() treats as "not actually a failure".
@@ -444,11 +444,11 @@ router.get("/hermes-graph", async (req: Request, res: Response) => {
   const newEventsThisWeek = events.filter((ev) => ev.date >= weekAgo).length;
   const weekAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const firstSeenByName = row.peopleFirstSeen ?? {};
-  const newPeopleThisWeek = Array.from(peopleByName.values()).filter((p) =>
+  const newPeopleThisWeek = Array.from(peopleByName.values()).filter((p) => !isSelfPerson(p.name) &&
     isNewPersonSince(firstSeenByName[p.name], p.firstDate, weekAgoMs, weekAgo)).length;
 
   const people = Array.from(peopleByName.values()).sort((a, b) => b.eventCount - a.eventCount);
-  const mostActiveOthers = people.filter((p) => p.name !== SELF_PERSON_NAME);
+  const mostActiveOthers = people.filter((p) => !isSelfPerson(p.name));
   const mostActivePerson = mostActiveOthers.length > 0
     ? { name: mostActiveOthers[0].name, eventCount: mostActiveOthers[0].eventCount }
     : null;

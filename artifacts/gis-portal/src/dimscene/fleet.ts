@@ -6,9 +6,10 @@ import type { Topic } from '../knowledgeViewModel'
 import { thingHash } from '../timeRulerModel'
 import { crewHash } from './crew'
 import { iconFor } from './icons'
+import { isSelf } from '../selfModel'
 import { ago, clamp, cut, dayIx, isoAt, md, room, sayMd, seaX, spread, type CardLink, type CardRow, type Story, type Thing } from './types'
 
-const OPEN = 15, DONE = 5, FOLK = 18, SAILS = 16, SELF = '陳韋翰'
+const OPEN = 15, DONE = 5, FOLK = 18, SAILS = 16
 const DOMAIN = { work: '公務', life: '生活', system: '系統' } as const
 interface Hull { name: string; events: Array<{ id: string; title: string; ix: number }>; total: number; closed: boolean; domain: keyof typeof DOMAIN | null }
 
@@ -40,7 +41,7 @@ export function deskStory(today: string, g: GraphIndex | null, topics: readonly 
         return boat ? { h: near > 0 ? `這一週有 ${near} 件案子在動` : `最近在動的是「${cut(x.h.name, 9)}」`, p: `最新：${cut(seen(x.h, c.day)[0]!.title, 24)}。${cold.length > 0 ? `${cold.length} 件超過兩個月沒動，漂遠了。` : ''}` } : { h: `最近一起做事的是${cut(x.h.name, 9)}`, p: `${cut(seen(x.h, c.day)[0]!.title, 26)}，${ago(x.d)}。` }
       },
       card: (i, at, day) => {
-        const h = hulls[i]!, l = seen(h, day), e = l[at], folk = relatedRanked(g!, kind, h.name, 40).filter((r) => r.kind === (boat ? 'person' : 'case') && r.name !== SELF).slice(0, 3), know = boat ? topicsForCase([...topics], h.name, 2) : []
+        const h = hulls[i]!, l = seen(h, day), e = l[at], folk = relatedRanked(g!, kind, h.name, 40).filter((r) => r.kind === (boat ? 'person' : 'case') && !isSelf(r.name)).slice(0, 3), know = boat ? topicsForCase([...topics], h.name, 2) : []
         const facts: CardRow[] = [...(folk.length > 0 ? [{ text: boat ? '一起做的人' : '一起的案子', foot: folk.map((r) => cut(r.name, 10)).join('、') }] : []), ...(know.length > 0 ? [{ text: '用得到的知識', foot: know.map((k) => cut(k.topic.name, 12)).join('、') }] : [])]
         const links: CardLink[] = [{ label: boat ? '看誰在船上' : '看常一起的人', hash: crewHash(kind, h.name) }, ...(e ? [{ label: '看這件事', hash: thingHash('event', e.id) }] : []), ...know.slice(0, 1).map((k) => ({ label: `翻「${cut(k.topic.name, 8)}」`, hash: `#knowledge/${encodeURIComponent(k.topic.id)}` })), ...(boat && !h.closed && day - (l[0]?.ix ?? day) > 30 ? [{ label: '跟 HERMES 說結案了', ask: `案件「${h.name}」已經結案，請更新。` }] : [])]
         return { title: h.name, state: cut(boat ? caseNowSentence(g!, h.name) : entityNowSentence(g!, 'person', h.name), 60), ...(e ? { now: e.title, nowSub: sayMd(isoAt(e.ix, today)) } : {}), facts, rows: l.map((q): CardRow => ({ text: cut(q.title, 24), foot: md(isoAt(q.ix, today)), ix: q.ix })), link: { label: boat ? '走進這件案子' : '走進跟他的事', hash: thingHash(kind, h.name) }, links }
@@ -50,7 +51,7 @@ export function deskStory(today: string, g: GraphIndex | null, topics: readonly 
     })
   }
   const cases = g ? [...g.caseEvents.keys()].map((name): Hull => { const ev = pull(g.caseEvents.get(name) ?? []); return { name, events: ev, total: ev.length, closed: isClosed(g, name, states), domain: caseDomain(g, name) } }).filter((h) => h.events.length > 0).sort((a, b) => last(b) - last(a)) : []
-  const folk = g ? [...g.personEvents.keys()].filter((n) => n !== SELF).map((name): Hull => { const ev = pull(g.personEvents.get(name) ?? []); return { name, events: ev, total: ev.length, closed: false, domain: null } }).filter((h) => h.events.length > 0).sort((a, b) => last(b) - last(a)).slice(0, FOLK) : []
+  const folk = g ? [...g.personEvents.keys()].filter((n) => !isSelf(n)).map((name): Hull => { const ev = pull(g.personEvents.get(name) ?? []); return { name, events: ev, total: ev.length, closed: false, domain: null } }).filter((h) => h.events.length > 0).sort((a, b) => last(b) - last(a)).slice(0, FOLK) : []
   const main = make('case', [...cases.filter((h) => !h.closed).slice(0, OPEN), ...cases.filter((h) => h.closed).slice(0, DONE)]), people = make('person', folk)
   return folk.length > 0 ? { ...main, views: [{ key: 'case', label: '案件', story: main }, { key: 'person', label: '人', story: people }] } : main
 }

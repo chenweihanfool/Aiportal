@@ -1,6 +1,7 @@
 // 每日評分的生活面向：見家人朋友、去新店、旅行、運動。純函式，資料庫讀取在 dailyScoreSource.ts。
 // 使用者 2026-10-30 選點數「見人 2、新店 1、旅行 2、運動 2」；旅行或陪家人的日子沒有任務與想法，只算工作成果會偏低。
 // 逐日資料只在這裡算一次：日分修正直接用，前端（時間軸、日報）讀 GET /api/daily-life，點數才各自換算。
+import { isSelfPerson, selfCount } from "./selfPerson";
 import type { HermesPlace, HermesTrip } from "@workspace/db";
 
 /** 往回算幾天；社交紀錄只有近 120 天（feed companion），更早的日子見人算 0 */
@@ -75,10 +76,14 @@ export function lifeDaysOf(src: LifeSources, today: string): Map<string, LifeDay
   if (Array.isArray(social)) {
     for (const s of social as Array<{ date?: unknown; people?: unknown; names?: unknown }>) {
       if (typeof s?.date !== "string" || typeof s.people !== "number" || s.people <= 0) continue;
+      const names = namesOf(s.names);
+      const others = names.filter((n) => !isSelfPerson(n));
+      const people = Math.max(others.length, s.people - selfCount(names));
+      if (people <= 0) continue;
       const d = dayOf(s.date);
       if (d) {
-        d.socialPeople = s.people;
-        d.socialNames = namesOf(s.names);
+        d.socialPeople = people;
+        d.socialNames = others;
       }
     }
   }

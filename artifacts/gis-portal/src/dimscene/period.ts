@@ -9,6 +9,7 @@ import {
 import type { TimelineDetail, TimelineLevel } from '../timelineApi'
 import { buildBriefCard, cargoPartLocal, isPlaceholderOrNote, localToWorldOffset, pickOneSentence, shortTitle, splitStepSentences, stepSatelliteOffsets } from './brief'
 import { balanceTitle3, dayFormFor, matchSummarySentences, parseDay, shortenPhrase, visualWidth } from './day'
+import { isSelf } from '../selfModel'
 import { DAY_FORM, matchAllSceneHints, matchSceneHint, parseSceneHints, stripSceneComments, type DayFormKey, type SceneHint } from './sceneHints'
 import { chaptersOf, clamp, md, mix, periodCamPose, room, sayMd, type CardLink, type Ctx, type Put, type Say, type Star, type Story, type Thing } from './types'
 
@@ -998,6 +999,7 @@ export function parsePeriod(input: PeriodInput): ParsedPeriod {
       if (ents) {
         for (const e of ents) {
           const { name, meta } = cleanEntryHead(e.head)
+          if (isSelf(name)) continue
           const pb = parsePersonBody(e.body)
           const headH = matchSceneHint(hints, e.head, `${e.head} ${e.body}`)
           const obsH = pb.observe ? matchSceneHint(hints, pb.observe, `${e.head} ${pb.observe}`) : null
