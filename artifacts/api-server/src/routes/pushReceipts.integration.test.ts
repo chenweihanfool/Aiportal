@@ -42,6 +42,13 @@ describe.skipIf(!enabled)("push-check（真實 Postgres）", () => {
     expect(await check(A)).toEqual({ need: true, reason: "portal-updated" });
   });
 
+  it("沒帶指紋的推送覆寫了內容，下次就要重送", async () => {
+    await push(A);
+    await expect.poll(() => check(A)).toEqual({ need: false, reason: null });
+    expect((await send("/admin/feed/example", { schemaVersion: 1, generatedAt: null, payload: { items: [] } })).status).toBe(200);
+    await expect.poll(() => check(A)).toEqual({ need: true, reason: "new" });
+  });
+
   it("被退回的推送不算收下", async () => {
     expect((await push(A, { items: "x" })).status).toBe(400);
     expect((await push(A, { items: [] }, "wrong")).status).toBe(403);

@@ -70,16 +70,20 @@ export async function saveReceipt({ feed, digest }: PushKey, at: Date): Promise<
     });
 }
 
-/** 推送成功（2xx）才記；時間取請求開始時，處理中途又有新內容時不會誤認成已收下 */
+/** 端點對應的資料名稱：/admin/feed/topics → feed-topics，/admin/hermes-graph → hermes-graph（與推送端的命名相同） */
+export const feedOfPath = (path: string): string => path.replace(/^\/admin\//, "").replace(/\/+$/, "").replaceAll("/", "-");
+
+/** 推送成功（2xx）才記；時間取請求開始時。沒帶指紋的推送（手動補推、舊腳本）會讓手上的內容跟紀錄對不上，把那筆作廢 */
 export function recordPush(req: Request, res: Response, next: NextFunction): void {
-  const key = req.method === "POST" && req.path.startsWith("/admin/") ? parsePushKey(req.headers["x-push-feed"], req.headers["x-push-digest"]) : null;
-  if (key) {
-    const at = new Date();
-    res.on("finish", () => {
-      if (res.statusCode < 200 || res.statusCode >= 300) return;
-      saveReceipt(key, at).catch((err: unknown) => logger.warn({ err, feed: key.feed }, "push receipt not saved"));
-    });
-  }
+  if (req.method !== "POST" || !req.path.startsWith("/admin/") || req.path === "/admin/push-check") return next();
+  const key = parsePushKey(req.headers["x-push-feed"], req.headers["x-push-digest"]);
+  const feed = key?.feed ?? feedOfPath(req.path);
+  const at = new Date();
+  res.on("finish", () => {
+    if (res.statusCode < 200 || res.statusCode >= 300) return;
+    const done = key ? saveReceipt(key, at) : db.delete(pushReceiptTable).where(eq(pushReceiptTable.feed, feed));
+    Promise.resolve(done).catch((err: unknown) => logger.warn({ err, feed }, "push receipt not saved"));
+  });
   next();
 }
 
