@@ -178,6 +178,27 @@ const DIAGRAM = { oneOf: [{ type: "null" }, DIAGRAM_FLOW, DIAGRAM_TIMELINE, DIAG
 // calendar-today 的時間欄位：全天事件用 YYYY-MM-DD，其餘 ISO 8601 且必須帶時區。
 const CALENDAR_TIME = "^(\\d{4}-\\d{2}-\\d{2}|\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2})?(Z|[+-]\\d{2}:?\\d{2}))$";
 
+// ── sea-world（一片海）的共同零件 ──────────────────────────────────────────────────────────
+const SEA_DATE = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
+const SEA_DATE_OR_NULL = { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
+const seaText = (maxLength: number, minLength = 0) => ({ type: "string", minLength, maxLength });
+const seaList = (items: unknown, maxItems: number) => ({ type: "array", maxItems, items });
+const seaObj = (required: string[], properties: Record<string, unknown>) => ({ type: "object", additionalProperties: false, required, properties });
+const SEA_ID = { type: "string", pattern: "^[a-z][a-z0-9]{0,15}$" };
+const SEA_STOP = { type: "string", pattern: "^[a-z][a-z0-9]{0,15}/[a-z][a-z0-9]{0,15}$" };
+const SEA_NOTE = seaObj(["t", "from"], { t: seaText(600, 1), from: seaText(200) });
+// tpl＝範本登記簿的 id（/api/templates/:id/file）；raw＝人類/ 之下的路徑（/api/hermes-raw）；where＝只說明放在哪，不能下載
+const SEA_FILE = seaObj(["name", "kind"], {
+  name: seaText(200, 1), kind: seaText(20, 1), ext: seaText(12), note: seaText(200), cat: seaText(60), ver: seaText(40),
+  alias: seaList(seaText(80), 40), tpl: { type: "string", pattern: "^tpl_[0-9a-f]{10}$" }, raw: { type: "string", pattern: "^人類/", maxLength: 400 },
+  href: { type: "string", pattern: "^https://", maxLength: 400 }, where: seaText(400),
+});
+const SEA_ROUTE_STOP = seaObj(["id", "name", "kind"], {
+  id: SEA_ID, name: seaText(40, 1), kind: { enum: ["step", "fork", "end", "pier"] }, x: { type: "number" }, y: { type: "number" },
+  how: seaList(SEA_NOTE, 40), watch: seaList(SEA_NOTE, 40), law: seaList(SEA_NOTE, 20), files: seaList(SEA_FILE, 60), heads: seaList(seaText(200), 40),
+});
+const SEA_PERIOD = seaObj(["id", "end", "t", "full"], { id: seaText(20, 1), end: SEA_DATE, t: seaText(400), full: seaText(2000) });
+
 export const FEED_REGISTRY: Record<string, FeedDef> = {
   // 知識庫架構頁（#architecture）各節點的真實處理數字；推送端 kb-pipeline scripts/arch-stats-pusher.py（每 10 分鐘，只讀計算）。
   "kb-arch-stats": {
@@ -1971,6 +1992,45 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
           },
         },
       },
+    },
+  },
+  // 一片海：業務群島、案件航程、做法（星）、踩過的坑（暗礁）、會準時回來的日子（候鳥）；推送端 kb-pipeline scripts/kbcore/sea_world.py（每晚一次）。
+  "sea-world": {
+    version: 1,
+    description: "一片海：業務群島與航線、案件航程、做法、踩過的坑、會準時回來的日子、日子與人（kb-pipeline 每晚）",
+    maxBytes: 2 * 1024 * 1024,
+    schema: {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      title: "sea-world v1：一片海",
+      ...seaObj(["generatedAt", "today", "harbours", "links", "voyages", "visits", "stars", "reefs", "birds", "days", "weeks", "months", "people", "goals"], {
+        generatedAt: seaText(40, 10),
+        today: SEA_DATE,
+        harbours: { ...seaList(seaObj(["id", "name", "area", "x", "y", "topics", "cases", "last", "route", "shelf"], {
+          id: SEA_ID, name: seaText(40, 1), area: { enum: ["work", "life"] }, x: { type: "number", minimum: 0, maximum: 100 }, y: { type: "number", minimum: 0, maximum: 100 },
+          topics: seaList(seaObj(["id", "name", "why", "updated", "docs"], { id: seaText(40, 1), name: seaText(200, 1), why: seaText(600), updated: seaText(20), docs: { type: "integer", minimum: 0 } }), 60),
+          cases: seaList(seaText(200, 1), 400), last: seaText(20),
+          route: seaObj(["stops", "edges"], { stops: { ...seaList(SEA_ROUTE_STOP, 30), minItems: 1 }, edges: seaList({ type: "array", minItems: 2, maxItems: 3, items: seaText(60) }, 60) }),
+          shelf: seaList(SEA_FILE, 200),
+        }), 40), minItems: 1 },
+        links: seaList({ type: "array", minItems: 2, maxItems: 3, items: seaText(80) }, 80),
+        voyages: seaList(seaObj(["name", "harbour", "also", "legs", "events", "ref", "undated", "from", "to", "at"], {
+          name: seaText(200, 1), harbour: SEA_ID, also: seaList(SEA_ID, 10),
+          legs: seaList(seaObj(["stop", "items"], { stop: { anyOf: [{ type: "null" }, SEA_STOP] }, items: { ...seaList(seaObj(["d", "t"], { d: SEA_DATE, t: seaText(400) }), 400), minItems: 1 } }), 400),
+          events: { type: "integer", minimum: 0 }, ref: { type: "integer", minimum: 0 }, undated: { type: "integer", minimum: 0 },
+          from: SEA_DATE_OR_NULL, to: SEA_DATE_OR_NULL, at: { anyOf: [{ type: "null" }, SEA_STOP] },
+        }), 600),
+        visits: { type: "object", maxProperties: 1200, additionalProperties: { type: "integer", minimum: 1 } },
+        stars: seaList(seaObj(["id", "t", "n", "u", "w", "one", "judge", "h"], {
+          id: seaText(40, 1), t: seaText(200, 1), n: { type: "integer", minimum: 0 }, u: seaText(20), w: seaText(600), one: seaText(1000), judge: seaList(seaText(1000), 5), h: { anyOf: [{ type: "null" }, SEA_ID] },
+        }), 400),
+        reefs: seaList(seaObj(["id", "t", "h", "pits"], { id: seaText(40, 1), t: seaText(200, 1), h: SEA_ID, pits: { ...seaList(seaText(1000, 1), 20), minItems: 1 } }), 400),
+        birds: seaList(seaObj(["id", "t", "src"], { id: SEA_DATE, t: seaText(40, 1), src: SEA_DATE }), 8),
+        days: seaList(seaObj(["id", "t", "full", "ph"], { id: SEA_DATE, t: seaText(600), full: seaText(4000), ph: seaList(seaText(20, 1), 7) }), 120),
+        weeks: seaList(SEA_PERIOD, 20),
+        months: seaList(SEA_PERIOD, 20),
+        people: seaList(seaObj(["id", "t", "n", "last", "ev"], { id: seaText(80, 1), t: seaText(80, 1), n: { type: "integer", minimum: 1 }, last: SEA_DATE, ev: seaList(seaObj(["d", "t"], { d: SEA_DATE, t: seaText(80) }), 10) }), 80),
+        goals: seaList(seaObj(["d", "g", "t"], { d: SEA_DATE, g: seaText(20), t: seaText(400) }), 20),
+      }),
     },
   },
 };

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AccountBadge } from './AuthGate'
 import { ChatDock } from './ChatPanel'
-import { OMNI_OPEN, SEA_OPEN } from './horizonActions'
+import { OMNI_OPEN, openOmni, SEA_OPEN } from './horizonActions'
 import { OmniSearch } from './OmniSearch'
 import { VersionHistory } from './VersionHistory'
 import { prefillHermesChat } from './chatView'
@@ -36,6 +36,7 @@ export function MeridianShell({
   onOpenAdmin,
   embed = false,
   stage = false,
+  sea = false,
   children,
 }: {
   hashRoute: string
@@ -50,6 +51,8 @@ export function MeridianShell({
   embed?: boolean
   /** 山海頁：換頁時內容元件不重掛，場景才留得住 */
   stage?: boolean
+  /** 一片海正在畫面上：頂欄透明，主要頁面的導覽交給海上的地方 */
+  sea?: boolean
   children: ReactNode
 }) {
   const pw = unlocked && unlockedPassword ? unlockedPassword : null
@@ -161,7 +164,7 @@ export function MeridianShell({
   }, [])
 
   return (
-    <div className="m-shell" data-testid="meridian-shell" data-zone={activeZone}>
+    <div className="m-shell" data-testid="meridian-shell" data-zone={activeZone} data-sea={sea || undefined}>
       <div className="chrome-top">
         {/* 超薄建築標頭（44px） */}
         <header className="m-topbar">
@@ -185,10 +188,10 @@ export function MeridianShell({
                 className="m-tool-item"
                 data-testid="m-btn-omni"
                 aria-label="知識搜尋與指令"
-                onClick={openSearch}
+                onClick={sea ? () => openOmni('>') : openSearch}
               >
                 <span className="m-mono" style={{ color: 'var(--now)' }} aria-hidden="true">⌕</span>
-                <span className="m-tool-lbl">想找什麼？</span>
+                <span className="m-tool-lbl">{sea ? '全部功能' : '想找什麼？'}</span>
                 <span className="m-tool-kbd">⌘K</span>
               </button>
 

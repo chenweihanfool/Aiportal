@@ -11,6 +11,7 @@ export interface NavNames { topic?: (id: string) => string | undefined; insight?
 
 const TAB_LABEL: Record<string, string> = Object.fromEntries(Object.values(TAB_LIST).flat().map((t) => [t.hash, t.label]))
 
+const SEA_LABEL: Record<string, string> = { dims: '六維', stars: '做法', reefs: '暗礁', ideas: '想法', days: '日子', trips: '旅途', people: '人', sun: '目標' }
 const dec = (s: string): string => { try { return decodeURIComponent(s) } catch { return s } }
 
 /** hash（含或不含 #）→ 使用者看得懂的頁名，給「‹ 回到 …」用 */
@@ -19,6 +20,9 @@ export function routeLabel(hash: string, names: NavNames = {}): string {
   const qi = h.indexOf('?')
   if (qi >= 0) h = h.slice(0, qi)
   if (h === '#' || h === '') return '今天'
+  if (h === '#isles' || h.startsWith('#isle/')) return '業務群島'
+  if (h.startsWith('#case/')) return `航程：${dec(h.slice('#case/'.length).split('/')[0] ?? '')}`
+  if (h.startsWith('#sea/')) return SEA_LABEL[h.split('/')[1] ?? ''] ?? '海上'
   const tab = TAB_LABEL[h.split('/').slice(0, 2).join('/')]
   if (tab) return tab
   if (h === '#past' || h.startsWith('#past/')) return '記得什麼'
