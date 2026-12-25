@@ -43,7 +43,11 @@ function useModalOpen(): boolean {
   return on
 }
 
-export function TripStage({ title, state, stops, pw, host, covered: drawer, save, onMap, onFull, onBack, onFail, sixBar }: TripStageProps) {
+export function TripStage({ title, state, stops: fresh, pw, host, covered: drawer, save, onMap, onFull, onBack, onFail, sixBar }: TripStageProps) {
+  // 跨日或重抓會換一份內容相同的新陣列；內容沒變就沿用舊的，海才不會重建、跳回封面
+  const held = useRef(fresh)
+  if (held.current !== fresh && JSON.stringify(held.current) !== JSON.stringify(fresh)) held.current = fresh
+  const stops = held.current
   const modal = useModalOpen()
   const covered = drawer || modal
   const still = useMemo(prefersReducedMotion, [])

@@ -103,7 +103,7 @@ export function playStory(today: string, play: PlayData | null, trips: readonly 
     canPull: (i) => isles[i]!.future,
     card: (i, at, day) => { const x = isles[i]!, k = x.card(at, day), r = remain(x, day); return { title: x.name, ...k, rows: k.trip ? [] : [...k.rows, ...(x.future ? [] : [{ text: '這天還剩', foot: `${pts(r)} 點餘味` }])] } },
     note: (day) => { const l = isles.filter((x) => !x.future && x.ix === day).map((x) => x.name); return l.length > 0 ? `島上亮起了燈：${cut(l.join('、'), 30)}` : '' },
-    rough: () => 0.3, hint: '島上的燈是還剩的餘味，點一座靠近看', turnHint: '左右拖動，一站一站走',
+    rough: () => 0.3, hint: '島上的燈是還剩的餘味，點一座靠近看', turnHint: '左右拖動，換下一面',
     empty: '海上還沒有島。跟 HERMES 說玩了什麼、去了哪裡，那座島就會亮起燈。',
   }
 }

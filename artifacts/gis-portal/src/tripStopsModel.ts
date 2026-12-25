@@ -17,6 +17,8 @@ export interface TripStop {
 
 /** 旅行那幾天日記裡的公事與系統紀錄，不是旅途的一站；密碼類的不拿出來展示 */
 const NOT_TRIP = /工作日記|入口網|管線|圖譜|控制頻道|金鑰|密碼|保險箱|請假|取消|口袋名單|法律|座談|YouTube|Gmail|Tavily|\b(?:API|MCP|CLI|skill|workflow)\b/i
+/** 原話常在內文，標題看不出來：提到這些就不拿出來展示，那一站改寫標題 */
+const SECRET = /密碼|金鑰|保險箱|驗證碼|帳號|口令|password|passcode|\bPIN\b/i
 /** 沒寫地名也看得出是出門的事 */
 const OUT = /逛|吃|餐|夜市|飯店|入住|退房|車站|公車|高鐵|散步|景點|老街|海邊|步道/
 const QUOTE = /使用者[^「\n]{0,24}「([^」\n]+)」/
@@ -43,14 +45,14 @@ export function tripStops(t: Trip): TripStop[] {
   const start = Date.parse(`${t.start}T00:00:00Z`), out: TripStop[] = []
   for (const d of t.days) {
     const day = Math.round((Date.parse(`${d.date}T00:00:00Z`) - start) / 86_400_000) + 1
-    if (d.title) out.push({ date: d.date, day, time: '', title: d.title, photos: [] })
+    if (d.title && !SECRET.test(d.title)) out.push({ date: d.date, day, time: '', title: d.title, photos: [] })
     for (const e of d.entries) {
       const first = e.text.split('\n').find((l) => l.trim() !== '')?.trim() ?? ''
-      if (NOT_TRIP.test(first)) continue
+      if (NOT_TRIP.test(first) || SECRET.test(first)) continue
       const near = (!!t.area && e.text.includes(t.area)) || e.photos.length + e.photosPending > 0 || OUT.test(first)
       // 只有一句話的短條目是手寫的，不必過濾
       if (!near && e.text.trim().includes('\n')) continue
-      const said = QUOTE.exec(e.text)?.[1]?.trim() ?? '', quote = [...said].length >= LONG_ENOUGH && !/https?:/.test(said) ? said : null
+      const said = QUOTE.exec(e.text)?.[1]?.trim() ?? '', quote = [...said].length >= LONG_ENOUGH && !/https?:/.test(said) && !SECRET.test(said) ? said : null
       const title = cleanTitle(first, t)
       if (!title && !quote && e.photos.length === 0) continue
       out.push({ date: d.date, day, time: e.time, title, ...(quote ? { quote } : {}), photos: e.photos })

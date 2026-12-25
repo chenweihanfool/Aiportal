@@ -283,6 +283,8 @@ interface PhotoItem {
   hiLoading: boolean
   hiAbort: AbortController | null
   thumbAbort: AbortController | null
+  thumbFails: number
+  hiFails: number
 }
 
 export function createTripSea(
@@ -397,6 +399,8 @@ export function createTripSea(
         hiLoading: false,
         hiAbort: null,
         thumbAbort: null,
+        thumbFails: 0,
+        hiFails: 0,
       })
       gIdx++
     })
@@ -425,8 +429,10 @@ export function createTripSea(
     return tex
   }
 
+  /** 同一張抓不到幾次就算了，不要每換一站又全部重抓 */
+  const PHOTO_TRIES = 2
   const loadThumb = (item: PhotoItem) => {
-    if (dead || item.thumbTex || item.thumbLoading) return
+    if (dead || item.thumbTex || item.thumbLoading || item.thumbFails >= PHOTO_TRIES) return
     item.thumbLoading = true
     const ctl = new AbortController()
     item.thumbAbort = ctl
@@ -441,13 +447,15 @@ export function createTripSea(
         need = 4
       })
       .catch(() => {
+        if (ctl.signal.aborted) return
+        item.thumbFails++
         item.thumbLoading = false
         item.thumbAbort = null
       })
   }
 
   const loadHi = (item: PhotoItem) => {
-    if (dead || item.hiTex || item.hiLoading) return
+    if (dead || item.hiTex || item.hiLoading || item.hiFails >= PHOTO_TRIES) return
     if (item.url === item.thumbUrl) { loadThumb(item); return }
     item.hiLoading = true
     const ctl = new AbortController()
@@ -463,6 +471,8 @@ export function createTripSea(
         need = 4
       })
       .catch(() => {
+        if (ctl.signal.aborted) return
+        item.hiFails++
         item.hiLoading = false
         item.hiAbort = null
       })

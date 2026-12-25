@@ -24,4 +24,7 @@ describe('遊記的一站一站', () => {
     const q = (s: string) => tripStops(trip([e('12:00', `麵館\n\n使用者原話：「${s}」`, 1)]))[0]!.quote
     expect(q('走了好久 結果來這家麵館')).toBe('走了好久 結果來這家麵館'); expect(q('吃這家')).toBeUndefined(); expect(q('看這裡 https://example.com/x')).toBeUndefined()
   })
+  it('內文的原話提到密碼、帳號就不展示，那一站留標題', () => {
+    for (const s of ['大門密碼是0000不要忘了', '無線網路帳號是 guest 要記得', '房卡 PIN 是 0000 記一下']) { const got = tripStops(trip([e('15:00', `民宿入住\n\n使用者原話：「${s}」`, 1)])); expect(got[0]!.quote).toBeUndefined(); expect(got[0]!.title).toBe('民宿入住'); expect(JSON.stringify(got)).not.toContain('0000') }
+  })
 })
