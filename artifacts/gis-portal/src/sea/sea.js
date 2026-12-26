@@ -72,6 +72,7 @@ const state = {
   _timeFocusS: null,
   _pendingTimeAnchor: null, // 帶錨點進單期但詳情尚未載完時暫存
   _pendingTimeHash: null,   // 背景列表尚未回來前暫存目標期別網址
+  _pendingDoneKey: null,    // 點「已完成」但當天詳情尚未載完時，記住是哪一件
   _pendingTodayPhrase: null, // 點今日短句或帶 ?ph= 進單日但詳情尚未載完時暫存
   _phraseFocus: null,        // 命中多件事站點時標示對應句
   _phraseMiss: null,         // 比對不到時停在當天總覽並顯示提示
@@ -1864,7 +1865,15 @@ function keepRouteStop(parsed) {
   state._userSteppedStop = !!parsed.explicitStop;
 }
 
+/** 當天日報裡真的寫到這件任務的「做完的事」站；沒有就回 undefined（不借別件、別天頂替） */
+function doneStopOf(periodThing, t) {
+  const title = String(t.full || '').trim();
+  return periodThing.stops?.find((s) => (s.raw.id === (t.raw?.stopId || 'done') || s.raw.chapter === '做完的事')
+    && (s.raw.say || []).some((line) => line.includes(title)));
+}
+
 function clearPhraseState() {
+  state._pendingDoneKey = null;
   state._pendingTodayPhrase = null;
   state._phraseFocus = null;
   state._phraseMiss = null;
@@ -3226,12 +3235,13 @@ function goThing(t, replace = false) {
     if (todayP) {
       const anchor = t.raw?.stopId || 'done';
       if (todayP.stops?.length) {
-        const doneStop = todayP.stops.find((s) => s.raw.id === anchor || s.raw.chapter === '做完的事');
+        const doneStop = doneStopOf(todayP, t);
         if (doneStop) return goThing(doneStop, replace);
       } else if (!todayP.raw.detailLoaded) {
         stopAutoSail();
         clearPhraseState();
         state._invalidPeriodNotice = null;
+        state._pendingDoneKey = t.key;
         state._routeStop = anchor;
         state._pendingTimeAnchor = anchor;
         state._userSteppedStop = true;
@@ -3930,6 +3940,16 @@ const api = {
       state.thing === pThing ||
       (state.thing?.isStop && state.thing.parentPeriod === pThing)
     );
+    if (viewingThis && state._pendingDoneKey && (pThing.stops?.length || pThing.missing || item?.detailLoaded)) {
+      const task = THINGS.find((x) => x.key === state._pendingDoneKey);
+      state._pendingDoneKey = null;
+      if (task && !doneStopOf(pThing, task)) {
+        // 載入後才知道日報沒寫到這件：改顯示任務自己的卡片
+        goThing(task, true);
+        routing = true; try { env.onRoute(window.location.hash); } finally { routing = false; }
+        return;
+      }
+    }
     if (viewingThis) {
       const pendingPh = state._pendingTodayPhrase;
       const isPendingForThis = !!(pendingPh && pendingPh.level === level && pendingPh.periodId === periodId && !state._userSteppedStop);

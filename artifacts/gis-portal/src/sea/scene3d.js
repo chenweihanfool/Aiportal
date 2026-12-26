@@ -2542,7 +2542,10 @@ export class Scene3D {
       }
     };
     // 擋掉點穿：只擋「剛剛那一下」在同一位置補發的 click；下一次按下就解除（不用計時，慢機也不會漏）
-    this.on(window, 'pointerdown', () => { this._tapPick = null; }, true);
+    this.on(window, 'pointerdown', () => {
+      this._tapPick = null;
+      if (this.pointers.size === 0) this.wasDragged = false; // 上一次拖曳或縮放已結束，這一下按按鈕不該被當成拖曳吃掉
+    }, true);
     this.on(window, 'click', (e) => {
       const tap = this._tapPick;
       this._tapPick = null;
