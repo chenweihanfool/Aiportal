@@ -238,9 +238,48 @@ describe('時間光河資料組裝（不造假、無段落不造站、排除本�
     expect(dayStops[0]!.say[0]).toContain('北岸圖層更新案')
     expect(dayStops[0]!.links?.[0]?.to).toBe(`#case/${encodeURIComponent('北岸圖層更新案')}/0`)
     expect(dayStops[1]!.links).toBeUndefined()
-    // 做完的事與讀原文存在
+    // 做完的事存在；兩段原文都已各自成站，不再於「讀原文」重複
     expect(stops.find((s) => s.chapter === '做完的事')?.say).toEqual(['核對圖層座標', '寄出協調信'])
-    expect(stops.some((s) => s.chapter === '讀原文')).toBe(true)
+    expect(stops.some((s) => s.chapter === '讀原文')).toBe(false)
+    expect(stops.filter((s) => s.title === '當日事件')).toHaveLength(1)
+    expect(stops.filter((s) => s.title === '靈光一閃')).toHaveLength(1)
+  })
+
+  it('同時段同類別有兩件事：站名改用各自的內容，不出現兩個一樣的名字', () => {
+    const stops = buildDayStops({
+      level: 'day', periodKey: '2026-12-08', startDate: '2026-12-08', endDate: '2026-12-08', title: '', summary: '',
+      hasReport: true, rangeInferred: false, periodNote: null, generation: 3, eventCount: 0, events: [], reportScore: null, children: [],
+      bodyMd: '- 📝 當日總結：忙了一天。\n  - 下午｜內業｜整理虛構清冊\n  - 下午｜內業｜核對虛構圖層\n  - 晚上｜生活｜散步\n\n- ⚡ 狀態與決策：先收尾再開新的。\n\n- 😄 當日段子：虛構段子一則。',
+    }, { today: '2026-12-25' })
+    expect(stops.filter((s) => s.chapter === '這一天').map((s) => s.title)).toEqual(['下午・整理虛構清冊', '下午・核對虛構圖層', '晚上・生活'])
+  })
+
+  it('日報同一段只成一站：同名段落併入前面的站並顯示全文，其餘段落留在讀原文', () => {
+    const stops = buildDayStops({
+      level: 'day', periodKey: '2026-12-25', startDate: '2026-12-25', endDate: '2026-12-25', title: '', summary: '',
+      hasReport: true, rangeInferred: false, periodNote: null, generation: 3, eventCount: 0, events: [], reportScore: null, children: [],
+      bodyMd: [
+        '- 📝 當日總結：他把虛構圖層核對完。',
+        '  - 早上｜內業｜核對虛構圖層',
+        '',
+        '- 💬 留下的一句：「花盆不要排成一排」',
+        '',
+        '- ✨ 靈光一閃：把陽台每週同一角度拍一張。',
+        '  - 第一步｜今晚在欄杆貼一個拍照記號',
+        '',
+        '- 😄 當日段子：花盆說「我不是賣場的」。',
+      ].join('\n'),
+    }, { today: '2026-12-25' })
+    const titles = stops.map((s) => s.title)
+    expect(new Set(titles).size).toBe(titles.length)
+    const spark = stops.find((s) => s.title === '靈光一閃')!
+    expect(spark).toMatchObject({ id: 'spark', chapter: '靈光', full: true })
+    expect(spark.say.join('\n')).toContain('把陽台每週同一角度拍一張。')
+    expect(spark.say.join('\n')).toContain('今晚在欄杆貼一個拍照記號')
+    expect(spark.say.join('\n')).not.toContain('花盆')
+    expect(stops.find((s) => s.title === '留下的一句')?.say).toEqual(['「花盆不要排成一排」'])
+    expect(stops.find((s) => s.title === '當日段子')?.chapter).toBe('小插曲')
+    expect(stops.filter((s) => s.chapter === '讀原文').map((s) => s.title)).toEqual(['當日總結'])
   })
 
   it('buildPeriodStops 排除使用者本人，不列為人物', () => {

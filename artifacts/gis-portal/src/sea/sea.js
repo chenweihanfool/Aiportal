@@ -3375,7 +3375,7 @@ function renderThingNote() {
   const say = (s) => s.split(/(?<=[。；！？])/).map((x) => x.trim()).filter(Boolean).map((x) => `<p>${esc(x)}</p>`).join('');
   if (t.isStop) {
     const p = t.parentPeriod.raw;
-    const isRaw = r.chapter === '讀原文';
+    const isRaw = r.chapter === '讀原文' || r.full === true; // 整段原文：全部顯示，不摘句
     const scoreTxt = typeof p.score === 'number' ? `<span class="tn-score">${p.level === 'day' ? '幸福 ' : '幸福均 '}${Math.round(p.score)}</span>` : '';
     const maxBodyChars = state.mobile ? 76 : 112;
     const dedupLines = (arr) => {

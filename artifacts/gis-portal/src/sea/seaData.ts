@@ -28,6 +28,8 @@ export interface SeaPeriodStop {
   d?: string
   say: string[]
   links?: Array<{ t: string; to: string }>
+  /** say 就是該段原文全文：卡片要整段顯示，不可只摘兩句 */
+  full?: boolean
 }
 export interface SeaPeriodItem {
   id: string

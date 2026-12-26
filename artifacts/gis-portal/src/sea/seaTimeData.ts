@@ -483,6 +483,29 @@ export function buildRawSectionStops(bodyMd: string, dateHint: string): SeaPerio
   return stops
 }
 
+/** 這些站的內容就是報告裡「同名的那一段」（其他站是從段落裡拆出來的，名稱相同只是巧合） */
+const SECTION_STOP_ID_RE = /^(?:spark|question|kept|joke|next|extra-\d+|topic-\d+)$/
+
+/**
+ * 接上「讀原文」各站，同名的段落只留一站：前面已經有這一段時，把原文全文併進那一站（標 full，
+ * 卡片整段顯示），不再於「讀原文」重複一次。其餘段落照舊放在「讀原文」。
+ */
+function appendRawStops(stops: SeaPeriodStop[], rawStops: readonly SeaPeriodStop[]): SeaPeriodStop[] {
+  const out = [...stops]
+  const merged = new Set<number>()
+  for (const raw of rawStops) {
+    const at = out.findIndex((s, i) => !merged.has(i) && SECTION_STOP_ID_RE.test(s.id) && s.title === raw.title)
+    if (at < 0) {
+      out.push(raw)
+      continue
+    }
+    const say = raw.say.filter(hasSubstantiveText) // 檔頭、警語、只剩序號的行不進站
+    if (say.length) out[at] = { ...out[at]!, say, full: true }
+    merged.add(at)
+  }
+  return out
+}
+
 /** 把 /api/happiness/history 整理成 dailyScores 與 date→score 對照表（無分數留空，絕不算 0） */
 function buildHappinessMap(history?: readonly HappinessHistoryPoint[] | null): {
   scoreByDate: Map<string, number>
@@ -838,7 +861,8 @@ export function buildDayStops(
   const parsed = parseDay({ date, today: opts.today, detail: cleanDetail, diaryBody: null })
   const stops: SeaPeriodStop[] = []
 
-  // 1. 這一天（各時段）
+  // 1. 這一天（各時段；同時段同類別有兩件事時，改用各自的內容取名）
+  const slotName = (x: { slot: string; tag?: string | null }) => `${x.slot}・${stripMarkdownAndEmoji(x.tag ?? '')}`
   parsed.slots.forEach((slot, idx) => {
     const say = [stripTableSerial(cleanVerbatim(slot.text))].filter(hasSubstantiveText)
     if (!say.length) return
@@ -846,8 +870,9 @@ export function buildDayStops(
       .slice(0, 2)
       .map((v) => ({ t: `看 ${v.name} ›`, to: `#case/${encodeURIComponent(v.name)}/${v.legIdx}` }))
     const contentShort = shortSeaHeadline(stripLeadingTime(slot.short || say[0]!), 10)
-    const title = slot.tag
-      ? `${slot.slot}・${stripMarkdownAndEmoji(slot.tag)}`
+    const sameName = parsed.slots.filter((x) => slotName(x) === slotName(slot)).length > 1
+    const title = slot.tag && !(sameName && contentShort)
+      ? slotName(slot)
       : (contentShort ? `${slot.slot}・${contentShort}` : slot.slot)
     stops.push({
       id: `slot-${idx}`,
@@ -939,19 +964,16 @@ export function buildDayStops(
     })
   }
 
-  // 7. 靈光一閃／靈魂一問／留下的一句
-  const insightLines = [parsed.spark, parsed.question, parsed.kept]
-    .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
-    .map(cleanVerbatim)
-  if (insightLines.length > 0) {
-    stops.push({
-      id: 'spark',
-      chapter: '靈光',
-      title: parsed.spark ? '靈光一閃' : parsed.question ? '靈魂一問' : '留下的一句',
-      d: date,
-      say: insightLines,
-    })
-  }
+  // 7. 靈光一閃／靈魂一問／留下的一句：各自成站，不把別段的話混在同一個標題底下
+  const insights: Array<[string, string, string | null]> = [
+    ['spark', '靈光一閃', parsed.spark],
+    ['question', '靈魂一問', parsed.question],
+    ['kept', '留下的一句', parsed.kept],
+  ]
+  insights.forEach(([id, title, text]) => {
+    const line = cleanVerbatim(text ?? '')
+    if (line) stops.push({ id, chapter: '靈光', title, d: date, say: [line] })
+  })
 
   // 8. 小插曲（段子）
   if (parsed.joke) {
@@ -979,10 +1001,8 @@ export function buildDayStops(
     })
   })
 
-  // 10. 讀原文（同一段落併成一站，不另立「續」站）
-  stops.push(...buildRawSectionStops(cleanDetail.bodyMd, date))
-
-  return stops
+  // 10. 讀原文（同一段落併成一站，不另立「續」站；前面已有的同名段落不重複）
+  return appendRawStops(stops, buildRawSectionStops(cleanDetail.bodyMd, date))
 }
 
 const PHASE_CHAPTER: Record<PeriodLevel, string> = {
@@ -1293,10 +1313,8 @@ export function buildPeriodStops(
     })
   }
 
-  // 11. 讀原文（同一段落併成一站，不另立「續」站）
-  stops.push(...buildRawSectionStops(cleanDetail.bodyMd, endDate))
-
-  return stops
+  // 11. 讀原文（同一段落併成一站，不另立「續」站；前面已有的同名段落不重複）
+  return appendRawStops(stops, buildRawSectionStops(cleanDetail.bodyMd, endDate))
 }
 
 /** 找出與任務標題或專案名真正對應的案件（最長比對，至少 2 字，對不到回 undefined） */
