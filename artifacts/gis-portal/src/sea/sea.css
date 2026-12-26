@@ -1303,6 +1303,7 @@ button, a, .cr-name, .ac-name, .s-title { transition: color 0.16s, text-shadow 0
 .tn-state { font-size: 15px; color: var(--gold); } .tn-state.is-open { color: var(--cyan); } .tn-state.is-drop { color: var(--ink-muted); } .tn-state.is-overdue { color: #ff8e72; font-weight: 600; } .tn-state.is-soon { color: var(--gold); }
 .tn-score { font-size: 15px; font-weight: 600; color: var(--gold); margin-left: 8px; }
 .tn-summary { color: #f6e7c8 !important; }
+.tn-hit { color: var(--gold) !important; font-weight: 600; background: none; }
 .tn-cap { font-size: 14px; color: var(--ink-muted); width: 100%; margin-top: 4px; }
 .tn-links { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 2px 18px; margin-top: 6px; }
 .tn-links button, .tn-links a, .tn-nav button { font-size: 15px; color: var(--cyan); text-decoration: none; }
