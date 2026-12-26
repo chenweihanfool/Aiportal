@@ -245,6 +245,29 @@ describe('時間光河資料組裝（不造假、無段落不造站、排除本�
     expect(stops.filter((s) => s.title === '靈光一閃')).toHaveLength(1)
   })
 
+  it('併段不漏備註與 ⚠️ 行；標題帶括號、同名兩段、占位段都只成一站；舊站 id 仍留別名', () => {
+    const day = (bodyMd: string) => buildDayStops({
+      level: 'day', periodKey: '2026-12-25', startDate: '2026-12-25', endDate: '2026-12-25', title: '', summary: '',
+      hasReport: true, rangeInferred: false, periodNote: null, generation: 3, eventCount: 0, events: [], reportScore: null, children: [], bodyMd,
+    }, { today: '2026-12-25' })
+    const a = day([
+      '### ✨ 靈光一閃（實驗）', '把工具箱分層擺放。', '- 第一步｜ ⚠️ 明天先戴手套', '- 備註：記得貼上尺寸',
+      '### 💭 靈魂一問（自省）', '為什麼總是最後才收？', '### 😄 每日段子', '螺絲說它很鬆。',
+    ].join('\n'))
+    expect(a.map((s) => s.id).filter((id) => /^(?:spark|question|joke|raw)/.test(id))).toEqual(['spark', 'question', 'joke'])
+    const spark = a.find((s) => s.id === 'spark')!
+    expect(spark.say.join('\n')).toMatch(/分層擺放[\s\S]*先戴手套[\s\S]*記得貼上尺寸/)
+    expect(spark.aliases).toEqual(['raw-0'])
+
+    const b = day('### ✨ 靈光一閃\n（無）\n### ✨ 靈光一閃\n把陽台拍成影片。\n- 第一步｜貼一個記號\n### 其他\n別的事情。')
+    const sparks = b.filter((s) => s.title.includes('靈光一閃'))
+    expect(sparks).toHaveLength(1)
+    expect(sparks[0]!.say.join('\n')).toContain('貼一個記號')
+
+    const c = day('### 💭 靈魂一問\n為什麼總是最後才收？\n### 其他\n別的事情。')
+    expect(c.find((s) => s.id === 'question')?.aliases).toEqual(['spark', 'raw-0'])
+  })
+
   it('同時段同類別有兩件事：站名改用各自的內容，不出現兩個一樣的名字', () => {
     const stops = buildDayStops({
       level: 'day', periodKey: '2026-12-08', startDate: '2026-12-08', endDate: '2026-12-08', title: '', summary: '',

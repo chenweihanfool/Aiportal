@@ -30,6 +30,8 @@ export interface SeaPeriodStop {
   links?: Array<{ t: string; to: string }>
   /** say 就是該段原文全文：卡片要整段顯示，不可只摘兩句 */
   full?: boolean
+  /** 併進這一站的舊站 id，讓舊網址仍停得到 */
+  aliases?: string[]
 }
 export interface SeaPeriodItem {
   id: string

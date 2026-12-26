@@ -1954,6 +1954,8 @@ function resolveStopIndex(stops, rawStop) {
   const low = s.toLowerCase();
   const byId = stops.findIndex((st) => String(st.raw?.id || '').toLowerCase() === low);
   if (byId >= 0) return byId;
+  const byAlias = stops.findIndex((st) => st.raw?.aliases?.includes(low));
+  if (byAlias >= 0) return byAlias;
   if (/^\d+$/.test(s)) return clamp(parseInt(s, 10), 0, stops.length - 1);
   const byCh = stops.findIndex((st) => String(st.raw?.chapter || '').toLowerCase() === low);
   if (byCh >= 0) return byCh;

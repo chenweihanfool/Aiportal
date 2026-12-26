@@ -6,7 +6,7 @@ import type { TasksDone } from '../milestones'
 import { eachDay } from '../periodStats'
 import type { HappinessHistoryPoint } from '../portalApi'
 import { taipeiDate, taipeiHm, type CalendarFeed } from '../pushTriggers'
-import { parseReportSections } from '../reportSections'
+import { kindOf, parseReportSections } from '../reportSections'
 import { isSelf } from '../selfModel'
 import { normalizeTaskDates, taskUrl, type GanttData } from '../taskGanttModel'
 import type { TimelineDetail, TimelineItem } from '../timelineApi'
@@ -483,27 +483,48 @@ export function buildRawSectionStops(bodyMd: string, dateHint: string): SeaPerio
   return stops
 }
 
-/** 這些站的內容就是報告裡「同名的那一段」（其他站是從段落裡拆出來的，名稱相同只是巧合） */
-const SECTION_STOP_ID_RE = /^(?:spark|question|kept|joke|next|extra-\d+|topic-\d+)$/
+/** 原文這一段是不是某一站的來源（標題可能帶括號或別名，判斷方式與 parseDay 相同） */
+function isSourceSection(stop: SeaPeriodStop, title: string): boolean {
+  switch (stop.id) {
+    case 'question': return kindOf(title) === 'question'
+    case 'spark': return kindOf(title) !== 'question' && title.includes('靈光一閃')
+    case 'kept': return title.includes('留下的一句')
+    case 'joke': return kindOf(title) === 'joke'
+    // 其他站多半是從段落裡拆出來的一小塊，只有這幾種是整段成站
+    default: return /^(?:next|extra-\d+|topic-\d+)$/.test(stop.id) && stop.title === title
+  }
+}
+
+/** 併進有名字的站時不帶的行：報告檔頭與只剩數字的列（其餘一律保留，備註與 ⚠️ 也是內容） */
+const isHeaderOrBareNumber = (line: string): boolean =>
+  /(?:日報|週報|月報|季報|年報)\s*[｜|]/.test(line) || /^[\d\s：:.、]+$/.test(line)
 
 /**
- * 接上「讀原文」各站，同名的段落只留一站：前面已經有這一段時，把原文全文併進那一站（標 full，
+ * 接上「讀原文」各站，同一段只留一站：前面已經有這一段時，把原文全文併進那一站（標 full，
  * 卡片整段顯示），不再於「讀原文」重複一次。其餘段落照舊放在「讀原文」。
  */
-function appendRawStops(stops: SeaPeriodStop[], rawStops: readonly SeaPeriodStop[]): SeaPeriodStop[] {
-  const out = [...stops]
-  const merged = new Set<number>()
+function appendRawStops(stops: readonly SeaPeriodStop[], rawStops: readonly SeaPeriodStop[]): SeaPeriodStop[] {
+  const named = [...stops]
+  const rest: SeaPeriodStop[] = []
   for (const raw of rawStops) {
-    const at = out.findIndex((s, i) => !merged.has(i) && SECTION_STOP_ID_RE.test(s.id) && s.title === raw.title)
+    const at = named.findIndex((s) => isSourceSection(s, raw.title))
     if (at < 0) {
-      out.push(raw)
+      rest.push(raw)
       continue
     }
-    const say = raw.say.filter(hasSubstantiveText) // 檔頭、警語、只剩序號的行不進站
-    if (say.length) out[at] = { ...out[at]!, say, full: true }
-    merged.add(at)
+    const cur = named[at]!
+    const say = raw.say.filter((x) => !isHeaderOrBareNumber(x))
+    // 整段只有「（無）」之類的占位：不蓋掉有內容的那一份
+    const useful = say.some(hasSubstantiveText) && !/^[（(]?\s*(?:無|略|暫無|沒有)\s*[)）]?[。.]?$/.test(say.join(''))
+    named[at] = {
+      ...cur,
+      ...(useful ? { say: cur.full ? [...cur.say, ...say] : say, full: true } : {}),
+      aliases: [...(cur.aliases ?? []), raw.id],
+    }
+    // 同一段被拆成好幾個同名站時，全文已在第一站
+    for (let i = named.length - 1; useful && i > at; i--) if (isSourceSection(named[i]!, raw.title)) named.splice(i, 1)
   }
-  return out
+  return [...named, ...rest]
 }
 
 /** 把 /api/happiness/history 整理成 dailyScores 與 date→score 對照表（無分數留空，絕不算 0） */
@@ -972,7 +993,9 @@ export function buildDayStops(
   ]
   insights.forEach(([id, title, text]) => {
     const line = cleanVerbatim(text ?? '')
-    if (line) stops.push({ id, chapter: '靈光', title, d: date, say: [line] })
+    // 7.3.2 以前這三種共用 spark 這個站 id，舊網址仍要停得到
+    const first = !stops.some((s) => s.chapter === '靈光')
+    if (line) stops.push({ id, chapter: '靈光', title, d: date, say: [line], ...(first && id !== 'spark' ? { aliases: ['spark'] } : {}) })
   })
 
   // 8. 小插曲（段子）
