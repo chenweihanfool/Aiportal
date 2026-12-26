@@ -229,4 +229,12 @@ describe('todayPhraseModel', () => {
     expect(canonicalSeaTimeHash(withoutStop)).toBe(withoutStop)
     expect(isSeaHash(withoutStop)).toBe(true)
   })
+
+  it('兩字母加三位以上數字的代號（案號）單獨也對得到', () => {
+    const r = matchTodayPhraseToStops('ZX0427', [
+      { ...SAMPLE_STOPS[0]!, id: 'slot-0', title: '整理書櫃', say: ['整理書櫃'] },
+      { ...SAMPLE_STOPS[0]!, id: 'slot-1', title: 'ZX0427 放樣', say: ['ZX0427 現場放樣'] },
+    ])
+    expect(r.stopId).toBe('slot-1')
+  })
 })

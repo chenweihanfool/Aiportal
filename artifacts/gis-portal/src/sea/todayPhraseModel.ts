@@ -86,7 +86,7 @@ function extractAlphaTokens(s: string): AlphaToken[] {
     const raw = m.toLowerCase()
     const isVersion = VERSION_RE.test(raw)
     const isCompositeNum = !isVersion && COMPOSITE_NUM_RE.test(raw)
-    const isLongAlpha = /^[a-z]{4,}$/.test(raw) || /^[a-z]{3,}\d+$/.test(raw)
+    const isLongAlpha = /^[a-z]{4,}$/.test(raw) || /^[a-z]{3,}\d+$/.test(raw) || /^[a-z]{2}\d{3,}$/.test(raw)
     const isShortAlpha = !isLongAlpha && /^[a-z]+(?:\d+)?$/.test(raw) && raw.length >= 2
     const isLongNum = /^\d{3,}$/.test(raw)
     const strong = isVersion || isLongAlpha || isLongNum

@@ -3221,14 +3221,14 @@ function goThing(t, replace = false) {
     }
   }
   if (t.aheadKind === 'done' && LIFE.periods) {
-    const todayP = THINGS.find((x) => x.isPeriod && x.periodLevel === 'day' && x.periodId === LIFE.now)
-      || THINGS.find((x) => x.isPeriod && x.periodLevel === 'day' && !x.missing);
+    // 今天還沒有日報（或沒有「做完的事」那一站）時不借別天頂替，往下直接顯示這件任務自己的卡片
+    const todayP = THINGS.find((x) => x.isPeriod && x.periodLevel === 'day' && x.periodId === LIFE.now && !x.missing);
     if (todayP) {
       const anchor = t.raw?.stopId || 'done';
       if (todayP.stops?.length) {
-        const doneStop = todayP.stops.find((s) => s.raw.id === anchor || s.raw.chapter === '做完的事') || todayP.stops[0];
+        const doneStop = todayP.stops.find((s) => s.raw.id === anchor || s.raw.chapter === '做完的事');
         if (doneStop) return goThing(doneStop, replace);
-      } else {
+      } else if (!todayP.raw.detailLoaded) {
         stopAutoSail();
         clearPhraseState();
         state._invalidPeriodNotice = null;
