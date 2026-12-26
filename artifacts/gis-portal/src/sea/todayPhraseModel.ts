@@ -34,6 +34,8 @@ const STOP_WORDS = new Set([
 
 const ALPHA_NUM_RE = /[a-z]+(?:\d+)?|\d+(?:[./-]\d+)+|\d+/gi
 const VERSION_RE = /^\d+(?:\.\d+)+$/
+const COMPOSITE_NUM_RE = /^\d+(?:[/-]\d+)+$/
+const DATE_NUM_RE = /^(?:(?:19|20)\d{2}[/-])?(?:0?[1-9]|1[0-2])[/-](?:0?[1-9]|[12]\d|3[01])$/
 const CJK_RE = /[\u4e00-\u9fff]/g
 
 /** 依句尾標點與換行把一段文字拆成獨立句子（保留原句尾標點以便精準標亮） */
@@ -74,18 +76,40 @@ interface AlphaToken {
 function extractAlphaTokens(s: string): AlphaToken[] {
   const seen = new Set<string>()
   const out: AlphaToken[] = []
+  const pushToken = (tok: AlphaToken) => {
+    if (seen.has(tok.raw)) return
+    seen.add(tok.raw)
+    out.push(tok)
+  }
   const matches = String(s ?? '').match(ALPHA_NUM_RE) ?? []
   for (const m of matches) {
     const raw = m.toLowerCase()
-    if (seen.has(raw)) continue
-    seen.add(raw)
     const isVersion = VERSION_RE.test(raw)
-    const isCompositeNum = /^\d+[./-]\d+/.test(raw)
-    const isLongAlpha = /^[a-z]{2,}/.test(raw)
+    const isCompositeNum = !isVersion && COMPOSITE_NUM_RE.test(raw)
+    const isLongAlpha = /^[a-z]{4,}$/.test(raw) || /^[a-z]{3,}\d+$/.test(raw)
+    const isShortAlpha = !isLongAlpha && /^[a-z]+(?:\d+)?$/.test(raw) && raw.length >= 2
     const isLongNum = /^\d{3,}$/.test(raw)
     const strong = isVersion || isLongAlpha || isLongNum
-    const weight = isVersion ? 7.5 : (isLongAlpha || isLongNum) ? 6.5 : isCompositeNum ? 2.5 : 1.2
-    out.push({ raw, strong, isVersion, weight })
+    const weight = isVersion
+      ? 7.5
+      : (isLongAlpha || isLongNum)
+        ? 6.5
+        : isShortAlpha
+          ? 2.4
+          : isCompositeNum
+            ? 2.5
+            : 1.2
+    pushToken({ raw, strong, isVersion, weight })
+
+    // 複合數字（如 188/195）同時拆出 ≥2 位的各段以便比對；版本號（7.0.0）不拆，日期（12/25、2026-12-25）的段不當強證據
+    if (isCompositeNum) {
+      const isDate = DATE_NUM_RE.test(raw)
+      for (const seg of raw.split(/[/-]/)) {
+        if (seg.length < 2) continue
+        const segStrong = !isDate && /^\d{3,}$/.test(seg)
+        pushToken({ raw: seg, strong: segStrong, isVersion: false, weight: segStrong ? 6.5 : 1.2 })
+      }
+    }
   }
   return out
 }
@@ -132,6 +156,7 @@ function lcsLength(a: readonly string[], b: readonly string[]): number {
 
 interface PhraseFeatures {
   alphaTokens: AlphaToken[]
+  versionTokens: AlphaToken[]
   strongAlphas: AlphaToken[]
   allCjk: string[]
   contentChars: string[]
@@ -141,12 +166,13 @@ interface PhraseFeatures {
 
 function buildPhraseFeatures(phrase: string): PhraseFeatures {
   const alphaTokens = extractAlphaTokens(phrase)
+  const versionTokens = alphaTokens.filter((t) => t.isVersion)
   const strongAlphas = alphaTokens.filter((t) => t.strong)
   const allCjk = extractCjkChars(phrase)
   const contentChars = extractContentChars(phrase)
   const uniqueContentChars = [...new Set(contentChars)]
   const bigrams = extractBigrams(allCjk)
-  return { alphaTokens, strongAlphas, allCjk, contentChars, uniqueContentChars, bigrams }
+  return { alphaTokens, versionTokens, strongAlphas, allCjk, contentChars, uniqueContentChars, bigrams }
 }
 
 interface CorpusDf {
@@ -188,15 +214,21 @@ function scoreCandidateText(pf: PhraseFeatures, candidateText: string, corpus: C
   let alphaTotal = 0
   let alphaHit = 0
   let versionHit = false
+  let strongAlphaTotal = 0
   let strongAlphaHitCount = 0
 
   for (const tok of pf.alphaTokens) {
-    const w = tok.weight * idfOf(corpus.alphaDf, tok.raw, corpus.totalDocs)
+    const df = corpus.alphaDf.get(tok.raw) ?? 0
+    const isUbiquitous = !tok.isVersion && df >= 3 && (df / corpus.totalDocs) >= 0.35
+    const effectiveStrong = tok.strong && !isUbiquitous
+    if (effectiveStrong) strongAlphaTotal++
+    const baseW = isUbiquitous ? Math.min(tok.weight, 2.0) : tok.weight
+    const w = baseW * idfOf(corpus.alphaDf, tok.raw, corpus.totalDocs)
     alphaTotal += w
     if (candAlphas.has(tok.raw)) {
       alphaHit += w
       if (tok.isVersion) versionHit = true
-      if (tok.strong) strongAlphaHitCount++
+      if (effectiveStrong) strongAlphaHitCount++
     }
   }
 
@@ -246,8 +278,11 @@ function scoreCandidateText(pf: PhraseFeatures, candidateText: string, corpus: C
     score += 0.14
   }
 
-  // 短語帶有強英數詞（如版本號、專有縮寫），但候選完全沒出現任何一個 → 大幅降權避免誤配
-  if (pf.strongAlphas.length > 0 && strongAlphaHitCount === 0) {
+  // 短語帶有版本號但候選沒有任何版本號命中 → 強力降權避免誤配（即使其他詞命中也不應張冠李戴）
+  if (pf.versionTokens.length > 0 && !versionHit) {
+    score *= 0.35
+  } else if (strongAlphaTotal > 0 && strongAlphaHitCount === 0) {
+    // 短語帶有強英數詞（如專有長詞、三位以上數字），但候選完全沒出現任何一個 → 大幅降權避免誤配
     score *= 0.45
   }
 

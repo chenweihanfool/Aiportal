@@ -132,6 +132,82 @@ describe('todayPhraseModel', () => {
     expect(matchTodayPhraseToStops('和朋友吃蚵仔煎', []).matched).toBe(false)
   })
 
+  it('複合數字可拆段比對（≥2 位），版本號不可拆開，日期段不當強證據', () => {
+    const stops: SeaPeriodStop[] = [
+      {
+        id: 'raw-0',
+        chapter: '讀原文',
+        title: '當日總結',
+        d: '2026-08-11',
+        say: [
+          '下午完成步道巡檢，已檢 240/260 處標牌。',
+          '晚上將觀測站推至 4.1.0，並在 11/25 預約牙醫。',
+        ],
+      },
+    ]
+    // 複合數字 240/260 的段 240 可命中「推進240處」
+    const hitComposite = matchTodayPhraseToStops('步道推進240處', stops)
+    expect(hitComposite.matched).toBe(true)
+    expect(hitComposite.matchedSentence).toContain('240/260')
+
+    // 版本號 4.1.0 不可拆成 4 / 1 / 0 亂配
+    expect(matchTodayPhraseToStops('買4顆蘋果', stops).matched).toBe(false)
+    expect(matchTodayPhraseToStops('推至4.2.0', stops).matched).toBe(false)
+
+    // 日期 11/25 的段（11、25）不可當強證據單獨命中不相干短句
+    expect(matchTodayPhraseToStops('25元買飲料', stops).matched).toBe(false)
+    expect(matchTodayPhraseToStops('11點吃宵夜', stops).matched).toBe(false)
+  })
+
+  it('短英文詞或當天到處出現的詞不可單獨構成命中，且帶版本號未命中時應降權', () => {
+    const stops: SeaPeriodStop[] = [
+      {
+        id: 'slot-0',
+        chapter: '這一天',
+        title: '早上・系統',
+        d: '2026-08-12',
+        say: ['用 AI 整理週報，交給 NOVA 排程'],
+      },
+      {
+        id: 'slot-1',
+        chapter: '這一天',
+        title: '下午・系統',
+        d: '2026-08-12',
+        say: ['檢視 PR 並更新 APP 設定，交給 NOVA 測試'],
+      },
+      {
+        id: 'slot-2',
+        chapter: '這一天',
+        title: '晚上・系統',
+        d: '2026-08-12',
+        say: ['由 NOVA 把氣象頁推到 5.2.0'],
+      },
+    ]
+
+    // 短英文詞（AI、PR、APP）沒有其他實義字佐證不可單獨命中
+    expect(matchTodayPhraseToStops('AI', stops).matched).toBe(false)
+    expect(matchTodayPhraseToStops('AI畫新漫畫', stops).matched).toBe(false)
+    expect(matchTodayPhraseToStops('APP閃退維修', stops).matched).toBe(false)
+    expect(matchTodayPhraseToStops('PR全部退回', stops).matched).toBe(false)
+
+    // 當天到處出現的長英文詞（NOVA 出現在全部 3 站）不可單獨命中無關短句
+    expect(matchTodayPhraseToStops('NOVA訂機票', stops).matched).toBe(false)
+
+    // 有其他實義字佐證時仍能正常命中
+    const hitAi = matchTodayPhraseToStops('用AI整理週報', stops)
+    expect(hitAi.matched).toBe(true)
+    expect(hitAi.stopId).toBe('slot-0')
+
+    // 短句帶版本號而候選沒有該版本號時降權，不誤配到不相干的 AI / NOVA 句子
+    expect(matchTodayPhraseToStops('AI推至9.0.0', stops).matched).toBe(false)
+    expect(matchTodayPhraseToStops('NOVA推至9.0.0', stops).matched).toBe(false)
+
+    // 版本號相符時可精準命中
+    const hitVer = matchTodayPhraseToStops('氣象頁推至5.2.0', stops)
+    expect(hitVer.matched).toBe(true)
+    expect(hitVer.stopId).toBe('slot-2')
+  })
+
   it('splitStopSentences 與 extractStopUnits 正確拆出多句單元', () => {
     expect(splitStopSentences('第一件事。第二件事；第三件事！')).toEqual([
       '第一件事。',

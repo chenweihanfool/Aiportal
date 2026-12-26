@@ -3224,14 +3224,35 @@ function goThing(t, replace = false) {
     const todayP = THINGS.find((x) => x.isPeriod && x.periodLevel === 'day' && x.periodId === LIFE.now)
       || THINGS.find((x) => x.isPeriod && x.periodLevel === 'day' && !x.missing);
     if (todayP) {
-      const doneStop = todayP.stops.find((s) => s.raw.id === t.raw.stopId || s.raw.chapter === '做完的事') || todayP.stops[0];
-      if (doneStop) return goThing(doneStop);
+      const anchor = t.raw?.stopId || 'done';
+      if (todayP.stops?.length) {
+        const doneStop = todayP.stops.find((s) => s.raw.id === anchor || s.raw.chapter === '做完的事') || todayP.stops[0];
+        if (doneStop) return goThing(doneStop, replace);
+      } else {
+        stopAutoSail();
+        clearPhraseState();
+        state._invalidPeriodNotice = null;
+        state._routeStop = anchor;
+        state._pendingTimeAnchor = anchor;
+        state._userSteppedStop = true;
+        state.allCasesOpen = false; state.caseName = state.isleHarbourId = state.isleStopId = null;
+        state.mode = 'place'; state.place = todayP.place; state.timeLevel = todayP.periodLevel;
+        state.timePeriod = null; state.timeStopIdx = 0; state.thing = todayP;
+        if (!todayP.missing && !todayP.raw.detailLoaded && !todayP.raw.loading) {
+          env.loadPeriodDetail?.(todayP.periodLevel, todayP.periodId, false);
+        }
+        const h = `#time/${todayP.periodLevel}/${encodeURIComponent(todayP.periodId)}/${encodeURIComponent(anchor)}`;
+        if (replace) history.replaceState(history.state, '', h); else pushHash(h);
+        applyMode();
+        return;
+      }
     }
   }
   stopAutoSail();
   clearPhraseState();
   state._invalidPeriodNotice = null;
   state._routeStop = null;
+  state._pendingTimeAnchor = null;
   state.allCasesOpen = false; state.caseName = state.isleHarbourId = state.isleStopId = null;
   state.mode = 'place'; state.place = t.place;
   let h;
@@ -3362,7 +3383,9 @@ function renderThingNote() {
     const miss = state._phraseMiss && state._phraseMiss.periodId === t.periodId && t.stopIdx === 0
       ? state._phraseMiss
       : null;
-    const hitSentence = focus && focus.multiItem && focus.matchedSentence ? focus.matchedSentence : null;
+    const hitSentence = focus && (focus.multiItem || t.stopIdx === 0)
+      ? (focus.matchedSentence || (t.stopIdx === 0 ? (r.say?.[0] || null) : null))
+      : null;
     const renderStopParagraphs = (lines) => {
       if (!hitSentence) return lines.map((x) => `<p>${esc(x)}</p>`).join('');
       let marked = false;
@@ -3452,6 +3475,8 @@ function renderThingNote() {
   } else if (t.aheadKind === 'event') {
     const meta = [`今天 ${r.time}`, r.place, r.project].filter(Boolean).join('・');
     out.push(`<div class="tn-when">${esc(meta)}</div><h2>${esc(r.title)}</h2>${r.note ? `<p>${esc(r.note)}</p>` : ''}`);
+  } else if (t.aheadKind === 'done') {
+    out.push(`<div class="tn-when">今天已完成</div><h2>${esc(r.title || t.full || t.text)}</h2>${r.project ? `<p>${esc(r.project)}</p>` : ''}`);
   } else if (t.place === 'ideas') {
     out.push(`<div class="tn-when">${esc(longDate(r.d))}・${esc(LIFE.src[r.o])}</div>${t.text === t.full ? '' : `<h2>${esc(t.full)}</h2>`}${say(r.w)}<div class="tn-state is-${r.b}">${{ land: '做成了', open: '還沒定案', drop: '放下了' }[r.b]}</div>`);
   } else if (t.place === 'days') {
