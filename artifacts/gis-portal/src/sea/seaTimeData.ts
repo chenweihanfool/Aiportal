@@ -483,25 +483,29 @@ export function buildRawSectionStops(bodyMd: string, dateHint: string): SeaPerio
   return stops
 }
 
-/** 原文這一段是不是某一站的來源（標題可能帶括號或別名，判斷方式與 parseDay 相同） */
+/** 原文這一段是不是某一站的來源（標題可帶括號註記；其餘寫法不同就當成另一段，寧可多一站也不誤併） */
 function isSourceSection(stop: SeaPeriodStop, title: string): boolean {
+  const base = title.replace(/\s*[（(][^（）()]*[）)]\s*$/, '')
   switch (stop.id) {
-    case 'question': return kindOf(title) === 'question'
-    case 'spark': return kindOf(title) !== 'question' && title.includes('靈光一閃')
-    case 'kept': return title.includes('留下的一句')
-    case 'joke': return kindOf(title) === 'joke'
+    case 'spark': return base === '靈光一閃'
+    case 'kept': return base === '留下的一句'
+    case 'question': return kindOf(base) === 'question'
+    case 'joke': return kindOf(base) === 'joke'
     // 其他站多半是從段落裡拆出來的一小塊，只有這幾種是整段成站
     default: return /^(?:next|extra-\d+|topic-\d+)$/.test(stop.id) && stop.title === title
   }
 }
 
-/** 併進有名字的站時不帶的行：報告檔頭與只剩數字的列（其餘一律保留，備註與 ⚠️ 也是內容） */
-const isHeaderOrBareNumber = (line: string): boolean =>
-  /(?:日報|週報|月報|季報|年報)\s*[｜|]/.test(line) || /^[\d\s：:.、]+$/.test(line)
+/** 週月季年報的檔頭（「Q3：季報｜2026 年 Q3…」）與只剩數字的列：不進有名字的站 */
+const isPeriodHeaderLine = (line: string): boolean =>
+  /^(?:[QW第\d週月季年\s-]+[：:]\s*)?(?:週報|月報|季報|年報)\s*[｜|]/.test(line) || /^[\d\s：:.、]+$/.test(line)
+
+const PLACEHOLDER_SECTION_RE = /^[（(]?\s*(?:無|略|暫無|沒有)\s*[)）]?[。.]?$/
 
 /**
  * 接上「讀原文」各站，同一段只留一站：前面已經有這一段時，把原文全文併進那一站（標 full，
  * 卡片整段顯示），不再於「讀原文」重複一次。其餘段落照舊放在「讀原文」。
+ * 只有內容確定都在併入站裡的同名站才拿掉，不會因此漏字。
  */
 function appendRawStops(stops: readonly SeaPeriodStop[], rawStops: readonly SeaPeriodStop[]): SeaPeriodStop[] {
   const named = [...stops]
@@ -513,16 +517,20 @@ function appendRawStops(stops: readonly SeaPeriodStop[], rawStops: readonly SeaP
       continue
     }
     const cur = named[at]!
-    const say = raw.say.filter((x) => !isHeaderOrBareNumber(x))
-    // 整段只有「（無）」之類的占位：不蓋掉有內容的那一份
-    const useful = say.some(hasSubstantiveText) && !/^[（(]?\s*(?:無|略|暫無|沒有)\s*[)）]?[。.]?$/.test(say.join(''))
-    named[at] = {
-      ...cur,
-      ...(useful ? { say: cur.full ? [...cur.say, ...say] : say, full: true } : {}),
-      aliases: [...(cur.aliases ?? []), raw.id],
+    const say = /^(?:next|topic-)/.test(cur.id) ? raw.say.filter((x) => !isPeriodHeaderLine(x)) : raw.say
+    const aliases = [...(cur.aliases ?? []), raw.id]
+    if (!say.length || PLACEHOLDER_SECTION_RE.test(say.join(''))) { // 整段是「（無）」：不蓋掉有內容的那一份
+      named[at] = { ...cur, aliases }
+      continue
     }
-    // 同一段被拆成好幾個同名站時，全文已在第一站
-    for (let i = named.length - 1; useful && i > at; i--) if (isSourceSection(named[i]!, raw.title)) named.splice(i, 1)
+    const all = cur.full ? [...cur.say, ...say] : say
+    for (let i = named.length - 1; i > at; i--) {
+      const s = named[i]!
+      if (s.title !== cur.title || !s.say.every((x) => all.some((line) => line.includes(x)))) continue
+      aliases.push(s.id)
+      named.splice(i, 1)
+    }
+    named[at] = { ...cur, say: all, full: true, aliases }
   }
   return [...named, ...rest]
 }

@@ -354,7 +354,8 @@ export function matchTodayPhraseToStops(
   // 1. 明確對應優先
   const expId = String(explicitStopId ?? '').trim().toLowerCase()
   if (expId) {
-    const idx = list.findIndex((s) => String(s.id ?? '').toLowerCase() === expId)
+    const byId = list.findIndex((s) => String(s.id ?? '').toLowerCase() === expId)
+    const idx = byId >= 0 ? byId : list.findIndex((s) => s.aliases?.includes(expId))
     if (idx >= 0) {
       const stop = list[idx]!
       const best = pickBestUnitInStop(stop)
