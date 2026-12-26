@@ -80,7 +80,12 @@ export function buildThings(life, arch) {
   const spots = [[-34, 66], [-24, 67], [-31.5, 58], [-16, 60], [-23, 53], [-8, 54], [-39, 50]];
   // 直式畫面窄：沿著視線一前一後排，才不會大半落在畫面外
   if (typeof innerWidth !== 'undefined' && innerWidth <= 768) [15, 18, 21.5, 26, 31.5].forEach((r, n) => { const o = r * [-0.13, 0.11, -0.16, 0.04, -0.12][n]; spots[n] = [-38 + 0.438 * r + 0.899 * o, 86.8 - 0.899 * r + 0.438 * o]; });
-  now?.ph.slice(0, innerWidth <= 768 ? 5 : 7).forEach((p, n) => add({ place: 'today', id: `${now.id}-${n}`, text: p, full: p, x: spots[n][0], z: spots[n][1], y: 0.08, h: 0.8, col: [1, 0.93, 0.82], lamp: 0.5, d: now.id, raw: now, day: now.id }));
+  now?.ph.slice(0, innerWidth <= 768 ? 5 : 7).forEach((p, n) => {
+    const phrase = typeof p === 'string' ? p : (p?.text || '');
+    const stopId = (typeof p === 'object' && p ? p.stopId : null) || now.phStopIds?.[n] || null;
+    if (!phrase) return;
+    add({ place: 'today', id: `${now.id}-${n}`, text: phrase, full: phrase, x: spots[n][0], z: spots[n][1], y: 0.08, h: 0.8, col: [1, 0.93, 0.82], lamp: 0.5, d: now.id, raw: now, day: now.id, phrase, ...(stopId ? { stopId } : {}) });
+  });
   // 旅途／台灣島：有 taiwan 時以台灣島取代舊旅途排法；沒有時完全照舊
   if (life.taiwan) {
     const tw = buildTaiwanThings(life);

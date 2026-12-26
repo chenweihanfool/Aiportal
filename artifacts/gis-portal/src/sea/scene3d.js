@@ -2525,6 +2525,8 @@ export class Scene3D {
         const isPrimaryTap = e.pointerType === 'touch' || e.button === 0;
         if (rec && !this.wasDragged && isPrimaryTap && !e.target.closest?.('button, a, input') && !isInteractiveUI(e.target)) {
           const picked = this.pickObjectAt(e.clientX, e.clientY);
+          // 點完會立刻換畫面：同一下觸控隨後補發的 click 會落在新畫面的按鈕上，先記下來擋掉
+          if (picked && e.pointerType === 'touch') this._tapPick = [e.clientX, e.clientY];
           if (picked?.type === 'thing') {
             this.onPickThing?.(picked.thing);
           } else if (picked?.type === 'ship' && this.onPickShip) {
@@ -2539,6 +2541,19 @@ export class Scene3D {
         this._updateCursor();
       }
     };
+    // 擋掉點穿：只擋「剛剛那一下」在同一位置補發的 click；下一次按下就解除（不用計時，慢機也不會漏）
+    this.on(window, 'pointerdown', () => {
+      this._tapPick = null;
+      if (this.pointers.size === 0) this.wasDragged = false; // 上一次拖曳或縮放已結束，這一下按按鈕不該被當成拖曳吃掉
+    }, true);
+    this.on(window, 'click', (e) => {
+      const tap = this._tapPick;
+      this._tapPick = null;
+      if (tap && Math.hypot(e.clientX - tap[0], e.clientY - tap[1]) < 24) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    }, true);
     this.on(window, 'pointerup', endPtr);
     this.on(window, 'pointercancel', endPtr);
 

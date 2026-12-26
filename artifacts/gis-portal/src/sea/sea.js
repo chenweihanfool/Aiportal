@@ -14,6 +14,7 @@ import { TAIWAN_FILTERS, TAIWAN_PLACE_CAM, WORK_KIND_ZH, isTaiwanTerrainBlocked,
 import { bodySummary } from './coral.js';
 import { canonicalSeaPlaceHash, canonicalSeaTimeHash } from './seaRoute';
 import { pickBriefSentences } from './seaTimeData';
+import { matchTodayPhraseToStops, splitStopSentences } from './todayPhraseModel';
 import { inTaiwanTerrain } from './seaLifeData';
 import { distanceM } from '../foodMap';
 import { filterCommands } from '../omniSearchModel';
@@ -71,6 +72,10 @@ const state = {
   _timeFocusS: null,
   _pendingTimeAnchor: null, // 帶錨點進單期但詳情尚未載完時暫存
   _pendingTimeHash: null,   // 背景列表尚未回來前暫存目標期別網址
+  _pendingDoneKey: null,    // 點「已完成」但當天詳情尚未載完時，記住是哪一件
+  _pendingTodayPhrase: null, // 點今日短句或帶 ?ph= 進單日但詳情尚未載完時暫存
+  _phraseFocus: null,        // 命中多件事站點時標示對應句
+  _phraseMiss: null,         // 比對不到時停在當天總覽並顯示提示
 };
 
 let scene3d = null;
@@ -1860,6 +1865,89 @@ function keepRouteStop(parsed) {
   state._userSteppedStop = !!parsed.explicitStop;
 }
 
+/** 當天日報裡真的寫到這件任務的「做完的事」站；沒有就回 undefined（不借別件、別天頂替） */
+function doneStopOf(periodThing, t) {
+  const title = String(t.full || '').trim();
+  return periodThing.stops?.find((s) => (s.raw.id === (t.raw?.stopId || 'done') || s.raw.chapter === '做完的事')
+    && (s.raw.say || []).some((line) => line.includes(title)));
+}
+
+function clearPhraseState() {
+  state._pendingDoneKey = null;
+  state._pendingTodayPhrase = null;
+  state._phraseFocus = null;
+  state._phraseMiss = null;
+}
+
+function applyParsedPhraseState(parsed) {
+  clearPhraseState();
+  if (parsed.phraseFocus) {
+    state._phraseFocus = parsed.phraseFocus;
+  } else if (parsed.phraseMiss) {
+    state._phraseMiss = parsed.phraseMiss;
+  } else if (parsed.pendingPhrase && parsed.thing?.isPeriod) {
+    state._pendingTodayPhrase = {
+      level: parsed.thing.periodLevel,
+      periodId: parsed.thing.periodId,
+      phrase: parsed.pendingPhrase,
+      explicitStopId: parsed.pendingAnchor || null,
+    };
+  }
+}
+
+function buildPhraseDayHash(pThing, stopThing, phrase, matched) {
+  const base = `#time/${pThing.periodLevel}/${encodeURIComponent(pThing.periodId)}`;
+  const q = phrase ? `?ph=${encodeURIComponent(phrase)}` : '';
+  if (!matched || !stopThing) return `${base}${q}`;
+  const stopSeg = stopThing.raw?.id ? encodeURIComponent(stopThing.raw.id) : String(stopThing.stopIdx ?? 0);
+  return `${base}/${stopSeg}${q}`;
+}
+
+function applyPhraseMatchToPeriod(pThing, phrase, explicitStopId, { updateHashMode = 'replace' } = {}) {
+  const rawStops = (pThing.stops || []).map((s) => s.raw);
+  const res = matchTodayPhraseToStops(phrase, rawStops, explicitStopId);
+  state._pendingTodayPhrase = null;
+  state._pendingTimeAnchor = null;
+  let nextHash;
+  if (res.matched && pThing.stops?.[res.stopIndex]) {
+    const stopThing = pThing.stops[res.stopIndex];
+    state.timeLevel = pThing.periodLevel;
+    state.timePeriod = pThing;
+    state.timeStopIdx = res.stopIndex;
+    state.thing = stopThing;
+    state._userSteppedStop = true;
+    state._routeStop = stopThing.raw?.id || String(res.stopIndex);
+    state._phraseFocus = {
+      periodId: pThing.periodId,
+      stopId: stopThing.raw?.id || null,
+      phrase,
+      matchedSentence: res.matchedSentence,
+      sayIndex: res.sayIndex,
+      multiItem: res.multiItem,
+    };
+    state._phraseMiss = null;
+    nextHash = buildPhraseDayHash(pThing, stopThing, phrase, true);
+  } else {
+    const overview = pThing.stops?.[0] || pThing;
+    state.timeLevel = pThing.periodLevel;
+    state.timePeriod = pThing.stops?.length ? pThing : null;
+    state.timeStopIdx = 0;
+    state.thing = overview;
+    state._userSteppedStop = false;
+    state._routeStop = null;
+    state._phraseFocus = null;
+    state._phraseMiss = { periodId: pThing.periodId, phrase };
+    nextHash = buildPhraseDayHash(pThing, null, phrase, false);
+  }
+  if (updateHashMode === 'push') {
+    pushHash(nextHash);
+  } else if (updateHashMode === 'replace' && window.location.hash !== nextHash) {
+    history.replaceState(history.state, '', nextHash);
+    routing = true; try { env.onRoute(nextHash); } finally { routing = false; }
+  }
+  return res;
+}
+
 function resolveStopIndex(stops, rawStop) {
   if (!Array.isArray(stops) || !stops.length || rawStop === undefined || rawStop === null || rawStop === '') return 0;
   const s = String(rawStop).trim();
@@ -1881,7 +1969,14 @@ function parseHash(rawInput) {
   const canonical = canonicalTime ?? canonicalPlace;
   const raw = (canonical ?? inputStr).replace(/^#/, '').trim();
   if (!raw) return { mode: 'place', place: 'today', thing: null };
-  const parts = raw.split('/');
+  const qIdx = raw.indexOf('?');
+  const rawPath = qIdx >= 0 ? raw.slice(0, qIdx) : raw;
+  const rawQuery = qIdx >= 0 ? raw.slice(qIdx + 1) : '';
+  let routePhrase = '';
+  if (rawQuery) {
+    try { routePhrase = (new URLSearchParams(rawQuery).get('ph') || '').trim(); } catch (_) {}
+  }
+  const parts = rawPath.split('/');
   if (parts[0] === 'time' && LIFE.periods) {
     const lv = LEVEL_BY_ID[parts[1]] ? parts[1] : 'day';
     let pKey = parts[2] || '';
@@ -1897,10 +1992,26 @@ function parseHash(rawInput) {
       return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: null, canonicalTime: canonical, pendingTimeHash: canonical };
     }
     if (pThing.stops?.length) {
+      if (routePhrase) {
+        const res = matchTodayPhraseToStops(routePhrase, pThing.stops.map((s) => s.raw), stopRef || null);
+        if (res.matched && pThing.stops[res.stopIndex]) {
+          const st = pThing.stops[res.stopIndex];
+          return {
+            mode: 'place', place: 'days', timeLevel: lv, timePeriod: pThing, timeStopIdx: res.stopIndex, thing: st,
+            canonicalTime: canonical, explicitStop: true, routeStop: stopRef || st.raw?.id || String(res.stopIndex),
+            phraseFocus: { periodId: pThing.periodId, stopId: st.raw?.id || null, phrase: routePhrase, matchedSentence: res.matchedSentence, sayIndex: res.sayIndex, multiItem: res.multiItem },
+          };
+        }
+        return {
+          mode: 'place', place: 'days', timeLevel: lv, timePeriod: pThing, timeStopIdx: 0, thing: pThing.stops[0],
+          canonicalTime: canonical, explicitStop: false, routeStop: null,
+          phraseMiss: { periodId: pThing.periodId, phrase: routePhrase },
+        };
+      }
       const idx = resolveStopIndex(pThing.stops, stopRef);
       return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: pThing, timeStopIdx: idx, thing: pThing.stops[idx], canonicalTime: canonical, explicitStop: !!stopRef, routeStop: stopRef || null };
     }
-    return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: pThing, canonicalTime: canonical, pendingAnchor: stopRef || null, explicitStop: !!stopRef, routeStop: stopRef || null };
+    return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: pThing, canonicalTime: canonical, pendingAnchor: stopRef || null, pendingPhrase: routePhrase || null, explicitStop: !!stopRef && !routePhrase, routeStop: stopRef || null };
   }
   if (parts[0] === 'sea' && (!Object.hasOwn(PLACES, parts[1] || '') || !hasPlace(parts[1]))) {
     return { mode: 'place', place: 'today', thing: null, pendingTimeHash: parts[1] === 'ahead' ? inputStr : null };
@@ -1960,7 +2071,7 @@ function pushHash(newHash) {
 
 function navigateToCase(caseName, legIdx = 0, { immediate = false } = {}) {
   if (!ARCH?.shipByName.has(caseName)) return;
-  stopAutoSail();
+  stopAutoSail(); clearPhraseState();
   state.allCasesOpen = false;
   state.expandedItemsLeg = -1;
   state.mode = 'voyage';
@@ -1974,7 +2085,7 @@ function navigateToCase(caseName, legIdx = 0, { immediate = false } = {}) {
 
 function navigateToIsle(harbourId, stopId = null, { immediate = false } = {}) {
   if (!ARCH?.harbourById.has(harbourId)) return;
-  stopAutoSail();
+  stopAutoSail(); clearPhraseState();
   state.allCasesOpen = false;
   state.mode = 'isle';
   state.caseName = null;
@@ -2659,6 +2770,7 @@ function bindEvents() {
     state._pendingTimeAnchor = parsed.pendingAnchor || null;
     state._pendingTimeHash = parsed.pendingTimeHash || null;
     keepRouteStop(parsed);
+    applyParsedPhraseState(parsed);
     state._invalidPeriodNotice = parsed.invalidPeriodLevel ? '沒有這一期' : null;
     if (parsed.canonicalTime && window.location.hash !== parsed.canonicalTime) {
       history.replaceState(history.state, '', parsed.canonicalTime);
@@ -3010,7 +3122,7 @@ function enterPlace(immediate, keep) {
 }
 
 function goPlace(k) {
-  stopAutoSail(); clearSearch();
+  stopAutoSail(); clearSearch(); clearPhraseState();
   state._invalidPeriodNotice = null;
   state._routeStop = null;
   state.allCasesOpen = false; state.caseName = state.isleHarbourId = state.isleStopId = null;
@@ -3021,7 +3133,7 @@ function goPlace(k) {
 
 function goTimeLevel(newLevel) {
   if (!LIFE.periods || !LEVEL_BY_ID[newLevel]) return;
-  stopAutoSail(); clearSearch();
+  stopAutoSail(); clearSearch(); clearPhraseState();
   state._invalidPeriodNotice = null;
   let curDate = state.timePeriod?.d || state.thing?.d || null;
   if (!curDate && state.place === 'days' && WORLD?.timeRiver && scene3d) {
@@ -3061,6 +3173,7 @@ function navigateSeaHash(hash) {
   state._pendingTimeAnchor = parsed.pendingAnchor || null;
   state._pendingTimeHash = parsed.pendingTimeHash || null;
   keepRouteStop(parsed);
+  applyParsedPhraseState(parsed);
   state._invalidPeriodNotice = parsed.invalidPeriodLevel ? '沒有這一期' : null;
   const targetHash = parsed.canonicalTime || hash;
   pushHash(targetHash);
@@ -3072,7 +3185,7 @@ function navigateSeaHash(hash) {
 }
 
 function goIsles() {
-  stopAutoSail(); clearSearch();
+  stopAutoSail(); clearSearch(); clearPhraseState();
   state.mode = 'explore'; state.caseName = state.isleHarbourId = state.isleStopId = null; state._flyHome = true;
   pushHash(ISLES);
   applyMode();
@@ -3081,22 +3194,75 @@ function goIsles() {
 function goThing(t, replace = false) {
   if (t.twTripSign && t.firstStop) return goThing(t.firstStop, replace);
   if (t.place === 'today' && !t.bird) {
-    const d = LIFE.periods
-      ? THINGS.find((x) => x.isPeriod && x.periodLevel === 'day' && x.periodId === t.day)
-      : THINGS.find((x) => x.key === `days/${t.day}`);
-    if (d) return goThing(d);
+    if (LIFE.periods) {
+      const d = THINGS.find((x) => x.isPeriod && x.periodLevel === 'day' && x.periodId === t.day);
+      if (d) {
+        const phrase = String(t.phrase || t.full || t.text || '').trim();
+        const explicitStopId = t.stopId || null;
+        stopAutoSail();
+        clearPhraseState();
+        state._invalidPeriodNotice = null;
+        state._routeStop = null;
+        state.allCasesOpen = false; state.caseName = state.isleHarbourId = state.isleStopId = null;
+        state.mode = 'place'; state.place = d.place; state.timeLevel = d.periodLevel;
+        state._pendingTimeAnchor = null;
+        if (d.stops?.length) {
+          applyPhraseMatchToPeriod(d, phrase, explicitStopId, { updateHashMode: replace ? 'replace' : 'push' });
+          applyMode();
+          return;
+        }
+        state.timePeriod = null; state.timeStopIdx = 0; state.thing = d;
+        state._userSteppedStop = false;
+        if (phrase) {
+          state._pendingTodayPhrase = { level: d.periodLevel, periodId: d.periodId, phrase, explicitStopId };
+        }
+        if (!d.missing && !d.raw.detailLoaded && !d.raw.loading) {
+          env.loadPeriodDetail?.(d.periodLevel, d.periodId, false);
+        }
+        const h = buildPhraseDayHash(d, null, phrase, false);
+        if (replace) history.replaceState(history.state, '', h); else pushHash(h);
+        applyMode();
+        return;
+      }
+    } else {
+      const d = THINGS.find((x) => x.key === `days/${t.day}`);
+      if (d) return goThing(d);
+    }
   }
   if (t.aheadKind === 'done' && LIFE.periods) {
-    const todayP = THINGS.find((x) => x.isPeriod && x.periodLevel === 'day' && x.periodId === LIFE.now)
-      || THINGS.find((x) => x.isPeriod && x.periodLevel === 'day' && !x.missing);
+    // 今天還沒有日報（或沒有「做完的事」那一站）時不借別天頂替，往下直接顯示這件任務自己的卡片
+    const todayP = THINGS.find((x) => x.isPeriod && x.periodLevel === 'day' && x.periodId === LIFE.now && !x.missing);
     if (todayP) {
-      const doneStop = todayP.stops.find((s) => s.raw.id === t.raw.stopId || s.raw.chapter === '做完的事') || todayP.stops[0];
-      if (doneStop) return goThing(doneStop);
+      const anchor = t.raw?.stopId || 'done';
+      if (todayP.stops?.length) {
+        const doneStop = doneStopOf(todayP, t);
+        if (doneStop) return goThing(doneStop, replace);
+      } else if (!todayP.raw.detailLoaded) {
+        stopAutoSail();
+        clearPhraseState();
+        state._invalidPeriodNotice = null;
+        state._pendingDoneKey = t.key;
+        state._routeStop = anchor;
+        state._pendingTimeAnchor = anchor;
+        state._userSteppedStop = true;
+        state.allCasesOpen = false; state.caseName = state.isleHarbourId = state.isleStopId = null;
+        state.mode = 'place'; state.place = todayP.place; state.timeLevel = todayP.periodLevel;
+        state.timePeriod = null; state.timeStopIdx = 0; state.thing = todayP;
+        if (!todayP.missing && !todayP.raw.detailLoaded && !todayP.raw.loading) {
+          env.loadPeriodDetail?.(todayP.periodLevel, todayP.periodId, false);
+        }
+        const h = `#time/${todayP.periodLevel}/${encodeURIComponent(todayP.periodId)}/${encodeURIComponent(anchor)}`;
+        if (replace) history.replaceState(history.state, '', h); else pushHash(h);
+        applyMode();
+        return;
+      }
     }
   }
   stopAutoSail();
+  clearPhraseState();
   state._invalidPeriodNotice = null;
   state._routeStop = null;
+  state._pendingTimeAnchor = null;
   state.allCasesOpen = false; state.caseName = state.isleHarbourId = state.isleStopId = null;
   state.mode = 'place'; state.place = t.place;
   let h;
@@ -3129,6 +3295,7 @@ function goThing(t, replace = false) {
 }
 
 function leaveThing() {
+  clearPhraseState();
   if (state.thing?.reef) { const h = state.thing.raw.h; if (history.state?.depth > 0) history.back(); else navigateToIsle(h); return; }
   const hs = history.state;
   const home = state.place === 'today' ? '#' : (state.place === 'days' && LIFE.periods ? `#time/${state.timeLevel || 'day'}` : `#sea/${state.place}`);
@@ -3220,12 +3387,54 @@ function renderThingNote() {
       }
       return uniq;
     };
+    const focus = state._phraseFocus && state._phraseFocus.periodId === t.periodId && state._phraseFocus.stopId === (r.id || null)
+      ? state._phraseFocus
+      : null;
+    const miss = state._phraseMiss && state._phraseMiss.periodId === t.periodId && t.stopIdx === 0
+      ? state._phraseMiss
+      : null;
+    const hitSentence = focus && (focus.multiItem || t.stopIdx === 0)
+      ? (focus.matchedSentence || (t.stopIdx === 0 ? (r.say?.[0] || null) : null))
+      : null;
+    const renderStopParagraphs = (lines) => {
+      if (!hitSentence) return lines.map((x) => `<p>${esc(x)}</p>`).join('');
+      let marked = false;
+      return lines.map((line) => {
+        if (isRaw) {
+          const sents = splitStopSentences(line);
+          if (sents.length > 1) {
+            const html = sents.map((s) => {
+              if (!marked && (s === hitSentence || isDupText(s, hitSentence))) {
+                marked = true;
+                return `<mark class="tn-hit" data-phrase-hit="true">${esc(s)}</mark>`;
+              }
+              return esc(s);
+            }).join('');
+            return `<p>${html}</p>`;
+          }
+        }
+        if (!marked && (line === hitSentence || line.includes(hitSentence) || isDupText(line, hitSentence))) {
+          marked = true;
+          return `<p class="tn-hit" data-phrase-hit="true">${esc(line)}</p>`;
+        }
+        return `<p>${esc(line)}</p>`;
+      }).join('');
+    };
+    const ensureHitLine = (lines) => {
+      if (!hitSentence) return lines;
+      if (lines.some((line) => line === hitSentence || line.includes(hitSentence) || isDupText(line, hitSentence))) return lines;
+      const srcLine = (r.say || []).find((line) => line === hitSentence || line.includes(hitSentence) || isDupText(line, hitSentence));
+      return srcLine ? [srcLine, ...lines.slice(0, 1)] : [hitSentence, ...lines.slice(0, 1)];
+    };
+    const phraseCap = miss
+      ? `<div class="tn-cap" data-phrase-miss="true">這天日報找不到與「${esc(miss.phrase)}」對應的段落，先停在當天總覽。</div>`
+      : (hitSentence ? `<div class="tn-cap">對應「${esc(focus.phrase)}」</div>` : '');
     if (t.stopIdx === 0) {
       const headWhen = p.level === 'day' ? formatDayHeading(p.start || p.id) : `${p.label}・${r.chapter}`;
       const mainTitle = p.title || p.label;
       const bodyLines = isRaw
         ? (r.say || [])
-        : (() => {
+        : ensureHitLine((() => {
             const rawLines = [];
             if (p.summary && !isDupText(mainTitle, p.summary) && !(r.say?.[0] && isDupText(r.say[0], p.summary))) {
               rawLines.push(p.summary);
@@ -3234,17 +3443,17 @@ function renderThingNote() {
               if (!isDupText(mainTitle, line)) rawLines.push(line);
             }
             return pickBriefSentences(dedupLines(rawLines), 2, maxBodyChars);
-          })();
+          })());
       const showCap = r.title && !isDupText(mainTitle, r.title) && !isDupText(headWhen, r.title);
-      out.push(`<div class="tn-when">${esc(headWhen)}${scoreTxt}</div><h2>${esc(mainTitle)}</h2>${showCap ? `<div class="tn-cap">${esc(r.title)}</div>` : ''}${bodyLines.map((x) => `<p>${esc(x)}</p>`).join('')}`);
+      out.push(`<div class="tn-when">${esc(headWhen)}${scoreTxt}</div><h2>${esc(mainTitle)}</h2>${phraseCap}${showCap ? `<div class="tn-cap">${esc(r.title)}</div>` : ''}${renderStopParagraphs(bodyLines)}`);
     } else {
       const headWhen = p.level === 'day'
         ? (r.chapter === '這一天' ? formatDayHeading(p.start || p.id) : `${formatDayHeading(p.start || p.id)}・${r.chapter}`)
         : `${p.label}・${r.chapter}`;
       const bodyLines = isRaw
         ? (r.say || [])
-        : pickBriefSentences(dedupLines((r.say || []).filter((line) => !isDupText(r.title, line))), 2, maxBodyChars);
-      out.push(`<div class="tn-when">${esc(headWhen)}</div><h2>${esc(r.title)}</h2>${bodyLines.map((x) => `<p>${esc(x)}</p>`).join('')}`);
+        : ensureHitLine(pickBriefSentences(dedupLines((r.say || []).filter((line) => !isDupText(r.title, line))), 2, maxBodyChars));
+      out.push(`<div class="tn-when">${esc(headWhen)}</div><h2>${esc(r.title)}</h2>${phraseCap}${renderStopParagraphs(bodyLines)}`);
     }
   } else if (t.isPeriod && t.missing) {
     const headWhen = r.level === 'day' ? formatDayHeading(r.start || r.id) : r.label;
@@ -3257,6 +3466,8 @@ function renderThingNote() {
     const sumLines = r.summary && !isDupText(mainTitle, r.summary)
       ? pickBriefSentences([r.summary], 2, state.mobile ? 76 : 112)
       : [];
+    const miss = state._phraseMiss && state._phraseMiss.periodId === t.periodId && r.detailLoaded ? state._phraseMiss : null;
+    const missCap = miss ? `<div class="tn-cap" data-phrase-miss="true">這天日報找不到與「${esc(miss.phrase)}」對應的段落，先停在當天總覽。</div>` : '';
     const statusLine = r.loadError
       ? `<p class="tn-err" role="alert">${esc(r.loadError)}</p>`
       : r.loading
@@ -3264,7 +3475,7 @@ function renderThingNote() {
         : r.detailLoaded
           ? (sumLines.length ? '' : `<p class="tn-summary">這期報告沒有可展開的分段內容。</p>`)
           : `<p class="tn-summary">正在載入這期報告內容…</p>`;
-    out.push(`<div class="tn-when">${esc(headWhen)}${scoreTxt}</div><h2>${esc(mainTitle)}</h2>${sumLines.map((x) => `<p>${esc(x)}</p>`).join('')}${statusLine}`);
+    out.push(`<div class="tn-when">${esc(headWhen)}${scoreTxt}</div><h2>${esc(mainTitle)}</h2>${missCap}${sumLines.map((x) => `<p>${esc(x)}</p>`).join('')}${statusLine}`);
   } else if (t.aheadKind === 'task') {
     const range = r.start && r.due ? `${r.start.slice(5)} ～ ${r.due.slice(5)}` : (r.due || r.start || '').slice(5);
     const statusCls = t.isOverdue ? 'is-overdue' : t.isSoon ? 'is-soon' : 'is-open';
@@ -3274,6 +3485,8 @@ function renderThingNote() {
   } else if (t.aheadKind === 'event') {
     const meta = [`今天 ${r.time}`, r.place, r.project].filter(Boolean).join('・');
     out.push(`<div class="tn-when">${esc(meta)}</div><h2>${esc(r.title)}</h2>${r.note ? `<p>${esc(r.note)}</p>` : ''}`);
+  } else if (t.aheadKind === 'done') {
+    out.push(`<div class="tn-when">今天已完成</div><h2>${esc(r.title || t.full || t.text)}</h2>${r.project ? `<p>${esc(r.project)}</p>` : ''}`);
   } else if (t.place === 'ideas') {
     out.push(`<div class="tn-when">${esc(longDate(r.d))}・${esc(LIFE.src[r.o])}</div>${t.text === t.full ? '' : `<h2>${esc(t.full)}</h2>`}${say(r.w)}<div class="tn-state is-${r.b}">${{ land: '做成了', open: '還沒定案', drop: '放下了' }[r.b]}</div>`);
   } else if (t.place === 'days') {
@@ -3438,6 +3651,13 @@ function renderThingNote() {
       bd.classList.toggle('has-more', more);
     };
     bd.addEventListener('scroll', syncFade, { passive: true });
+    const hitEl = bd.querySelector('[data-phrase-hit="true"]');
+    if (hitEl) {
+      requestAnimationFrame(() => {
+        hitEl.scrollIntoView({ block: 'nearest' });
+        syncFade();
+      });
+    }
     syncFade();
     requestAnimationFrame(syncFade);
   }
@@ -3587,6 +3807,7 @@ function init() {
   state._pendingTimeAnchor = parsed.pendingAnchor || null;
   state._pendingTimeHash = parsed.pendingTimeHash || null;
   keepRouteStop(parsed);
+  applyParsedPhraseState(parsed);
   if (parsed.canonicalTime && window.location.hash !== parsed.canonicalTime) {
     history.replaceState(history.state, '', parsed.canonicalTime);
   }
@@ -3692,6 +3913,7 @@ const api = {
         state.timeStopIdx = parsed.timeStopIdx || 0;
         state._pendingTimeAnchor = parsed.pendingAnchor || null;
         keepRouteStop(parsed);
+        applyParsedPhraseState(parsed);
         if (state.thing?.isPeriod && !state.thing.missing && !state.thing.raw.detailLoaded && !state.thing.raw.loading) {
           env.loadPeriodDetail?.(state.thing.periodLevel, state.thing.periodId, false);
         }
@@ -3718,23 +3940,39 @@ const api = {
       state.thing === pThing ||
       (state.thing?.isStop && state.thing.parentPeriod === pThing)
     );
+    if (viewingThis && state._pendingDoneKey && (pThing.stops?.length || pThing.missing || item?.detailLoaded)) {
+      const task = THINGS.find((x) => x.key === state._pendingDoneKey);
+      state._pendingDoneKey = null;
+      if (task && !doneStopOf(pThing, task)) {
+        // 載入後才知道日報沒寫到這件：改顯示任務自己的卡片
+        goThing(task, true);
+        routing = true; try { env.onRoute(window.location.hash); } finally { routing = false; }
+        return;
+      }
+    }
     if (viewingThis) {
+      const pendingPh = state._pendingTodayPhrase;
+      const isPendingForThis = !!(pendingPh && pendingPh.level === level && pendingPh.periodId === periodId && !state._userSteppedStop);
       if (pThing.stops?.length) {
-        let idx = 0;
-        const anchor = state._routeStop || state._pendingTimeAnchor;
-        if (anchor) {
-          idx = resolveStopIndex(pThing.stops, anchor);
-        } else if (wasOnStop && prevStopId) {
-          const matched = pThing.stops.findIndex((s) => s.raw?.id === prevStopId);
-          idx = matched >= 0 ? matched : clamp(state.timeStopIdx, 0, pThing.stops.length - 1);
+        if (isPendingForThis) {
+          applyPhraseMatchToPeriod(pThing, pendingPh.phrase, pendingPh.explicitStopId, { updateHashMode: 'replace' });
         } else {
-          idx = clamp(state.timeStopIdx, 0, pThing.stops.length - 1);
+          let idx = 0;
+          const anchor = state._routeStop || state._pendingTimeAnchor;
+          if (anchor) {
+            idx = resolveStopIndex(pThing.stops, anchor);
+          } else if (wasOnStop && prevStopId) {
+            const matched = pThing.stops.findIndex((s) => s.raw?.id === prevStopId);
+            idx = matched >= 0 ? matched : clamp(state.timeStopIdx, 0, pThing.stops.length - 1);
+          } else {
+            idx = clamp(state.timeStopIdx, 0, pThing.stops.length - 1);
+          }
+          state._pendingTimeAnchor = null;
+          state.timePeriod = pThing;
+          state.timeStopIdx = idx;
+          state.thing = pThing.stops[idx];
         }
-        state._pendingTimeAnchor = null;
-        state.timePeriod = pThing;
-        state.timeStopIdx = idx;
-        state.thing = pThing.stops[idx];
-        WORLD.timeRiver?.setBranch(pThing, idx);
+        WORLD.timeRiver?.setBranch(pThing, state.timeStopIdx);
         WORLD.sel = state.thing;
         if (!wasOnStop) {
           const cam = thingCamera(state.thing);
@@ -3742,6 +3980,10 @@ const api = {
           flyFar(cam, 650);
         }
       } else {
+        if (isPendingForThis && item?.detailLoaded) {
+          state._pendingTodayPhrase = null;
+          state._phraseMiss = { periodId, phrase: pendingPh.phrase };
+        }
         state.thing = pThing;
         WORLD.sel = pThing;
       }

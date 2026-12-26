@@ -73,10 +73,12 @@ export function canonicalSeaTimeHash(hash: string): string | null {
   const path = (qIdx >= 0 ? pathAndQuery.slice(0, qIdx) : pathAndQuery).replace(/\/+$/, '')
   const query = qIdx >= 0 ? pathAndQuery.slice(qIdx + 1) : ''
   let queryStop = ''
+  let queryPhrase = ''
   if (query) {
     try {
       const sp = new URLSearchParams(query)
       queryStop = (sp.get('stop') || sp.get('section') || '').trim()
+      queryPhrase = (sp.get('ph') || '').trim()
     } catch { /* ignore */ }
   }
 
@@ -86,6 +88,7 @@ export function canonicalSeaTimeHash(hash: string): string | null {
       out += `/${encodeURIComponent(normalizePeriodKey(level, key))}`
       const st = (stop || queryStop || anchor).trim()
       if (st) out += `/${encodeURIComponent(st)}`
+      if (queryPhrase) out += `?ph=${encodeURIComponent(queryPhrase)}`
     }
     return out
   }
