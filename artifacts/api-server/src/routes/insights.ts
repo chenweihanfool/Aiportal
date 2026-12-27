@@ -16,7 +16,7 @@ router.get("/insights", async (req: Request, res: Response) => {
   if (!isAuthorized(req.headers["x-admin-password"])) return res.status(403).json(FORBIDDEN);
   try {
     const rows = await db
-      .select({ docKey: hermesDocTable.docKey, title: hermesDocTable.title, meta: hermesDocTable.meta })
+      .select({ docKey: hermesDocTable.docKey, title: hermesDocTable.title, meta: hermesDocTable.meta, bodyMd: hermesDocTable.bodyMd })
       .from(hermesDocTable)
       .where(eq(hermesDocTable.kind, "insight"));
     return res.json(buildInsightList(rows, new Date()));

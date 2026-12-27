@@ -140,7 +140,60 @@ feed('thought-context', { generatedAt: `${TODAY}T00:00:00Z`, updatedAt: TODAY, t
   repos: [['field-notes', 5, '外業紀錄自動整理', '同行'], ['tile-check', 20, '圖磚檢查', '同行'], ['coord-helper', 41, '坐標換算小工具', '同行'], ['meeting-digest', 12, '會議重點整理', '同事'], ['form-filler', 33, '表單自動填', '同事'], ['menu-today', 9, '今天吃什麼', '任何人'], ['garden-log', 3, '陽台菜園日記', '自己'], ['money-river', 15, '看錢流去哪', '自己'], ['book-shelf', 52, '讀過的書', '自己'], ['run-map', 70, '跑過的路', '自己']].map(([name, n, d, to]) => ({ name, date: at(n), d, to })),
   claims: ['做工具是為了把時間還給人', '慢慢來的東西留得比較久', '先讓一個人好用，再想給大家用', '記下來的事才會長大', '簡單不是少做，是想清楚才做', '麻煩的事做一次就好，之後交給機器'].map((text, i) => ({ id: `c0000000${i + 1}`, text, ev: ['從七個自己用的小工具看出來的', '從菜園和相簿兩件事看出來的', '每次都先給家人試用', '心得和日記一直沒有斷', '每次改版都在拿掉東西', '備份、對帳、整理照片都是這樣'][i], link: 's1' })) })
 responses['/api/thought/claims/verdicts'] = { verdicts: [{ id: 1, claimId: 'c00000001', verdict: 'yes' }, { id: 2, claimId: 'c00000004', verdict: 'yes' }] }
-const xc = (i, title, idea, why, step, risk, d, src, ins, kb, o = {}) => ({ id: `X-0a1b2c${String(i).padStart(2, '0')}`, title, idea, why, step, risk, since: at(d), accepted: false, source: `IDEA-${String(src).padStart(4, '0')}`, insight: { id: ins, date: INS.find((x) => x.id === ins)?.date ?? at(9), quote: INS.find((x) => x.id === ins)?.text ?? '', verbatim: true }, kb: { name: kb, quote: '先挑一件最常做的，做完再加', gap: false, topic: null }, ideaId: null, resurfaced: null, ...o })
+const xc = (i, title, idea, why, step, risk, d, src, ins, kb, o = {}) => ({ id: `X-0a1b2c${String(i).padStart(2, '0')}`, title, idea, why, step, risk, since: at(d), accepted: false, source: `IDEA-${String(src).padStart(4, '0')}`, insight: { id: ins, date: INS.find((x) => x.id === ins)?.date ?? at(9), quote: INS.find((x) => x.id === ins)?.text ?? '', verbatim: true }, kb: { name: kb, quote: '先挑一件最常做的，做完再加', excerpt: i === 1 ? '每次出遊挑五張印出來，比整理一整年容易。' : null, gap: false, topic: i === 1 ? 't-home-3' : null }, ideaId: null, resurfaced: i === 1 ? { at: at(1), reason: '昨天的日記又提到相簿。' } : null, ...o })
+if (INS[0]) INS[0].links = { people: [], ideas: [{ id: 'IDEA-0001', title: ideas[1]?.title ?? '每週一晚不看手機', mentioned: true }], topics: [] }
+const v4 = insOf(3)
+feed('insight-weave', {
+  generatedAt: `${TODAY}T00:00:00Z`,
+  lighthouses: [],
+  insufficient: [],
+  bridges: [
+    { id: 'B-1', confidence: 'high', status: 'proposed', since: at(12), title: '早上跟陪伴都要留白', text: '把會議移到下午、陪家人時放下手機，本質都是把整塊時間還給重要的事。', ends: [{ cluster: 'c1', evidence: [v1[0]] }, { cluster: 'c4', evidence: [v4[0]] }], note: '' },
+  ],
+  tensions: [
+    { id: 'T-1', confidence: 'mid', status: 'proposed', since: at(15), text: '交代清楚跟忍住不插手，在趕進度時會互相拉扯。', members: [v2[0], v2[2]], clusters: ['c2'] },
+  ],
+  kbLinks: [],
+  kbSteps: [],
+  stepBridges: [],
+})
+responses['/api/insights/weave/verdicts'] = { verdicts: [] }
+responses['/api/insights/views/verdicts'] = { verdicts: [] }
+feed('topic-nudges', {
+  computedAt: `${TODAY}T00:50:00Z`,
+  date: TODAY,
+  matches: [
+    { forDate: TODAY, topicId: 't-survey-0', name: '控制點怎麼挑', path: ['測量', '控制測量'], published: true, point: '先繞一圈看天空與地面，不要急著架儀器。', triggers: [{ kind: 'task', title: '第二版驗收', due: at(-4) }], score: 0.9, why: '近期外業與圖資驗收會用到', at: '10:00', matchedBy: 'terms', caseName: null },
+  ],
+  recall: [
+    { topicId: 't-survey-2', name: '外業收工檢查', path: ['測量', '外業'], published: true, point: '離開現場前花五分鐘照單子唸一遍。', reason: '去年同月記過兩次', lastMonth: '2025-12', years: [2025] },
+  ],
+  resumes: [],
+})
+feed('hermes-reports', {
+  reports: [
+    {
+      key: 'tomorrow',
+      title: '明日報告',
+      date: at(-1),
+      createdAt: `${TODAY}T13:00:00Z`,
+      bodyMd: [
+        '📋 明天優先事項',
+        '1. 整理欄位對照表｜圖資系統｜到期 12/25',
+        '- 為什麼優先：廠商等這份確認才能進下一版',
+        '- 下一步建議：上午先核對舊欄位清單',
+        '2. 換冷氣濾網｜家裡｜到期 12/24',
+        '- 為什麼優先：明天下午有空檔可以順手完成',
+        '',
+        '📊 專案進度分析',
+        '圖資系統（60%）進度穩定，建議明天先把對照表送出。',
+        '',
+        '⚠️ 系統狀態',
+        '所有排程正常，無異常。',
+      ].join('\n'),
+    },
+  ],
+})
 feed('idea-collisions', { cards: [
   xc(1, '把菜園收成寫進相簿', '每次收成拍一張，年底就是一本', '兩件事都想留住日常', '先拍一張', '拍了沒整理就跟以前一樣', 3, 0, v1[0], '家庭相簿怎麼做'), xc(2, '早上運動前先寫一句話', '把運動和寫心得綁在一起', '兩件事都靠早上那段安靜', '明天鬧鐘旁放一張紙', '會變成又一件要做的事', 1, 7, v1[1], '習慣怎麼養'),
   xc(3, '拿手湯變成朋友聚會', '每月煮一次，找人來喝', '湯和人都在冬天需要', '先問一個人', '準備起來很累', 9, 4, v2[2], '聚會備料'), xc(4, '分段環島順便記老街', '每段騎完記一條街', '兩個想法都怕忘記', '下個月先騎一段', '天氣不好就卡住', 15, 5, v1[3], '分段騎行'),

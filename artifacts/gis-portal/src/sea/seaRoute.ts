@@ -154,7 +154,9 @@ export function seaTimeDayHash(date: string): string {
 }
 
 /**
- * 把舊頁網址（#food、#trips、#dim/…、#present/food、#present/trips、#isle/<h>/pier）正規化成海上的標準位置；
+ * 把舊頁網址（#food、#trips、#dim/…、#present/food、#present/trips、#isle/<h>/pier、
+ * 以及念頭相關的 #ideas…、#future/ideas、#future/maybe、#thought、#past/thought、
+ * #past/views、#past/islands、#past/principles、#view/…、#insight/…）正規化成海上的標準位置；
  * 不屬於這些舊網址的回 null。
  */
 export function canonicalSeaPlaceHash(hash: string): string | null {
@@ -190,12 +192,53 @@ export function canonicalSeaPlaceHash(hash: string): string | null {
   }
   const pier = /^isle\/([^/]+)\/pier$/.exec(path)
   if (pier) return `#isle/${pier[1]}`
+
+  // 念頭：想法、可能的想法、怎麼想的
+  if (path === 'ideas' || path === 'future/ideas' || path === 'ideas/all' || path === 'ideas/w' || path.startsWith('ideas/w/')) {
+    return '#sea/ideas'
+  }
+  if (path === 'future/maybe' || path === 'ideas/maybe') {
+    return '#sea/ideas/maybe'
+  }
+  if (path.startsWith('ideas/maybe/')) {
+    const id = safeDecode(path.slice('ideas/maybe/'.length).split('/')[0] ?? '').trim()
+    return /^X-[\w-]+$/.test(id) ? `#sea/ideas/${encodeURIComponent(id)}` : '#sea/ideas/maybe'
+  }
+  if (path.startsWith('ideas/')) {
+    const id = safeDecode(path.slice('ideas/'.length).split('/')[0] ?? '').trim()
+    if (/^(?:IDEA|X)-[\w-]+$/.test(id)) return `#sea/ideas/${encodeURIComponent(id)}`
+    return '#sea/ideas'
+  }
+  if (path === 'thought' || path === 'past/thought' || path.startsWith('past/thought/')) {
+    return '#sea/ideas/how'
+  }
+
+  // 念頭：心得、人生觀、判準
+  if (
+    path === 'past/views' || path.startsWith('past/views/') ||
+    path === 'past/islands' || path.startsWith('past/islands/') ||
+    path === 'view' || path === 'insight' || path === 'past/principles'
+  ) {
+    return '#sea/heart'
+  }
+  if (path.startsWith('view/')) {
+    const id = safeDecode(path.slice('view/'.length).split('/')[0] ?? '').trim()
+    return id ? `#sea/heart/${encodeURIComponent(id)}` : '#sea/heart'
+  }
+  if (path.startsWith('past/principles/')) {
+    const id = safeDecode(path.slice('past/principles/'.length).split('/')[0] ?? '').trim()
+    return id ? `#sea/heart/${encodeURIComponent(id)}` : '#sea/heart'
+  }
+  if (path.startsWith('insight/')) {
+    const id = safeDecode(path.slice('insight/'.length).split('/')[0] ?? '').trim()
+    return id ? `#sea/heart/${encodeURIComponent(id)}` : '#sea/heart'
+  }
   return null
 }
 
 /** 這片海開不了（沒登入、沒海圖、沒有立體繪圖）時，海上的網址對應到哪個舊頁；沒有對應的回 null */
 export function legacyOfSeaHash(hash: string): string | null {
-  const h = hash.replace(/^#/, '')
+  const h = hash.replace(/^#/, '').split('?')[0]!.split('#')[0]!.replace(/\/+$/, '')
   if (h === 'sea/trips/nearby') return '#food/nearby'
   if (h === 'sea/trips/want') return '#dim/travel?map=&chip=want'
   if (h.startsWith('sea/trips/trip-')) return `#trips/${h.slice('sea/trips/trip-'.length)}`
@@ -204,7 +247,26 @@ export function legacyOfSeaHash(hash: string): string | null {
   const m = /^sea\/(body|money|people)(?:\/|$)/.exec(h)
   if (m) return `#dim/${at[m[1]!]}`
   const d = /^sea\/dims\/([^/]+)$/.exec(h)
-  return d && DIM_KEYS.has(d[1]!) ? `#dim/${d[1]}` : null
+  if (d && DIM_KEYS.has(d[1]!)) return `#dim/${d[1]}`
+
+  if (h === 'sea/ideas') return '#ideas'
+  if (h.startsWith('sea/ideas/')) {
+    const seg = safeDecode(h.slice('sea/ideas/'.length).split('/')[0] ?? '').trim()
+    if (seg === 'maybe') return '#future/maybe'
+    if (seg === 'how') return '#past/thought'
+    if (/^X-[\w-]+$/.test(seg)) return `#ideas/maybe/${encodeURIComponent(seg)}`
+    if (/^IDEA-[\w-]+$/.test(seg)) return `#ideas/${encodeURIComponent(seg)}`
+    return '#ideas'
+  }
+  if (h === 'sea/heart') return '#past/islands'
+  if (h.startsWith('sea/heart/')) {
+    const seg = safeDecode(h.slice('sea/heart/'.length).split('/')[0] ?? '').trim()
+    if (/^V[\w-]+$/.test(seg)) return `#view/${encodeURIComponent(seg)}`
+    if (/^P[\w-]+$/.test(seg)) return `#past/principles/${encodeURIComponent(seg)}`
+    if (/^INS[\w-]+$/.test(seg)) return `#insight/${encodeURIComponent(seg)}`
+    return '#past/islands'
+  }
+  return null
 }
 
 export function isSeaHash(hash: string): boolean {

@@ -416,6 +416,7 @@ export class World3D {
     const kept = this.things.filter((t) => t.place !== 'ahead');
     for (const old of this.things) { if (old.place === 'ahead') this.byKey.delete(old.key); }
     const ah = life.plan ? buildAheadThings(life, NOW, riverAt) : { things: [], meta: null };
+    if (life.report) ah.things.push(reportThing(life));
     for (const t of ah.things) { t.key = `${t.place}/${t.id}`; t.a = 0; t.hw = 0; t.lit = 1; kept.push(t); this.byKey.set(t.key, t); }
     this.things = kept;
     this.appendAtlas(ah.things);

@@ -43,9 +43,12 @@ describe('海圖資料', () => {
 })
 
 describe('接既有 API', () => {
-  it('想法沒有出生日的不放，歸不了類的另放一格', () => {
-    const p = { sources: [{ k: 'A', name: '走路', d: '' }], ideas: [{ id: 'i1', t: '一', w: '', o: 'A', b: 'land', born: '2026-01-01' }, { id: 'i2', t: '二', w: '', o: '?', b: 'open', born: '2026-01-02' }, { id: 'i3', t: '三', w: '', o: 'A', b: 'open', born: '' }] } as unknown as ThoughtPayload
-    expect(ideasOf(p).ideas.map((i) => [i.id, i.o])).toEqual([['i1', 'A'], ['i2', 'Z']])
+  it('想法沒有出生日的不放，歸不了類的另放一格，有 f 時帶上', () => {
+    const p = { sources: [{ k: 'A', name: '走路', d: '' }], ideas: [{ id: 'i1', t: '一', w: '', o: 'A', b: 'land', born: '2026-01-01', f: ['i0'] }, { id: 'i2', t: '二', w: '', o: '?', b: 'open', born: '2026-01-02', f: [] }, { id: 'i3', t: '三', w: '', o: 'A', b: 'open', born: '' }] } as unknown as ThoughtPayload
+    const out = ideasOf(p).ideas
+    expect(out.map((i) => [i.id, i.o])).toEqual([['i1', 'A'], ['i2', 'Z']])
+    expect(out[0]!.f).toEqual(['i0'])
+    expect(out[1]!.f).toBeUndefined()
     expect(ideasOf(null).ideas).toEqual([])
   })
   const trip = (id: string, start: string, entries: unknown[], status = 'done') => ({ id, name: id, start, end: start, status, area: null, summary: null, cover: null, placeIds: [], days: [{ date: start, title: null, placeIds: [], entries }] }) as unknown as Trip
@@ -79,7 +82,7 @@ describe('接既有 API', () => {
 describe('網址', () => {
   it('海上的網址', () => {
     for (const h of ['', '#', '#isles', '#sea/days', '#sea/ahead', '#sea/ahead/t1', '#time', '#time/', '#time/day', '#time/week/2026-W51', '#time/day/2026-12-22/2', '#isle/a/s1', '#case/x/0', '#past/timeline', '#graph/timeline/day/2026-12-22']) expect(isSeaHash(h)).toBe(true)
-    for (const h of ['#ideas', '#dossier/case/x', '#sea', '#islesx', '#sea/']) expect(isSeaHash(h)).toBe(false)
+    for (const h of ['#dossier/case/x', '#sea', '#islesx', '#sea/']) expect(isSeaHash(h)).toBe(false)
   })
   it('每一件連得到自己的完整頁', () => {
     const f = (place: string, id: string, x = {}) => fullPageOf({ place, id, raw: { id }, ...x })?.hash

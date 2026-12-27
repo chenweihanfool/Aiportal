@@ -86,7 +86,7 @@ export function buildIdeaExtras(life, ideaThings, tall) {
   });
   for (const t of ideaThings) for (const f of t.raw.f || []) if (by.has(f)) arcs.push({ kind: 'from', a: by.get(f), b: t, h: arcTop(by.get(f), t) });
   (life.moves || []).forEach((m, n) => {
-    const c = tall ? 2 : 4, u = (n % c - (c - 1) / 2) * (tall ? 15 : 21), r = Math.floor(n / c);
+    const c = tall ? 2 : 4, u = (n % c - (c - 1) / 2) * (tall ? 18.5 : 21), r = Math.floor(n / c);
     T.push({ place: 'ideas', id: 'how-' + n, how: true, text: m.k, full: m.k, x: -181 + Math.cos(FY) * u - Math.sin(FY) * r * 13, z: -4 - Math.sin(FY) * u - Math.cos(FY) * r * 13, y: 1.2 + r * 1.2, h: 3, col: [.86, .95, 1], lamp: .8, d: m.q[0]?.date, raw: { ...m, o: 'how' } });
   });
   return { things: T, arcs };

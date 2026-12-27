@@ -106,6 +106,7 @@ describe("meta.links", () => {
     const rows = [row({}, { links })];
     const list = buildInsightList(rows, NOW);
     expect(list.insights[0]!.links).toEqual(links);
+    expect(list.insights[0]!.evidence).toBe(buildInsightDetail(rows, "INS-2026-10-18-1a2b3c4d")!.evidence);
     const d = buildInsightDetail(rows, "INS-2026-10-18-1a2b3c4d")!;
     expect(d.links).toEqual(links);
     expect(d.threadItems[0]!.links).toEqual(links);

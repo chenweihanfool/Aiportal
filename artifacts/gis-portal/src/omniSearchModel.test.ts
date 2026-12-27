@@ -62,7 +62,7 @@ describe('指令', () => {
   })
   it('清單含核心捷徑與三時態指令（已移除舊版首頁）', () => {
     const labels = COMMANDS.map(c => c.label)
-    for (const l of ['時間軸', '想法庫', '卷宗', '知識', '美食地圖', '遊記', '過去', '此刻', '未來與目標', '知識庫架構', '問 HERMES']) expect(labels).toContain(l)
+    for (const l of ['時間軸', '想法', '心得', '卷宗', '知識', '美食地圖', '遊記', '過去', '此刻', '未來與目標', '知識庫架構', '問 HERMES']) expect(labels).toContain(l)
     expect(labels).not.toContain('舊版首頁')
   })
   it('指令即答', () => {
@@ -148,7 +148,7 @@ describe('即答文字', () => {
 describe('開啟去處', () => {
   it('每個 kind', () => {
     expect(openAction('topic', 'a b')).toEqual({ type: 'hash', hash: 'knowledge/a%20b' })
-    expect(openAction('idea', '1')).toEqual({ type: 'ideas' })
+    expect(openAction('idea', 'IDEA-0001')).toEqual({ type: 'hash', hash: 'sea/ideas/IDEA-0001' })
     expect(openAction('place', '1')).toEqual({ type: 'hash', hash: 'sea/trips' })
     expect(openAction('trip', '濱海/行')).toEqual({ type: 'hash', hash: `sea/trips/trip-${encodeURIComponent('濱海/行')}` })
     expect(openAction('tool', '7')).toEqual({ type: 'tool', id: '7' })
@@ -173,11 +173,11 @@ describe('開啟去處', () => {
 })
 
 describe('心得（insight）', () => {
-  it('排在範本之後的第一位、標籤「心得」、開啟去 #insight/<id>', () => {
+  it('排在範本之後的第一位、標籤「心得」、開啟去 #sea/heart/<id>', () => {
     expect(KIND_ORDER[0]).toBe('template') // 3.9.0：範本組放最前面（規格 tpl-portal §6）
     expect(KIND_ORDER[1]).toBe('insight')
     expect(kindLabel('insight')).toBe('心得')
-    expect(openAction('insight', 'I 1/2')).toEqual({ type: 'hash', hash: `insight/${encodeURIComponent('I 1/2')}` })
+    expect(openAction('insight', 'I 1/2')).toEqual({ type: 'hash', hash: `sea/heart/${encodeURIComponent('I 1/2')}` })
   })
   it('parseHit：insight 的 meta 合法才帶，壞掉就忽略', () => {
     const good = { date: '2026-03-01', cluster: 'K01', thread: 'TH-1', relation: 'reinforce' }

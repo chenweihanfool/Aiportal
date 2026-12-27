@@ -322,7 +322,7 @@ describe('pier 清除與舊網址轉換', () => {
     expect(canonicalSeaPlaceHash('#dim/travel?map=&chip=want')).toBe('#sea/trips/want')
     expect(canonicalSeaPlaceHash('#isle/jj/pier')).toBe('#isle/jj')
     expect(canonicalSeaPlaceHash('#dim/nope')).toBeNull()
-    expect(canonicalSeaPlaceHash('#ideas')).toBeNull()
+    expect(canonicalSeaPlaceHash('#ideas')).toBe('#sea/ideas')
     for (const h of ['#food', '#food/nearby', '#trips', '#trips/t1', '#dim/calm', '#dim/travel?map=', '#present/food', '#present/trips']) {
       expect(isSeaHash(h), h).toBe(true)
     }

@@ -77,7 +77,12 @@ const state = {
   _pendingTodayPhrase: null, // 點今日短句或帶 ?ph= 進單日但詳情尚未載完時暫存
   _phraseFocus: null,        // 命中多件事站點時標示對應句
   _phraseMiss: null,         // 比對不到時停在當天總覽並顯示提示
+  mindFilter: 'all',         // 心得篩選（存在 state，換資料重建 WORLD 不會丟）
+  ideaFilter: 'all',         // 想法篩選（存在 state，換資料重建 WORLD 不會丟）
+  mindActed: new Map(),      // 提案／可能想法／橋與拉扯的操作狀態
 };
+const HEART_FILTER_IDS = new Set(HEART_FILTERS.map((f) => f.id).filter((id) => id !== 'all'));
+const IDEA_FILTER_IDS = new Set(IDEA_FILTERS.map((f) => f.id).filter((id) => id !== 'all'));
 
 let scene3d = null;
 let LIFE = null, THINGS = [], WORLD = null;
@@ -1038,7 +1043,7 @@ function renderSearchResults() {
             else env.go(h);
           } else if (act.type === 'ideas') {
             if (hasPlace('ideas')) goPlace('ideas');
-            else env.go('#ideas');
+            else env.go('#sea/ideas');
           } else if (act.type === 'repoList') {
             env.go('#repos');
           } else {
@@ -1781,7 +1786,9 @@ function applyMode({ immediate = false, preserveCamera = false } = {}) {
   $('isle-float').hidden = state.mode !== 'isle';
   $('all-cases-panel').hidden = !state.allCasesOpen || state.mode !== 'explore';
   if (state.mode !== 'place') { state.place = null; state.thing = null; state.timePeriod = null; renderThingNote(); if (scene3d) scene3d.scrimRect = null; }
-  if (scene3d) { scene3d.placeCam = null; if (WORLD) { WORLD.place = state.place; WORLD.sel = null; WORLD.dimmed = false; } }
+  if (state.mode !== 'place' || state.place !== 'heart') state.mindFilter = 'all';
+  if (state.mode !== 'place' || state.place !== 'ideas') state.ideaFilter = 'all';
+  if (scene3d) { scene3d.placeCam = null; if (WORLD) { WORLD.place = state.place; WORLD.sel = null; WORLD.dimmed = false; WORLD.mindFilter = state.mindFilter; WORLD.ideaFilter = state.ideaFilter; } }
   syncPlaces();
   syncTimeBars();
 
@@ -2021,6 +2028,12 @@ function parseHash(rawInput) {
   }
   if (parts[0] === 'sea') {
     let id = parts.slice(2).join('/'); try { id = decodeURIComponent(id); } catch (_) {}
+    if (parts[1] === 'ideas' && IDEA_FILTER_IDS.has(id)) {
+      return { mode: 'place', place: 'ideas', thing: null, ideaFilter: id, canonicalTime: canonical };
+    }
+    if (parts[1] === 'heart' && HEART_FILTER_IDS.has(id)) {
+      return { mode: 'place', place: 'heart', thing: null, mindFilter: id, canonicalTime: canonical };
+    }
     if (parts[1] === 'trips' && LIFE.taiwan && TAIWAN_FILTERS.some((f) => f.id === id)) {
       return { mode: 'place', place: 'trips', thing: null, twFilter: id, canonicalTime: canonical };
     }
@@ -2265,6 +2278,337 @@ function renderPlaceTextView(tv, place) {
     tv.appendChild(sec);
     return true;
   }
+  const jumpBtn = (label, key, meta = '') => {
+    const th = WORLD?.byKey.get(key) || THINGS.find((x) => x.key === key);
+    if (!th) {
+      const div = document.createElement('div');
+      div.className = 'tv-stop-name';
+      div.innerHTML = `${esc(label)}${meta ? `<span class="tv-case-meta">${esc(meta)}</span>` : ''}`;
+      return div;
+    }
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tv-stop-name';
+    b.innerHTML = `${esc(label)}${meta ? `<span class="tv-case-meta">${esc(meta)}</span>` : ''}`;
+    b.addEventListener('click', () => {
+      if (!forceNoGL && state.use3D) setTextView(false);
+      goThing(th);
+    });
+    return b;
+  };
+  if (place === 'heart' && LIFE.heart) {
+    const H = LIFE.heart;
+    mkHead('心得', `${H.faces.length} 面人生觀・${H.rules.length} 條判準・${H.insights.length} 則心得`);
+    if (H.faces.length) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">人生觀（${H.faces.length}）</h2>`;
+      for (const f of H.faces) {
+        const row = document.createElement('div');
+        row.className = 'tv-stop';
+        row.appendChild(jumpBtn(f.name, `heart/${f.id}`, f.sub || ''));
+        const body = document.createElement('div');
+        body.innerHTML = `<div class="flt-stat">${esc(f.claim)}</div>`
+          + (f.tension?.text ? `<div class="flt-stat">還拿不準的：${esc(f.tension.text)}</div>` : '')
+          + (f.rounds?.length > 1 ? `<div class="flt-stat">改過 ${f.rounds.length - 1} 次：${f.rounds.map((o) => `${esc(o.date)} ${esc(o.text)}`).join(' → ')}</div>` : '')
+          + (f.proposal?.text ? `<div class="flt-stat">有新的說法：${esc(f.proposal.text)}${f.proposal.why ? `（${esc(f.proposal.why)}）` : ''}</div>` : '');
+        row.appendChild(body);
+        sec.appendChild(row);
+      }
+      tv.appendChild(sec);
+    }
+    if (H.rules.length) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">判準（${H.rules.length}）</h2>`;
+      for (const r of H.rules) {
+        const row = document.createElement('div');
+        row.className = 'tv-stop';
+        row.appendChild(jumpBtn(r.name, `heart/${r.id}`, r.text));
+        const body = document.createElement('div');
+        body.innerHTML = (r.use ? `<div class="flt-stat">什麼時候用：${esc(r.use)}</div>` : '')
+          + (r.bridge ? `<div class="flt-stat">在哪裡成立：${esc(r.bridge)}</div>` : '')
+          + (r.tension ? `<div class="flt-stat">什麼時候會失靈：${esc(r.tension)}</div>` : '')
+          + (r.rounds?.length > 1 ? `<div class="flt-stat">改過 ${r.rounds.length - 1} 次：${r.rounds.map((o) => `${esc(o.date)} ${esc(o.text)}`).join(' → ')}</div>` : '');
+        row.appendChild(body);
+        sec.appendChild(row);
+      }
+      tv.appendChild(sec);
+    }
+    if (H.insights.length) {
+      const ruleName = new Map(H.rules.map((r) => [r.id, r.name]));
+      const groups = new Map();
+      for (const r of H.rules) groups.set(r.id, []);
+      groups.set('', []);
+      for (const ins of H.insights) {
+        const k = ins.rule && groups.has(ins.rule) ? ins.rule : '';
+        groups.get(k).push(ins);
+      }
+      for (const [rid, list] of groups) {
+        if (!list.length) continue;
+        const sec = document.createElement('section');
+        sec.className = 'tv-harbour';
+        const gTitle = rid ? `心得・${ruleName.get(rid) || rid}` : '心得・還沒歸類';
+        sec.innerHTML = `<h2 class="tv-harbour-name">${esc(gTitle)}（${list.length}）</h2>`;
+        for (const ins of [...list].sort((a, b) => String(b.d || '').localeCompare(String(a.d || '')))) {
+          const row = document.createElement('div');
+          row.className = 'tv-stop';
+          row.appendChild(jumpBtn(ins.t, `heart/${ins.id}`, [ins.d, ins.rel].filter(Boolean).join('・')));
+          if (ins.w && ins.w !== ins.t) {
+            const p = document.createElement('div');
+            p.className = 'flt-stat';
+            p.textContent = ins.w;
+            row.appendChild(p);
+          }
+          sec.appendChild(row);
+        }
+        tv.appendChild(sec);
+      }
+    }
+    if (H.bridges?.length) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">連得起來（${H.bridges.length}）</h2>`;
+      for (const b of H.bridges) {
+        const row = document.createElement('div');
+        row.className = 'tv-stop';
+        row.appendChild(jumpBtn(b.title || b.id, `heart/${b.id}`, b.since || ''));
+        if (b.text) { const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = b.text; row.appendChild(p); }
+        sec.appendChild(row);
+      }
+      tv.appendChild(sec);
+    }
+    if (H.pulls?.length) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">互相拉扯（${H.pulls.length}）</h2>`;
+      for (const pl of H.pulls) {
+        const row = document.createElement('div');
+        row.className = 'tv-stop';
+        row.appendChild(jumpBtn(pl.title || pl.text, `heart/${pl.id}`, pl.since || ''));
+        if (pl.text && pl.title) { const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = pl.text; row.appendChild(p); }
+        sec.appendChild(row);
+      }
+      tv.appendChild(sec);
+    }
+    return true;
+  }
+  if (place === 'ideas' && ((LIFE.ideas || []).length || (LIFE.maybes || []).length || (LIFE.returns || []).length || (LIFE.moves || []).length)) {
+    const ideas = LIFE.ideas || [];
+    const maybes = LIFE.maybes || [];
+    const returns = LIFE.returns || [];
+    const moves = LIFE.moves || [];
+    mkHead('想法', [
+      `${ideas.length} 個想法`,
+      maybes.length ? `${maybes.length} 個可能的想法` : '',
+      returns.length ? `${returns.length} 條反覆回來` : '',
+      moves.length ? `${moves.length} 種思考方式` : '',
+    ].filter(Boolean).join('・'));
+    if (ideas.length) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">全部想法（${ideas.length}）</h2>`;
+      const stateZh = { land: '做成了', open: '還沒定案', drop: '放下了' };
+      for (const it of [...ideas].sort((a, b) => String(b.d || '').localeCompare(String(a.d || '')))) {
+        const row = document.createElement('div');
+        row.className = 'tv-stop';
+        const stLabel = it.stage || stateZh[it.b] || '';
+        const meta = [it.d, LIFE.src?.[it.o], stLabel, typeof it.score === 'number' ? `優先分 ${Math.round(it.score * 10) / 10}` : ''].filter(Boolean).join('・');
+        row.appendChild(jumpBtn(it.t, `ideas/${it.id}`, meta));
+        const desc = it.why || it.w;
+        if (desc) { const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = desc; row.appendChild(p); }
+        if (it.learned) { const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = `做完學到什麼：${it.learned}`; row.appendChild(p); }
+        sec.appendChild(row);
+      }
+      tv.appendChild(sec);
+    }
+    if (maybes.length) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">可能的想法（${maybes.length}）</h2>`;
+      for (const m of maybes) {
+        const row = document.createElement('div');
+        row.className = 'tv-stop';
+        const meta = [m.since, m.accepted ? '已收下' : '', m.again ? `又想起來 ${m.again.at}` : ''].filter(Boolean).join('・');
+        row.appendChild(jumpBtn(m.title, `ideas/${m.id}`, meta));
+        const body = document.createElement('div');
+        body.innerHTML = (m.idea ? `<div class="flt-stat">${esc(m.idea)}</div>` : '')
+          + (m.why ? `<div class="flt-stat">為什麼會想到：${esc(m.why)}</div>` : '')
+          + (m.kb?.name ? `<div class="flt-stat">知識庫：${esc(m.kb.name)}${m.kb.excerpt ? `—${esc(m.kb.excerpt)}` : ''}</div>` : '')
+          + (m.step ? `<div class="flt-stat">最小的一步：${esc(m.step)}</div>` : '')
+          + (m.risk ? `<div class="flt-stat">風險：${esc(m.risk)}</div>` : '');
+        row.appendChild(body);
+        sec.appendChild(row);
+      }
+      tv.appendChild(sec);
+    }
+    if (returns.length) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">反覆回來（${returns.length}）</h2>`;
+      const ideaById = new Map(ideas.map((x) => [x.id, x]));
+      returns.forEach((ret, idx) => {
+        const row = document.createElement('div');
+        row.className = 'tv-stop';
+        row.appendChild(jumpBtn(ret.name, `ideas/back-${idx}`, `${(ret.chain || []).length} 次`));
+        const chainTitles = (ret.chain || []).map((id) => ideaById.get(id)?.t).filter(Boolean).join(' → ');
+        const body = document.createElement('div');
+        body.innerHTML = (ret.note ? `<div class="flt-stat">${esc(ret.note)}</div>` : '')
+          + (chainTitles ? `<div class="flt-stat">${esc(chainTitles)}</div>` : '');
+        row.appendChild(body);
+        sec.appendChild(row);
+      });
+      tv.appendChild(sec);
+    }
+    if (moves.length) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">怎麼想的（${moves.length}）</h2>`;
+      moves.forEach((mv, idx) => {
+        const row = document.createElement('div');
+        row.className = 'tv-stop';
+        row.appendChild(jumpBtn(mv.k, `ideas/how-${idx}`, mv.d || ''));
+        for (const g of mv.pages || []) {
+          for (const x of g.claims ? g.claims.map((c) => `${c.text}（${g.t}；依據：${c.ev}）`) : g.say) { const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = x; row.appendChild(p); }
+        }
+        for (const q of mv.q || []) {
+          const p = document.createElement('div');
+          p.className = 'flt-stat';
+          p.textContent = `${q.date ? `${q.date} ` : ''}「${q.text}」`;
+          row.appendChild(p);
+        }
+        sec.appendChild(row);
+      });
+      tv.appendChild(sec);
+    }
+    return true;
+  }
+  if (place === 'today') {
+    mkHead('今天', LIFE.now ? longDate(LIFE.now) : '');
+    const nudges = LIFE.nudges || [];
+    if (nudges.length) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">現在用得上（${nudges.length}）</h2>`;
+      for (const g of nudges) {
+        const row = document.createElement('div');
+        row.className = 'tv-stop';
+        row.appendChild(jumpBtn(g.name, `today/now-${g.id}`, g.at || ''));
+        const body = document.createElement('div');
+        body.innerHTML = (g.point ? `<div class="flt-stat">${esc(g.point)}</div>` : '')
+          + (g.why ? `<div class="flt-stat">為什麼現在想起它：${esc(g.why)}</div>` : '');
+        row.appendChild(body);
+        sec.appendChild(row);
+      }
+      tv.appendChild(sec);
+    }
+    const birds = LIFE.birds || [];
+    if (birds.length) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">快到的日子（${birds.length}）</h2>`;
+      for (const b of birds) {
+        const row = document.createElement('div');
+        row.className = 'tv-stop';
+        row.appendChild(jumpBtn(b.t, `today/bird-${b.id}`, b.id));
+        sec.appendChild(row);
+      }
+      tv.appendChild(sec);
+    }
+    const latestDay = (LIFE.days || []).find((d) => d.ph?.length) || (LIFE.days || [])[0];
+    if (latestDay) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">最新一天的紀錄（${esc(latestDay.id)}）</h2>`;
+      const p = document.createElement('div');
+      p.className = 'flt-stat';
+      p.textContent = latestDay.full || latestDay.t || '';
+      sec.appendChild(p);
+      tv.appendChild(sec);
+    }
+    if (LIFE.report) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">${esc(LIFE.report.title || '明日報告')}（${esc(LIFE.report.date)}）</h2>`;
+      const row = document.createElement('div');
+      row.className = 'tv-stop';
+      row.appendChild(jumpBtn(LIFE.report.title || '明日報告', 'ahead/report', LIFE.report.date));
+      for (const s of LIFE.report.secs || []) {
+        const sub = document.createElement('div');
+        sub.className = 'flt-stat';
+        sub.innerHTML = `<strong>${esc(s.t)}</strong>：${(s.say || []).map(esc).join(' ')}`;
+        row.appendChild(sub);
+      }
+      sec.appendChild(row);
+      tv.appendChild(sec);
+    }
+    return true;
+  }
+  if (place === 'ahead' && (LIFE.plan || LIFE.report)) {
+    const plan = LIFE.plan;
+    mkHead('往前', plan ? aheadSummary(plan, LIFE.now) : (LIFE.report?.title || ''));
+    if (LIFE.report) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">${esc(LIFE.report.title || '明日報告')}（${esc(LIFE.report.date)}）</h2>`;
+      const row = document.createElement('div');
+      row.className = 'tv-stop';
+      row.appendChild(jumpBtn(LIFE.report.title || '明日報告', 'ahead/report', LIFE.report.date));
+      for (const s of LIFE.report.secs || []) {
+        const h = document.createElement('div');
+        h.className = 'tv-leg-head';
+        h.textContent = s.t;
+        row.appendChild(h);
+        for (const line of s.say || []) {
+          const p = document.createElement('div');
+          p.className = 'flt-stat';
+          p.textContent = line;
+          row.appendChild(p);
+        }
+      }
+      sec.appendChild(row);
+      tv.appendChild(sec);
+    }
+    if (plan?.todayEvents?.length) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">今天的行程（${plan.todayEvents.length}）</h2>`;
+      for (const ev of plan.todayEvents) {
+        const row = document.createElement('div');
+        row.className = 'tv-stop';
+        row.appendChild(jumpBtn(`${ev.time} ${ev.title}`, `ahead/ev-${ev.id}`, [ev.place, ev.project].filter(Boolean).join('・')));
+        if (ev.note) { const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = ev.note; row.appendChild(p); }
+        sec.appendChild(row);
+      }
+      tv.appendChild(sec);
+    }
+    if (plan?.tasks?.length) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">排著的任務（${plan.tasks.length}）</h2>`;
+      for (const tk of plan.tasks) {
+        const row = document.createElement('div');
+        row.className = 'tv-stop';
+        const meta = [tk.project, tk.due ? `到期 ${tk.due}` : tk.start ? `開始 ${tk.start}` : '', tk.pct ? `${Math.round(tk.pct)}%` : ''].filter(Boolean).join('・');
+        row.appendChild(jumpBtn(tk.title, `ahead/${tk.id}`, meta));
+        sec.appendChild(row);
+      }
+      tv.appendChild(sec);
+    }
+    if (plan?.doneToday?.length) {
+      const sec = document.createElement('section');
+      sec.className = 'tv-harbour';
+      sec.innerHTML = `<h2 class="tv-harbour-name">今天已完成（${plan.doneToday.length}）</h2>`;
+      for (const dn of plan.doneToday) {
+        const row = document.createElement('div');
+        row.className = 'tv-stop';
+        row.appendChild(jumpBtn(dn.title, `ahead/done-${dn.id}`, dn.project || ''));
+        sec.appendChild(row);
+      }
+      tv.appendChild(sec);
+    }
+    return true;
+  }
   return false;
 }
 
@@ -2272,7 +2616,7 @@ function renderTextView() {
   const tv = $('text-view');
   tv.innerHTML = '';
 
-  if (state.mode === 'place' && ['trips', 'body', 'money', 'people'].includes(state.place)) {
+  if (state.mode === 'place' && ['trips', 'body', 'money', 'people', 'heart', 'ideas', 'today', 'ahead'].includes(state.place)) {
     if (renderPlaceTextView(tv, state.place)) return;
   }
 
@@ -2782,6 +3126,8 @@ function bindEvents() {
     if (state.thing?.isPeriod && !state.thing.missing && !state.thing.raw.detailLoaded && !state.thing.raw.loading) {
       env.loadPeriodDetail?.(state.thing.periodLevel, state.thing.periodId, false);
     }
+    if (parsed.place === 'ideas') state.ideaFilter = parsed.ideaFilter || (parsed.thing ? state.ideaFilter : 'all');
+    if (parsed.place === 'heart') state.mindFilter = parsed.mindFilter || (parsed.thing ? state.mindFilter : 'all');
     if (!state.use3D) { renderTextView(); return; }
     applyMode({ immediate: false, preserveCamera: preserve });
     if (parsed.twFilter) applyTwRoute(parsed.twFilter);
@@ -2989,6 +3335,35 @@ function syncPlaces() {
   sub.textContent = text; sub.hidden = !text;
 }
 
+/** 換心得／想法篩選並讓網址跟上（replaceState，不多一筆上一頁） */
+function applyMindRoute(place, f, { updateHash = true } = {}) {
+  const isHeart = place === 'heart';
+  const valid = isHeart ? (f === 'all' || HEART_FILTER_IDS.has(f)) : (f === 'all' || IDEA_FILTER_IDS.has(f));
+  const next = valid ? f : 'all';
+  if (isHeart) { state.mindFilter = next; if (WORLD) WORLD.mindFilter = next; }
+  else { state.ideaFilter = next; if (WORLD) WORLD.ideaFilter = next; }
+  if (state.thing && state.place === place) {
+    state.thing = null;
+    if (WORLD) WORLD.sel = null;
+    renderThingNote();
+    if (scene3d) {
+      const cam = placeCamera(place);
+      scene3d.placeCam = cam;
+      flyFar(cam, 700);
+    }
+  }
+  if (updateHash) {
+    const hash = next === 'all' ? `#sea/${place}` : `#sea/${place}/${next}`;
+    if (window.location.hash !== hash && !state.thing) {
+      history.replaceState(history.state, '', hash);
+      routing = true; try { env.onRoute(hash); } finally { routing = false; }
+    }
+  }
+  syncPlaces();
+  syncMindBars();
+  scene3d && (scene3d.lastInputTime = performance.now());
+}
+
 /** 心得星空、想法海的篩選列 */
 function syncMindBars() {
   const nav = $('mind-bars'); if (!nav) return;
@@ -2997,16 +3372,16 @@ function syncMindBars() {
   const key = k === 'heart' ? 'mindFilter' : 'ideaFilter';
   if (nav.dataset.k !== k) {
     nav.dataset.k = k; nav.innerHTML = '';
-    for (const f of list) { const b = document.createElement('button'); b.type = 'button'; b.dataset.filter = f.id; b.textContent = f.label; b.addEventListener('click', () => { if (WORLD) WORLD[key] = f.id; if (state.thing) leaveThing(); syncPlaces(); syncMindBars(); scene3d && (scene3d.lastInputTime = performance.now()); }); nav.appendChild(b); }
+    for (const f of list) { const b = document.createElement('button'); b.type = 'button'; b.dataset.filter = f.id; b.textContent = f.label; b.addEventListener('click', () => applyMindRoute(k, f.id)); nav.appendChild(b); }
   }
-  for (const b of nav.children) { if (b.dataset.filter === (WORLD?.[key] || 'all')) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
+  for (const b of nav.children) { if (b.dataset.filter === (state[key] || 'all')) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
 }
 function mindSub(k) {
   if (k === 'heart') {
-    const H = LIFE.heart, f = WORLD?.mindFilter || 'all';
+    const H = LIFE.heart, f = state.mindFilter || 'all';
     return f === 'new' ? `最近三十天想通 ${THINGS.filter((t) => t.mind === 'ins' && t.fresh).length} 件` : f === 'bridge' ? '不同判準之間，其實講的是同一件事' : f === 'pull' ? '兩邊都對，但會互相拉扯；還沒有答案' : f === 'loose' ? `${THINGS.filter((t) => t.loose).length} 件剛離開水面，還沒歸進哪條判準` : `${H.insights.length} 件想通的事，撐起 ${H.rules.length} 條判準、${H.faces.length} 面人生觀`;
   }
-  const f = WORLD?.ideaFilter || 'all';
+  const f = state.ideaFilter || 'all';
   return f === 'open' ? `${LIFE.ideas.filter((i) => i.b === 'open').length} 個還沒定案` : f === 'maybe' ? '兩件本來不相干的事碰在一起，可能會長出來的；金圈是又想起來的' : f === 'back' ? '放下過又回來的，用一道光連著' : f === 'how' ? (originLine(LIFE) || '你想事情常用的幾種方式') : PLACES.ideas.sub;
 }
 
@@ -3146,7 +3521,7 @@ function enterPlace(immediate, keep) {
     }
     syncTimeBars();
   }
-  if (WORLD) { WORLD.sel = state.thing; }
+  if (WORLD) { WORLD.sel = state.thing; WORLD.mindFilter = state.mindFilter; WORLD.ideaFilter = state.ideaFilter; }
   const cam = state.thing ? thingCamera(state.thing) : placeCamera(state.place);
   scene3d.placeCam = cam;
   scene3d.defaultCam = scene3d.getDefaultCamera();
@@ -3161,6 +3536,8 @@ function goPlace(k) {
   state._invalidPeriodNotice = null;
   state._routeStop = null;
   state.allCasesOpen = false; state.caseName = state.isleHarbourId = state.isleStopId = null;
+  if (k === 'heart') state.mindFilter = 'all';
+  if (k === 'ideas') state.ideaFilter = 'all';
   state.mode = 'place'; state.place = k; state.thing = null; state.timePeriod = null; state.timeStopIdx = 0;
   pushHash(k === 'today' ? '#' : (k === 'days' && LIFE.periods ? `#time/${state.timeLevel || 'day'}` : `#sea/${k}`));
   applyMode();
@@ -3212,6 +3589,8 @@ function navigateSeaHash(hash) {
   state._invalidPeriodNotice = parsed.invalidPeriodLevel ? '沒有這一期' : null;
   const targetHash = parsed.canonicalTime || hash;
   pushHash(targetHash);
+  if (parsed.place === 'ideas') state.ideaFilter = parsed.ideaFilter || (parsed.thing ? state.ideaFilter : 'all');
+  if (parsed.place === 'heart') state.mindFilter = parsed.mindFilter || (parsed.thing ? state.mindFilter : 'all');
   if (state.thing?.isPeriod && !state.thing.missing && !state.thing.raw.detailLoaded && !state.thing.raw.loading) {
     env.loadPeriodDetail?.(state.thing.periodLevel, state.thing.periodId, false);
   }
@@ -3333,7 +3712,12 @@ function leaveThing() {
   clearPhraseState();
   if (state.thing?.reef) { const h = state.thing.raw.h; if (history.state?.depth > 0) history.back(); else navigateToIsle(h); return; }
   const hs = history.state;
-  const home = state.place === 'today' ? '#' : (state.place === 'days' && LIFE.periods ? `#time/${state.timeLevel || 'day'}` : `#sea/${state.place}`);
+  const placeHome = state.place === 'heart' && state.mindFilter && state.mindFilter !== 'all'
+    ? `#sea/heart/${state.mindFilter}`
+    : state.place === 'ideas' && state.ideaFilter && state.ideaFilter !== 'all'
+      ? `#sea/ideas/${state.ideaFilter}`
+      : `#sea/${state.place}`;
+  const home = state.place === 'today' ? '#' : (state.place === 'days' && LIFE.periods ? `#time/${state.timeLevel || 'day'}` : placeHome);
   if (hs?.depth > 0 && hs.parentHash === home) { history.back(); return; }
   state.thing = null; state.timePeriod = null; state.timeStopIdx = 0;
   history.replaceState({ depth: 0, parentHash: null }, '', home); applyMode();
@@ -3527,7 +3911,36 @@ function renderThingNote() {
   } else if (t.aheadKind === 'done') {
     out.push(`<div class="tn-when">今天已完成</div><h2>${esc(r.title || t.full || t.text)}</h2>${r.project ? `<p>${esc(r.project)}</p>` : ''}`);
   } else if (t.place === 'ideas') {
-    out.push(`<div class="tn-when">${esc(longDate(r.d))}・${esc(LIFE.src[r.o])}</div>${t.text === t.full ? '' : `<h2>${esc(t.full)}</h2>`}${say(r.w)}<div class="tn-state is-${r.b}">${{ land: '做成了', open: '還沒定案', drop: '放下了' }[r.b]}</div>`);
+    const hasRich = !!(r.stage || (Array.isArray(r.log) && r.log.length) || r.why || typeof r.score === 'number' || r.learned || r.rel?.length);
+    if (!hasRich) {
+      out.push(`<div class="tn-when">${esc(longDate(r.d))}・${esc(LIFE.src[r.o])}</div>${t.text === t.full ? '' : `<h2>${esc(t.full)}</h2>`}${say(r.w)}<div class="tn-state is-${r.b}">${{ land: '做成了', open: '還沒定案', drop: '放下了' }[r.b]}</div>`);
+    } else {
+      const P = [];
+      const whyBody = r.why
+        ? (say(r.why) + (r.w && !isDupText(r.why, r.w) ? say(r.w) : ''))
+        : say(r.w);
+      const stateLabel = r.stage || { land: '做成了', open: '還沒定案', drop: '放下了' }[r.b];
+      const scoreTxt = typeof r.score === 'number' ? `・優先分 ${Math.round(r.score * 10) / 10}` : '';
+      P.push(['當時怎麼想', whyBody + `<div class="tn-state is-${r.b}">${esc(stateLabel)}${esc(scoreTxt)}</div>`]);
+      if (r.stage || (Array.isArray(r.log) && r.log.length) || typeof r.score === 'number') {
+        const logHtml = Array.isArray(r.log) && r.log.length
+          ? [...r.log].reverse().map((o, idx) => `<p class="${idx ? 'tn-old' : ''}"><span class="tn-d">${esc(String(o.d || '').slice(5))}</span>${esc(o.s)}</p>`).join('')
+          : '';
+        const nameOf = (id) => WORLD?.byKey.get(`ideas/${id}`)?.full || id;
+        const more = [
+          r.merged ? `併進「${nameOf(r.merged)}」` : '',
+          r.absorbed?.length ? `吸收了${r.absorbed.map((id) => `「${nameOf(id)}」`).join('、')}` : '',
+          r.mentions ? `想起 ${r.mentions} 次，最近 ${r.last}` : '',
+          r.scoreWhy?.length ? `優先分怎麼來的：${r.scoreWhy.join('、')}` : '',
+        ].filter(Boolean).map((x) => `<div class="tn-cap">${esc(x)}</div>`).join('');
+        P.push(['走到哪', `<div class="tn-state is-${r.b}">${esc(stateLabel)}${esc(scoreTxt)}</div>${logHtml}${more}`]);
+      }
+      if (r.learned) P.push(['做完學到什麼', say(r.learned)]);
+      if (r.rel?.length) P.push(['跟誰有關', r.rel.map((x) => `<p>${esc(x.k)}「${esc(WORLD?.byKey.get(`ideas/${x.id}`)?.full || x.id)}」${x.text ? `：${esc(x.text)}` : ''}${x.ai ? '（推測）' : ''}</p>${x.ai ? mindActHtml('weave', x.link, '說得對', '不是這樣', x.ok ? 'yes' : null) : ''}`).join('')]);
+      const n = clamp(state.notePage?.key === t.key ? state.notePage.n : 0, 0, P.length - 1);
+      const tabs = P.length > 1 ? `<div class="tn-tabs">${P.map((p, idx) => `<button type="button" data-page="${idx}"${idx === n ? ' aria-current="true"' : ''}>${esc(p[0])}</button>`).join('')}</div>` : '';
+      out.push(`<div class="tn-when">${esc(longDate(r.d))}・${esc(LIFE.src[r.o])}</div>${t.text === t.full ? '' : `<h2>${esc(t.full)}</h2>`}${tabs}${P[n][1]}`);
+    }
   } else if (t.place === 'days') {
     out.push(`<div class="tn-when">${esc(/^\d{4}-\d\d-\d\d$/.test(r.id) ? longDate(r.id) : r.id.replace('-', ' 年 ') + ' 月')}</div>${say(r.full)}`);
   } else if (t.twPlace) {
@@ -3652,7 +4065,7 @@ function renderThingNote() {
     const q = WORLD?.byKey.get(`reefs/${r.id}`); if (q) link(`踩過的 ${q.raw.pits.length} 個坑 ›`, () => goThing(q), 'is-case');
   }
   if (t.reef) { const q = WORLD?.byKey.get(`stars/${r.id}`); if (q) link('看完整做法 ›', () => goThing(q), 'is-case'); }
-  const full = (t.isStop || t.isPeriod || t.place === 'ahead' || t.place === 'heart' || t.nudge || t.maybe || t.back || t.how || (t.place === 'ideas' && LIFE.heart) || t.place === 'body' || t.twPlace || t.twStop || t.twWork || t.twWish || dimMapped) ? null : env.fullPage(t); if (full) link(full.text, () => env.go(full.hash));
+  const full = (t.isStop || t.isPeriod || t.place === 'ahead' || t.place === 'heart' || t.nudge || t.maybe || t.back || t.how || t.place === 'ideas' || t.place === 'body' || t.twPlace || t.twStop || t.twWork || t.twWish || dimMapped) ? null : env.fullPage(t); if (full) link(full.text, () => env.go(full.hash));
   if (links.childElementCount > 0) el.appendChild(links);
   const nav = document.createElement('div'); nav.className = 'tn-nav';
   const nb = (text, on, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.disabled = !on; b.addEventListener('click', fn); nav.appendChild(b); };
@@ -3683,6 +4096,22 @@ function renderThingNote() {
   }
   el.appendChild(nav);
   for (const b of el.querySelectorAll('.tn-tabs button')) b.addEventListener('click', () => { state.notePage = { key: t.key, n: +b.dataset.page }; renderThingNote(); });
+  for (const b of el.querySelectorAll('.tn-act button')) {
+    b.addEventListener('click', async () => {
+      const wrap = b.closest('.tn-act');
+      if (!wrap || typeof env.mindAct !== 'function') return;
+      const kind = wrap.dataset.actKind, id = wrap.dataset.actId, d = b.dataset.yes, yes = d === 'u' ? null : d === '1';
+      const actKey = `${kind}:${id}`, prev = state.mindActed.get(actKey);
+      if (prev?.busy) return;
+      const { err: _old, ...keep } = prev || {};
+      state.mindActed.set(actKey, { ...keep, busy: true });
+      renderThingNote();
+      let err = null;
+      try { err = await env.mindAct(kind, id, yes); } catch { err = '送出失敗，請稍後再試。'; }
+      state.mindActed.set(actKey, err ? { ...keep, err } : { v: yes === null ? null : yes ? 'yes' : 'no' });
+      renderThingNote();
+    });
+  }
   el.hidden = false; el.scrollTop = 0;
   const bd = el.querySelector('.tn-body');
   if (bd) {
@@ -3705,16 +4134,34 @@ function renderThingNote() {
   thingNote.key = t.key; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight;
 }
 /** 念頭的內容：同一件有好幾面（現在的說法、怎麼變來的…）時，用一排字切換 */
+const MIND_DONE = {
+  proposal: { yes: '已收下這個說法，下一輪會更新。', no: '已記下先不要，維持原本的說法。' },
+  maybe: { yes: '已收下，會放進想法裡。' },
+  weave: { yes: '你說過這說得對。', no: '已記下不是這樣，下次整理就不會再出現。' },
+  claim: { yes: '已收下。', no: '已退回。' },
+};
+/** 判斷按鈕：was＝資料裡原本的判斷；noLabel 空的就只有一顆。可能的想法、橋與拉扯判過還能收回 */
+function mindActHtml(kind, id, yesLabel, noLabel, was = null) {
+  if (typeof env.mindAct !== 'function' || !id) return '';
+  const act = state.mindActed.get(`${kind}:${id}`), now = act && 'v' in act ? act.v : was, off = act?.busy ? ' disabled' : '';
+  const btn = (v, label) => `<button type="button" data-yes="${v}"${off}>${esc(label)}</button>`;
+  const body = now ? `<span class="tn-act-done">${esc(MIND_DONE[kind][now])}</span>${kind === 'maybe' || kind === 'weave' ? btn('u', '收回') : ''}` : btn('1', yesLabel) + (noLabel ? btn('0', noLabel) : '');
+  return `<div class="tn-act" data-act-kind="${esc(kind)}" data-act-id="${esc(id)}">${body}${act?.err ? `<span class="tn-act-err">${esc(act.err)}</span>` : ''}</div>`;
+}
+/** 「怎麼想的」裡不是原話的那幾頁 */
+const movePage = (g) => (g.claims
+  ? g.claims.map((c) => `<p>${esc(c.text)}</p><div class="tn-cap">依據：${esc(c.ev)}</div>${mindActHtml('claim', c.id, '收下', '退回', c.v)}`).join('')
+  : g.say.map((x) => `<p>${esc(x)}</p>`).join(''));
 function mindNote(t, say) {
   const r = t.raw, P = [], para = (x) => (x ? `<p>${esc(x)}</p>` : ''), dated = (d, x, c = '') => `<p class="${c}"><span class="tn-d">${esc(d.slice(5))}</span>${esc(x)}</p>`;
-  let when = '', title = t.full;
+  let when = '', title = t.full, foot = '';
   const rounds = (L) => [...L].reverse().map((o, n) => dated(o.date, o.text, n ? 'tn-old' : '') + (n === 0 && o.why ? para(o.why) : '')).join('');
   if (t.mind === 'face') {
     when = `人生觀・${r.sub}`; title = r.claim;
     P.push(['現在的說法', `<div class="tn-cap">撐著它的判準：${r.principles.map((id) => esc(WORLD.byKey.get(`heart/${id}`)?.full || '')).filter(Boolean).join('、')}</div>`]);
     if (r.tension?.text) P.push(['還拿不準的', para(r.tension.text)]);
     if (r.rounds?.length > 1) P.push([`改過 ${r.rounds.length - 1} 次`, rounds(r.rounds)]);
-    if (r.proposal) P.push(['有新的說法', `<p>${esc(r.proposal.text)}</p>${para(r.proposal.why)}`]);
+    if (r.proposal) P.push(['有新的說法', `<p>${esc(r.proposal.text)}</p>${para(r.proposal.why)}${mindActHtml('proposal', r.proposal.id || r.id, '收下這個說法', '先不要')}`]);
   } else if (t.mind === 'rule') {
     when = `判準「${r.name}」・${r.ins.length} 件想通的事撐著它`; title = r.text;
     P.push(['什麼時候用', para(r.use)]);
@@ -3724,22 +4171,28 @@ function mindNote(t, say) {
   } else if (t.mind === 'ins') {
     when = `${longDate(r.d)}・${{ 新想法: '第一次想到', 強化: '又一次證明', 修正: '修正了原本的想法', 推翻: '推翻了原本的想法' }[r.rel] || r.rel}`; P.push(['', say(r.w.startsWith(r.t) ? r.w.slice(r.t.length).replace(/^[。，；、\s]+/, '') : r.w)]);
   } else if (t.mind === 'bridge' || t.mind === 'pull') {
-    when = t.mind === 'bridge' ? '連得起來的' : '互相拉扯的'; title = r.title || ''; P.push(['', para(r.text)]);
+    when = t.mind === 'bridge' ? '連得起來的' : '互相拉扯的'; title = r.title || ''; P.push(['', para(r.text) + mindActHtml('weave', r.id, '說得對', '不是這樣', r.ok ? 'yes' : null)]);
   } else if (t.nudge) {
     when = '現在用得上'; P.push(['', para(r.point) + `<div class="tn-cap">為什麼現在想起它：${esc(r.why)}</div>`]);
   } else if (t.maybe) {
     when = r.again ? `又想起來・${longDate(r.again.at)}` : `可能的想法・${longDate(r.since)}`;
-    P.push(['想做什麼', para(r.idea) + (r.again ? `<div class="tn-cap">${esc(r.again.reason)}</div>` : '')], ['為什麼會想到', para(r.why)], ['最小的一步', para(r.step)], ['風險', para(r.risk)]);
+    const kbHtml = r.kb?.name
+      ? `<div class="tn-cap">知識庫：${esc(r.kb.name)}</div>${r.kb.excerpt ? para(r.kb.excerpt) : ''}`
+      : '';
+    P.push(['想做什麼', para(r.idea) + (r.again ? `<div class="tn-cap">${esc(r.again.reason)}</div>` : '')], ['為什麼會想到', para(r.why) + kbHtml], ['最小的一步', para(r.step)], ['風險', para(r.risk)]);
+    foot = mindActHtml('maybe', r.id, '可以做', '', r.accepted ? 'yes' : null);
   } else if (t.back) {
     when = `反覆回來・${r.chain.length} 次`; P.push(['', para(r.note) + r.chain.map((id) => { const q = WORLD.byKey.get(`ideas/${id}`); return q ? dated(q.d, q.full) : ''; }).join('')]);
   } else if (t.how) {
-    when = '你想事情的方式'; P.push(['', para(r.d) + r.q.map((x) => dated(x.date, `「${x.text}」`)).join('')]);
+    when = r.pages ? '從全部想法看出來的' : '你想事情的方式';
+    if (r.pages) for (const g of r.pages) P.push([g.t, movePage(g)]);
+    else P.push(['', para(r.d) + r.q.map((x) => dated(x.date, `「${x.text}」`)).join('')]);
   } else {
     when = `明日報告・${longDate(r.date)}`; title = r.title; for (const s of r.secs) P.push([s.t, s.say.map(para).join('')]);
   }
   const n = clamp(state.notePage?.key === t.key ? state.notePage.n : 0, 0, P.length - 1);
   const tabs = P.length > 1 ? `<div class="tn-tabs">${P.map((p, i) => `<button type="button" data-page="${i}"${i === n ? ' aria-current="true"' : ''}>${esc(p[0])}</button>`).join('')}</div>` : '';
-  return `<div class="tn-when">${esc(when)}</div>${title ? `<h2>${esc(title)}</h2>` : ''}${tabs}${P[n][1]}`;
+  return `<div class="tn-when">${esc(when)}</div>${title ? `<h2>${esc(title)}</h2>` : ''}${tabs}${P[n][1]}${foot}`;
 }
 /** 沿著水流走：這件事從哪來、後來變成什麼 */
 function mindLinks(t, link) {
@@ -3749,7 +4202,14 @@ function mindLinks(t, link) {
   if (t.mind === 'ins') { if (r.rule) go(`heart/${r.rule}`, '撐著判準：'); if (r.idea) go(`ideas/${r.idea}`, '來自想法：'); }
   if (t.mind === 'bridge' || t.mind === 'pull') for (const e of r.ends) go(`heart/${e}`, '');
   if (t.nudge && r.star) go(`stars/${r.star}`, '看做法：');
-  if (t.maybe) { if (r.ideaId) go(`ideas/${r.ideaId}`, '想法：'); if (r.ins) go(`heart/${r.ins}`, '心得：'); }
+  if (t.maybe) {
+    if (r.ideaId) go(`ideas/${r.ideaId}`, '想法：');
+    if (r.ins) go(`heart/${r.ins}`, '心得：');
+    if (r.kb?.topicId) {
+      if (WORLD?.byKey.get(`stars/${r.kb.topicId}`)) go(`stars/${r.kb.topicId}`, '知識：');
+      else if (r.kb.name) link(`知識：${r.kb.name.length > 14 ? r.kb.name.slice(0, 13) + '…' : r.kb.name} ›`, () => env.go(`#knowledge/${encodeURIComponent(r.kb.topicId)}`), 'is-case');
+    }
+  }
   if (t.back) go(`ideas/${r.chain[r.chain.length - 1]}`, '最近這次：');
   if (t.place === 'ideas' && !t.maybe && !t.back && !t.how) { for (const f of r.f || []) go(`ideas/${f}`, '從這個長出來：'); for (const q of THINGS) { if (q.place === 'ideas' && q.raw?.f?.includes(r.id)) go(q.key, '後來變成：'); if (q.mind === 'ins' && q.raw.idea === r.id) go(q.key, '讓你想通：'); } }
 }
@@ -3827,8 +4287,8 @@ function init() {
   renderRecentCasesDock();
   bindEvents();
 
-  // 文字版沒收的地方（時間、往前、六維各面）交回外殼開舊頁
-  const wantsTextFallback = (h) => !!canonicalSeaTimeHash(h) || /^#sea\/(?:ahead|dims)(?:\/|$)/.test(canonicalSeaPlaceHash(h) ?? h);
+  // 文字版沒收的地方（時間、往前、六維各面、想法、心得）交回外殼開舊頁
+  const wantsTextFallback = (h) => !!canonicalSeaTimeHash(h) || /^#sea\/(?:ahead|dims|ideas|heart)(?:\/|$)/.test(canonicalSeaPlaceHash(h) ?? h);
   state._toShell = (h) => { if (state.use3D || !wantsTextFallback(h)) return false; env.onError(new Error('WebGL2 unavailable')); return true; };
 
   if (forceNoGL) {
@@ -3901,6 +4361,9 @@ function init() {
   if (parsed.canonicalTime && window.location.hash !== parsed.canonicalTime) {
     history.replaceState(history.state, '', parsed.canonicalTime);
   }
+  if (parsed.place === 'ideas') state.ideaFilter = parsed.ideaFilter || 'all';
+  if (parsed.place === 'heart') state.mindFilter = parsed.mindFilter || 'all';
+  if (WORLD) { WORLD.mindFilter = state.mindFilter; WORLD.ideaFilter = state.ideaFilter; }
   if (state.thing?.isPeriod && !state.thing.missing && !state.thing.raw.detailLoaded && !state.thing.raw.loading) {
     env.loadPeriodDetail?.(state.thing.periodLevel, state.thing.periodId, false);
   }

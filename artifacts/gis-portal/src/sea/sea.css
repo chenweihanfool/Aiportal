@@ -1387,3 +1387,11 @@ button, a, .cr-name, .ac-name, .s-title { transition: color 0.16s, text-shadow 0
 /* 念頭：同一件的不同面，換字不換地方 */
 .tn-tabs { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0 0 8px; } .tn-tabs button { font-size: 15px; min-height: 28px; color: var(--ink-muted); text-shadow: inherit; } .tn-tabs button:hover { color: #fff; } .tn-tabs button[aria-current] { color: var(--gold); font-weight: 700; }
 #thing-note .tn-old { color: var(--ink-muted); }
+.tn-act { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 8px; }
+.tn-act button { font-size: 15px; min-height: 28px; color: var(--gold); border-bottom: 1px solid var(--gold-dim); text-shadow: inherit; }
+.tn-act button[data-yes="0"] { color: var(--ink-soft); border-bottom-color: var(--line-soft); }
+.tn-act button:not(:disabled):hover { color: #fff; border-bottom-color: var(--gold); }
+.tn-act button:disabled { opacity: .45; cursor: default; }
+.tn-act + p { margin-top: 14px; }
+.tn-act-done { font-size: 15px; color: var(--gold); }
+.tn-act-err { font-size: 14px; color: #ffb29a; width: 100%; }

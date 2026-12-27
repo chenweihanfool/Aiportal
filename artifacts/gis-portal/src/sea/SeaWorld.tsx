@@ -7,7 +7,7 @@ import { goto } from '../navBack'
 import type { DashboardSummary, HappinessHistoryPoint } from '../portalApi'
 import type { TimelineDetail } from '../timelineApi'
 import { mountSea, type SeaApi } from './sea.js'
-import { assembleSeaPeriodDetail, loadPhoto, loadSea, loadSeaAhead, loadSeaHappiness365, loadSeaPeriodDetail, loadSeaTimelineLists, openSeaFile, seaLife, type SeaBase } from './seaApi'
+import { actSeaMind, assembleSeaPeriodDetail, loadPhoto, loadSea, loadSeaAhead, loadSeaHappiness365, loadSeaPeriodDetail, loadSeaTimelineLists, openSeaFile, seaLife, type SeaBase } from './seaApi'
 import { fullPageOf, type SeaPeriodItem, type SeaPeriods, type TimeLevel } from './seaData'
 import { applyHappinessScores, taipeiToday } from './seaTimeData'
 import { SEA_MARKUP } from './seaMarkup'
@@ -170,6 +170,7 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
         go: (h) => { goto(h) },
         searchAll: openOmni,
         loadPeriodDetail,
+        mindAct: (kind, id, yes) => actSeaMind(pw, kind, id, yes, base.life.heart?.faces),
         onError: () => fail.current(),
         onLost: () => { if (++lost.current > 3) fail.current(); else setMounted(false) },
       })
