@@ -5,6 +5,7 @@ import { pickBrief, type Report } from '../briefView'
 import { foldAccepts, isAccepted, isRetired, type Collision } from '../collide'
 import type { Insight, InsightData, InsightRelation } from '../insightModel'
 import { foldVerdicts, verdictOf, type VerdictRow, type WeavePayload } from '../insightWeaveModel'
+import type { ViewVerdictRow } from '../lifeViewApi'
 import type { LifeViewsPayload } from '../lifeViewModel'
 import type { Principle, PrinciplePayload } from '../principleModel'
 import { foldLinkVerdicts, KIND_LABEL, linkState, type IdeaMapData } from '../ideaMap'
@@ -118,10 +119,11 @@ export interface HeartInput {
   views: LifeViewsPayload | null
   weave: WeavePayload | null
   verdicts?: readonly VerdictRow[] | null
+  viewVotes?: readonly ViewVerdictRow[] | null
 }
 
 /** 心得星空（人生觀、判準、心得、橋、拉扯）；全空時回 null */
-export function heartOf({ insights, principles, views, weave, verdicts }: HeartInput): SeaHeart | null {
+export function heartOf({ insights, principles, views, weave, verdicts, viewVotes }: HeartInput): SeaHeart | null {
   const rawRules = principles?.items ?? []
   const rawFaces = views?.faces ?? []
   const rawInsights = insights?.insights ?? []
@@ -138,6 +140,7 @@ export function heartOf({ insights, principles, views, weave, verdicts }: HeartI
   }))
   const ruleIds = new Set(rules.map((r) => r.id))
 
+  const voted = new Map((viewVotes ?? []).map((v) => [`${v.faceId}/${v.proposalId}`, v.verdict]))
   const faces: SeaHeartFace[] = rawFaces.map((f): SeaHeartFace => ({
     id: f.id,
     name: f.name,
@@ -149,7 +152,11 @@ export function heartOf({ insights, principles, views, weave, verdicts }: HeartI
       : null,
     rounds: sortRounds(f.rounds),
     proposal: f.proposal
-      ? { id: f.proposal.id, text: f.proposal.text, why: f.proposal.why }
+      ? {
+          id: f.proposal.id, text: f.proposal.text, why: f.proposal.why,
+          ...(f.proposal.tension?.text ? { tension: f.proposal.tension.text } : {}),
+          ...(voted.has(`${f.id}/${f.proposal.id}`) ? { v: voted.get(`${f.id}/${f.proposal.id}`)! } : {}),
+        }
       : null,
   }))
 
@@ -168,6 +175,8 @@ export function heartOf({ insights, principles, views, weave, verdicts }: HeartI
         rel: REL_MAP[ins.relation] ?? '新想法',
         ...(rule ? { rule } : {}),
         ...(idea ? { idea } : {}),
+        ...(ins.parent ? { after: ins.parent } : {}),
+        ...(ins.links.people.length > 0 ? { who: ins.links.people.flatMap((p) => [...new Set([p.id, p.dossier ?? p.name])]) } : {}),
       }
     })
   const insIds = new Set(seaInsights.map((i) => i.id))
@@ -180,8 +189,8 @@ export function heartOf({ insights, principles, views, weave, verdicts }: HeartI
     const seen = new Set<string>()
     const ends: string[] = []
     for (const end of b.ends) {
-      const first = end.evidence[0]
-      if (first && insIds.has(first) && !seen.has(first)) {
+      const first = end.evidence.find((x) => insIds.has(x) && !seen.has(x))
+      if (first) {
         seen.add(first)
         ends.push(first)
       }
@@ -233,6 +242,7 @@ export function maybesOf(
     const kb = c.kb.name
       ? {
           name: c.kb.name,
+          ...(c.kb.quote ? { quote: c.kb.quote } : {}),
           ...(c.kb.excerpt ? { excerpt: c.kb.excerpt } : {}),
           ...(c.kb.topic ? { topicId: c.kb.topic } : {}),
         }
@@ -465,7 +475,8 @@ export function ideaRelsOf(ideas: readonly SeaIdea[], map: IdeaMapData | null, v
     if (v === 'no' || !known.has(l.a) || !known.has(l.b)) continue
     const x = { link: l.id, k: KIND_LABEL[l.kind], text: l.text, ai: l.src === 'ai', ...(v === 'ok' ? { ok: true } : {}) }
     put(l.a, { ...x, id: l.b })
-    put(l.b, { ...x, id: l.a })
+    // 另一端反著說：a 接續到 b，對 b 來說 a 是源頭
+    put(l.b, { ...x, k: l.kind === 'echo' ? x.k : l.kind === 'merge' ? '吸收了' : '來自', id: l.a })
   }
   return ideas.map((i) => { const r = rel.get(i.id); return r ? { ...i, rel: r } : i })
 }

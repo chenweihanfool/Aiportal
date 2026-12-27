@@ -24,6 +24,9 @@ const data = structuredClone(responses)
 const firstInsId = data['/api/insights'].insights[0].id
 data['/api/insights'].insights.forEach((x, i) => { x.evidence = `虛構原文第 ${i + 1} 段` })
 
+const V2 = data['/api/feed/insight-views'].payload.faces.find((f) => f.id === 'V2')
+data['/api/insights/views/verdicts'] = { verdicts: [{ id: 1, faceId: 'V2', proposalId: V2.proposal.id, verdict: 'yes' }] }
+
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || undefined,
   args: ['--no-sandbox', ...(process.env.CHROMIUM_ARGS ?? '--use-angle=gl-egl --enable-gpu --ignore-gpu-blocklist').split(' ')],
@@ -33,8 +36,16 @@ let failed = 0
 const check = (name, ok, more = '') => { if (!ok) failed++; console.log(`${ok ? '✓' : '✗'} ${name}${ok ? '' : `　${more}`}`) }
 const DESK = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.5 }
 
+// 同時最多開 4 頁：開太多畫面會慢到等不及，測試就時好時壞
+let slots = 4
+const queue = []
+const take = () => (slots > 0 ? (slots--, Promise.resolve()) : new Promise((r) => queue.push(r)))
+const give = () => { const n = queue.shift(); if (n) n(); else slots++ }
+
 async function open(hash, { view = DESK, nogl = false, sea = true } = {}) {
+  await take()
   const ctx = await browser.newContext(view)
+  ctx.on('close', give)
   const page = await ctx.newPage()
   page.errors = []
   page.posts = []
@@ -164,6 +175,7 @@ const testIdeasAndToday = async () => {
   await p.evaluate(() => { location.hash = '#' })
   await p.waitForTimeout(1000)
   await shot(p, 'today-nudges')
+  await p.waitForFunction(() => __chart.things().some((t) => /現在用得上/.test(t.text)), null, { timeout: 10000 }).catch(() => {})
   const todayThings = await p.evaluate(() => __chart.things().map((t) => t.text))
   check('今天海面看得到推播', todayThings.some((x) => /現在用得上/.test(x)), todayThings.join('、'))
 
@@ -182,7 +194,7 @@ const testIdeasAndToday = async () => {
 const testActs = async () => {
   const p = await open(`#sea/heart/${firstInsId}`)
   await ready(p)
-  const note = p.locator('#thing-note'), go = async (h) => { await p.evaluate((x) => { location.hash = x }, h); await p.waitForTimeout(1000) }
+  const note = p.locator('#thing-note'), go = async (h) => { await p.evaluate((x) => { location.hash = x }, h); await p.waitForTimeout(300); await p.waitForFunction(() => !window.__chart.flying(), null, { timeout: 10000 }); await p.waitForTimeout(300) }
   check('心得帶得出依據原文', /虛構原文第 \d+ 段/.test(await note.innerText()), await note.innerText())
   await go('#sea/ideas/X-0a1b2c01')
   await note.locator('.tn-act button', { hasText: '可以做' }).click()
@@ -196,6 +208,7 @@ const testActs = async () => {
   check('想法看得到跟誰有關', /少看手機，早上就起得來/.test(await note.innerText()), await note.innerText())
   await go('#sea/ideas/how')
   await shot(p, 'ideas-how')
+  await p.waitForFunction(() => __chart.things().some((t) => t.text === '想傳遞的'), null, { timeout: 10000 }).catch(() => {})
   const how = await p.evaluate(() => __chart.things().filter((t) => /^ideas\/how-/.test(t.key)).map((t) => [t.key, t.text]))
   for (const n of ['哪些會做成', '留給別人的', '想傳遞的']) check(`怎麼想的有「${n}」`, how.some((x) => x[1] === n), JSON.stringify(how))
   await go(`#sea/${how.find((x) => x[1] === '想傳遞的')?.[0]}`)
@@ -206,6 +219,10 @@ const testActs = async () => {
   await go(`#sea/${how.find((x) => x[1] === '哪些會做成')?.[0]}`)
   await shot(p, 'ideas-stats')
   check('落地統計有內容', /中位數/.test(await note.innerText()), await note.innerText())
+  // 提案：上次判過的要顯示結果，不能變回可以再按一次
+  await go('#sea/heart/V2')
+  await note.locator('.tn-tabs button', { hasText: '有新的說法' }).click()
+  check('判過的提案重開還是判過', (await note.locator('.tn-act-done').count()) === 1 && (await note.locator('.tn-act button').count()) === 0, await note.innerText())
   check('舊頁內容流程 pageerror 為 0', p.errors.length === 0, p.errors.join('|'))
   await p.context().close()
 }

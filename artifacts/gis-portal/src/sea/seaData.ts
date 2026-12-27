@@ -229,7 +229,7 @@ export interface SeaHeartFace {
   principles: string[]
   tension: { title?: string; text: string } | null
   rounds: SeaHeartRound[]
-  proposal: { id: string; text: string; why: string } | null
+  proposal: { id: string; text: string; why: string; tension?: string; v?: 'yes' | 'no' } | null
 }
 export interface SeaHeartRule {
   id: string
@@ -242,6 +242,9 @@ export interface SeaHeartRule {
 }
 export type SeaInsightRel = '新想法' | '強化' | '修正' | '推翻'
 export interface SeaHeartInsight {
+  /** 接著哪一則想通的、跟誰有關 */
+  after?: string
+  who?: string[]
   id: string
   d: string
   t: string
@@ -286,7 +289,7 @@ export interface SeaMaybe {
   accepted: boolean
   ideaId?: string
   ins?: string
-  kb?: { name: string; excerpt?: string; topicId?: string }
+  kb?: { name: string; quote?: string; excerpt?: string; topicId?: string }
   again?: { at: string; reason: string }
 }
 export interface SeaReturn {

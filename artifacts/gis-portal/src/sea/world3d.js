@@ -61,7 +61,7 @@ export function buildThings(life, arch) {
   });
   if (order.length) src.forEach((k, n) => add({ place: 'ideas', id: 'src-' + k, sign: true, text: life.src[k], x: -242, z: -46 + n * 13, y: 0.1, h: 1.7, col: [0.78, 0.88, 0.96], lamp: 0 }));
   const narrow = typeof innerWidth !== 'undefined' && innerWidth <= 768;
-  if (order.length) { T._ideaX = buildIdeaExtras(life, T.filter((t) => t.place === 'ideas' && !t.sign), narrow); for (const x of T._ideaX.things) add(x); }
+  if (order.length || life.maybes?.length || life.moves?.length) { T._ideaX = buildIdeaExtras(life, T.filter((t) => t.place === 'ideas' && !t.sign), narrow); for (const x of T._ideaX.things) add(x); }
   T._heart = buildHeartThings(life, narrow); for (const x of T._heart?.things || []) add(x);
   // 日子：有 periods 時走五層級光河＋支流；否則沿用舊的 days＋months
   if (life.periods) {
@@ -82,8 +82,8 @@ export function buildThings(life, arch) {
   if (life.plan) {
     const ah = buildAheadThings(life, NOW, riverAt);
     if (ah.meta) { for (const x of ah.things) add(x); T._ahead = ah.meta; }
-    if (life.report) add(reportThing(life));
   }
+  if (life.report) add(reportThing(life));
   // 今天：最近一天做的事，浮在腳邊的海面
   const now = life.days.find((d) => d.ph.length);
   const spots = [[-34, 66], [-24, 67], [-31.5, 58], [-16, 60], [-23, 53], [-8, 54], [-39, 50]];

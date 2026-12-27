@@ -528,7 +528,7 @@ describe('舊頁搬過來的內容', () => {
     const map = { threads: [], places: new Map<string, string>(), links: [link('R-1', 'A', 'B'), link('R-2', 'A', 'C'), link('R-3', 'A', 'X')] }
     const [a, b, c] = ideaRelsOf([idea('A'), idea('B'), idea('C')], map, [{ id: 1, itemId: 'R-2', verdict: 'no' }])
     expect(a!.rel).toEqual([{ link: 'R-1', k: '接續', id: 'B', text: '接著做', ai: true }])
-    expect(b!.rel?.[0]?.id).toBe('A')
+    expect(b!.rel?.[0]).toMatchObject({ id: 'A', k: '來自' })
     expect(c!.rel).toBeUndefined()
   })
   it('落地統計、公開作品、想傳遞的話；空資料什麼都不出現', () => {
@@ -554,4 +554,10 @@ it('明日報告：實際格式（表情符號當段名、第一行是大標）�
     { t: '專案鬆緊程度分析', say: ['都還好。'] },
     { t: '系統狀態', say: ['所有排程正常。'] },
   ])
+})
+
+it('判過的提案帶著結果；別面的同號提案不算', () => {
+  const f = (votes: Array<{ id: number; faceId: string; proposalId: string; verdict: 'yes' | 'no' }>) => heartOf({ insights: sampleInsights, principles: samplePrinciples, views: sampleViews, weave: null, viewVotes: votes })!.faces[0]!.proposal
+  expect(f([{ id: 1, faceId: 'V1', proposalId: 'prop0001', verdict: 'no' }])).toMatchObject({ v: 'no' })
+  expect(f([{ id: 1, faceId: 'V9', proposalId: 'prop0001', verdict: 'no' }])).not.toHaveProperty('v')
 })

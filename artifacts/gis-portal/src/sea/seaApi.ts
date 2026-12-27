@@ -9,7 +9,7 @@ import { apiFetchHermesRaw } from '../hermesDocApi'
 import type { Wish } from '../hhiV4Api'
 import { apiFetchInsights } from '../insightApi'
 import { apiFetchVerdicts, apiFetchWeave, apiPostVerdict } from '../insightWeaveApi'
-import { apiFetchLifeViews, apiPostViewVerdict } from '../lifeViewApi'
+import { apiFetchLifeViews, apiFetchViewVerdicts, apiPostViewVerdict } from '../lifeViewApi'
 import { apiFetchTasksDone, type TasksDone } from '../milestones'
 import { apiFetchHappinessHistory, type DashboardSummary, type HappinessHistoryPoint } from '../portalApi'
 import { apiFetchPrinciples } from '../principleApi'
@@ -62,6 +62,9 @@ async function fetchFoodOrEmpty(pw: string) {
   }
 }
 
+/** 舊後端沒有這支（404）＝沒有資料，不能讓整片海的背景更新一直失敗 */
+const none404 = <T,>(p: Promise<T>): Promise<T | null> => p.catch((e: unknown) => { if (e instanceof Error && /\(404\)/.test(e.message)) return null; throw e })
+
 /** 還沒有海圖（舊後端、管線還沒推過）回 null。whole：有一塊抓不到就整個失敗，不要拿缺一塊的去換掉手上完整的 */
 export async function loadSea(pw: string, signal: AbortSignal, whole = false): Promise<SeaBase | null> {
   const soft = <T,>(p: Promise<T>): Promise<T | null> => whole ? p : p.catch(() => null)
@@ -94,6 +97,7 @@ export async function loadSea(pw: string, signal: AbortSignal, whole = false): P
     reports,
     ideaMap,
     claimVotes,
+    viewVotes,
   ] = await Promise.all([
     chart(),
     soft(apiFetchThought(pw, signal)),
@@ -111,11 +115,12 @@ export async function loadSea(pw: string, signal: AbortSignal, whole = false): P
     soft(apiFetchWeave(pw, signal)),
     soft(apiFetchVerdicts(pw, signal)),
     soft(apiFetchCollisions(pw, signal)),
-    soft(apiFetchIdeas(pw)),
+    soft(none404(apiFetchIdeas(pw))),
     soft(apiFetchTopicNudges(pw)),
     soft(apiFetchReports(pw)),
     soft(apiFetchIdeaMap(pw, signal)),
-    soft(apiFetchClaimVerdicts(pw)),
+    soft(none404(apiFetchClaimVerdicts(pw))),
+    soft(apiFetchViewVerdicts(pw, signal)),
   ])
   if (!sea) return null
   const today = sea.life.now || taipeiToday()
@@ -135,7 +140,7 @@ export async function loadSea(pw: string, signal: AbortSignal, whole = false): P
   const ideas = ideaRelsOf(ideaExtrasOf(baseIdeas.ideas, boardIdeas), ideaMap, verdicts)
   const ideaIds = new Set(ideas.map((i) => i.id))
   const starIds = new Set(sea.life.stars.map((s) => s.id))
-  const heart = heartOf({ insights, principles, views: lifeViews, weave, verdicts })
+  const heart = heartOf({ insights, principles, views: lifeViews, weave, verdicts, viewVotes })
   const maybes = maybesOf(collisions, verdicts, today)
   const returns = returnsOf(thought, ideaIds)
   const moves = [...movesOf(thought), ...thoughtMovesOf(thought, claimVotes)]

@@ -299,7 +299,7 @@ export default function App() {
       >
         <PageBoundary key={stage ? 'stage' : hashRoute} at={hashRoute}>{content}</PageBoundary>
       </MeridianShell>
-      {unlockedPassword && !seaDown && <SeaWorld pw={unlockedPassword} on={sea} dashboard={dashboard} onFail={() => setSeaDown(true)} />}
+      {unlockedPassword && !seaDown && <SeaWorld pw={unlockedPassword} on={sea} dashboard={dashboard} onFail={() => { setHashRoute(window.location.hash); setSeaDown(true) }} />}
       {adminOpen && unlockedPassword && (
         <AdminPanel adminPassword={unlockedPassword} onClose={() => setAdminOpen(false)} />
       )}

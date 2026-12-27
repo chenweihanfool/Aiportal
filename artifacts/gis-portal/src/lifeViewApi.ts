@@ -25,6 +25,29 @@ export function fetchLifeViewsShared(pw: string): Promise<LifeViewsPayload | nul
   return p
 }
 
+export interface ViewVerdictRow { id: number; faceId: string; proposalId: string; verdict: 'yes' | 'no' }
+/** 人生觀提案判過的紀錄（依 id 遞增分頁拉完）；404 當沒有，其他失敗丟例外 */
+export async function apiFetchViewVerdicts(pw: string, signal?: AbortSignal): Promise<ViewVerdictRow[]> {
+  const all: ViewVerdictRow[] = []
+  let after = 0
+  for (let guard = 0; guard < 40; guard++) {
+    const r = await fetch(`${API_BASE}api/insights/views/verdicts?after=${after}`, { headers: { 'x-admin-password': pw }, signal })
+    if (r.status === 404) return all
+    if (!r.ok) throw new Error('Failed to load view verdicts')
+    const j = (await r.json()) as { verdicts?: unknown } | null
+    const raw = Array.isArray(j?.verdicts) ? (j.verdicts as unknown[]) : []
+    const rows = raw.filter((x): x is ViewVerdictRow => {
+      const o = x as Partial<ViewVerdictRow> | null
+      return !!o && typeof o.id === 'number' && typeof o.proposalId === 'string' && typeof o.faceId === 'string' && (o.verdict === 'yes' || o.verdict === 'no')
+    })
+    all.push(...rows)
+    const last = Math.max(after, ...rows.map((x) => x.id))
+    if (raw.length < 500 || last === after) break
+    after = last
+  }
+  return all
+}
+
 /** 成功是 201；其他狀態丟例外 */
 export async function apiPostViewVerdict(pw: string, faceId: string, proposalId: string, verdict: 'yes' | 'no'): Promise<void> {
   const r = await fetch(`${API_BASE}api/insights/views/verdicts`, {

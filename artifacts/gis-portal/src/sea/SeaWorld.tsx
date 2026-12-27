@@ -47,6 +47,8 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
 
   // 切回這個分頁、或從別頁回到海上：放久了就在背景重抓，真的不同才換上（位置由網址決定，換了還在原地）
   const checked = useRef(0)
+  const mindActed = useRef(new Map<string, unknown>()) // 念頭判過的紀錄，重掛後還要在
+  useEffect(() => { mindActed.current = new Map() }, [pw])
   const shown = useRef('') // 畫面上那份的原樣；引擎會在資料上加東西，不能拿掛上後的物件來比
   useEffect(() => {
     if (!on) return
@@ -170,6 +172,7 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
         go: (h) => { goto(h) },
         searchAll: openOmni,
         loadPeriodDetail,
+        mindActed: mindActed.current,
         mindAct: (kind, id, yes) => actSeaMind(pw, kind, id, yes, base.life.heart?.faces),
         onError: () => fail.current(),
         onLost: () => { if (++lost.current > 3) fail.current(); else setMounted(false) },
