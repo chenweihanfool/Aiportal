@@ -72,6 +72,7 @@ const state = {
   timeStopIdx: 0,
   _timeFocusS: null,
   _pendingTimeAnchor: null, // 帶錨點進單期但詳情尚未載完時暫存
+  _pendingAt: null,          // 開始等的時候網址停在哪；變了就代表使用者走開了
   _pendingTimeHash: null,   // 背景列表尚未回來前暫存目標期別網址
   _pendingDoneKey: null,    // 點「已完成」但當天詳情尚未載完時，記住是哪一件
   _pendingTodayPhrase: null, // 點今日短句或帶 ?ph= 進單日但詳情尚未載完時暫存
@@ -2080,6 +2081,12 @@ function parseHash(rawInput) {
   return { mode: 'explore' };
 }
 
+/** 記著還在等資料的網址。網址正規化是同步做完的，所以等這一輪跑完再記下當時停在哪 */
+function waitForHash(target) {
+  state._pendingTimeHash = target; state._pendingAt = null;
+  if (target) queueMicrotask(() => { state._pendingAt = window.location.hash; });
+}
+
 function pushHash(newHash) {
   const curHash = window.location.hash || '#';
   if (curHash === newHash) return;
@@ -3118,7 +3125,7 @@ function bindEvents() {
     state.timePeriod = parsed.timePeriod || null;
     state.timeStopIdx = parsed.timeStopIdx || 0;
     state._pendingTimeAnchor = parsed.pendingAnchor || null;
-    state._pendingTimeHash = parsed.pendingTimeHash || null;
+    waitForHash(parsed.pendingTimeHash || null);
     keepRouteStop(parsed);
     applyParsedPhraseState(parsed);
     state._invalidPeriodNotice = parsed.invalidPeriodLevel ? '沒有這一期' : null;
@@ -3586,7 +3593,7 @@ function navigateSeaHash(hash) {
   state.timePeriod = parsed.timePeriod || null;
   state.timeStopIdx = parsed.timeStopIdx || 0;
   state._pendingTimeAnchor = parsed.pendingAnchor || null;
-  state._pendingTimeHash = parsed.pendingTimeHash || null;
+  waitForHash(parsed.pendingTimeHash || null);
   keepRouteStop(parsed);
   applyParsedPhraseState(parsed);
   state._invalidPeriodNotice = parsed.invalidPeriodLevel ? '沒有這一期' : null;
@@ -4363,7 +4370,7 @@ function init() {
   state.timePeriod = parsed.timePeriod || null;
   state.timeStopIdx = parsed.timeStopIdx || 0;
   state._pendingTimeAnchor = parsed.pendingAnchor || null;
-  state._pendingTimeHash = parsed.pendingTimeHash || null;
+  waitForHash(parsed.pendingTimeHash || null);
   keepRouteStop(parsed);
   applyParsedPhraseState(parsed);
   if (parsed.canonicalTime && window.location.hash !== parsed.canonicalTime) {
@@ -4443,6 +4450,8 @@ const api = {
     if (!changed && !patch.listsReady) return;
     rebuildPlacesNav();
     // 若使用者一進來就直達尚未到位的期別或 #sea/ahead，資料補齊後平順接上（不強彈已手動移開的鏡頭）
+    // 等資料的時候自己走去別處了（網址已經不同）：不要拉回來
+    if (state._pendingTimeHash && state._pendingAt !== null && window.location.hash !== state._pendingAt) waitForHash(null);
     if (state._pendingTimeHash) {
       const target = state._pendingTimeHash;
       const parsed = parseHash(target);

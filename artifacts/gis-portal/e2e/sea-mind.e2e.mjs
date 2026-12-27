@@ -42,7 +42,7 @@ const queue = []
 const take = () => (slots > 0 ? (slots--, Promise.resolve()) : new Promise((r) => queue.push(r)))
 const give = () => { const n = queue.shift(); if (n) n(); else slots++ }
 
-async function open(hash, { view = DESK, nogl = false, sea = true, voted = true } = {}) {
+async function open(hash, { view = DESK, nogl = false, sea = true, voted = true, late = 0, noReport = false } = {}) {
   await take()
   const ctx = await browser.newContext(view)
   ctx.on('close', give)
@@ -57,7 +57,7 @@ async function open(hash, { view = DESK, nogl = false, sea = true, voted = true 
       HTMLCanvasElement.prototype.getContext = function (k, ...a) { return /webgl/.test(k) ? null : c.call(this, k, ...a) }
     }
   }, nogl)
-  await page.route('**/api/**', (r) => {
+  await page.route('**/api/**', async (r) => {
     const req = r.request()
     const u = new URL(req.url())
     if (req.method() === 'POST') page.posts.push(`${u.pathname} ${req.postData()}`)
@@ -65,6 +65,8 @@ async function open(hash, { view = DESK, nogl = false, sea = true, voted = true 
     if (req.method() === 'POST' && /verdicts$/.test(u.pathname)) return r.fulfill({ status: 201, json: { ok: true } })
     if (u.pathname === '/api/feed/sea-world' && !sea) return r.fulfill({ status: 404, json: {} })
     if (u.pathname === '/api/feed/sea-world') return r.fulfill({ json: { available: true, payload: SEA } })
+    if (noReport && u.pathname === '/api/feed/hermes-reports') return r.fulfill({ status: 404, json: {} })
+    if (late && /gantt|calendar-today|tasks-done/.test(u.pathname)) await new Promise((ok) => setTimeout(ok, late))
     const body = data[u.pathname + u.search] ?? data[u.pathname]
     return body === undefined ? r.fulfill({ status: 404, json: {} }) : r.fulfill({ json: body })
   })
@@ -245,6 +247,17 @@ const testProposalAndTask = async () => {
   await ready(q)
   await q.waitForFunction((k) => location.hash === `#sea/${k}` && document.querySelector('#thing-note') && !document.querySelector('#thing-note').hidden, key, { timeout: 8000 }).catch(() => {})
   check('直接開任務網址到得了那一件', (await q.locator('#thing-note').isVisible()) && decodeURIComponent(q.url()).endsWith(`#sea/${key}`), `${key} ${q.url()}`)
+  // 任務還沒到就先點去別處：資料到了不能把人拉回來；沒走開的要接得上。有沒有明日報告都一樣
+  await Promise.all([false, true].flatMap((noReport) => ['', 'ideas', 'today'].map(async (to) => {
+    const w = await open(`#sea/${key}`, { late: 6000, noReport })
+    await w.waitForSelector('[data-testid=sea-world][data-ready]', { timeout: 20000 })
+    if (to) await w.locator(`#places button[data-place=${to}]`).click()
+    await w.waitForFunction(() => __chart.things().length > 0 && document.querySelector('#places button[data-place=ahead]:not([hidden])'), null, { timeout: 15000 }).catch(() => {})
+    await w.waitForTimeout(7000)
+    const got = await w.evaluate(() => `${__chart.state().place} ${__chart.state().thing}`)
+    check(`任務晚到${noReport ? '（沒有明日報告）' : ''}・${to ? `先點去 ${to} 不被拉回` : '沒走開就接上'}`, to ? got.startsWith(`${to} `) && !got.includes(key) : got.includes(key), got)
+    await w.context().close()
+  })))
   check('提案與任務 pageerror 為 0', p.errors.length + q.errors.length === 0, [...p.errors, ...q.errors].join('|'))
   await q.context().close()
 }
