@@ -9,6 +9,7 @@ export const SEA_MARKUP = `
       <nav id="time-levels" aria-label="時間層級"></nav>
     </div>
     <nav id="taiwan-bars" aria-label="台灣島篩選" hidden></nav>
+    <nav id="mind-bars" aria-label="念頭篩選" hidden></nav>
     <button id="sun-spot" type="button" aria-label="日蝕：看目標"><span>目標</span></button>
     <button id="isles-spot" type="button">業務群島</button>
     <section id="thing-note" aria-label="這一件的內容" hidden></section>
