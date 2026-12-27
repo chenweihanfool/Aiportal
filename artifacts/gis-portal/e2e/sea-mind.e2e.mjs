@@ -238,8 +238,8 @@ const testProposalAndTask = async () => {
   await p.waitForFunction(() => document.querySelector('#thing-note .tn-act-done'), null, { timeout: 5000 }).catch(() => {})
   check('提案：收下送出 yes', /views\/verdicts .*"faceId":"V2".*"verdict":"yes"/.test(p.posts.at(-1) ?? '') && (await note.locator('.tn-act-done').count()) === 1, p.posts.join('|'))
   await p.evaluate(() => { location.hash = '#sea/ahead' })
-  await p.waitForFunction(() => __chart.things().some((t) => /^ahead\//.test(t.key) && t.key !== 'ahead/report'), null, { timeout: 10000 })
-  const key = await p.evaluate(() => __chart.things().find((t) => /^ahead\//.test(t.key) && !/report|done-|ev-|wl-/.test(t.key))?.key)
+  const pick = () => __chart.things().find((t) => /^ahead\//.test(t.key) && !/report|done-|ev-|wl-/.test(t.key))?.key
+  const key = await (await p.waitForFunction(pick, null, { timeout: 10000 })).jsonValue()
   await p.context().close()
   const q = await open(`#sea/${key}`)
   await ready(q)
