@@ -1,20 +1,30 @@
 // 一片海要的資料：海圖、想法、遊記、六維先開海；時間列表、甘特圖、行程平行背景補入，單期內容點進才抓。
+import { apiFetchIdeas } from '../boardApi'
+import { apiFetchReports } from '../briefView'
+import { apiFetchCollisions } from '../collideApi'
 import { apiFetchCompanion, apiFetchPersonActions } from '../companion'
 import type { PeriodChildInfo, PeriodLevel } from '../dimscene/period'
 import { apiFetchFood } from '../foodApi'
 import { apiFetchHermesRaw } from '../hermesDocApi'
 import type { Wish } from '../hhiV4Api'
+import { apiFetchInsights } from '../insightApi'
+import { apiFetchVerdicts, apiFetchWeave, apiPostVerdict } from '../insightWeaveApi'
+import { apiFetchLifeViews, apiFetchViewVerdicts, apiPostViewVerdict } from '../lifeViewApi'
 import { apiFetchTasksDone, type TasksDone } from '../milestones'
 import { apiFetchHappinessHistory, type DashboardSummary, type HappinessHistoryPoint } from '../portalApi'
+import { apiFetchPrinciples } from '../principleApi'
 import { apiFetchCalendarToday } from '../pushTriggersApi'
 import { apiFetchGantt } from '../taskGanttModel'
 import { apiFetchTemplateFile, saveBlob } from '../templateApi'
-import { apiFetchThought } from '../thoughtApi'
+import { apiFetchIdeaMap } from '../ideaMapApi'
+import { apiFetchClaimVerdicts, apiFetchThought, apiPostClaimVerdict } from '../thoughtApi'
 import type { TimelineDetail, TimelineItem } from '../timelineApi'
 import { fetchTimelineDetailCached, fetchTimelineListCached } from '../timelineCache'
+import { apiFetchTopicNudges } from '../topicNudges'
 import { apiFetchTrips } from '../tripsApi'
-import { dimsOf, ideasOf, parseSeaWorld, tripsOf, type SeaFile, type SeaLife, type SeaPeriodItem, type SeaPeriods, type SeaPlan, type SeaWorldData, type TimeLevel } from './seaData'
+import { dimsOf, ideasOf, parseSeaWorld, tripsOf, type SeaFile, type SeaHeartFace, type SeaLife, type SeaPeriodItem, type SeaPeriods, type SeaPlan, type SeaWorldData, type TimeLevel } from './seaData'
 import { bodyOf, bondsOf, moneyOf, parseFeedWorks, parseManualWorks, taiwanOf, type RawFeedWork, type RawManualWork } from './seaLifeData'
+import { heartOf, ideaExtrasOf, ideaRelsOf, maybesOf, movesOf, nudgesOf, reportOf, returnsOf, thoughtMovesOf } from './seaMindData'
 import { buildDayStops, buildPeriodStops, buildSeaPlan, buildSeaPeriodsFromLists, cleanPeriodSummary, initialPeriodsFromSeaWorld, periodHeadline, taipeiToday } from './seaTimeData'
 
 const API_BASE = import.meta.env.BASE_URL ?? '/'
@@ -52,6 +62,9 @@ async function fetchFoodOrEmpty(pw: string) {
   }
 }
 
+/** 舊後端沒有這支（404）＝沒有資料，不能讓整片海的背景更新一直失敗 */
+const none404 = <T,>(p: Promise<T>): Promise<T | null> => p.catch((e: unknown) => { if (e instanceof Error && /\(404\)/.test(e.message)) return null; throw e })
+
 /** 還沒有海圖（舊後端、管線還沒推過）回 null。whole：有一塊抓不到就整個失敗，不要拿缺一塊的去換掉手上完整的 */
 export async function loadSea(pw: string, signal: AbortSignal, whole = false): Promise<SeaBase | null> {
   const soft = <T,>(p: Promise<T>): Promise<T | null> => whole ? p : p.catch(() => null)
@@ -62,7 +75,30 @@ export async function loadSea(pw: string, signal: AbortSignal, whole = false): P
     const j = (await r.json()) as { available?: unknown; payload?: unknown } | null
     return !j || j.available === false ? null : parseSeaWorld(j.payload)
   }
-  const [sea, thought, tripsData, history, food, feedWorks, manualWorks, wishes, companion, personActions] = await Promise.all([
+  const [
+    sea,
+    thought,
+    tripsData,
+    history,
+    food,
+    feedWorks,
+    manualWorks,
+    wishes,
+    companion,
+    personActions,
+    insights,
+    principles,
+    lifeViews,
+    weave,
+    verdicts,
+    collisions,
+    boardIdeas,
+    topicNudges,
+    reports,
+    ideaMap,
+    claimVotes,
+    viewVotes,
+  ] = await Promise.all([
     chart(),
     soft(apiFetchThought(pw, signal)),
     soft(apiFetchTrips(pw)),
@@ -73,8 +109,21 @@ export async function loadSea(pw: string, signal: AbortSignal, whole = false): P
     soft(fetchPlayWishes(pw, signal)),
     soft(apiFetchCompanion(pw)),
     soft(apiFetchPersonActions(pw)),
+    soft(apiFetchInsights(pw)),
+    soft(apiFetchPrinciples(pw, signal)),
+    soft(apiFetchLifeViews(pw, signal)),
+    soft(apiFetchWeave(pw, signal)),
+    soft(apiFetchVerdicts(pw, signal)),
+    soft(apiFetchCollisions(pw, signal)),
+    soft(none404(apiFetchIdeas(pw))),
+    soft(apiFetchTopicNudges(pw)),
+    soft(apiFetchReports(pw)),
+    soft(apiFetchIdeaMap(pw, signal)),
+    soft(none404(apiFetchClaimVerdicts(pw))),
+    soft(apiFetchViewVerdicts(pw, signal)),
   ])
   if (!sea) return null
+  const today = sea.life.now || taipeiToday()
   const hist = history ?? []
   const periods = initialPeriodsFromSeaWorld(sea.life, hist)
   const places = food?.places ?? []
@@ -86,16 +135,33 @@ export async function loadSea(pw: string, signal: AbortSignal, whole = false): P
     wishes: wishes ?? [],
     trips,
   })
-  const bonds = bondsOf(sea.life.people, companion, personActions ?? [], sea.life.now || taipeiToday())
+  const bonds = bondsOf(sea.life.people, companion, personActions ?? [], today)
+  const baseIdeas = ideasOf(thought)
+  const ideas = ideaRelsOf(ideaExtrasOf(baseIdeas.ideas, boardIdeas), ideaMap, verdicts)
+  const ideaIds = new Set(ideas.map((i) => i.id))
+  const starIds = new Set(sea.life.stars.map((s) => s.id))
+  const heart = heartOf({ insights, principles, views: lifeViews, weave, verdicts, viewVotes })
+  const maybes = maybesOf(collisions, verdicts, today)
+  const returns = returnsOf(thought, ideaIds)
+  const moves = [...movesOf(thought), ...thoughtMovesOf(thought, claimVotes)]
+  const nudges = nudgesOf(topicNudges, starIds, today)
+  const report = reportOf(reports, today)
   return {
     world: sea.world,
     life: {
       ...sea.life,
       periods,
-      ...ideasOf(thought),
+      src: baseIdeas.src,
+      ideas,
       trips,
       ...(taiwan ? { taiwan } : {}),
       ...(bonds.length > 0 ? { bonds } : {}),
+      ...(heart ? { heart } : {}),
+      ...(maybes.length > 0 ? { maybes } : {}),
+      ...(returns.length > 0 ? { returns } : {}),
+      ...(moves.length > 0 ? { moves } : {}),
+      ...(nudges.length > 0 ? { nudges } : {}),
+      ...(report ? { report } : {}),
     },
     history: hist,
   }
@@ -268,4 +334,52 @@ export async function openSeaFile(pw: string, f: SeaFile): Promise<string | null
     return null
   }
   return '這份檔案入口網拿不到。'
+}
+
+/** 念頭操作：人生觀提案 ✓／✕、可能的想法收下／不要、編織確認／否決；成功回 null，失敗回白話原因 */
+export async function actSeaMind(
+  pw: string,
+  kind: 'proposal' | 'maybe' | 'weave' | 'claim',
+  id: string,
+  /** null＝收回剛才的判斷（只有可能的想法、橋與拉扯能收回） */
+  yes: boolean | null,
+  faces?: readonly SeaHeartFace[],
+): Promise<string | null> {
+  try {
+    if (kind === 'proposal') {
+      let faceId = ''
+      let proposalId = ''
+      const byProp = faces?.find((f) => f.proposal?.id === id)
+      if (byProp?.proposal) {
+        faceId = byProp.id
+        proposalId = byProp.proposal.id
+      } else {
+        const byFace = faces?.find((f) => f.id === id && f.proposal?.id)
+        if (byFace?.proposal) {
+          faceId = byFace.id
+          proposalId = byFace.proposal.id
+        } else if (id.includes('/')) {
+          const [fId, pId] = id.split('/')
+          faceId = fId ?? ''
+          proposalId = pId ?? ''
+        }
+      }
+      if (!faceId || !proposalId) return '找不到這筆說法，重新整理後再試。'
+      await apiPostViewVerdict(pw, faceId, proposalId, yes ? 'yes' : 'no')
+      return null
+    }
+    if (kind === 'maybe') {
+      await apiPostVerdict(pw, id, yes ? 'ok' : 'undo')
+      return null
+    }
+    if (kind === 'claim') {
+      await apiPostClaimVerdict(pw, id, yes ? 'yes' : 'no')
+      return null
+    }
+    await apiPostVerdict(pw, id, yes === null ? 'undo' : yes ? 'ok' : 'no')
+    return null
+  } catch (e) {
+    if (e instanceof Error && /\(40[13]\)/.test(e.message)) return '需要登入管理密碼才能儲存。'
+    return '儲存失敗，稍後再試。'
+  }
 }

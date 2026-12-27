@@ -239,6 +239,6 @@ export interface IdeasMind {
 
 export async function apiFetchIdeas(pw: string): Promise<IdeasData> {
   const r = await fetch(`${API_BASE}api/hermes-ideas`, { headers: authHeaders(pw) })
-  if (!r.ok) throw new Error('Failed to fetch ideas')
+  if (!r.ok) throw new Error(`Failed to fetch ideas (${r.status})`)
   return r.json() as Promise<IdeasData>
 }

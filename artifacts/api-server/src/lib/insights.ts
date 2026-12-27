@@ -115,11 +115,16 @@ export interface InsightCluster {
   count: number;
 }
 
+/** 列表每筆多帶依據原文（海上點開心得就看得到，不必再抓一次） */
+export interface InsightListItem extends InsightItem {
+  evidence: string;
+}
+
 export interface InsightList {
   total: number;
   thisMonth: number;
   clusters: InsightCluster[];
-  insights: InsightItem[];
+  insights: InsightListItem[];
 }
 
 export interface InsightDetail {
@@ -139,7 +144,7 @@ export interface InsightDetail {
   threadItems: InsightItem[];
 }
 
-/** 一列 hermes_doc（kind='insight'）；bodyMd 只有單筆查詢需要。 */
+/** 一列 hermes_doc（kind='insight'）；bodyMd＝依據原文。 */
 export interface InsightRowInput {
   docKey: unknown;
   title: unknown;
@@ -239,7 +244,7 @@ export function buildInsightList(rows: InsightRowInput[], now: Date): InsightLis
   const clusters = [...byCluster.values()].sort((a, b) => b.count - a.count || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const ym = todayTpe(now).slice(0, 7);
   const thisMonth = parsed.filter((p) => p.date.slice(0, 7) === ym).length;
-  return { total: parsed.length, thisMonth, clusters, insights: parsed.map(toItem) };
+  return { total: parsed.length, thisMonth, clusters, insights: parsed.map((p) => ({ ...toItem(p), evidence: p.evidence })) };
 }
 
 /** 單筆回應：同 thread 的全部心得（含自己）由舊到新；找不到（或那一筆 meta 壞掉）回 null。 */

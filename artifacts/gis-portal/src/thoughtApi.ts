@@ -21,7 +21,7 @@ export async function apiFetchClaimVerdicts(pw: string): Promise<VerdictRow[]> {
   let after = 0
   for (let guard = 0; guard < 40; guard++) {
     const r = await fetch(`${API_BASE}api/thought/claims/verdicts?after=${after}`, { headers: { 'x-admin-password': pw } })
-    if (!r.ok) throw new Error('Failed to load claim verdicts')
+    if (!r.ok) throw new Error(`Failed to load claim verdicts (${r.status})`)
     const rows = parseVerdicts(await r.json())
     all.push(...rows)
     if (rows.length < PAGE) break

@@ -1,6 +1,6 @@
 // sea.js（引擎）的形狀
-import type { SeaBody, SeaBond, SeaFile, SeaLife, SeaMoney, SeaPeriodItem, SeaPeriodStop, SeaPlan, SeaPeriods, SeaTaiwan, SeaWorldData, TimeLevel } from './seaData'
-export type { SeaBody, SeaBond, SeaMoney, SeaPeriodItem, SeaPeriodStop, SeaPlan, SeaPeriods, SeaTaiwan, TimeLevel }
+import type { SeaBody, SeaBond, SeaFile, SeaHeart, SeaIdea, SeaLife, SeaMaybe, SeaMoney, SeaMove, SeaNudge, SeaPeriodItem, SeaPeriodStop, SeaPlan, SeaPeriods, SeaReport, SeaReturn, SeaTaiwan, SeaWorldData, TimeLevel } from './seaData'
+export type { SeaBody, SeaBond, SeaHeart, SeaIdea, SeaMaybe, SeaMoney, SeaMove, SeaNudge, SeaPeriodItem, SeaPeriodStop, SeaPlan, SeaPeriods, SeaReport, SeaReturn, SeaTaiwan, TimeLevel }
 export interface SeaThing {
   place: string
   id: string
@@ -12,7 +12,7 @@ export interface SeaThing {
   periodLevel?: TimeLevel
   periodId?: string
   stopIdx?: number
-  aheadKind?: 'task' | 'event' | 'done'
+  aheadKind?: 'task' | 'event' | 'done' | 'report'
   raw: { id: string }
 }
 export interface SeaEnv {
@@ -32,6 +32,10 @@ export interface SeaEnv {
   searchAll(q: string): void
   /** 點進單期時才抓報告詳情；force=true 表示按「再試一次」重抓 */
   loadPeriodDetail?(level: TimeLevel, periodId: string, force?: boolean): void
+  /** 念頭相關操作（人生觀提案 ✓／✕、可能的想法收下／不要、編織確認／否決）；成功回 null，失敗回白話原因 */
+  /** 判過的紀錄：引擎重掛時還在，不會變回沒判 */
+  mindActed?: Map<string, unknown>
+  mindAct?(kind: 'proposal' | 'maybe' | 'weave' | 'claim', id: string, yes: boolean | null): Promise<string | null>
   onError(e: unknown): void
   /** 畫布失效（顯示卡重置），要整個重掛 */
   onLost(): void

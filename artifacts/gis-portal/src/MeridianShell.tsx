@@ -290,7 +290,7 @@ export function MeridianShell({
               seed={seed}
               sites={sites}
               onSelectSite={(site) => { setOmniOpen(false); onSiteSelect(site) }}
-              onOpenIdeas={() => { setOmniOpen(false); goto('#ideas') }}
+              onOpenIdeas={() => { setOmniOpen(false); goto('#sea/ideas') }}
               onOpenChat={(text) => {
                 setOmniOpen(false)
                 if (pw) prefillHermesChat(text ?? '')

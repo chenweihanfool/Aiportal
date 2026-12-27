@@ -3,11 +3,12 @@ import { hashStr } from './chart.js';
 import { Ridges, placeRidges, DIMS_C } from './ridge.js';
 import { SkyLife, EYE, STAR_YAW, STAR_EL, dirOf, lookCam } from './sky.js';
 import { GLSL_COMMON } from './scene3d.js';
-import { AheadRenderer, aheadPlaceCam, buildAheadThings } from './ahead.js';
+import { AheadRenderer, aheadAt, aheadPlaceCam, buildAheadThings } from './ahead.js';
 import { TimeRiverController, buildTimeRiverThings, formatPeriodSeaText, makeStopThings, scoreVisual } from './timeRiver.js';
 import { TaiwanSeaRenderer, TAIWAN_PLACE_CAM, buildTaiwanThings, isTaiwanTerrainBlocked } from './taiwanSea.js';
 import { CoralRenderer, buildCoralThings, coralCenterOf, coralPlaceCam } from './coral.js';
 import { ReservoirRenderer, buildReservoirThings, reservoirCenterOf, reservoirPlaceCam } from './reservoir.js';
+import { Threads, buildHeartThings, buildIdeaExtras, heartPlaceCam, mindShows } from './mind.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ATLAS = 4096, ROW = 64, FONT = 42, PAD = 14;
 const SANS = '"Noto Sans TC","Noto Sans CJK TC","PingFang TC","Microsoft JhengHei",sans-serif';
@@ -31,6 +32,7 @@ export const PLACES = {
   today: { name: '今天', cam: { yaw: -17, pitch: 5.5, dist: 30, target: [-26, 3.4, 56] }, tall: { yaw: -26, pitch: 7, dist: 32, target: [-24, 5.2, 58] } },
   ideas: { name: '想法', sub: '每個念頭站在它出現的那天，亮的做成了，沉的放下了', cam: { yaw: 38, pitch: 17, dist: 78, target: [-181, 0, -8] }, tall: { yaw: 52, pitch: 24, dist: 84, target: [-166, 0, 0] } },
   days: { name: '日子', sub: '越遠越久以前', cam: { yaw: 172, pitch: 10, dist: 30, target: [-41, 1.6, 113] }, tall: { yaw: 174, pitch: 15, dist: 32, target: [-40, 1.6, 116] } },
+  heart: { name: '心得', sub: '日子裡想通的事，升上來成了星；圍在一起的，撐著同一條判準', ...heartPlaceCam() },
   ahead: aheadPlaceCam(NOW),
   trips: { name: '旅途', sub: '走過的地方，照片立在水上', cam: { yaw: 10, pitch: 11, dist: 54, target: [171, 2.4, 6] }, tall: { yaw: 14, pitch: 16, dist: 62, target: [172, 2, 4] } },
   people: { name: '人', sub: '一個人一盞燈，離你越近，越是最近才往來的', cam: { yaw: BAY_YAW, pitch: 15, dist: 44, target: [88, 1.4, 150] }, tall: { yaw: BAY_YAW, pitch: 24, dist: 54, target: [88, 1.4, 150] } },
@@ -42,8 +44,11 @@ export const PLACES = {
   sun: { name: '目標', sub: '', cam: { yaw: -31, pitch: 3.2, dist: 26, target: [-20, 7.2, 58] }, tall: { yaw: -31, pitch: 3.2, dist: 26, target: [-22, 7.6, 58] } },
 };
 
+/** 明日報告：往前航道上，今天線過去的第一盞燈 */
+const reportThing = (life) => { const [x, z] = aheadAt(NOW, 3.4, 0); return { place: 'ahead', id: 'report', aheadKind: 'report', navOrder: -200, text: life.report.title, full: life.report.title, x, z, y: .5, h: 1.7, col: [1, .84, .52], lamp: 1.3, d: life.report.date, raw: life.report }; };
+
 export function buildThings(life, arch) {
-  const T = [];
+  const T = []; T._now = life.now;
   const add = (o) => { T.push(o); return o; };
   // 想法：橫向＝哪一天冒出來，前後＝從哪裡來；做成了亮、還沒定案青、放下的半沉
   const src = Object.keys(life.src).sort(), order = [...life.ideas].sort((a, b) => a.d.localeCompare(b.d));
@@ -55,6 +60,9 @@ export function buildThings(life, arch) {
       col: i.b === 'land' ? [1, 0.88, 0.68] : i.b === 'open' ? [0.62, 0.93, 1] : [0.56, 0.64, 0.72], lamp: i.b === 'land' ? 0.75 : i.b === 'open' ? 0.6 : 0, d: i.d, raw: i });
   });
   if (order.length) src.forEach((k, n) => add({ place: 'ideas', id: 'src-' + k, sign: true, text: life.src[k], x: -242, z: -46 + n * 13, y: 0.1, h: 1.7, col: [0.78, 0.88, 0.96], lamp: 0 }));
+  const narrow = typeof innerWidth !== 'undefined' && innerWidth <= 768;
+  if (order.length || life.maybes?.length || life.moves?.length) { T._ideaX = buildIdeaExtras(life, T.filter((t) => t.place === 'ideas' && !t.sign), narrow); for (const x of T._ideaX.things) add(x); }
+  T._heart = buildHeartThings(life, narrow); for (const x of T._heart?.things || []) add(x);
   // 日子：有 periods 時走五層級光河＋支流；否則沿用舊的 days＋months
   if (life.periods) {
     const tr = buildTimeRiverThings(life, riverAt);
@@ -75,6 +83,7 @@ export function buildThings(life, arch) {
     const ah = buildAheadThings(life, NOW, riverAt);
     if (ah.meta) { for (const x of ah.things) add(x); T._ahead = ah.meta; }
   }
+  if (life.report) add(reportThing(life));
   // 今天：最近一天做的事，浮在腳邊的海面
   const now = life.days.find((d) => d.ph.length);
   const spots = [[-34, 66], [-24, 67], [-31.5, 58], [-16, 60], [-23, 53], [-8, 54], [-39, 50]];
@@ -86,6 +95,8 @@ export function buildThings(life, arch) {
     if (!phrase) return;
     add({ place: 'today', id: `${now.id}-${n}`, text: phrase, full: phrase, x: spots[n][0], z: spots[n][1], y: 0.08, h: 0.8, col: [1, 0.93, 0.82], lamp: 0.5, d: now.id, raw: now, day: now.id, phrase, ...(stopId ? { stopId } : {}) });
   });
+  // 現在用得上：推播變成腳邊海面多出來的一句
+  (life.nudges || []).slice(0, 2).forEach((g, n) => { const [f, r] = narrow ? [[13, .4], [36, 1]][n] : [[17, 5.6], [41, -1]][n]; add({ place: 'today', id: 'now-' + g.id, nudge: true, text: `現在用得上　${cut(g.name, 12)}`, full: g.name, x: -34.8 + .292 * f + .956 * r, z: 84.7 - .956 * f + .292 * r, y: .1, h: .8, col: [.70, .94, 1], lamp: .7, raw: g }); });
   // 旅途／台灣島：有 taiwan 時以台灣島取代舊旅途排法；沒有時完全照舊
   if (life.taiwan) {
     const tw = buildTaiwanThings(life);
@@ -219,6 +230,8 @@ export class World3D {
     this.shown = []; this.sel = null; this.match = null; this.place = null; this.order = [];
     this.obstacles = () => [];
     this._build(); this._atlas(); this.sky = new SkyLife(this.gl, GLSL_COMMON, things); this.rt = things.filter((t) => t.ridge); if (this.rt.length) this.ridges = new Ridges(this.gl, GLSL_COMMON, this.rt.map((t) => t.ridge));
+    this.heart = things._heart; if (this.heart || things._ideaX) this.threads = new Threads(this.gl, this.heart, things._ideaX, (d) => { const p = this.timeRiver?.meta.periodMap?.get(`day/${d}`); return p ? [p.x, p.z] : riverAt(clamp((dnum(things._now) - dnum(d)) * 5.4, 0, 340)); });
+    if (this.heart) this.heart.near = (t) => this.threads.near(t);
     if (things._ahead) this.ahead = new AheadRenderer(this.gl, things._ahead);
     if (things._timeRiver) this.timeRiver = new TimeRiverController(this.gl, things._timeRiver, riverAt);
     if (things._taiwan) this.taiwan = new TaiwanSeaRenderer(this.gl, things._taiwan);
@@ -403,6 +416,7 @@ export class World3D {
     const kept = this.things.filter((t) => t.place !== 'ahead');
     for (const old of this.things) { if (old.place === 'ahead') this.byKey.delete(old.key); }
     const ah = life.plan ? buildAheadThings(life, NOW, riverAt) : { things: [], meta: null };
+    if (life.report) ah.things.push(reportThing(life));
     for (const t of ah.things) { t.key = `${t.place}/${t.id}`; t.a = 0; t.hw = 0; t.lit = 1; kept.push(t); this.byKey.set(t.key, t); }
     this.things = kept;
     this.appendAtlas(ah.things);
@@ -423,12 +437,14 @@ export class World3D {
     this.reservoir?.draw(this.s, t, this.place);
     this.ahead?.draw(this.s, t, this.place, this.hot, this.sel);
     this.timeRiver?.drawRipples(this.s, t, this.place);
+    this.threads?.draw(this.s, t, this);
   }
   dispose() {
     this.gone = true;
     this.taiwan?.dispose();
     this.coral?.dispose();
     this.reservoir?.dispose();
+    this.threads?.dispose();
   }
   /** 游標所在的那一天：畫面橫向對到稜線上最近的點 */
   dayAt(q, x) {
@@ -495,7 +511,7 @@ export class World3D {
       }
 
       const dx = px - e[0], dz = pz - e[2], D2 = dx * dx + dz * dz;
-      const maxD = t.ridge || t.star || t.star0 ? 420 : (t.place === 'days' || t.place === 'ahead') ? 260 : 190;
+      const maxD = t.ridge || t.star || t.star0 || t.mind ? 420 : (t.place === 'days' || t.place === 'ahead') ? 260 : 190;
       if (D2 > maxD * maxD) continue;
       const p = s.project(px, py, pz); if (!p || p.depth < 1.2) continue;
       const D = Math.sqrt(D2), pxPer = k0 / p.depth;
@@ -572,9 +588,10 @@ export class World3D {
           }
         }
       }
+      if (t.place === 'heart' || t.place === 'ideas') twVis = sel || hit ? 1 : mindShows(t, this);
       t.away = this.place === 'dims' || this.place === 'stars' || hidePhoto || (this.taiwan && t.place === 'trips' && !this.taiwan.matchesFilter(t));
       t.vis = off ? 0 : (mine || hit || sel ? vis * tAlpha * twVis : 0) * (this.match && !hit && !sel ? 0 : 1);
-      t.pri = (sel ? -1e6 : hit ? -1e5 : t.hw > .05 ? -1e4 : t.isMainTime ? -6000 : t.isStop ? -2500 + t.stopIdx * 12 : t.isPeriod && !t.yearSub ? -1800 : t.yearSub ? -1200 : t.aheadKind === 'event' ? -800 : t.twTripSign ? -700 : t.twAbroad ? -650 : t.twPlace ? 120 - (t.visits || 0) * 14 : t.isMarker ? 200 : t.sign ? -500 : 0) + D * (t.a > .4 ? 0.86 : 1);
+      t.pri = (sel ? -1e6 : hit ? -1e5 : t.hw > .05 ? -1e4 : t.isMainTime ? -6000 : t.isStop ? -2500 + t.stopIdx * 12 : t.isPeriod && !t.yearSub ? -1800 : t.yearSub ? -1200 : t.aheadKind === 'event' ? -800 : t.twTripSign ? -700 : t.twAbroad ? -650 : t.twPlace ? 120 - (t.visits || 0) * 14 : t.isMarker ? 200 : t.sign ? -500 : t.nudge || t.aheadKind === 'report' ? -900 : t.mind === 'face' ? -800 : t.mind === 'rule' ? -700 : t.back ? -400 : t.maybe || t.how ? -300 : 0) + D * (t.a > .4 ? 0.86 : 1);
       list.push(t);
     }
     list.sort((a, b) => a.pri - b.pri);
@@ -720,6 +737,7 @@ export class World3D {
     }
     this.ahead?.lights(pts, t, this.s, this.place);
     this.timeRiver?.lights(pts, t, this.s, this.place);
+    this.threads?.lights(pts, t, this.s, this);
     this.taiwan?.lights(pts, t, this.s, this.place, this.hot, this.sel, this.match);
     // 浮字（#thing-note）底下不可有亮燈穿過字：那一塊的光點柔邊淡掉
     const sr = this.s.scrimRect;
@@ -761,6 +779,8 @@ export class World3D {
         t.coralPart && this.place === 'body' && t.sx !== undefined && { left: t.sx - 28, right: t.sx + 28, top: t.sy - 12, bottom: t.sy + 48 },
         t.coralCardio && this.place === 'body' && t.sx !== undefined && { left: t.sx - 30, right: t.sx + 30, top: t.sy - 14, bottom: t.sy + 30 },
         t.bird && this.place === 'today' && t.sx !== undefined && { left: t.sx - 3.4 * t.size * t.pxPer, right: t.sx + 3.4 * t.size * t.pxPer, top: t.sy - 10, bottom: t.sy + 3 * t.size * t.pxPer },
+        t.mind && this.place === 'heart' && t.sx !== undefined && (t.mag || t.vis > .5) && { left: t.sx - 11, right: t.sx + 11, top: t.sy - 10, bottom: t.sy + 16 },
+        t.maybe && this.place === 'ideas' && t.sx !== undefined && { left: t.sx - 14, right: t.sx + 14, top: t.sy - 9, bottom: t.sy + 9 },
         t.star && this.place === 'stars' && { left: t.sx - 12, right: t.sx + 12, top: t.sy - 12, bottom: t.sy + 16 },
         t.reef && this.reefOf === t.raw.h && { left: t.sx - t.rad * t.pxPer, right: t.sx + t.rad * t.pxPer, top: t.sy - t.rad * t.pxPer * .5, bottom: t.sy + t.rad * t.pxPer * .6 },
       ].filter(Boolean);

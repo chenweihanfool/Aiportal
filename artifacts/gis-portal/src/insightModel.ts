@@ -20,6 +20,8 @@ export interface Insight {
   relation: InsightRelation
   parent: string | null
   links: InsightLinks
+  /** 依據原文（7.4.0 起列表也有；舊後端沒有） */
+  evidence?: string
 }
 export interface InsightPersonLink { id: string; name: string; dossier: string | null; sameSegment: boolean }
 export interface InsightIdeaLink { id: string; title: string; mentioned: boolean }
@@ -111,6 +113,7 @@ export function parseInsightItem(raw: unknown): Insight | null {
     id, date, time: time !== null && TIME_RE.test(time) ? time : null, text, provenance: raw.provenance, cluster, thread, relation: raw.relation,
     parent: typeof parentRaw === 'string' && parentRaw !== '' ? parentRaw : null,
     links: parseInsightLinks(raw.links),
+    ...(typeof raw.evidence === 'string' && raw.evidence.trim() !== '' ? { evidence: raw.evidence } : {}),
   }
 }
 

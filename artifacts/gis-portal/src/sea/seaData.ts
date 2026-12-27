@@ -193,10 +193,139 @@ export interface SeaTrip {
   abroad?: string
   stops: SeaTripStop[]
 }
+export interface SeaIdea {
+  id: string
+  t: string
+  w: string
+  o: string
+  b: 'land' | 'open' | 'drop'
+  d: string
+  f?: string[]
+  stage?: string
+  log?: Array<{ d: string; s: string }>
+  why?: string
+  score?: number
+  learned?: string
+  /** 併到哪個想法、吸收了哪些想法 */
+  merged?: string
+  absorbed?: string[]
+  mentions?: number
+  last?: string
+  scoreWhy?: string[]
+  /** 跟別的想法的關係；ai＝推測的，不是日記寫明 */
+  rel?: Array<{ link: string; k: string; id: string; text: string; ai: boolean; ok?: boolean }>
+}
+export interface SeaHeartRound {
+  date: string
+  act: string
+  text: string
+  why: string
+}
+export interface SeaHeartFace {
+  id: string
+  name: string
+  sub: string
+  claim: string
+  principles: string[]
+  tension: { title?: string; text: string } | null
+  rounds: SeaHeartRound[]
+  proposal: { id: string; text: string; why: string; tension?: string; v?: 'yes' | 'no' } | null
+}
+export interface SeaHeartRule {
+  id: string
+  name: string
+  text: string
+  use: string
+  bridge: string
+  tension: string
+  rounds: SeaHeartRound[]
+}
+export type SeaInsightRel = '新想法' | '強化' | '修正' | '推翻'
+export interface SeaHeartInsight {
+  /** 接著哪一則想通的、跟誰有關 */
+  after?: string
+  who?: string[]
+  id: string
+  d: string
+  t: string
+  w: string
+  rel: SeaInsightRel
+  rule?: string
+  idea?: string
+}
+export interface SeaHeartBridge {
+  id: string
+  /** 使用者判過「說得對」 */
+  ok?: boolean
+  title: string
+  text: string
+  ends: string[]
+  since: string
+}
+export interface SeaHeartPull {
+  id: string
+  /** 使用者判過「說得對」 */
+  ok?: boolean
+  title?: string
+  text: string
+  ends: string[]
+  since: string
+}
+export interface SeaHeart {
+  faces: SeaHeartFace[]
+  rules: SeaHeartRule[]
+  insights: SeaHeartInsight[]
+  bridges: SeaHeartBridge[]
+  pulls: SeaHeartPull[]
+}
+export interface SeaMaybe {
+  id: string
+  title: string
+  why: string
+  idea: string
+  step: string
+  risk: string
+  since: string
+  accepted: boolean
+  ideaId?: string
+  ins?: string
+  kb?: { name: string; quote?: string; excerpt?: string; topicId?: string }
+  again?: { at: string; reason: string }
+}
+export interface SeaReturn {
+  name: string
+  note: string
+  chain: string[]
+}
+export interface SeaMove {
+  k: string
+  d: string
+  q: Array<{ date: string; text: string }>
+  /** 不是原話的幾頁（統計、作品、想傳遞的話） */
+  pages?: SeaMovePage[]
+}
+export interface SeaMovePage {
+  t: string
+  say: string[]
+  claims?: Array<{ id: string; text: string; ev: string; v: 'yes' | 'no' | null }>
+}
+export interface SeaNudge {
+  id: string
+  name: string
+  point: string
+  why: string
+  star?: string
+  at?: string
+}
+export interface SeaReport {
+  title: string
+  date: string
+  secs: Array<{ t: string; say: string[] }>
+}
 export interface SeaLife {
   now: string
   src: Record<string, string>
-  ideas: Array<{ id: string; t: string; w: string; o: string; b: 'land' | 'open' | 'drop'; d: string }>
+  ideas: SeaIdea[]
   days: Array<{ id: string; t: string; full: string; ph: string[] }>
   weeks: Period[]
   months: Period[]
@@ -213,6 +342,12 @@ export interface SeaLife {
   body?: SeaBody
   money?: SeaMoney
   bonds?: SeaBond[]
+  heart?: SeaHeart
+  maybes?: SeaMaybe[]
+  returns?: SeaReturn[]
+  moves?: SeaMove[]
+  nudges?: SeaNudge[]
+  report?: SeaReport
 }
 
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -292,7 +427,18 @@ const ISO = /^\d{4}-\d{2}-\d{2}$/
 /** 想法：有出生日的才站得上海面；歸不了類的另放一格 */
 export function ideasOf(p: ThoughtPayload | null): Pick<SeaLife, 'ideas' | 'src'> {
   const src: Record<string, string> = Object.fromEntries((p?.sources ?? []).map((x) => [x.k, x.name]))
-  const ideas = (p?.ideas ?? []).filter((i) => ISO.test(i.born)).map((i) => ({ id: i.id, t: i.t, w: i.w, o: i.o in src ? i.o : 'Z', b: i.b === 'land' || i.b === 'drop' ? i.b : 'open' as const, d: i.born }))
+  const ideas = (p?.ideas ?? []).filter((i) => ISO.test(i.born)).map((i): SeaIdea => {
+    const f = Array.isArray(i.f) ? i.f.filter((x): x is string => typeof x === 'string' && x !== '') : []
+    return {
+      id: i.id,
+      t: i.t,
+      w: i.w,
+      o: i.o in src ? i.o : 'Z',
+      b: i.b === 'land' || i.b === 'drop' ? i.b : 'open',
+      d: i.born,
+      ...(f.length > 0 ? { f } : {}),
+    }
+  })
   return { ideas, src: { ...src, Z: '還沒歸類' } }
 }
 
@@ -392,7 +538,6 @@ export function fullPageOf(t: { place: string; id: string; star?: boolean; reef?
   const id = encodeURIComponent(t.raw.id)
   if (t.star || t.reef) return { text: '看完整知識頁 ›', hash: `#knowledge/${id}` }
   if (t.bird) return null
-  if (t.place === 'ideas') return { text: '到想法庫看 ›', hash: `#ideas/${id}` }
   // 週的代號：知識庫檔名是「2026-第52週」，報告頁用「2026-W52」
   const week = /^(\d{4})-第(\d+)週$/.exec(t.raw.id)
   if (t.place === 'days' && week) return { text: '看這週的週報 ›', hash: `#time/week/${week[1]}-W${week[2]!.padStart(2, '0')}` }

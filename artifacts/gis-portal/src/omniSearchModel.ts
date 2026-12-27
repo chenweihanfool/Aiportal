@@ -91,7 +91,8 @@ export interface OmniCommand { id: string; label: string; hint: string; keywords
 export const COMMANDS: readonly OmniCommand[] = [
   { id: 'timeline', label: '時間軸', hint: '日／週／月／季／年報', keywords: ['時間軸', '日報', '週報', '月報', 'timeline'], action: { type: 'hash', hash: 'time/day' } },
   { id: 'reports', label: '報告庫', hint: '定稿的 HTML 報告（過去 → 報告）', keywords: ['報告', '報告庫', '簡報', 'report', 'reports'], action: { type: 'hash', hash: 'past/reports' } },
-  { id: 'ideas', label: '想法庫', hint: '來龍去脈、全部想法與狀態', keywords: ['想法', '想法庫', '想法地圖', 'ideas'], action: { type: 'ideas' } },
+  { id: 'ideas', label: '想法', hint: '全部想法、可能的想法、反覆回來與怎麼想的', keywords: ['想法', '想法庫', '想法地圖', '可能的想法', '思想脈絡', 'ideas'], action: { type: 'hash', hash: 'sea/ideas' } },
+  { id: 'heart', label: '心得', hint: '人生觀、判準、心得、連得起來與互相拉扯', keywords: ['心得', '人生觀', '判準', '心智', 'heart'], action: { type: 'hash', hash: 'sea/heart' } },
   { id: 'relations', label: '卷宗', hint: '案件／人物卷宗', keywords: ['關係', '人', '案件', '卷宗'], action: { type: 'hash', hash: 'dossier' } },
   { id: 'knowledge', label: '知識', hint: '知識頁與全樹', keywords: ['知識', '知識頁', 'knowledge'], action: { type: 'hash', hash: 'knowledge' } },
   { id: 'repos', label: '倉庫', hint: '最近更新的 10 個 GitHub 倉庫', keywords: ['倉庫', 'github', 'gh', 'repo', 'repos'], action: { type: 'repoList' } },
@@ -150,7 +151,7 @@ export function openAction(kind: SearchKind, id: string): OpenAction {
   switch (kind) {
     case 'template': return { type: 'templateDownload', id }
     case 'topic': return { type: 'hash', hash: `knowledge/${encodeURIComponent(id)}` }
-    case 'idea': return { type: 'ideas' }
+    case 'idea': return { type: 'hash', hash: `sea/ideas/${encodeURIComponent(id)}` }
     case 'place': return { type: 'hash', hash: 'sea/trips' }
     case 'trip': return { type: 'hash', hash: `sea/trips/trip-${encodeURIComponent(id)}` }
     case 'tool': return { type: 'tool', id }
@@ -160,7 +161,7 @@ export function openAction(kind: SearchKind, id: string): OpenAction {
     case 'repo': return { type: 'repo', id }
     case 'event': return { type: 'hash', hash: `dossier/event/${encodeURIComponent(id)}` }
     case 'diary': return { type: 'report', date: id }
-    case 'insight': return { type: 'hash', hash: `insight/${encodeURIComponent(id)}` }
+    case 'insight': return { type: 'hash', hash: `sea/heart/${encodeURIComponent(id)}` }
     case 'concept': case 'method': case 'source': return { type: 'expand' }
   }
 }

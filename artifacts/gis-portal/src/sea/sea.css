@@ -1050,14 +1050,14 @@ a:focus-visible {
   border-bottom: 1px solid var(--line-soft);
 }
 
-.tv-harbour-name {
+.tv-harbour-name { overflow-wrap: anywhere;
   font-size: 19px;
   font-weight: 700;
   color: var(--gold);
   margin: 0 0 8px;
 }
 
-.tv-stop {
+.tv-stop { overflow-wrap: anywhere;
   margin: 8px 0 8px 16px;
 }
 
@@ -1321,11 +1321,11 @@ button, a, .cr-name, .ac-name, .s-title { transition: color 0.16s, text-shadow 0
 #time-levels button[aria-current="true"], #time-chapters button[aria-current="true"] { color: var(--gold); font-weight: 700; }
 
 /* 台灣島底部篩選列（沿用 #time-levels 無底框字樣）與珊瑚園／水庫回到六維鈕 */
-#taiwan-bars { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 15; display: flex; flex-wrap: nowrap; justify-content: center; gap: 4px 12px; max-width: calc(100vw - 24px); }
-#taiwan-bars[hidden] { display: none; }
-#taiwan-bars button { padding: 4px 10px; font-size: 16px; color: var(--ink-muted); text-shadow: var(--shadow-strong); transition: color .16s; white-space: nowrap; }
-#taiwan-bars button:hover { color: var(--ink); }
-#taiwan-bars button[aria-current="true"] { color: var(--gold); font-weight: 700; }
+#taiwan-bars, #mind-bars { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 15; display: flex; flex-wrap: nowrap; justify-content: center; gap: 4px 12px; max-width: calc(100vw - 24px); }
+#taiwan-bars[hidden], #mind-bars[hidden] { display: none; }
+#taiwan-bars button, #mind-bars button { padding: 4px 10px; font-size: 16px; color: var(--ink-muted); text-shadow: var(--shadow-strong); transition: color .16s; white-space: nowrap; }
+#taiwan-bars button:hover, #mind-bars button:hover { color: var(--ink); }
+#taiwan-bars button[aria-current="true"], #mind-bars button[aria-current="true"] { color: var(--gold); font-weight: 700; }
 #btn-back-dims { padding: 2px 10px 2px 0; font-size: 15px; color: var(--cyan); text-shadow: var(--shadow-strong); white-space: nowrap; flex-shrink: 0; }
 #btn-back-dims[hidden] { display: none; }
 #btn-back-dims:hover { color: #fff; }
@@ -1340,8 +1340,8 @@ button, a, .cr-name, .ac-name, .s-title { transition: color 0.16s, text-shadow 0
   #time-levels button { padding: 4px 8px; font-size: 14px; }
   #time-chapters { gap: 2px 4px; }
   #time-chapters button { padding: 2px 6px; font-size: 14px; }
-  #taiwan-bars { bottom: 38px; gap: 2px 6px; }
-  #taiwan-bars button { padding: 4px 8px; font-size: 14px; }
+  #taiwan-bars, #mind-bars { bottom: 38px; gap: 2px 6px; }
+  #taiwan-bars button, #mind-bars button { padding: 4px 8px; font-size: 14px; }
   #btn-back-dims { font-size: 14px; }
   &:has(#places button[data-place="today"][aria-current]) #cam-hint { visibility: hidden; }
 }
@@ -1383,3 +1383,15 @@ button, a, .cr-name, .ac-name, .s-title { transition: color 0.16s, text-shadow 0
 .m-shell[data-sea] :is(.m-tool-item, .m-tool-wide, .m-tool-wide *) { background: none !important; border-color: transparent !important; color: #e6eff6 !important; text-shadow: 0 0 10px rgba(1, 5, 11, .98), 0 1px 4px rgba(0, 3, 8, 1); }
 .m-shell[data-sea] .m-tool-item.is-alert, .m-shell[data-sea] .m-tool-item.is-alert * { color: #ffb29a !important; }
 .m-shell[data-sea] .m-tool-sep { display: none; }
+
+/* 念頭：同一件的不同面，換字不換地方 */
+.tn-tabs { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 0 0 8px; } .tn-tabs button { font-size: 15px; min-height: 28px; color: var(--ink-muted); text-shadow: inherit; } .tn-tabs button:hover { color: #fff; } .tn-tabs button[aria-current] { color: var(--gold); font-weight: 700; }
+#thing-note .tn-old { color: var(--ink-muted); }
+.tn-act { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 8px; }
+.tn-act button { font-size: 15px; min-height: 28px; color: var(--gold); border-bottom: 1px solid var(--gold-dim); text-shadow: inherit; }
+.tn-act button[data-yes="0"] { color: var(--ink-soft); border-bottom-color: var(--line-soft); }
+.tn-act button:not(:disabled):hover { color: #fff; border-bottom-color: var(--gold); }
+.tn-act button:disabled { opacity: .45; cursor: default; }
+.tn-act + p { margin-top: 14px; }
+.tn-act-done { font-size: 15px; color: var(--gold); }
+.tn-act-err { font-size: 14px; color: #ffb29a; width: 100%; }
