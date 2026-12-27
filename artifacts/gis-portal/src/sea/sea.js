@@ -34,7 +34,7 @@ const shellTakes = (e) => {
   return e.key === 'Escape' && [...document.querySelectorAll('[role="dialog"]')].some((d) => d.getClientRects().length > 0);
 };
 /** 這份資料這次有沒有拿到；沒有的地方不列出來，網址指到就回今天 */
-const hasPlace = (k) => (k === 'heart' ? !!LIFE.heart : k === 'dims' ? !!LIFE.dims : k === 'body' ? !!LIFE.body : k === 'money' ? !!LIFE.money : k === 'ahead' ? !!(LIFE.plan || LIFE.report) : k === 'trips' ? !!(LIFE.taiwan || (Array.isArray(LIFE.trips) && LIFE.trips.length > 0)) : k === 'days' ? !!(LIFE.periods || (Array.isArray(LIFE.days) && LIFE.days.length > 0)) : k === 'reefs' || !Array.isArray(LIFE[k]) || LIFE[k].length > 0);
+const hasPlace = (k) => (k === 'heart' ? !!LIFE.heart : k === 'dims' ? !!LIFE.dims : k === 'body' ? !!LIFE.body : k === 'money' ? !!LIFE.money : k === 'ahead' ? !!(LIFE.plan || LIFE.report) : k === 'ideas' ? !!(LIFE.ideas?.length || LIFE.maybes?.length || LIFE.moves?.length) : k === 'trips' ? !!(LIFE.taiwan || (Array.isArray(LIFE.trips) && LIFE.trips.length > 0)) : k === 'days' ? !!(LIFE.periods || (Array.isArray(LIFE.days) && LIFE.days.length > 0)) : k === 'reefs' || !Array.isArray(LIFE[k]) || LIFE[k].length > 0);
 /** 全域事件：頁面不在這片海時不理，拆掉時一起移除 */
 const on = (target, type, fn, opts) => target.addEventListener(type, (e) => { if (active && !(type === 'keydown' && shellTakes(e))) fn(e); }, { ...(typeof opts === 'object' ? opts : { capture: !!opts }), signal: ctl.signal });
 const $ = (id) => root.querySelector('#' + id);
@@ -2047,7 +2047,10 @@ function parseHash(rawInput) {
         canonicalTime: firstStop ? `#sea/trips/${encodeURIComponent(firstStop.id)}` : '#sea/trips',
       };
     }
-    return { mode: 'place', place: parts[1], thing: THINGS.find((t) => !t.sign && t.key === `${parts[1]}/${id}`) || null, canonicalTime: canonical };
+    const thing = THINGS.find((t) => !t.sign && t.key === `${parts[1]}/${id}`) || null;
+    // 明日報告先到、任務還沒到：記著要去的那一件，資料到了再接上
+    const wait = parts[1] === 'ahead' && id && !thing && !LIFE.plan ? inputStr : null;
+    return { mode: 'place', place: parts[1], thing, canonicalTime: canonical, pendingTimeHash: wait };
   }
   if (parts[0] === 'case' && parts[1]) {
     let name = parts[1];
@@ -2311,7 +2314,7 @@ function renderPlaceTextView(tv, place) {
         body.innerHTML = `<div class="flt-stat">${esc(f.claim)}</div>`
           + (f.tension?.text ? `<div class="flt-stat">還拿不準的：${esc(f.tension.text)}</div>` : '')
           + (f.rounds?.length > 1 ? `<div class="flt-stat">改過 ${f.rounds.length - 1} 次：${f.rounds.map((o) => `${esc(o.date)} ${esc(o.text)}`).join(' → ')}</div>` : '')
-          + (f.proposal?.text ? `<div class="flt-stat">有新的說法：${esc(f.proposal.text)}${f.proposal.why ? `（${esc(f.proposal.why)}）` : ''}</div>` : '');
+          + (f.proposal?.text ? `<div class="flt-stat">有新的說法：${esc(f.proposal.text)}${f.proposal.why ? `（${esc(f.proposal.why)}）` : ''}${{ yes: '・已收下', no: '・先不要' }[mindJudged('proposal', f.proposal.id, f.proposal.v || null)] || ''}</div>` : '');
         row.appendChild(body);
         sec.appendChild(row);
       }
@@ -4110,7 +4113,8 @@ function renderThingNote() {
       try { err = await env.mindAct(kind, id, yes); } catch { err = '送出失敗，請稍後再試。'; }
       state.mindActed.set(actKey, err ? { ...keep, err } : { v: yes === null ? null : yes ? 'yes' : 'no' });
       // 這段時間海可能已經拆掉，或已經走到別件去
-      if (!ctl.signal.aborted && state.thing?.key === t.key) renderThingNote();
+      if (ctl.signal.aborted) window.dispatchEvent(new CustomEvent('sea-mind-judged', { detail: t.key })); // 重掛過：請新的那一片海重畫
+      else if (state.thing?.key === t.key) renderThingNote();
     });
   }
   el.hidden = false; el.scrollTop = 0;
@@ -4135,6 +4139,7 @@ function renderThingNote() {
   thingNote.key = t.key; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight;
 }
 /** 念頭的內容：同一件有好幾面（現在的說法、怎麼變來的…）時，用一排字切換 */
+on(window, 'sea-mind-judged', (e) => { if (state.thing?.key === e.detail) renderThingNote(); });
 /** 這一件現在的判斷：這次按過的優先，沒有就看資料 */
 const mindJudged = (kind, id, was) => { const a = state.mindActed.get(`${kind}:${id}`); return a && 'v' in a ? a.v : was; };
 const MIND_DONE = {

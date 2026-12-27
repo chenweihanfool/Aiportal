@@ -1050,7 +1050,7 @@ a:focus-visible {
   border-bottom: 1px solid var(--line-soft);
 }
 
-.tv-harbour-name {
+.tv-harbour-name { overflow-wrap: anywhere;
   font-size: 19px;
   font-weight: 700;
   color: var(--gold);

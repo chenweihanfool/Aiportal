@@ -42,7 +42,7 @@ const queue = []
 const take = () => (slots > 0 ? (slots--, Promise.resolve()) : new Promise((r) => queue.push(r)))
 const give = () => { const n = queue.shift(); if (n) n(); else slots++ }
 
-async function open(hash, { view = DESK, nogl = false, sea = true } = {}) {
+async function open(hash, { view = DESK, nogl = false, sea = true, voted = true } = {}) {
   await take()
   const ctx = await browser.newContext(view)
   ctx.on('close', give)
@@ -61,6 +61,7 @@ async function open(hash, { view = DESK, nogl = false, sea = true } = {}) {
     const req = r.request()
     const u = new URL(req.url())
     if (req.method() === 'POST') page.posts.push(`${u.pathname} ${req.postData()}`)
+    if (!voted && req.method() === 'GET' && u.pathname === '/api/insights/views/verdicts') return r.fulfill({ json: { verdicts: [] } })
     if (req.method() === 'POST' && /verdicts$/.test(u.pathname)) return r.fulfill({ status: 201, json: { ok: true } })
     if (u.pathname === '/api/feed/sea-world' && !sea) return r.fulfill({ status: 404, json: {} })
     if (u.pathname === '/api/feed/sea-world') return r.fulfill({ json: { available: true, payload: SEA } })
@@ -227,6 +228,27 @@ const testActs = async () => {
   await p.context().close()
 }
 
+// 2d. 沒判過的提案；有明日報告時，直接開任務網址要到得了那一件
+const testProposalAndTask = async () => {
+  const p = await open('#sea/heart/V2', { voted: false })
+  await ready(p)
+  const note = p.locator('#thing-note')
+  await note.locator('.tn-tabs button', { hasText: '有新的說法' }).click()
+  await note.locator('.tn-act button', { hasText: '收下這個說法' }).click()
+  await p.waitForFunction(() => document.querySelector('#thing-note .tn-act-done'), null, { timeout: 5000 }).catch(() => {})
+  check('提案：收下送出 yes', /views\/verdicts .*"faceId":"V2".*"verdict":"yes"/.test(p.posts.at(-1) ?? '') && (await note.locator('.tn-act-done').count()) === 1, p.posts.join('|'))
+  await p.evaluate(() => { location.hash = '#sea/ahead' })
+  await p.waitForFunction(() => __chart.things().some((t) => /^ahead\//.test(t.key) && t.key !== 'ahead/report'), null, { timeout: 10000 })
+  const key = await p.evaluate(() => __chart.things().find((t) => /^ahead\//.test(t.key) && !/report|done-|ev-|wl-/.test(t.key))?.key)
+  await p.context().close()
+  const q = await open(`#sea/${key}`)
+  await ready(q)
+  await q.waitForFunction((k) => location.hash === `#sea/${k}` && document.querySelector('#thing-note') && !document.querySelector('#thing-note').hidden, key, { timeout: 8000 }).catch(() => {})
+  check('直接開任務網址到得了那一件', (await q.locator('#thing-note').isVisible()) && decodeURIComponent(q.url()).endsWith(`#sea/${key}`), `${key} ${q.url()}`)
+  check('提案與任務 pageerror 為 0', p.errors.length + q.errors.length === 0, [...p.errors, ...q.errors].join('|'))
+  await q.context().close()
+}
+
 // 2c. 手機
 const testPhone = async () => {
   const view = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
@@ -341,7 +363,7 @@ const testRedirectsAndFallbacks = async () => {
   await ng.context().close()
 }
 
-await Promise.all([testHeart(), testIdeasAndToday(), testActs(), testPhone(), testTextViews(), testRedirectsAndFallbacks()])
+await Promise.all([testHeart(), testIdeasAndToday(), testActs(), testProposalAndTask(), testPhone(), testTextViews(), testRedirectsAndFallbacks()])
 await browser.close()
 server.close()
 console.log(failed ? `${failed} 項沒過` : '全部通過')
