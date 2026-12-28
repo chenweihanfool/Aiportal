@@ -83,6 +83,17 @@ export function buildWakeThings(life, starThings, peopleThings, tall) {
     by('pit').forEach((p, i) => put('pit-' + i, 'pit', p.t, 7.6 - (i % 2) * 3.4, -3.6 - i * 1.5, p));
     by('ask').forEach((p, i) => put('ask-' + i, 'ask', p.t, -5.2 + (i % 2) * 2.6, -3.6 - i * 1.5, p));
     meta.knows.set(s, L);
+    if (K.chart) { // 流程：左到右是先後，上下是誰做；虛線是退回去重來
+      const C = K.chart, N = [], np = C.phases.length, nl = C.lanes.length, wide = 33, high = 14, cnt = {};
+      const L0 = (i, n) => (n < 2 ? 0 : .5 - i / (n - 1)), at = tall ? (p, l) => [L0(l, nl) * 13, L0(p, np) * 24 - 5] : (p, l) => [L0(p, np) * wide, L0(l, nl) * high - 3.4]; // 手機直著排：由上到下是先後
+      const node = (id, text, a, e, o) => { const q = dirOf(az + a, el + e), t = inner({ place: 'stars', id: `${s.id}/${id}`, owner: s, text, full: text, x: EYE[0] + q[0] * 300, y: EYE[1] + q[1] * 300, z: EYE[2] + q[2] * 300, h: 4, lamp: 0, raw: {}, ...o }); N.push(t); return t; };
+      C.phases.forEach((p, i) => node('phase-' + i, p, tall ? 10.4 : at(i, 0)[0], tall ? at(i, 0)[1] : high * .5 - .6, { wk: 'cword', sign: true, col: [.62, .76, .90] }));
+      C.lanes.forEach((l, i) => node('lane-' + i, l, tall ? at(0, i)[0] : wide * .5 + 4.6, tall ? 11.4 : at(0, i)[1], { wk: 'cword', sign: true, col: [1, .78, .50] }));
+      for (const n of C.nodes) { const k = `${n.phase}|${n.lane}`, j = cnt[k] = (cnt[k] ?? -1) + 1, [a, e] = at(n.phase, n.lane); node('n-' + n.id, cut(n.label, tall ? 6 : 9), a - j * (tall ? -3.4 : 1.4), e - j * (tall ? 2.2 : 2.6) + (tall ? 0 : (n.phase % 2) * .9), { wk: 'node', full: n.label, col: n.pitfall ? [1, .70, .55] : n.unknown ? [.74, .80, 1] : n.shape === 'decision' ? GOLD : WHITE, raw: { ...n, h: s.raw.h }, no: C.nodes.indexOf(n) }); }
+      const by0 = new Map(N.filter((q) => q.wk === 'node').map((q) => [q.raw.id, q]));
+      C.edges.forEach((e, i) => { const a = by0.get(e.from), b = by0.get(e.to); if (e.label && a && b) { const q = node('e-' + i, e.label, 0, 0, { wk: 'cword', sign: true, h: 3, col: e.back ? [1, .66, .50] : [1, .88, .62] }); const u = .40 + (i % 2) * .34; q.x = a.x + (b.x - a.x) * u; q.y = a.y + (b.y - a.y) * u - 1 - (e.back ? 8 : 0); q.z = a.z + (b.z - a.z) * u; } });
+      (meta.charts ||= new Map()).set(s, { nodes: N, by: new Map(N.filter((q) => q.wk === 'node').map((q) => [q.raw.id, q])), edges: C.edges, bands: C.lanes.map((_, i) => [at(0, i), at(np - 1, i)].map(([a, e]) => { const q = dirOf(az + a, el + e); return [EYE[0] + q[0] * 300, EYE[1] + q[1] * 300 - 1.6, EYE[2] + q[2] * 300]; })) });
+    }
   }
   // ── 來往：從那個人的燈往外，一次來往一點；間隔越長，兩點離得越遠 ──
   const pBy = new Map(peopleThings.map((p) => [p.id, p]));
@@ -122,6 +133,8 @@ export function buildWakeThings(life, starThings, peopleThings, tall) {
       meta.way.push(add({ place: 'sun', id: `${g.code}/${e.id}`, wk: 'way', code: g.code, i, th, len: { to: 1.15, side: .34, away: 0 }[e.way], text: tall ? day : `${day}　${cut(e.t, 11)}`, full: e.t, x: 0, z: 0, y: 0, h: 2.9, col: e.way === 'to' ? [1, .92, .74] : e.way === 'away' ? [1, .62, .46] : [.84, .90, 1], lamp: 0, d: e.d, raw: { ...e, g } }));
     });
   });
+  // 其他目標是日蝕旁邊的小月亮：走到了＝完整的光環，先放著＝虛線，放下了＝暗的；空心那顆等你寫下新的
+  if (life.way) { const act = (life.way || []).length, M = [...(life.goalsPast || [])].slice(0, act < 3 ? 3 : 4); if (act < 3) M.push({ code: 'new', t: '寫下新目標', status: 'new' }); meta.moons = M.map((g, i) => add({ place: 'sun', id: `moon-${g.code}`, wk: 'moon', i, text: cut(g.t, tall ? 6 : 9), full: g.t, x: 0, z: 0, y: 0, h: 2.5, col: { done: GOLD, paused: PALE, dropped: [.52, .54, .60], new: CYAN }[g.status], lamp: 0, raw: g })); meta.tall = tall; }
   return T.length ? meta : null;
 }
 
@@ -142,6 +155,7 @@ export function joinThings(life, x) {
 /** 這一樣現在要不要出現字 */
 export function wakeShows(t, w) {
   const sel = w.sel, own = sel?.owner || sel;
+  if (t.place === 'stars' && own?.star && (w.view === 'chart' || t.wk === 'node' || t.wk === 'cword')) return w.view === 'chart' && t.owner === own && (t.wk === 'node' || t.wk === 'cword') ? 1 : w.view === 'chart' ? 0 : t === own ? 1 : 0; // 看流程時，星星自己讓開
   if (t.place === 'stars') { if (!own?.star || !w.wake?.meta.knows.has(own)) return t.wk ? 0 : 1; return t === own || t.owner === own ? 1 : 0; }
   if (t.place === 'people') { if (!own || own.place !== 'people' || !w.wake?.meta.meets.has(own)) return t.wk ? 0 : 1; if (t.wk === 'mate') return t.of === sel || t.of === w.hot || t === w.hot ? 1 : 0; return t === own || t.owner === own ? 1 : 0; }
   if (t.place === 'cases') {
@@ -150,6 +164,7 @@ export function wakeShows(t, w) {
     return t.wk === 'case' && ((w.wakeFilter || 'all') === 'all' || stateOf(t) === w.wakeFilter) ? 1 : 0;
   }
   if (t.place === 'reports') return sel ? +(t === sel) : (w.wakeFilter || 'all') === 'all' || t.raw.proj === w.wakeFilter ? 1 : 0;
+  if (t.wk === 'moon') return 1;
   if (t.place === 'sun') return t.wk && t.code === w.goalCode ? 1 : t.wk ? 0 : 1;
   if (t.place === 'year') return !sel || t === sel || (sel.wk === 'month' && t.wk === 'ring') || t.wk === 'month' ? 1 : 0;
   return 1;
@@ -157,8 +172,9 @@ export function wakeShows(t, w) {
 export const stateOf = (t) => (t.raw.state === 'again' ? 'moving' : t.raw.state);
 
 /** 看某一件時站哪裡 */
-export function wakeCamera(t, wide) {
+export function wakeCamera(t, wide, view) {
   const o = t.owner || t;
+  if (view === 'chart') { const d = [o.x - EYE[0], o.y - EYE[1], o.z - EYE[2]], l = Math.hypot(...d); return lookCam(EYE, Math.atan2(-d[0], -d[2]) / G - (wide ? 9.5 : 0), Math.asin(d[1] / l) / G - (wide ? 3 : 8.5), 60); }
   if (t.place === 'cases') { const [x, z] = t.wk === 'ev' ? t.open : o.home, e = t.wk === 'ev'; const F = FLEET, u = wide ? (e ? 5.5 : 6.4) : 1.6, v = wide ? (e ? 5 : 8) : 5; return { yaw: F.yaw, pitch: wide ? 19 : 23, dist: wide ? 24 : 30, target: [x + F.r[0] * u + F.f[0] * v, wide ? 1.2 : -3.6, z + F.r[1] * u + F.f[1] * v] }; }
   if (t.place === 'people') { const F = frame([t.x, t.z], 32), [x, z] = F.at(wide ? 5.6 : 0, wide ? 7 : 5); return { yaw: 32, pitch: wide ? 16 : 21, dist: wide ? 23 : 33, target: [x, wide ? 1.2 : -2.6, z] }; }
   if (t.place === 'stars') { const d = [o.x - EYE[0], o.y - EYE[1], o.z - EYE[2]], l = Math.hypot(...d), e = d.map((v, i) => EYE[i] + v / l * 118); return lookCam(e, Math.atan2(-d[0], -d[2]) / G - (wide ? 11 : 0), Math.asin(d[1] / l) / G - (wide ? .4 : 5.2), 60); }
@@ -174,7 +190,7 @@ export class Wake {
   }
   /** 日蝕放大成主角，每件事的名字貼在自己那道光的外側 */
   _sun(w, still) {
-    const s = w.s, on = w.place === 'sun' && this.meta.way.length, R1 = on ? (s.aspect < .75 ? .105 : .14) : .078, go = on ? 1 : 0; let busy = false;
+    const s = w.s, on = w.place === 'sun' && (this.meta.way.length || this.meta.moons?.length), R1 = on ? (s.aspect < .75 ? .105 : .14) : .078, go = on ? 1 : 0; let busy = false;
     s.sunR = (s.sunR ?? .078) + (R1 - (s.sunR ?? .078)) * (still ? 1 : .07); s.sunK = (s.sunK ?? 0) + (go - (s.sunK ?? 0)) * (still ? 1 : .07);
     if (Math.abs(R1 - s.sunR) < 2e-4) s.sunR = R1; else busy = true; if (Math.abs(go - s.sunK) < .004) s.sunK = go; else busy = true;
     if (!on) return busy;
@@ -185,6 +201,7 @@ export class Wake {
       const up = Math.max(q.hw || 0, w.sel === q ? 1 : 0), was = F[q.i * 4 + 2]; F[q.i * 4] = q.th; F[q.i * 4 + 1] = q.len; F[q.i * 4 + 2] = was + (up - was) * (still ? 1 : .14); F[q.i * 4 + 3] = w.sel && w.sel !== q ? .55 : 1;
       if (Math.abs(up - was) > .01) busy = true;
     }
+    const T = this.meta.tall, n = this.meta.moons?.length || 0; (this.meta.moons || []).forEach((q, i) => { const X = T ? (i - (n - 1) / 2) * .98 : i % 2 ? -2.1 : -3.15, Y = T ? 2.3 : 1.68 - (i >> 1) * .70; q.c = [X, Y]; [q.x, q.y, q.z] = onSun(s.eye, R, X, Y - .42); });
     for (const q of this.meta.things) if (q.wk === 'core') [q.x, q.y, q.z] = onSun(s.eye, R, 0, -.10);
     return busy;
   }
@@ -206,7 +223,7 @@ export class Wake {
   draw(s, t, w) {
     const V = [], px = s.dpr || 1, seg = (a, b, c, al, wd = 1.5, dash = 0) => { if (al > .008) V.push(a[0], a[1], a[2], wd * px, b[0], b[1], b[2], dash, c[0], c[1], c[2], al); };
     const circle = (c, r, col, al, wd, N = 30) => { let p = null; for (let i = 0; i <= N; i++) { const g = i / N * 6.2832, q = [c[0] + Math.cos(g) * r, .06, c[1] + Math.sin(g) * r]; if (p) seg(p, q, col, al, wd); p = q; } };
-    const sel = w.sel, own = sel?.owner || sel, M = this.meta;
+    const sel = w.sel, own = sel?.owner || sel, M = this.meta; if (w.flow?.on) { if (w.place === 'cases') this._ships(s, t, w); return; }
     if (w.place === 'cases') {
       for (const c of M.cases) {
         const on = own === c, hot = w.hot === c || w.hot?.owner === c, f = w.wakeFilter || 'all', out = f !== 'all' && stateOf(c) !== f, st = c.raw.state;
@@ -222,7 +239,13 @@ export class Wake {
       }
       if (!own) for (const a of [0, 30, 90, 180, 365]) { const e = Math.min(78, M.cases.length * 5.2), p = FLEET.at(uOf(a, -3), -3), q = FLEET.at(uOf(a, e), e); seg([p[0], .05, p[1]], [q[0], .05, q[1]], [.5, .68, .86], a ? .10 : .24, 1.2, a ? 1 : 0); }
     }
-    const parts = w.place === 'stars' && own?.star ? M.knows.get(own) : null;
+    const chart = w.place === 'stars' && w.view === 'chart' ? M.charts?.get(own) : null;
+    if (chart) for (const l of chart.bands) seg(l[0], l[1], [1, .78, .50], .10, 1.1, 1);
+    if (chart) for (const e of chart.edges) {
+      const a = chart.by.get(e.from), b = chart.by.get(e.to); if (!a || !b) continue; const on = sel === a || sel === b || w.hot === a || w.hot === b, A = [a.x, a.y - 1.6, a.z], B = [b.x, b.y - 1.6, b.z], bow = e.back ? -9 : 0; let l = A;
+      for (let i = 1; i <= 16; i++) { const u = i / 16, n = A.map((v, j) => v + (B[j] - v) * u); n[1] += Math.sin(u * Math.PI) * bow; seg(l, n, e.back ? EMBER : GOLD, (on ? .95 : sel?.wk === 'node' ? .22 : .5) * (.55 + .45 * u), on ? 2.6 : 1.9, e.back ? 1 : 0); l = n; }
+    }
+    const parts = w.place === 'stars' && own?.star && !w.view ? M.knows.get(own) : null;
     if (parts) {
       const P = (q) => [q.x, q.y - 1.6, q.z], S = parts.filter((q) => q.kind === 'step'), C = { step: GOLD, pit: EMBER, ask: [.62, .70, 1], judge: GOLD, law: CYAN };
       for (let i = 1; i < S.length; i++) seg(P(S[i - 1]), P(S[i]), GOLD, sel === S[i] || sel === S[i - 1] ? .95 : .62, 2);
@@ -233,6 +256,7 @@ export class Wake {
       let p = [own.x, .5, own.z]; for (const q of meets) { const n = [q.x, .08, q.z], thin = clamp(1 - q.gap / 60, .25, 1); seg(p, n, [1, .74, .46], .18 + .5 * thin, 1 + 1.6 * thin, q.gap > 45 ? 1 : 0); p = n; }
       for (const q of meets) for (const o of q.mates) seg([q.x, .1, q.z], [o.x, .35, o.z], [1, .72, .42], sel === q || w.hot === q ? .7 : .20, 1.1);
     }
+    if (w.place === 'sun') for (const q of M.moons || []) if (q.c) { const R = s.sunR, st = q.raw.status, r = .19 + (q.hw || 0) * .03, on = sel === q || w.hot === q; let p = null; for (let i = 0; i <= 36; i++) { const a = i / 36 * 6.2832, n = onSun(s.eye, R, q.c[0] + Math.cos(a) * r, q.c[1] + Math.sin(a) * r); if (p && !((st === 'paused' || st === 'new') && i % 3 === 0)) seg(p, n, q.col, (st === 'done' ? .95 : st === 'dropped' ? .32 : .6) + (on ? .3 : 0), st === 'done' ? 2.8 : 1.6); p = n; } }
     if (w.place === 'year') {
       const hot = w.hot?.place === 'year' ? w.hot : sel, m = sel?.wk === 'month' ? sel : w.hot?.wk === 'month' ? w.hot : null;
       M.rings.forEach((r, n) => { const on = hot?.raw === r.y, N = 90; let p = null; for (let i = 0; i <= N; i++) { const [x, z] = r.P(i / N, r.R), q = [x, .05, z]; if (p) seg(p, q, [.56, .72, .90], on ? .5 : .20, 1.1); p = q; } });
@@ -255,18 +279,22 @@ export class Wake {
     gl.enable(gl.DEPTH_TEST); gl.bindVertexArray(s.vaoShip); gl.bindBuffer(gl.ARRAY_BUFFER, s.bufShipInst); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(B), gl.DYNAMIC_DRAW); gl.drawElementsInstanced(gl.TRIANGLES, s.shipIdxCount, gl.UNSIGNED_SHORT, 0, n); gl.bindVertexArray(null);
   }
   lights(pts, t, s, w) {
-    const M = this.meta, still = s.reducedMotion, sel = w.sel, own = sel?.owner || sel, up = (q) => (q.hw || 0) + (sel === q ? 1 : 0);
+    const M = this.meta, still = s.reducedMotion, sel = w.sel, own = sel?.owner || sel, up = (q) => (q.hw || 0) + (sel === q ? 1 : 0); if (w.flow?.on) return;
     if (w.place === 'cases') for (const c of M.cases) {
       const on = own === c, st = c.raw.state, f = w.wakeFilter || 'all', m = (own && !on ? .04 : 1) * (f !== 'all' && stateOf(c) !== f && !on ? .15 : 1);
       if (st !== 'closed') pts.push(c.home[0], .7, c.home[1], st === 'cold' ? 14 : 34, 1, .80, .50, (st === 'cold' ? .30 : .85) * m);
       for (const q of c.ev) { const a = (on ? .95 : st === 'cold' ? .34 : .62) * m, dim = on && q.raw.dims?.[0] ? w.byKey.get(`dims/${q.raw.dims[0]}`)?.col : null, k = dim || (st === 'cold' ? PALE : [1, .82, .54]); pts.push(q.x, .12, q.z, (on ? 24 : 13) + up(q) * 16, k[0], k[1], k[2], Math.min(1, a + up(q) * .3)); }
       if (on) { for (const q of c.who) { const y = .45 + (still ? 0 : Math.sin(t * .8 + q.x * 3) * .05); pts.push(q.x, y, q.z, 40 + up(q) * 14, 1, .72, .36, .9, q.x, y, q.z, 72, 1, .5, .18, .28); } for (const q of c.used) pts.push(q.x, q.y - .25, q.z, 34 + up(q) * 16, .72, .90, 1, .95); }
     }
-    const parts = w.place === 'stars' && own?.star ? M.knows.get(own) : null;
+    const chart = w.place === 'stars' && w.view === 'chart' ? M.charts?.get(own) : null;
+    if (chart) { for (const q of chart.by.values()) { const c = q.raw.pitfall ? EMBER : q.raw.unknown ? [.66, .74, 1] : [1, .90, .68], z = (q.raw.shape === 'decision' ? 150 : 110) + up(q) * 80; pts.push(q.x, q.y - 1.6, q.z, z, c[0], c[1], c[2], .9); if (q.raw.shape === 'decision') pts.push(q.x + 1.6, q.y - 1.6, q.z, 90, 1, .84, .5, .8); }
+      if (!still) for (const e of chart.edges) { const a = chart.by.get(e.from), b = chart.by.get(e.to); if (!a || !b || e.back) continue; const u = (t * .22 + a.no * .13) % 1; pts.push(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u - 1.6, a.z + (b.z - a.z) * u, 60, 1, .92, .7, .8 * Math.sin(u * Math.PI)); } }
+    const parts = w.place === 'stars' && own?.star && !w.view ? M.knows.get(own) : null;
     if (parts) for (const q of parts) { const c = { step: [1, .92, .74], pit: EMBER, ask: [.66, .74, 1], judge: GOLD, law: CYAN }[q.kind], tw = still ? 1 : .86 + .14 * Math.sin(t * 1.2 + q.x); pts.push(q.x, q.y - 1.6, q.z, ((q.kind === 'step' ? 130 : q.kind === 'ask' ? 66 : 96) + up(q) * 70) * tw, c[0], c[1], c[2], q.kind === 'ask' ? .5 : .85); }
     const meets = w.place === 'people' ? M.meets.get(own) : null;
     if (meets) for (const q of meets) for (const o of q.mates) { const on = sel === q || w.hot === q || w.hot === o; pts.push(o.x, .4, o.z, on ? 36 : 20, 1, .72, .36, on ? .95 : .55); }
     if (meets) for (const q of meets) pts.push(q.x, .12, q.z, 26 + up(q) * 18 + q.others.length * 5, 1, .78, .48, .85);
+    if (w.place === 'sun') for (const q of M.moons || []) if (q.c && q.raw.status === 'done') { const p = onSun(s.eye, s.sunR, q.c[0], q.c[1]); pts.push(p[0], p[1], p[2], 190 + up(q) * 60, 1, .74, .42, .32); }
     if (w.place === 'year') { const m = sel?.wk === 'month' ? sel.mi : w.hot?.wk === 'month' ? w.hot.mi : -1; M.rings.forEach((r, n) => { const L = r.days.length; r.days.forEach((d, i) => { if (!d) return; const on = m >= 0 ? (Math.floor(i / L * 12) === m ? 1.25 : .3) : 1, f = still ? 1 : .85 + .15 * Math.sin(t * .9 + i * .7); pts.push(d[0], .1, d[1], (n ? 15 : 19) + d[2] * 17, .62 + d[2] * .38, .74 + d[2] * .10, .96 - d[2] * .44, Math.min(1, (.22 + d[2] * .74) * (n ? .72 : 1) * on * f)); }); }); }
     if (w.place === 'reports') for (const b of M.bottles) { const f = w.wakeFilter || 'all', m = f !== 'all' && b.raw.proj !== f ? .15 : 1; pts.push(b.x, .35, b.z, 70 + up(b) * 40, 1, .62, .28, (.20 + up(b) * .22) * m); }
   }
@@ -313,7 +341,8 @@ export class Wake {
     if (t.sx === undefined) return null; const r = (x, up, dn) => ({ left: t.sx - x, right: t.sx + x, top: t.sy - up, bottom: t.sy + dn });
     if (t.wk === 'case' && w.place === 'cases' && !(w.sel && (w.sel.owner || w.sel) !== t)) { const q = w.s.project(t.home[0], .1, t.home[1]); if (!q) return null; const wide = Math.max(14, 1.3 * t.pxPer); return { left: q.x - wide, right: q.x + wide, top: q.y - Math.max(18, 2.4 * t.pxPer), bottom: q.y + 10 }; }
     if (t.wk === 'jar' && w.place === 'reports') return r(.62 * t.pxPer, 1.7 * t.pxPer, .2 * t.pxPer);
-    if (['ev', 'meet', 'part', 'who', 'used', 'mate'].includes(t.wk) && t.vis > .3) return r(13, 13, 13);
+    if (['ev', 'meet', 'part', 'node', 'who', 'used', 'mate'].includes(t.wk) && t.vis > .3) return r(13, 13, 13);
+    if (t.wk === 'moon') return r(34, 74, 12);
     return t.wk === 'way' && t.vis > .3 ? r(14, 12, 12) : null;
   }
   dispose() { this.pen.dispose(); if (this.pB) { this.gl.deleteBuffer(this.bB); this.gl.deleteVertexArray(this.vB); this.gl.deleteProgram(this.pB); } }

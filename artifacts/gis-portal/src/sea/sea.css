@@ -1403,3 +1403,22 @@ button, a, .cr-name, .ac-name, .s-title { transition: color 0.16s, text-shadow 0
   #time-levels { gap: 0; padding-right: 56px; } #time-levels button { padding: 4px 6px; }
 }
 .sea-root .tn-body .is-wrong { text-decoration: line-through; opacity: .5; }
+
+/* 直接在水面上寫字 */
+#ink { position: fixed; z-index: 16; text-shadow: var(--shadow-strong); }
+#ink[hidden] { display: none; }
+#ink textarea { display: block; width: 100%; padding: 0; margin: 0; border: 0; border-bottom: 1px solid var(--gold); outline: 0; resize: none; overflow: hidden; background: transparent; color: #fff; caret-color: var(--gold); font: inherit; font-weight: 500; line-height: 1.5; text-shadow: inherit; }
+#ink textarea::placeholder { color: var(--ink-muted); opacity: 1; }
+#ink .ink-hint { font-size: 14px; color: var(--ink-soft); }
+#ink.is-center { transform: translateX(-50%); text-align: center; } #ink.is-center textarea { text-align: center; }
+.tn-of { margin-left: 10px; font-size: 14px; font-weight: 400; color: var(--ink-muted); }
+@media (max-width: 768px) { .is-reading #place-sub, .is-reading .search-wrap, .is-reading #overview-title { display: none; } .is-reading.is-flow #thing-note { max-height: 30vh; } .is-reading .tn-links { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .is-reading .tn-links button { flex-shrink: 0; } }
+#tie-hint { position: fixed; z-index: 15; left: 50%; bottom: 64px; transform: translateX(-50%); margin: 0; font-size: 17px; color: var(--gold); text-shadow: var(--shadow-strong); } #tie-hint:empty { display: none; }
+#thing-note .tn-tie { display: flex; gap: 12px; align-items: baseline; } .tn-tie button { font-size: 16px; text-align: left; text-shadow: inherit; } .tn-tie button:first-child { color: var(--ink); } .tn-tie button:last-child { font-size: 14px; color: var(--ink-muted); flex-shrink: 0; } .tn-tie button:hover { color: #fff; }
+.tn-spark { display: block; max-width: 100%; margin: 10px 0 2px; overflow: visible; }
+#thing-note .tn-links .is-warn { color: #ffa88c; }
+@media (max-width: 768px) { #mind-bars#mind-bars { max-width: 100vw; overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap; justify-content: flex-start; } #mind-bars button:first-child { margin-left: auto; } #mind-bars button:last-child { margin-right: auto; } #mind-bars button { flex-shrink: 0; } }
+
+/* 圖靠到眼前時，旁邊的字先讓開 */
+#thing-note, #view-bars { transition: opacity .3s; }
+body.is-near #thing-note#thing-note { opacity: 0 !important; pointer-events: none; }

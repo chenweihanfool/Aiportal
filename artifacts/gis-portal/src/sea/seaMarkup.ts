@@ -13,6 +13,8 @@ export const SEA_MARKUP = `
     <button id="sun-spot" type="button" aria-label="日蝕：看目標"><span>目標</span></button>
     <button id="isles-spot" type="button">業務群島</button>
     <section id="thing-note" aria-label="這一件的內容" hidden></section>
+<p id="tie-hint" aria-live="polite"></p>
+<div id="ink" hidden><textarea rows="1" spellcheck="false" aria-label="直接在這裡寫"></textarea><span class="ink-hint"></span></div>
 <div id="ridge-day" aria-hidden="true"></div>
 
     <header id="hud-top" class="hud">
