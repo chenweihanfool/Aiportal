@@ -9,6 +9,7 @@ import { TaiwanSeaRenderer, TAIWAN_PLACE_CAM, buildTaiwanThings, isTaiwanTerrain
 import { CoralRenderer, buildCoralThings, coralCenterOf, coralPlaceCam } from './coral.js';
 import { ReservoirRenderer, buildReservoirThings, reservoirCenterOf, reservoirPlaceCam } from './reservoir.js';
 import { Threads, buildHeartThings, buildIdeaExtras, heartPlaceCam, mindShows } from './mind.js';
+import { WAKE_PLACES, Wake, buildWakeThings, wakeShows } from './wake.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ATLAS = 4096, ROW = 64, FONT = 42, PAD = 14;
 const SANS = '"Noto Sans TC","Noto Sans CJK TC","PingFang TC","Microsoft JhengHei",sans-serif';
@@ -41,11 +42,13 @@ export const PLACES = {
   money: { name: '山間水庫', sub: '水位是離目標多近，水流快慢是現在的配速', ...reservoirPlaceCam(reservoirCenterOf()) },
   stars: { name: '做法', sub: '一顆星是一份沉澱下來的做法，越亮累積越多；同一群業務連成一座', cam: lookCam(EYE, STAR_YAW, STAR_EL), tall: lookCam(EYE, STAR_YAW, STAR_EL - 3) },
   reefs: { name: '暗礁', sub: '這群業務踩過的坑，出海前先看一眼', cam: { yaw: 0, pitch: 38, dist: 40, target: [0, 0, 0] }, tall: { yaw: 0, pitch: 38, dist: 40, target: [0, 0, 0] } },
-  sun: { name: '目標', sub: '', cam: { yaw: -31, pitch: 3.2, dist: 26, target: [-20, 7.2, 58] }, tall: { yaw: -31, pitch: 3.2, dist: 26, target: [-22, 7.6, 58] } },
+  ...WAKE_PLACES,
+  sun: { name: '目標', sub: '', cam: lookCam(EYE, -22.6, 7.0, 60), tall: lookCam(EYE, -31.8, 7.4, 60) },
 };
 
 /** 明日報告：往前航道上，今天線過去的第一盞燈 */
-const reportThing = (life) => { const [x, z] = aheadAt(NOW, 3.4, 0); return { place: 'ahead', id: 'report', aheadKind: 'report', navOrder: -200, text: life.report.title, full: life.report.title, x, z, y: .5, h: 1.7, col: [1, .84, .52], lamp: 1.3, d: life.report.date, raw: life.report }; };
+const isTall = () => typeof innerWidth === 'number' && innerWidth / innerHeight < .75;
+const reportThing = (life) => { const [x, z] = aheadAt(NOW, isTall() ? 6.4 : 4.6, 0); return { place: 'ahead', id: 'report', aheadKind: 'report', navOrder: -200, text: life.report.title, full: life.report.title, x, z, y: .5, h: 1.7, col: [1, .84, .52], lamp: 1.3, d: life.report.date, raw: life.report }; };
 
 export function buildThings(life, arch) {
   const T = []; T._now = life.now;
@@ -80,7 +83,7 @@ export function buildThings(life, arch) {
   }
   // 往前的航道（甘特圖）
   if (life.plan) {
-    const ah = buildAheadThings(life, NOW, riverAt);
+    const ah = buildAheadThings(life, NOW, riverAt, isTall());
     if (ah.meta) { for (const x of ah.things) add(x); T._ahead = ah.meta; }
   }
   if (life.report) add(reportThing(life));
@@ -219,6 +222,7 @@ export function buildThings(life, arch) {
       Object.assign(PLACES.money, reservoirPlaceCam(rs.center));
     }
   }
+  T._wake = buildWakeThings(life, T.filter((t) => t.star), T.filter((t) => t.place === 'people'), tall); for (const x of T._wake?.things || []) add(x);
   for (const t of T) { t.key = `${t.place}/${t.id}`; t.a = 0; t.hw = 0; t.lit = 1; }
   return T;
 }
@@ -232,6 +236,7 @@ export class World3D {
     this._build(); this._atlas(); this.sky = new SkyLife(this.gl, GLSL_COMMON, things); this.rt = things.filter((t) => t.ridge); if (this.rt.length) this.ridges = new Ridges(this.gl, GLSL_COMMON, this.rt.map((t) => t.ridge));
     this.heart = things._heart; if (this.heart || things._ideaX) this.threads = new Threads(this.gl, this.heart, things._ideaX, (d) => { const p = this.timeRiver?.meta.periodMap?.get(`day/${d}`); return p ? [p.x, p.z] : riverAt(clamp((dnum(things._now) - dnum(d)) * 5.4, 0, 340)); });
     if (this.heart) this.heart.near = (t) => this.threads.near(t);
+    if (things._wake) this.wake = new Wake(this.gl, things._wake, GLSL_COMMON);
     if (things._ahead) this.ahead = new AheadRenderer(this.gl, things._ahead);
     if (things._timeRiver) this.timeRiver = new TimeRiverController(this.gl, things._timeRiver, riverAt);
     if (things._taiwan) this.taiwan = new TaiwanSeaRenderer(this.gl, things._taiwan);
@@ -333,7 +338,7 @@ export class World3D {
       if (hit) { t.uv = hit.uv; t.asp = hit.asp; continue; }
       const w = Math.ceil(c.measureText(t.text).width) + pad * 2;
       if (this._atlasX + w > ATLAS) { this._atlasX = 0; this._atlasY += row; }
-      if (this._atlasY + row > ATLAS) { t.uv = null; continue; }
+      if (this._atlasY + row > ATLAS) { t.uv = null; this._atlasFull = true; continue; }
       c.fillText(t.text, this._atlasX + pad, this._atlasY + row / 2 + 2);
       const uv = [this._atlasX / ATLAS, this._atlasY / ATLAS, w / ATLAS, row / ATLAS], asp = w / row;
       t.uv = uv; t.asp = asp; seen.set(t.text, { uv, asp }); this._atlasX += w;
@@ -341,12 +346,17 @@ export class World3D {
     }
     return dirty;
   }
-  _uploadAtlas() {
+  /** y0 有給＝只換這一列以下新寫的，不必整張重傳 */
+  _uploadAtlas(y0 = -1) {
     const gl = this.gl;
     gl.activeTexture(gl.TEXTURE4);
     gl.bindTexture(gl.TEXTURE_2D, this.txt);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, this._atlasCv);
+    const h = Math.min(ATLAS, this._atlasY + this._atlasRow) - y0;
+    if (y0 >= 0 && h > 0 && h < ATLAS / 2) {
+      const cv = document.createElement('canvas'); cv.width = ATLAS; cv.height = h; cv.getContext('2d').drawImage(this._atlasCv, 0, y0, ATLAS, h, 0, 0, ATLAS, h);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y0, gl.RED, gl.UNSIGNED_BYTE, cv);
+    } else gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, this._atlasCv);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -360,11 +370,19 @@ export class World3D {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
   }
+  /** 圖集滿了：把打開過又離開的那些讓出來，從頭排一次。後面再滿才會再排 */
+  _repackAtlas(items) {
+    const cur = this.sel?.owner || this.sel, keep = new Set(items);
+    if (this.wake) for (const o of [...(this._opened || [])]) if (o !== cur && !this.wake.meta.subs.get(o).some((t) => keep.has(t))) { const gone = new Set(this.wake.meta.subs.get(o)); this.things = this.things.filter((t) => !gone.has(t)); for (const t of gone) this.byKey.delete(t.key); this._opened.delete(o); }
+    this._atlasCtx.clearRect(0, 0, ATLAS, ATLAS); this._atlasSeen = new Map(); this._atlasX = this._atlasY = 0; this._atlasFull = false;
+    this._drawAtlasItems([...new Set([...items, ...this.things])]); this._atlasFull = false;
+  }
   /** 增補新文字進現有圖集，不重建整個場景、不閃 */
   appendAtlas(items) {
-    const dirty = this._drawAtlasItems(items);
+    const y0 = this._atlasY, full = this._atlasFull; let dirty = this._drawAtlasItems(items), from = y0;
+    if (this._atlasFull && !full) { this._repackAtlas(items); dirty = true; from = -1; }
     this._ensureBufferCapacity();
-    if (dirty) this._uploadAtlas();
+    if (dirty) this._uploadAtlas(from);
     this.s.lastInputTime = performance.now();
   }
   /** 後補光河五層資料（不重建 WebGL 場景、不彈鏡頭） */
@@ -411,11 +429,40 @@ export class World3D {
     }
     return pThing;
   }
+  /** 後補東西與地方（案件、做法的內容、往來、報告、年輪、目標） */
+  updateWake(life) {
+    const drop = new Set(this.wake ? [...this.wake.meta.things, ...[...this.wake.meta.subs.values()].flat()] : []);
+    this.things = this.things.filter((t) => !drop.has(t)); for (const t of drop) if (this.byKey.get(t.key) === t) this.byKey.delete(t.key);
+    this.wake?.dispose(); this.wake = null; this._opened = new Set();
+    const sOf = new Map((life.stars || []).map((s) => [s.id, s])), pOf = new Map((life.people || []).map((p) => [p.id, p]));
+    for (const t of this.things) { // 星星手上那份是複本，後到的內容要補上去
+      if (t.star) { const s = sOf.get(t.id); if (s) { t.raw.know = s.know; t.raw.cases = s.cases; } }
+      else if (t.place === 'people' && !t.wk) { const p = pOf.get(t.id); if (p) t.raw.meet = p.meet; }
+    }
+    const w = buildWakeThings(life, this.things.filter((t) => t.star), this.things.filter((t) => t.place === 'people'), isTall());
+    if (w) { this.wake = new Wake(this.gl, w, GLSL_COMMON); this._join(w.things); }
+    return this.things;
+  }
+  _join(L) {
+    for (const t of L) { t.key = `${t.place}/${t.id}`; t.a = 0; t.hw = 0; t.lit = 1; this.things.push(t); this.byKey.set(t.key, t); }
+    this.appendAtlas(L);
+  }
+  /** 打開一件：把它裡面的東西放到海上，只做一次 */
+  openWake(t) {
+    const o = t?.owner || t, L = this.wake?.meta.subs.get(o); if (!L || (this._opened ||= new Set()).has(o)) return;
+    this._opened.add(o); this._join(L);
+  }
+  /** 只看有沒有，不打開 */
+  peek(key) { return this.byKey.get(key) || this.wake?.meta.byId.get(key) || null; }
+  /** 還沒打開過的也找得到 */
+  find(key) {
+    const q = this.peek(key); if (q?.owner) this.openWake(q); return q;
+  }
   /** 後補往前航道資料（不重建 WebGL 場景、不彈鏡頭） */
   updateAhead(life) {
     const kept = this.things.filter((t) => t.place !== 'ahead');
     for (const old of this.things) { if (old.place === 'ahead') this.byKey.delete(old.key); }
-    const ah = life.plan ? buildAheadThings(life, NOW, riverAt) : { things: [], meta: null };
+    const ah = life.plan ? buildAheadThings(life, NOW, riverAt, isTall()) : { things: [], meta: null };
     if (life.report) ah.things.push(reportThing(life));
     for (const t of ah.things) { t.key = `${t.place}/${t.id}`; t.a = 0; t.hw = 0; t.lit = 1; kept.push(t); this.byKey.set(t.key, t); }
     this.things = kept;
@@ -438,6 +485,7 @@ export class World3D {
     this.ahead?.draw(this.s, t, this.place, this.hot, this.sel);
     this.timeRiver?.drawRipples(this.s, t, this.place);
     this.threads?.draw(this.s, t, this);
+    this.wake?.draw(this.s, t, this);
   }
   dispose() {
     this.gone = true;
@@ -445,6 +493,7 @@ export class World3D {
     this.coral?.dispose();
     this.reservoir?.dispose();
     this.threads?.dispose();
+    this.wake?.dispose();
   }
   /** 游標所在的那一天：畫面橫向對到稜線上最近的點 */
   dayAt(q, x) {
@@ -455,7 +504,7 @@ export class World3D {
   /** 每幀：算螢幕位置、挑哪些字站得出來（近的先、不互相蓋、不蓋介面） */
   layout(dt) {
     const s = this.s, W = s.width, H = s.height, k0 = (H * 0.5) / Math.tan(s.fov * 0.5), e = s.eye, list = [];
-    const trBusy = this.timeRiver ? this.timeRiver.tick(s.reducedMotion) : false;
+    const wkBusy = this.wake?.tick(this, s.reducedMotion), trBusy = (this.timeRiver ? this.timeRiver.tick(s.reducedMotion) : false) || wkBusy;
     const mobile = W <= 768, minPx = mobile ? 21 : 23, maxPx = mobile ? 34 : 42;
     const padRatio = this._padRatio ?? (PAD / ROW);
     const tourStop = (this.taiwan && this.place === 'trips' && this.sel?.twStop) ? this.sel : null;
@@ -464,6 +513,13 @@ export class World3D {
     const fl = Math.hypot(fwdV[0], fwdV[2]) || 1;
     fwdV[0] /= fl; fwdV[2] /= fl;
 
+    if (this.place === 'ahead') for (const t of this.things) {
+      if (!t.edge) continue; // 每一條日期線的名字：站在線的左端，左端在畫面外就沿著線往裡挪
+      const { a, b } = t.edge, at = (u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u], X = (u) => { const [x, z] = at(u), p = s.project(x, .1, z); return p ? p.x : -1e4; };
+      const need = 26 + (t.ws && t.pxPer ? t.ws * t.pxPer * .5 : 60); let lo = 0, hi = 1;
+      if (X(0) < need && X(1) > need) for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (X(m) < need) lo = m; else hi = m; } else hi = 0;
+      [t.x, t.z] = at(hi);
+    }
     for (const t of this.things) {
       t.box = null; t.pbox = null; t.ripBox = null; t.want = 0; t._terrainBlocked = false;
       t._drawPos = null; t._drawW = t.pw; t._drawH = t.ph; t._drawDim = 1;
@@ -511,7 +567,7 @@ export class World3D {
       }
 
       const dx = px - e[0], dz = pz - e[2], D2 = dx * dx + dz * dz;
-      const maxD = t.ridge || t.star || t.star0 || t.mind ? 420 : (t.place === 'days' || t.place === 'ahead') ? 260 : 190;
+      const maxD = t.ridge || t.star || t.star0 || t.mind || t.wk === 'part' ? 420 : (t.place === 'days' || t.place === 'ahead') ? 260 : 190;
       if (D2 > maxD * maxD) continue;
       const p = s.project(px, py, pz); if (!p || p.depth < 1.2) continue;
       const D = Math.sqrt(D2), pxPer = k0 / p.depth;
@@ -589,9 +645,10 @@ export class World3D {
         }
       }
       if (t.place === 'heart' || t.place === 'ideas') twVis = sel || hit ? 1 : mindShows(t, this);
+      else if (this.wake && (t.wk || t.place === 'stars' || t.place === 'people')) twVis = sel && t.wk === 'case' ? 0 : sel || (hit && !t.owner) ? 1 : wakeShows(t, this); // 選中的船：名字在旁邊的說明裡，海上讓給每一站
       t.away = this.place === 'dims' || this.place === 'stars' || hidePhoto || (this.taiwan && t.place === 'trips' && !this.taiwan.matchesFilter(t));
       t.vis = off ? 0 : (mine || hit || sel ? vis * tAlpha * twVis : 0) * (this.match && !hit && !sel ? 0 : 1);
-      t.pri = (sel ? -1e6 : hit ? -1e5 : t.hw > .05 ? -1e4 : t.isMainTime ? -6000 : t.isStop ? -2500 + t.stopIdx * 12 : t.isPeriod && !t.yearSub ? -1800 : t.yearSub ? -1200 : t.aheadKind === 'event' ? -800 : t.twTripSign ? -700 : t.twAbroad ? -650 : t.twPlace ? 120 - (t.visits || 0) * 14 : t.isMarker ? 200 : t.sign ? -500 : t.nudge || t.aheadKind === 'report' ? -900 : t.mind === 'face' ? -800 : t.mind === 'rule' ? -700 : t.back ? -400 : t.maybe || t.how ? -300 : 0) + D * (t.a > .4 ? 0.86 : 1);
+      t.pri = (sel ? -1e6 : hit ? -1e5 : t.hw > .05 ? -1e4 : t.isMainTime ? -6000 : t.isStop ? -2500 + t.stopIdx * 12 : t.isPeriod && !t.yearSub ? -1800 : t.yearSub ? -1200 : t.isToday ? -2000 : t.aheadKind === 'event' ? -800 : t.twTripSign ? -700 : t.twAbroad ? -650 : t.twPlace ? 120 - (t.visits || 0) * 14 : t.isMarker ? 200 : t.sign ? -500 : t.nudge || t.aheadKind === 'report' ? -900 : t.mind === 'face' ? -800 : t.mind === 'rule' ? -700 : t.wk === 'case' || t.wk === 'part' && t.kind === 'step' ? -400 : t.wk === 'mate' ? -1000 : t.wk === 'who' || t.wk === 'used' ? -450 : t.wk === 'ev' || t.wk === 'meet' ? -300 + t.i * 4 : t.back ? -400 : t.maybe || t.how ? -300 : 0) + D * (t.a > .4 ? 0.86 : 1);
       list.push(t);
     }
     list.sort((a, b) => a.pri - b.pri);
@@ -606,7 +663,7 @@ export class World3D {
       if (t.vis <= 0.02 || !t.box) continue;
       if (this.sel?.coralPart && W <= 768 && t !== this.sel && t.place === 'body') continue; // 手機選中一叢時只留它的名字
       if (this.sel && t !== this.sel && !t.photo && this.dimmed) { continue; }
-      if (this.sel?.star && t !== this.sel && t.id !== 'g-' + this.sel.raw.h && t.raw?.h !== this.sel.raw.h) continue;
+      if (this.sel?.star && !t.wk && t !== this.sel && t.id !== 'g-' + this.sel.raw.h && t.raw?.h !== this.sel.raw.h) continue;
       if (placed.some((q) => hit(t.box, q, 7))) continue;
       if (photoBoxes.some((pb) => pb.t !== t && hit(t.box, pb.box, 6))) continue;
       placed.push(t.box);
@@ -708,7 +765,7 @@ export class World3D {
     const aheadActive = this.place === 'ahead' && ((this.hot?.place === 'ahead' && this.hot.aheadIdx) ? this.hot : (this.sel?.place === 'ahead' && this.sel.aheadIdx) ? this.sel : null);
     for (const q of this.things) {
       if (this.taiwan && (q.twPlace || q.twWork || q.twWish)) continue;
-      if (q.star) { const f = still ? 1 : .86 + .14 * Math.sin(t * (.7 + q.mag) + q.x), on = this.place === 'stars' ? 1 : .55, m = this.match && !this.match.has(q.key) ? .3 : 1; pts.push(q.x, q.y - 1.6, q.z, (60 + q.mag * 190 + (q.hw + (this.sel === q ? 1 : 0)) * 90) * f, .82, .90, 1, on * m * (.45 + q.mag * .55)); continue; }
+      if (q.star) { const f = still ? 1 : .86 + .14 * Math.sin(t * (.7 + q.mag) + q.x), own = this.sel?.owner || this.sel, on = this.place === 'stars' ? (own?.star && own !== q && this.wake?.meta.knows.has(own) ? .22 : 1) : .55, m = this.match && !this.match.has(q.key) ? .3 : 1; pts.push(q.x, q.y - 1.6, q.z, (60 + q.mag * 190 + (q.hw + (this.sel === q ? 1 : 0)) * 90) * f, .82, .90, 1, on * m * (.45 + q.mag * .55)); continue; }
       if (!q.lamp) continue;
       const tAlpha = q.timeAlpha !== undefined ? q.timeAlpha : 1;
       if (tAlpha <= 0.02) continue;
@@ -738,6 +795,7 @@ export class World3D {
     this.ahead?.lights(pts, t, this.s, this.place);
     this.timeRiver?.lights(pts, t, this.s, this.place);
     this.threads?.lights(pts, t, this.s, this);
+    this.wake?.lights(pts, t, this.s, this);
     this.taiwan?.lights(pts, t, this.s, this.place, this.hot, this.sel, this.match);
     // 浮字（#thing-note）底下不可有亮燈穿過字：那一塊的光點柔邊淡掉
     const sr = this.s.scrimRect;
@@ -773,6 +831,7 @@ export class World3D {
       const boxes = [
         t.a > .35 && t.box,
         t.ripBox,
+        this.wake?.hit(t, this),
         t.photo && t.ready && !t.away && t.D < 120 && t.pbox,
         t.ridge && this.place === 'dims' && t.pbox,
         (t.twPlace || t.twWork || t.twWish || t.twAbroad) && this.place === 'trips' && (!this.taiwan || this.taiwan.matchesFilter(t)) && t.sx !== undefined && { left: t.sx - 12, right: t.sx + 12, top: t.sy - 12, bottom: t.sy + 12 },

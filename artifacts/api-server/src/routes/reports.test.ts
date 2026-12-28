@@ -122,6 +122,12 @@ describe("報告庫 API", () => {
     }
   });
 
+  it("?all=1 returns every report (海上的漂流瓶)", async () => {
+    const body = await (await get("/catalog?all=1")).json() as { count: number; latest: unknown[] };
+    expect(body.latest).toHaveLength(7);
+    expect((await get("/catalog?all=1", null)).status).toBe(403);
+  });
+
   it("reports available:false when the root or reports.json does not exist", async () => {
     useRoot(path.join(dir, "no-such-dir"));
     let body = await (await get("/catalog")).json() as { available: boolean; reason: string };

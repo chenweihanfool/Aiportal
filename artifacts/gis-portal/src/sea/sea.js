@@ -9,11 +9,13 @@ import { Scene3D } from './scene3d.js';
 import { World3D, buildThings, PLACES, riverAt } from './world3d.js';
 import { HEART_FILTERS, IDEA_FILTERS, originLine } from './mind.js';
 import { EYE, lookCam } from './sky.js';
+import { CASE_FILTERS, caseSummary, joinThings, reportFilters, wakeCamera } from './wake.js';
+import { wakeLinks, wakeNote } from './wakeNote.js';
 import { aheadSummary } from './ahead.js';
 import { TIME_LEVELS, LEVEL_BY_ID, levelCamera, branchStopCamera, timeRiverSummary } from './timeRiver.js';
 import { TAIWAN_FILTERS, TAIWAN_PLACE_CAM, WORK_KIND_ZH, isTaiwanTerrainBlocked, twToWorld } from './taiwanSea.js';
 import { bodySummary } from './coral.js';
-import { canonicalSeaPlaceHash, canonicalSeaTimeHash } from './seaRoute';
+import { canonicalSeaPlaceHash, canonicalSeaTimeHash, legacyOfSeaHash } from './seaRoute';
 import { pickBriefSentences } from './seaTimeData';
 import { matchTodayPhraseToStops, splitStopSentences } from './todayPhraseModel';
 import { inTaiwanTerrain } from './seaLifeData';
@@ -34,7 +36,7 @@ const shellTakes = (e) => {
   return e.key === 'Escape' && [...document.querySelectorAll('[role="dialog"]')].some((d) => d.getClientRects().length > 0);
 };
 /** 這份資料這次有沒有拿到；沒有的地方不列出來，網址指到就回今天 */
-const hasPlace = (k) => (k === 'heart' ? !!LIFE.heart : k === 'dims' ? !!LIFE.dims : k === 'body' ? !!LIFE.body : k === 'money' ? !!LIFE.money : k === 'ahead' ? !!(LIFE.plan || LIFE.report) : k === 'ideas' ? !!(LIFE.ideas?.length || LIFE.maybes?.length || LIFE.moves?.length) : k === 'trips' ? !!(LIFE.taiwan || (Array.isArray(LIFE.trips) && LIFE.trips.length > 0)) : k === 'days' ? !!(LIFE.periods || (Array.isArray(LIFE.days) && LIFE.days.length > 0)) : k === 'reefs' || !Array.isArray(LIFE[k]) || LIFE[k].length > 0);
+const hasPlace = (k) => (k === 'heart' ? !!LIFE.heart : k === 'dims' ? !!LIFE.dims : k === 'body' ? !!LIFE.body : k === 'money' ? !!LIFE.money : k === 'ahead' ? !!(LIFE.plan || LIFE.report) : k === 'ideas' ? !!(LIFE.ideas?.length || LIFE.maybes?.length || LIFE.moves?.length) : k === 'trips' ? !!(LIFE.taiwan || (Array.isArray(LIFE.trips) && LIFE.trips.length > 0)) : k === 'days' ? !!(LIFE.periods || (Array.isArray(LIFE.days) && LIFE.days.length > 0)) : k === 'year' ? !!LIFE.years?.length : k === 'cases' || k === 'reports' ? !!LIFE[k]?.length : k === 'reefs' || !Array.isArray(LIFE[k]) || LIFE[k].length > 0);
 /** 全域事件：頁面不在這片海時不理，拆掉時一起移除 */
 const on = (target, type, fn, opts) => target.addEventListener(type, (e) => { if (active && !(type === 'keydown' && shellTakes(e))) fn(e); }, { ...(typeof opts === 'object' ? opts : { capture: !!opts }), signal: ctl.signal });
 const $ = (id) => root.querySelector('#' + id);
@@ -78,6 +80,8 @@ const state = {
   _pendingTodayPhrase: null, // 點今日短句或帶 ?ph= 進單日但詳情尚未載完時暫存
   _phraseFocus: null,        // 命中多件事站點時標示對應句
   _phraseMiss: null,         // 比對不到時停在當天總覽並顯示提示
+  wakeFilter: 'all',         // 案件、報告的篩選
+  goalCode: null,            // 目標：正在看哪一個
   mindFilter: 'all',         // 心得篩選（存在 state，換資料重建 WORLD 不會丟）
   ideaFilter: 'all',         // 想法篩選（存在 state，換資料重建 WORLD 不會丟）
   mindActed: env.mindActed || new Map(),      // 提案／可能想法／橋與拉扯的操作狀態
@@ -1094,7 +1098,7 @@ function renderSearchResults() {
       } else if (item.type === 'case') {
         tag = '<span class="s-tag is-cyan">船</span>';
       } else if (item.type === 'thing') {
-        tag = `<span class="s-tag is-cyan">${{ ideas: '想', days: '日', ahead: '待', trips: LIFE.taiwan ? '台' : '旅', people: '人', dims: '維', body: '身', money: '財', stars: '法', heart: '心', reefs: '礁', today: '候' }[item.thing.place] || '海'}</span>`;
+        tag = `<span class="s-tag is-cyan">${{ ideas: '想', days: '日', ahead: '待', trips: LIFE.taiwan ? '台' : '旅', people: '人', dims: '維', body: '身', money: '財', stars: '法', heart: '心', reefs: '礁', today: '候', cases: '案', reports: '報', year: '年', sun: '標' }[item.thing.place] || '海'}</span>`;
       } else if (item.type === 'stop') {
         tag = '<span class="s-tag">島</span>';
       } else {
@@ -1787,11 +1791,16 @@ function applyMode({ immediate = false, preserveCamera = false } = {}) {
   $('isle-float').hidden = state.mode !== 'isle';
   $('all-cases-panel').hidden = !state.allCasesOpen || state.mode !== 'explore';
   if (state.mode !== 'place') { state.place = null; state.thing = null; state.timePeriod = null; renderThingNote(); if (scene3d) scene3d.scrimRect = null; }
+  if (state.mode !== 'place' || state.place !== state._wakeAt) { state.wakeFilter = 'all'; state._wakeAt = state.place; }
+  if (state.thing?.wk === 'way') state.goalCode = state.thing.code;
+  state.goalCode ||= LIFE.way?.[0]?.code || null;
+  if (WORLD) { WORLD.wakeFilter = state.wakeFilter; WORLD.goalCode = state.goalCode; }
   if (state.mode !== 'place' || state.place !== 'heart') state.mindFilter = 'all';
   if (state.mode !== 'place' || state.place !== 'ideas') state.ideaFilter = 'all';
   if (scene3d) { scene3d.placeCam = null; if (WORLD) { WORLD.place = state.place; WORLD.sel = null; WORLD.dimmed = false; WORLD.mindFilter = state.mindFilter; WORLD.ideaFilter = state.ideaFilter; } }
   syncPlaces();
   syncTimeBars();
+  if (state.textView) renderTextView(); // 文字版開著時換地方，內容跟著換
 
   const hint = $('cam-hint');
   if (hint) {
@@ -1872,6 +1881,8 @@ function applyMode({ immediate = false, preserveCamera = false } = {}) {
 function keepRouteStop(parsed) {
   state._routeStop = parsed.routeStop || null;
   state._userSteppedStop = !!parsed.explicitStop;
+  if (parsed.goalCode) state.goalCode = parsed.goalCode;
+  if (parsed.missing) queueMicrotask(() => openFullPage(parsed.missing));
 }
 
 /** 當天日報裡真的寫到這件任務的「做完的事」站；沒有就回 undefined（不借別件、別天頂替） */
@@ -2024,8 +2035,9 @@ function parseHash(rawInput) {
     }
     return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: pThing, canonicalTime: canonical, pendingAnchor: stopRef || null, pendingPhrase: routePhrase || null, explicitStop: !!stopRef && !routePhrase, routeStop: stopRef || null };
   }
+  const late = parts[0] === 'sea' && LATE_PLACES.has(parts[1]), here = `#${raw}`;
   if (parts[0] === 'sea' && (!Object.hasOwn(PLACES, parts[1] || '') || !hasPlace(parts[1]))) {
-    return { mode: 'place', place: 'today', thing: null, pendingTimeHash: parts[1] === 'ahead' ? inputStr : null };
+    return { mode: 'place', place: 'today', thing: null, pendingTimeHash: parts[1] === 'ahead' ? inputStr : late && !state._thingsReady ? here : null, missing: late && state._thingsReady ? here : null };
   }
   if (parts[0] === 'sea') {
     let id = parts.slice(2).join('/'); try { id = decodeURIComponent(id); } catch (_) {}
@@ -2048,7 +2060,11 @@ function parseHash(rawInput) {
         canonicalTime: firstStop ? `#sea/trips/${encodeURIComponent(firstStop.id)}` : '#sea/trips',
       };
     }
-    const thing = THINGS.find((t) => !t.sign && t.key === `${parts[1]}/${id}`) || null;
+    if (parts[1] === 'sun' && id && LIFE.way?.some((g) => g.code === id)) return { mode: 'place', place: 'sun', thing: null, goalCode: id, canonicalTime: canonical };
+    let thing = THINGS.find((t) => !t.sign && t.key === `${parts[1]}/${id}`) || null;
+    if (!thing && late && WORLD) { const q = WORLD.find(`${parts[1]}/${id}`); thing = q?.sign ? null : q; THINGS = WORLD.things; }
+    // 海上沒有這一件（還沒寫成頁的題目、只提過一次的人）：開它原本的完整頁，不要停在空的地方
+    if (!thing && late && id) return { mode: 'place', place: parts[1], thing: null, canonicalTime: canonical, pendingTimeHash: state._thingsReady ? null : here, missing: state._thingsReady ? here : null };
     // 明日報告先到、任務還沒到：記著要去的那一件，資料到了再接上
     const wait = parts[1] === 'ahead' && id && !thing && !LIFE.plan ? inputStr : null;
     return { mode: 'place', place: parts[1], thing, canonicalTime: canonical, pendingTimeHash: wait };
@@ -2081,6 +2097,13 @@ function parseHash(rawInput) {
   return { mode: 'explore' };
 }
 
+/** 這幾處的內容晚一點才到 */
+const LATE_PLACES = new Set(['cases', 'reports', 'year', 'stars', 'people', 'sun']);
+function openFullPage(hash) {
+  const old = legacyOfSeaHash(hash); if (!old) return;
+  history.replaceState(history.state, '', `${old}?full`);
+  routing = true; try { env.onRoute(window.location.hash); } finally { routing = false; }
+}
 /** 記著還在等資料的網址。網址正規化是同步做完的，所以等這一輪跑完再記下當時停在哪 */
 function waitForHash(target) {
   state._pendingTimeHash = target; state._pendingAt = null;
@@ -2619,6 +2642,42 @@ function renderPlaceTextView(tv, place) {
     }
     return true;
   }
+  const list = (heading, L) => {
+    if (!L.length) return;
+    const sec = document.createElement('section'); sec.className = 'tv-harbour'; sec.innerHTML = `<h2 class="tv-harbour-name">${esc(heading)}（${L.length}）</h2>`;
+    for (const [text, key, meta, say = []] of L) {
+      const row = document.createElement('div'); row.className = 'tv-stop'; row.appendChild(jumpBtn(text, key, meta));
+      for (const x of say) if (x) { const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = x; row.appendChild(p); }
+      sec.appendChild(row);
+    }
+    tv.appendChild(sec);
+  };
+  if (place === 'cases' && LIFE.cases) {
+    mkHead('案件', caseSummary(LIFE));
+    for (const [h, S] of [['這陣子在動', ['moving', 'again']], ['停很久了', ['cold']], ['結案了', ['closed']]]) list(h, LIFE.cases.filter((c) => S.includes(c.state)).map((c) => [c.name, `cases/${c.id}`, `最後一次動 ${c.last}・${c.n} 件`, [c.now]]));
+    return true;
+  }
+  if (place === 'reports' && LIFE.reports) {
+    mkHead('報告', PLACES.reports.sub); const P = {}; for (const r of LIFE.reports) (P[r.proj || '其他'] ||= []).push(r);
+    for (const [k, L] of Object.entries(P)) list(k, L.map((r) => [r.t, `reports/${r.id}`, r.d, [r.say]]));
+    return true;
+  }
+  if (place === 'year' && LIFE.years) {
+    mkHead('年輪', PLACES.year.sub);
+    for (const y of LIFE.years) list(`${y.y} 年　平均 ${Math.round(y.avg)}`, y.months.map((m, i) => (m === null ? null : [`${i + 1} 月　${Math.round(m)}`, `year/${y.y}-${String(i + 1).padStart(2, '0')}`, ''])).filter(Boolean));
+    return true;
+  }
+  if (place === 'sun' && LIFE.way) {
+    mkHead('目標', PLACES.sun.sub || '');
+    if (!LIFE.way.length) { const p = document.createElement('p'); p.textContent = '現在沒有進行中的目標。'; tv.appendChild(p); }
+    for (const g of LIFE.way) list(g.t, g.ev.map((e) => [e.t, `sun/${g.code}/${e.id}`, `${e.d}・${e.way === 'to' ? '往目標走' : '往別處去'}`]));
+    return true;
+  }
+  if (place === 'stars') {
+    mkHead('做法', PLACES.stars.sub || '');
+    list('累積下來的做法', LIFE.stars.map((s) => [s.t, `stars/${s.id}`, `${s.n} 份紀錄`, [s.one || s.w]]));
+    return true;
+  }
   return false;
 }
 
@@ -2626,7 +2685,7 @@ function renderTextView() {
   const tv = $('text-view');
   tv.innerHTML = '';
 
-  if (state.mode === 'place' && ['trips', 'body', 'money', 'people', 'heart', 'ideas', 'today', 'ahead'].includes(state.place)) {
+  if (state.mode === 'place' && ['trips', 'body', 'money', 'people', 'heart', 'ideas', 'today', 'ahead', 'cases', 'reports', 'year', 'sun', 'stars'].includes(state.place)) {
     if (renderPlaceTextView(tv, state.place)) return;
   }
 
@@ -2870,8 +2929,11 @@ function computeOverlaps() {
 
   const outOfView = [];
   if (!state.textView) {
+    // 手機上「去哪裡」那排會左右滑：滑得到的不算出界，選中的那個一定要看得到
+    const nav = $('places'), slid = new Set(nav && nav.scrollWidth > nav.clientWidth + 1 ? [...nav.children].filter((b) => !b.hasAttribute('aria-current')).map((b) => b.textContent.trim()) : []), navTop = nav?.getBoundingClientRect();
     for (const it of items) {
       const r = it.rect;
+      if (slid.has(it.text) && r.top >= navTop.top - 1 && r.bottom <= navTop.bottom + 1) continue;
       if (r.left < -1 || r.right > W + 1 || r.top < -1 || r.bottom > H + 1) {
         outOfView.push({ text: it.text, left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom) });
       }
@@ -3160,7 +3222,7 @@ function bindEvents() {
 }
 
 // ── 一片海：換地方只移動鏡頭 ──
-const PLACE_ORDER = ['today', 'dims', 'isles', 'stars', 'ideas', 'heart', 'days', 'ahead', 'trips', 'people', 'sun'];
+const PLACE_ORDER = ['today', 'dims', 'isles', 'cases', 'stars', 'ideas', 'heart', 'days', 'ahead', 'trips', 'people', 'reports', 'sun'];
 const longDate = (d) => { const [y, m, k] = d.split('-').map(Number); return `${y} 年 ${m} 月 ${k} 日`; };
 const WEEKDAY_ZH = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
 const formatDayHeading = (d) => {
@@ -3172,7 +3234,7 @@ const formatDayHeading = (d) => {
 
 function indexThingHay(list) {
   for (const t of list) {
-    if (t.sign || t.isStop || (t.place === 'today' && !t.bird && !t.nudge)) continue;
+    if (['ring', 'month', 'who', 'used'].includes(t.wk) || t.sign || t.isStop || (t.place === 'today' && !t.bird && !t.nudge)) continue;
     const r = t.raw;
     if (t.isPeriod) {
       const stopTxt = (r.stops || []).flatMap((s) => [s.title, s.chapter, ...(s.say || [])]).join(' ');
@@ -3183,7 +3245,7 @@ function indexThingHay(list) {
       t.hay = [t.full, r.project, r.case, r.due, r.start, r.time, r.note].filter(Boolean).join(' ').toLowerCase();
       continue;
     }
-    t.hay = [t.full, t.d, r.claim, r.text, r.use, r.why, r.idea, r.step, r.point, r.note, ...(r.q instanceof Array ? r.q.map((x) => x.text) : []), r.w, t.place === 'days' ? r.full : '', t.ridge ? '六維 幸福指數' : '', r.one, ...(r.judge || []), ...(r.pits || []), typeof r.q === 'string' ? r.q : '', r.quote, r.county, t.trip?.name, ...(t.twAbroad ? r.places || [] : []), ...(r.moves || []).map((m) => m.text), ...(r.ev || []).map((e) => e.t)].filter(Boolean).join(' ').toLowerCase();
+    t.hay = [t.full, t.d, r.now, r.say, r.proj, r.claim, r.text, r.use, r.why, r.idea, r.step, r.point, r.note, ...(r.q instanceof Array ? r.q.map((x) => x.text) : []), r.w, t.place === 'days' ? r.full : '', t.ridge ? '六維 幸福指數' : '', r.one, ...(r.judge || []), ...(r.pits || []), typeof r.q === 'string' ? r.q : '', r.quote, r.county, t.trip?.name, ...(t.twAbroad ? r.places || [] : []), ...(r.moves || []).map((m) => m.text), ...(r.ev || []).map((e) => e.t)].filter(Boolean).join(' ').toLowerCase();
   }
 }
 
@@ -3211,6 +3273,8 @@ function rebuildPlacesNav() {
       lvNav.appendChild(b);
     }
   }
+  const ring = lvNav.querySelector('[data-level=ring]');
+  if (hasPlace('year') && !ring) { const b = document.createElement('button'); b.type = 'button'; b.dataset.level = 'ring'; b.textContent = '年輪'; b.addEventListener('click', () => goPlace('year')); lvNav.appendChild(b); } else if (!hasPlace('year')) ring?.remove();
   const twNav = $('taiwan-bars');
   if (LIFE.taiwan && twNav && twNav.children.length === 0) {
     for (const f of TAIWAN_FILTERS) {
@@ -3330,12 +3394,12 @@ function peopleSummary(bonds) {
 
 function syncPlaces() {
   const cur = state.mode === 'place' ? state.place : 'isles';
-  const navCur = (cur === 'body' || cur === 'money') ? 'dims' : (cur === 'reefs' ? 'isles' : cur);
-  for (const b of $('places').children) { if (b.dataset.place === navCur) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
+  const navCur = (cur === 'body' || cur === 'money') ? 'dims' : (cur === 'reefs' ? 'isles' : cur === 'year' ? 'days' : cur);
+  for (const b of $('places').children) { if (b.dataset.place === navCur) { b.setAttribute('aria-current', 'true'); if (state.mobile) { const n = $('places'); n.scrollLeft = b.offsetLeft - (n.clientWidth - b.offsetWidth) / 2; } } else b.removeAttribute('aria-current'); }
   const backDims = $('btn-back-dims');
   if (backDims) backDims.hidden = !(cur === 'body' || cur === 'money');
   $('overview-title').textContent = cur === 'isles' ? '業務群島' : PLACES[cur].name;
-  const baseSub = cur === 'isles' ? '' : cur === 'today' ? (LIFE.days.length ? `最新一天的紀錄：${longDate(THINGS.find((t) => t.place === 'today' && !t.bird && !t.nudge)?.d || LIFE.days[0].id)}` : '') : cur === 'dims' && LIFE.dims ? `幸福指數 ${LIFE.dims.total}・稜線是這 90 天的起伏，右端是今天` : cur === 'body' && LIFE.body ? bodySummary(LIFE.body) : cur === 'people' && LIFE.bonds ? peopleSummary(LIFE.bonds) : cur === 'ahead' && LIFE.plan ? aheadSummary(LIFE.plan, LIFE.now) : cur === 'days' && LIFE.periods ? timeRiverSummary(LIFE.periods, state.timeLevel) : cur === 'heart' || (cur === 'ideas' && (LIFE.maybes || LIFE.returns || LIFE.moves)) ? mindSub(cur) : PLACES[cur].sub;
+  const baseSub = cur === 'isles' ? '' : cur === 'cases' ? caseSummary(LIFE) : cur === 'today' ? (LIFE.days.length ? `最新一天的紀錄：${longDate(THINGS.find((t) => t.place === 'today' && !t.bird && !t.nudge)?.d || LIFE.days[0].id)}` : '') : cur === 'dims' && LIFE.dims ? `幸福指數 ${LIFE.dims.total}・稜線是這 90 天的起伏，右端是今天` : cur === 'body' && LIFE.body ? bodySummary(LIFE.body) : cur === 'people' && LIFE.bonds ? peopleSummary(LIFE.bonds) : cur === 'ahead' && LIFE.plan ? aheadSummary(LIFE.plan, LIFE.now) : cur === 'days' && LIFE.periods ? timeRiverSummary(LIFE.periods, state.timeLevel) : cur === 'heart' || (cur === 'ideas' && (LIFE.maybes || LIFE.returns || LIFE.moves)) ? mindSub(cur) : PLACES[cur].sub;
   const sub = $('place-sub');
   const text = (cur === 'trips' && state._nearbyNotice)
     ? state._nearbyNotice
@@ -3377,12 +3441,12 @@ function applyMindRoute(place, f, { updateHash = true } = {}) {
 /** 心得星空、想法海的篩選列 */
 function syncMindBars() {
   const nav = $('mind-bars'); if (!nav) return;
-  const k = state.mode === 'place' ? state.place : null, list = k === 'heart' ? HEART_FILTERS : k === 'ideas' && (LIFE.maybes || LIFE.returns || LIFE.moves) ? IDEA_FILTERS : null;
+  const k = state.mode === 'place' ? state.place : null, list = k === 'heart' ? HEART_FILTERS : k === 'cases' ? CASE_FILTERS : k === 'reports' ? reportFilters(LIFE) : k === 'ideas' && (LIFE.maybes || LIFE.returns || LIFE.moves) ? IDEA_FILTERS : null;
   nav.hidden = !list || !!(state.mobile && state.thing); if (!list) { nav.dataset.k = ''; return; }
-  const key = k === 'heart' ? 'mindFilter' : 'ideaFilter';
+  const wk = k === 'cases' || k === 'reports', key = wk ? 'wakeFilter' : k === 'heart' ? 'mindFilter' : 'ideaFilter';
   if (nav.dataset.k !== k) {
     nav.dataset.k = k; nav.innerHTML = '';
-    for (const f of list) { const b = document.createElement('button'); b.type = 'button'; b.dataset.filter = f.id; b.textContent = f.label; b.addEventListener('click', () => applyMindRoute(k, f.id)); nav.appendChild(b); }
+    for (const f of list) { const b = document.createElement('button'); b.type = 'button'; b.dataset.filter = f.id; b.textContent = f.label; b.addEventListener('click', () => { if (!wk) return applyMindRoute(k, f.id); state.wakeFilter = f.id; if (WORLD) WORLD.wakeFilter = f.id; if (state.thing) leaveThing(); syncMindBars(); if (scene3d) scene3d.lastInputTime = performance.now(); }); nav.appendChild(b); }
   }
   for (const b of nav.children) { if (b.dataset.filter === (state[key] || 'all')) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); }
 }
@@ -3411,14 +3475,14 @@ function syncTimeBars() {
   }
   const wrap = $('time-bars'), chNav = $('time-chapters'), lvNav = $('time-levels');
   if (!wrap) return;
-  const show = state.mode === 'place' && state.place === 'days' && !!LIFE.periods;
+  const ring = state.place === 'year', show = state.mode === 'place' && (state.place === 'days' || ring) && !!LIFE.periods;
   wrap.hidden = !show;
   if (!show) { chNav.hidden = true; return; }
   for (const b of lvNav.children) {
-    if (b.dataset.level === state.timeLevel) b.setAttribute('aria-current', 'true');
+    if (b.dataset.level === (ring ? 'ring' : state.timeLevel)) b.setAttribute('aria-current', 'true');
     else b.removeAttribute('aria-current');
   }
-  const p = state.timePeriod;
+  const p = ring ? null : state.timePeriod;
   if (p && p.stops?.length) {
     const seen = [];
     p.stops.forEach((st, i) => {
@@ -3459,6 +3523,8 @@ function placeCamera(k) {
 }
 
 function thingCamera(t) {
+  const opened = (t.wk || (t.star && WORLD?.wake?.meta.knows.has(t)) || (t.place === 'people' && WORLD?.wake?.meta.meets.has(t))) && wakeCamera(t, !state.mobile);
+  if (opened) return opened;
   const wide = !state.mobile, base = placeCamera(t.place), photo = !!t.photo;
   if (t.isStop) return branchStopCamera(t, state.mobile);
   if (t.place === 'heart') { // 眼睛往那顆星升過去，星在畫面左上、字在右邊
@@ -3531,6 +3597,7 @@ function enterPlace(immediate, keep) {
     }
     syncTimeBars();
   }
+  if (WORLD && state.thing) { WORLD.openWake(state.thing); THINGS = WORLD.things; }
   if (WORLD) { WORLD.sel = state.thing; WORLD.mindFilter = state.mindFilter; WORLD.ideaFilter = state.ideaFilter; }
   const cam = state.thing ? thingCamera(state.thing) : placeCamera(state.place);
   scene3d.placeCam = cam;
@@ -3616,6 +3683,7 @@ function goIsles() {
 }
 
 function goThing(t, replace = false) {
+  if (t.wk === 'mate') { const q = WORLD?.peek(`people/${t.raw.who}`); if (q) return goThing(q, replace); }
   if (t.twTripSign && t.firstStop) return goThing(t.firstStop, replace);
   if (t.place === 'today' && !t.bird && !t.nudge) {
     if (LIFE.periods) {
@@ -3722,6 +3790,7 @@ function leaveThing() {
   clearPhraseState();
   if (state.thing?.reef) { const h = state.thing.raw.h; if (history.state?.depth > 0) history.back(); else navigateToIsle(h); return; }
   const hs = history.state;
+  if (state.thing?.owner) { const o = state.thing.owner, h = `#sea/${o.place}/${encodeURIComponent(o.id)}`; if (hs?.depth > 0 && hs.parentHash === h) history.back(); else goThing(o, true); return; }
   const placeHome = state.place === 'heart' && state.mindFilter && state.mindFilter !== 'all'
     ? `#sea/heart/${state.mindFilter}`
     : state.place === 'ideas' && state.ideaFilter && state.ideaFilter !== 'all'
@@ -3735,6 +3804,7 @@ function leaveThing() {
 
 function neighbours(t) {
   if (t.isStop) return t.parentPeriod.stops;
+  if (t.wk) return THINGS.filter((x) => x.wk === t.wk && x.owner === t.owner && x.kind === t.kind && x.code === t.code && (t.wk !== 'case' && t.wk !== 'jar' || state.wakeFilter === 'all' || wakeShowsNow(x)));
   if (t.isPeriod) return WORLD?.timeRiver?.meta.byLevel[t.periodLevel] || [];
   if (t.place === 'ahead') return THINGS.filter((x) => x.place === 'ahead' && !x.sign && x.aheadKind !== 'done').sort((a, b) => (a.navOrder ?? 0) - (b.navOrder ?? 0));
   if (t.mind) return THINGS.filter((x) => x.mind === t.mind && (t.mind !== 'ins' || x.raw.rule === t.raw.rule)).sort((a, b) => (t.mind === 'ins' ? b.d.localeCompare(a.d) : 0));
@@ -3751,6 +3821,7 @@ function neighbours(t) {
   if (t.place === 'body') return THINGS.filter((x) => x.place === 'body' && !x.sign);
   return THINGS.filter((x) => x.place === t.place && !x.sign);
 }
+const wakeShowsNow = (x) => (x.wk === 'jar' ? x.raw.proj : x.raw.state === 'again' ? 'moving' : x.raw.state) === state.wakeFilter;
 function stepThing(n) {
   const L = neighbours(state.thing), i = L.indexOf(state.thing) + n;
   if (L[i]) goThing(L[i], true);
@@ -3916,6 +3987,8 @@ function renderThingNote() {
   } else if (t.aheadKind === 'event') {
     const meta = [`今天 ${r.time}`, r.place, r.project].filter(Boolean).join('・');
     out.push(`<div class="tn-when">${esc(meta)}</div><h2>${esc(r.title)}</h2>${r.note ? `<p>${esc(r.note)}</p>` : ''}`);
+  } else if (t.wk || (t.star && r.know) || (t.place === 'people' && r.meet?.length)) {
+    out.push(wakeNote(t, { esc, longDate, state, WORLD, LIFE, act: mindActHtml, said: eventSaid }));
   } else if (t.mind || t.nudge || t.maybe || t.back || t.how || t.aheadKind === 'report') {
     out.push(mindNote(t, say));
   } else if (t.aheadKind === 'done') {
@@ -4046,7 +4119,7 @@ function renderThingNote() {
     if (p2) return p2;
     return WORLD?.byKey.get(`days/${d}`) || null;
   };
-  const dayHit = ((t.place === 'ideas' && !t.maybe && !t.back && !t.how) || t.mind === 'ins' || t.place === 'trips' || t.place === 'people' || t.place === 'body' || t.bird) ? findDayThing(t.d) : null;
+  const dayHit = ((t.place === 'ideas' && !t.maybe && !t.back && !t.how) || t.mind === 'ins' || t.place === 'trips' || (t.place === 'people' && !t.raw.meet && !t.wk) || t.place === 'body' || t.bird) ? findDayThing(t.d) : null;
   if (dayHit) link(t.bird ? `${t.d.slice(5)} 那天訂下的 ›` : `看 ${t.d.slice(5)} 那天 ›`, () => goThing(dayHit), 'is-case');
   if (t.twPlace && (r.mapUrl || (typeof r.lat === 'number' && typeof r.lng === 'number'))) {
     const a = document.createElement('a');
@@ -4070,12 +4143,13 @@ function renderThingNote() {
     }
   }
   mindLinks(t, link);
+  wakeLinks(t, { link, links, WORLD, ARCH, goThing, goCase: navigateToCase, goSea: navigateSeaHash, goOut: env.go, findDayThing });
   if (t.star && ARCH.islandByKey.has(r.h)) {
     link(`到「${ARCH.islandByKey.get(r.h).name}」群島 ›`, () => navigateToIsle(r.h), 'is-case');
-    const q = WORLD?.byKey.get(`reefs/${r.id}`); if (q) link(`踩過的 ${q.raw.pits.length} 個坑 ›`, () => goThing(q), 'is-case');
+    const q = WORLD?.byKey.get(`reefs/${r.id}`); if (q && !r.know) link(`踩過的 ${q.raw.pits.length} 個坑 ›`, () => goThing(q), 'is-case');
   }
   if (t.reef) { const q = WORLD?.byKey.get(`stars/${r.id}`); if (q) link('看完整做法 ›', () => goThing(q), 'is-case'); }
-  const full = (t.isStop || t.isPeriod || t.place === 'ahead' || t.place === 'heart' || t.nudge || t.maybe || t.back || t.how || t.place === 'ideas' || t.place === 'body' || t.twPlace || t.twStop || t.twWork || t.twWish || dimMapped) ? null : env.fullPage(t); if (full) link(full.text, () => env.go(full.hash));
+  const full = (t.wk || (t.star && r.know) || (t.place === 'people' && r.meet) || t.isStop || t.isPeriod || t.place === 'ahead' || t.place === 'heart' || t.nudge || t.maybe || t.back || t.how || t.place === 'ideas' || t.place === 'body' || t.twPlace || t.twStop || t.twWork || t.twWish || dimMapped) ? null : env.fullPage(t); if (full) link(full.text, () => env.go(full.hash));
   if (links.childElementCount > 0) el.appendChild(links);
   const nav = document.createElement('div'); nav.className = 'tn-nav';
   const nb = (text, on, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.disabled = !on; b.addEventListener('click', fn); nav.appendChild(b); };
@@ -4102,28 +4176,11 @@ function renderThingNote() {
     nb('後一張 ›', i < L.length - 1, () => stepThing(1));
     nb('回到台灣', true, leaveThing);
   } else {
-    nb('‹ 前一個', i > 0, () => stepThing(-1)); nb('後一個 ›', i < L.length - 1, () => stepThing(1)); nb(t.reef ? '回到群島' : `回到${PLACES[t.place].name}`, true, leaveThing);
+    nb('‹ 前一個', i > 0, () => stepThing(-1)); nb('後一個 ›', i < L.length - 1, () => stepThing(1)); nb(t.reef ? '回到群島' : t.owner ? `回到${{ cases: '這趟船', stars: '這份做法', people: t.owner.full }[t.place]}` : `回到${PLACES[t.place].name}`, true, leaveThing);
   }
   el.appendChild(nav);
   for (const b of el.querySelectorAll('.tn-tabs button')) b.addEventListener('click', () => { state.notePage = { key: t.key, n: +b.dataset.page }; renderThingNote(); });
-  for (const b of el.querySelectorAll('.tn-act button')) {
-    b.addEventListener('click', async () => {
-      const wrap = b.closest('.tn-act');
-      if (!wrap || typeof env.mindAct !== 'function') return;
-      const kind = wrap.dataset.actKind, id = wrap.dataset.actId, d = b.dataset.yes, yes = d === 'u' ? null : d === '1';
-      const actKey = `${kind}:${id}`, prev = state.mindActed.get(actKey);
-      if (prev?.busy) return;
-      const { err: _old, ...keep } = prev || {};
-      state.mindActed.set(actKey, { ...keep, busy: true });
-      renderThingNote();
-      let err = null;
-      try { err = await env.mindAct(kind, id, yes); } catch { err = '送出失敗，請稍後再試。'; }
-      state.mindActed.set(actKey, err ? { ...keep, err } : { v: yes === null ? null : yes ? 'yes' : 'no' });
-      // 這段時間海可能已經拆掉，或已經走到別件去
-      if (ctl.signal.aborted) window.dispatchEvent(new CustomEvent('sea-mind-judged', { detail: t.key })); // 重掛過：請新的那一片海重畫
-      else if (state.thing?.key === t.key) renderThingNote();
-    });
-  }
+  bindActs(el, t);
   el.hidden = false; el.scrollTop = 0;
   const bd = el.querySelector('.tn-body');
   if (bd) {
@@ -4145,6 +4202,27 @@ function renderThingNote() {
   }
   thingNote.key = t.key; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight;
 }
+function bindActs(el, t = state.thing) {
+  for (const b of el.querySelectorAll('.tn-act button')) {
+    b.addEventListener('click', async () => {
+      const wrap = b.closest('.tn-act');
+      if (!wrap || typeof env.mindAct !== 'function') return;
+      const kind = wrap.dataset.actKind, id = wrap.dataset.actId, d = b.dataset.yes, yes = d === 'u' ? null : d === '1';
+      const actKey = `${kind}:${id}`, prev = state.mindActed.get(actKey);
+      if (prev?.busy) return;
+      const { err: _old, ...keep } = prev || {};
+      state.mindActed.set(actKey, { ...keep, busy: true });
+      renderThingNote();
+      let err = null;
+      try { err = await env.mindAct(kind, id, yes); } catch { err = '送出失敗，請稍後再試。'; }
+      state.mindActed.set(actKey, err ? { ...keep, err } : { v: yes === null ? null : yes ? 'yes' : 'no' });
+      if (!err && kind === 'case') { const c = LIFE.cases?.find((q) => q.id === id); if (c) c.state = yes ? 'closed' : 'moving'; syncPlaces(); if (scene3d) scene3d.lastInputTime = performance.now(); }
+      // 這段時間海可能已經拆掉，或已經走到別件去
+      if (ctl.signal.aborted) window.dispatchEvent(new CustomEvent('sea-mind-judged', { detail: t?.key })); // 重掛過：請新的那一片海重畫
+      else if (state.thing?.key === t?.key) renderThingNote();
+    });
+  }
+}
 /** 念頭的內容：同一件有好幾面（現在的說法、怎麼變來的…）時，用一排字切換 */
 on(window, 'sea-mind-judged', (e) => { if (state.thing?.key === e.detail) renderThingNote(); });
 /** 這一件現在的判斷：這次按過的優先，沒有就看資料 */
@@ -4154,13 +4232,17 @@ const MIND_DONE = {
   maybe: { yes: '已收下，會放進想法裡。' },
   weave: { yes: '你說過這說得對。', no: '已記下不是這樣，下次整理就不會再出現。' },
   claim: { yes: '已收下。', no: '已退回。' },
+  fact: { no: '已記下這句不對，知識庫下次整理會改。' },
+  goalfact: { no: '已記下，下次會重看這件事。' },
+  goalask: { yes: '已收下。', no: '已略過。' },
+  case: { yes: '已記成結案。', no: '已記下還在跑。' },
 };
 /** 判斷按鈕：was＝資料裡原本的判斷；noLabel 空的就只有一顆。可能的想法、橋與拉扯判過還能收回 */
 function mindActHtml(kind, id, yesLabel, noLabel, was = null) {
   if (typeof env.mindAct !== 'function' || !id) return '';
   const act = state.mindActed.get(`${kind}:${id}`), now = mindJudged(kind, id, was), off = act?.busy ? ' disabled' : '';
   const btn = (v, label) => `<button type="button" data-yes="${v}"${off}>${esc(label)}</button>`;
-  const body = now ? `<span class="tn-act-done">${esc(MIND_DONE[kind][now])}</span>${kind === 'maybe' || kind === 'weave' ? btn('u', '收回') : ''}` : btn('1', yesLabel) + (noLabel ? btn('0', noLabel) : '');
+  const body = now ? `<span class="tn-act-done">${esc(MIND_DONE[kind][now])}</span>${kind === 'maybe' || kind === 'weave' || kind === 'fact' ? btn('u', '收回') : ''}` : (yesLabel ? btn('1', yesLabel) : '') + (noLabel ? btn('0', noLabel) : '');
   return `<div class="tn-act" data-act-kind="${esc(kind)}" data-act-id="${esc(id)}">${body}${act?.err ? `<span class="tn-act-err">${esc(act.err)}</span>` : ''}</div>`;
 }
 /** 「怎麼想的」裡不是原話的那幾頁 */
@@ -4228,9 +4310,37 @@ function mindLinks(t, link) {
   if (t.back) go(`ideas/${r.chain[r.chain.length - 1]}`, '最近這次：');
   if (t.place === 'ideas' && !t.maybe && !t.back && !t.how) { for (const f of r.f || []) go(`ideas/${f}`, '從這個長出來：'); for (const q of THINGS) { if (q.place === 'ideas' && q.raw?.f?.includes(r.id)) go(q.key, '後來變成：'); if (q.mind === 'ins' && q.raw.idea === r.id) go(q.key, '讓你想通：'); } }
 }
+/** 一件事當時怎麼寫的：看到它才抓，抓到補上 */
+const SAID = new Map();
+function eventSaid(id) {
+  if (SAID.has(id)) return SAID.get(id);
+  SAID.set(id, ''); if (!env.loadSay) return '';
+  env.loadSay(id).then((x) => { SAID.set(id, x); if (x && !ctl.signal.aborted && state.thing?.raw?.id === id) renderThingNote(); }, () => { // 說讀不到；過一陣子再點開會重試
+    SAID.set(id, '（這件事的原文暫時讀不到）'); setTimeout(() => SAID.delete(id), 15000);
+    if (!ctl.signal.aborted && state.thing?.raw?.id === id) renderThingNote();
+  });
+  return '';
+}
 function renderSunNote(el) {
-  el.innerHTML = `<div class="tn-when">最近往目標走的依據</div>${LIFE.goal.slice(0, state.mobile ? 4 : 6).map((g) => `<p><button type="button" class="tn-goal" data-d="${esc(g.d)}"><span class="tn-d">${esc(g.d.slice(5))}</span>${esc(g.t)}</button></p>`).join('')}`;
+  if (LIFE.way?.length) {
+    const g = LIFE.way.find((x) => x.code === state.goalCode) || LIFE.way[0], t = state.thing;
+    const to = g.ev.filter((e) => e.way === 'to').length, asks = g.ask.map((q) => { const r = q.ref && WORLD?.peek(q.ref); return `<p>${esc(q.t)}${r ? `：${esc(r.full)}` : ''}</p>${q.why ? `<div class="tn-cap">${esc(q.why)}</div>` : ''}${mindActHtml('goalask', `${g.code}|${q.id}`, '收下', '略過')}`; }).join('');
+    const body = t ? wakeNote(t, { esc, longDate, state, WORLD, LIFE, act: mindActHtml, said: eventSaid }) : `<div class="tn-when">往哪裡走</div>${LIFE.way.length > 1 ? '' : `<h2>${esc(g.t)}</h2>`}${g.say ? `<p>${esc(g.say)}</p>` : ''}${g.ev.length ? `<p>最近 ${g.ev.length} 件事裡，${to} 件往這裡走。</p><div class="tn-cap">一道光是一件事：射出去的往這裡走，光環缺一口的是往別處去。右邊最近</div>` : '<p>最近還沒寫到跟它有關的事。</p>'}${asks}`;
+    el.innerHTML = `${LIFE.way.length > 1 ? `<div class="tn-tabs">${LIFE.way.map((x) => `<button type="button" data-goal="${esc(x.code)}"${x === g ? ' aria-current="true"' : ''}>${esc(x.t)}</button>`).join('')}</div>` : ''}<div class="tn-body">${body}</div><div class="tn-links"></div><div class="tn-nav"></div>`;
+    for (const b of el.querySelectorAll('[data-goal]')) b.addEventListener('click', () => { state.goalCode = b.dataset.goal; if (WORLD) WORLD.goalCode = state.goalCode; if (state.thing) leaveThing(); else renderThingNote(); scene3d.lastInputTime = performance.now(); });
+    if (t) {
+      const links = el.querySelector('.tn-links'), nav = el.querySelector('.tn-nav'), L = neighbours(t), i = L.indexOf(t), mk = (box, text, fn, on = true, cls = '') => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.className = cls; b.disabled = !on; b.addEventListener('click', fn); box.appendChild(b); };
+      const day = WORLD?.timeRiver?.meta?.periodMap?.get(`day/${t.d}`) || WORLD?.byKey.get(`days/${t.d}`); if (day && !day.missing) mk(links, `看 ${t.d.slice(5)} 那天 ›`, () => goThing(day), true, 'is-case');
+      const dm = WORLD?.byKey.get(`dims/${t.raw.dim}`); if (dm) mk(links, `影響到：${dm.full} ›`, () => goThing(dm), true, 'is-case');
+      mk(nav, '‹ 前一個', () => stepThing(-1), i > 0); mk(nav, '後一個 ›', () => stepThing(1), i < L.length - 1); mk(nav, '回到目標', leaveThing);
+      if (t.raw.from) { const q = WORLD?.peek(t.raw.from); if (q) mk(links, `出自：${q.full.length > 13 ? q.full.slice(0, 12) + '…' : q.full} ›`, () => goThing(q), true, 'is-case'); }
+    } else { const b = document.createElement('button'); b.type = 'button'; b.textContent = '調整這個目標 ›'; b.addEventListener('click', () => env.go(`#goal/${encodeURIComponent(g.code)}?full`)); el.querySelector('.tn-links').appendChild(b); }
+    bindActs(el);
+    el.hidden = false; thingNote.key = 'sun'; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight; return;
+  }
+  el.innerHTML = `${LIFE.goal.length ? '<div class="tn-when">最近往目標走的依據</div>' : LIFE.way ? '<p>現在沒有進行中的目標。</p>' : state._thingsReady ? '<p>目標暫時讀不到，等等再看。</p>' : ''}${LIFE.goal.slice(0, state.mobile ? 4 : 6).map((g) => `<p><button type="button" class="tn-goal" data-d="${esc(g.d)}"><span class="tn-d">${esc(g.d.slice(5))}</span>${esc(g.t)}</button></p>`).join('')}`;
   for (const b of el.querySelectorAll('.tn-goal')) { const d = WORLD?.byKey.get(`days/${b.dataset.d}`); if (d) b.addEventListener('click', () => goThing(d)); else b.disabled = true; }
+  if (state._thingsReady && LIFE.way) { const b = document.createElement('button'); b.type = 'button'; b.className = 'tn-goal'; b.textContent = '寫下一個目標 ›'; b.addEventListener('click', () => env.go('#future?full')); el.appendChild(b); }
   el.hidden = false; thingNote.key = 'sun'; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight;
 }
 function updateThingNote() {
@@ -4260,7 +4370,7 @@ function updateThingNote() {
     const bot = tb && !tb.hidden ? (tb.offsetHeight + 22) : (twb && !twb.hidden ? (twb.offsetHeight + 48) : 62);
     x = 18; y = Math.max(96, H - h - bot);
   }
-  else if (thingNote.key === 'sun') { x = W * .10; y = clamp(H * .36, 150, H - h - 70); }
+  else if (thingNote.key === 'sun') { x = LIFE.way?.length ? 24 : W * .10; y = clamp(H * .36, 150, H - h - 70); }
   else {
     const t = state.thing, b = t?.photo ? t.pbox : t?.box; if (!b) return;
     if (t.ridge && t.pbox) {
@@ -4274,6 +4384,7 @@ function updateThingNote() {
     }
     else if (t.twStop) { x = clamp(Math.max(b.right + 150, W * 0.64), W * 0.60, W - w - 28); y = clamp(H * 0.28, 100, H - h - 84); }
     else if (t.isStop) { x = clamp(Math.max(b.right + 36, W - w - 40), W * 0.56, W - w - 28); y = clamp(H * 0.26, 100, H - h - 96); }
+    else if (t.wk || t.star && t.raw.know || t.place === 'people' && t.raw.meet?.length) { x = clamp(W * (t.wk === 'jar' ? .56 : .635), 40, W - w - 36); y = clamp(H * (t.place === 'stars' ? .24 : .27), 96, H - h - 64); }
     else { x = clamp(b.right + (t.mind || t.back ? 64 : 34), 40, W - w - 36); y = clamp((t.photo ? b.top + 8 : b.top - 8), 96, H - h - 64); }
   }
   el.style.transform = `translate3d(${x.toFixed(0)}px,${y.toFixed(0)}px,0)`;
@@ -4289,6 +4400,7 @@ function init() {
     ARCH = buildArchipelago(DATA);
     buildSearchIndex();
     LIFE = env.life;
+    if (env.things) { joinThings(LIFE, env.things); state._thingsReady = true; }
     prepareThings();
   } catch (err) {
     env.onError(err);
@@ -4303,7 +4415,7 @@ function init() {
   bindEvents();
 
   // 文字版沒收的地方（時間、往前、六維各面、想法、心得）交回外殼開舊頁
-  const wantsTextFallback = (h) => !!canonicalSeaTimeHash(h) || /^#sea\/(?:ahead|dims|ideas|heart)(?:\/|$)/.test(canonicalSeaPlaceHash(h) ?? h);
+  const wantsTextFallback = (h) => !!canonicalSeaTimeHash(h) || /^#sea\/(?:ahead|dims|ideas|heart|cases|reports|year|stars|sun)(?:\/|$)/.test(canonicalSeaPlaceHash(h) ?? h);
   state._toShell = (h) => { if (state.use3D || !wantsTextFallback(h)) return false; env.onError(new Error('WebGL2 unavailable')); return true; };
 
   if (forceNoGL) {
@@ -4388,6 +4500,55 @@ function init() {
 }
 
 
+/** 資料補齊後，把先前等著的網址接上；有接手回 true */
+function resolvePending() {
+  // 若使用者一進來就直達尚未到位的期別或 #sea/ahead，資料補齊後平順接上（不強彈已手動移開的鏡頭）
+  // 等資料的時候自己走去別處了（網址已經不同）：不要拉回來
+  if (state._pendingTimeHash && state._pendingAt !== null && window.location.hash !== state._pendingAt) waitForHash(null);
+  if (state._pendingTimeHash) {
+    const target = state._pendingTimeHash;
+    const parsed = parseHash(target);
+    if (!parsed.pendingTimeHash) {
+      state._pendingTimeHash = null;
+      const settled = canonicalSeaPlaceHash(window.location.hash); // 從舊網址進來的，換成海上的網址
+      if (settled && !parsed.missing) history.replaceState(history.state, '', settled);
+      state._invalidPeriodNotice = parsed.invalidPeriodLevel ? '沒有這一期' : null;
+      if (parsed.invalidPeriodLevel) {
+        const fallbackHash = `#time/${parsed.invalidPeriodLevel}`;
+        if (window.location.hash !== fallbackHash) {
+          history.replaceState(history.state, '', fallbackHash);
+          routing = true; try { env.onRoute(fallbackHash); } finally { routing = false; }
+        }
+        state.timeLevel = parsed.invalidPeriodLevel;
+        state.timePeriod = null;
+        state.timeStopIdx = 0;
+        state.thing = null;
+        syncPlaces();
+        syncTimeBars();
+        renderThingNote();
+        refreshCachedMetrics();
+        scene3d?.renderNow();
+        return true;
+      }
+      state.mode = parsed.mode;
+      state.place = parsed.place || null;
+      state.thing = parsed.thing || null;
+      state.timeLevel = parsed.timeLevel || state.timeLevel || 'day';
+      state.timePeriod = parsed.timePeriod || null;
+      state.timeStopIdx = parsed.timeStopIdx || 0;
+      state._pendingTimeAnchor = parsed.pendingAnchor || null;
+      keepRouteStop(parsed);
+      applyParsedPhraseState(parsed);
+      if (state.thing?.isPeriod && !state.thing.missing && !state.thing.raw.detailLoaded && !state.thing.raw.loading) {
+        env.loadPeriodDetail?.(state.thing.periodLevel, state.thing.periodId, false);
+      }
+      applyMode({ immediate: false, preserveCamera: true });
+      return true;
+    }
+  }
+  return false;
+}
+
 const api = {
   pause() { if (!active) return; stopAutoSail(); active = false; scene3d?.stop(); },
   resume() {
@@ -4449,53 +4610,30 @@ const api = {
     }
     if (!changed && !patch.listsReady) return;
     rebuildPlacesNav();
-    // 若使用者一進來就直達尚未到位的期別或 #sea/ahead，資料補齊後平順接上（不強彈已手動移開的鏡頭）
-    // 等資料的時候自己走去別處了（網址已經不同）：不要拉回來
-    if (state._pendingTimeHash && state._pendingAt !== null && window.location.hash !== state._pendingAt) waitForHash(null);
-    if (state._pendingTimeHash) {
-      const target = state._pendingTimeHash;
-      const parsed = parseHash(target);
-      if (!parsed.pendingTimeHash) {
-        state._pendingTimeHash = null;
-        state._invalidPeriodNotice = parsed.invalidPeriodLevel ? '沒有這一期' : null;
-        if (parsed.invalidPeriodLevel) {
-          const fallbackHash = `#time/${parsed.invalidPeriodLevel}`;
-          if (window.location.hash !== fallbackHash) {
-            history.replaceState(history.state, '', fallbackHash);
-            routing = true; try { env.onRoute(fallbackHash); } finally { routing = false; }
-          }
-          state.timeLevel = parsed.invalidPeriodLevel;
-          state.timePeriod = null;
-          state.timeStopIdx = 0;
-          state.thing = null;
-          syncPlaces();
-          syncTimeBars();
-          renderThingNote();
-          refreshCachedMetrics();
-          scene3d?.renderNow();
-          return;
-        }
-        state.mode = parsed.mode;
-        state.place = parsed.place || null;
-        state.thing = parsed.thing || null;
-        state.timeLevel = parsed.timeLevel || state.timeLevel || 'day';
-        state.timePeriod = parsed.timePeriod || null;
-        state.timeStopIdx = parsed.timeStopIdx || 0;
-        state._pendingTimeAnchor = parsed.pendingAnchor || null;
-        keepRouteStop(parsed);
-        applyParsedPhraseState(parsed);
-        if (state.thing?.isPeriod && !state.thing.missing && !state.thing.raw.detailLoaded && !state.thing.raw.loading) {
-          env.loadPeriodDetail?.(state.thing.periodLevel, state.thing.periodId, false);
-        }
-        applyMode({ immediate: false, preserveCamera: true });
-        return;
-      }
-    }
+    if (resolvePending()) return;
     syncPlaces();
     syncTimeBars();
     renderThingNote();
     refreshCachedMetrics();
     scene3d?.renderNow();
+  },
+  patchThings(things) {
+    if (!LIFE || !WORLD) return;
+    const keep = state.thing?.key || null;
+    joinThings(LIFE, things); state._thingsReady = true;
+    THINGS = WORLD.updateWake(LIFE);
+    indexThingHay(THINGS.filter((t) => t.wk || t.star || t.place === 'people'));
+    if (keep) { state.thing = WORLD.find(keep); THINGS = WORLD.things; WORLD.openWake(state.thing); }
+    if (!LIFE.way?.some((g) => g.code === state.goalCode)) state.goalCode = LIFE.way?.[0]?.code || null;
+    WORLD.goalCode = state.goalCode; WORLD.wakeFilter = state.wakeFilter; WORLD.sel = state.thing;
+    rebuildPlacesNav();
+    if (resolvePending()) return;
+    if (state.thing && scene3d.placeCam) { // 沒自己轉過鏡頭（或還在飛過去的路上）才跟著調；轉過的只更新「回正」的位置
+      const still = !!scene3d.fly || !scene3d.isRotatedFromDefault(), cam = thingCamera(state.thing);
+      scene3d.placeCam = cam; scene3d.defaultCam = scene3d.getDefaultCamera(); if (still) flyFar(cam, 700);
+    }
+    if (state.textView) renderTextView();
+    syncPlaces(); syncMindBars(); syncTimeBars(); renderThingNote(); refreshCachedMetrics(); scene3d?.renderNow();
   },
   patchPeriodDetail(level, periodId, item) {
     if (!LIFE || !WORLD) return;

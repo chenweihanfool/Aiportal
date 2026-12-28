@@ -36,8 +36,20 @@ describe('canonicalSeaPlaceHash（念頭與舊頁轉址）', () => {
     }
   })
 
+  it('東西與地方（第四批）', () => {
+    for (const [from, to] of [
+      ['#dossier', '#sea/cases'], ['#past/dossier', '#sea/cases'], ['#dossier/case/%E7%94%B2%E6%A1%88', '#sea/cases/%E7%94%B2%E6%A1%88'], ['#crew/person/阿明', `#sea/people/${encodeURIComponent('阿明')}`],
+      ['#thing/case/a%20b', '#sea/cases/a%20b'], ['#knowledge', '#sea/stars'], ['#knowledge/t1', '#sea/stars/t1'], ['#reports', '#sea/reports'], ['#past/reports', '#sea/reports'],
+      ['#year', '#sea/year'], ['#year/2026', '#sea/year/2026'], ['#future', '#sea/sun'], ['#goal/G-01', '#sea/sun/G-01'],
+    ] as const) {
+      expect(canonicalSeaPlaceHash(from), from).toBe(to)
+      expect(isSeaHash(from), from).toBe(true)
+      expect(canonicalSeaPlaceHash(to), to).toBeNull()
+    }
+  })
+
   it('不屬於海上的其他頁不誤轉', () => {
-    for (const h of ['#dossier', '#knowledge/t1', '#repos', '#architecture', '#year/2026']) {
+    for (const h of ['#repos', '#architecture', '#dossier/event/E1', '#dossier/object/x', '#knowledge/t1?full', '#dossier/case/a?full', '#goal/G-01?full', '#year/1999']) {
       expect(canonicalSeaPlaceHash(h), h).toBeNull()
       expect(isSeaHash(h), h).toBe(false)
     }
@@ -64,6 +76,18 @@ describe('legacyOfSeaHash（反向退路且不無窮迴圈）', () => {
     ['#sea/heart/B-1', '#past/islands'],
     ['#sea/trips', '#dim/travel?map='],
     ['#sea/body', '#dim/fitness'],
+    ['#sea/people', '#dim/social'],
+    ['#sea/people/%E9%98%BF%E6%98%8E%2FE1', '#dossier/person/%E9%98%BF%E6%98%8E'],
+    ['#sea/cases', '#dossier'],
+    ['#sea/cases/%E7%94%B2%E6%A1%88%2FE1', '#dossier/case/%E7%94%B2%E6%A1%88'],
+    ['#sea/stars', '#knowledge'],
+    ['#sea/stars/t1%2Fstep-0', '#knowledge/t1'],
+    ['#sea/reports', '#past/reports'],
+    ['#sea/reports/2026%2Fa.html', '#past/reports'],
+    ['#sea/year', '#year'],
+    ['#sea/year/2026-03', '#year/2026'],
+    ['#sea/sun', '#goal'],
+    ['#sea/sun/G-01%2Fev1', '#goal/G-01'],
   ]
 
   it('海開不了時落回對應舊頁，且舊頁可被 parseStage 接住、不會再次觸發 legacyOfSeaHash', () => {

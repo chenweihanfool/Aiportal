@@ -1,4 +1,5 @@
 // 一片海的資料：把 feed sea-world、想法（feed thought-context）、遊記、六維整理成引擎要的形狀。純邏輯，抓資料在 seaApi.ts。
+import type { SeaThings } from './seaThingData'
 import { DIMENSIONS } from '../dimensions'
 import { factsOf } from '../dimFacts'
 import type { FoodPlace } from '../foodMap'
@@ -348,6 +349,11 @@ export interface SeaLife {
   moves?: SeaMove[]
   nudges?: SeaNudge[]
   report?: SeaReport
+  /** 第四批（東西與地方）：背景補進來，沒拿到就沒有這一處 */
+  cases?: SeaThings['cases']
+  reports?: SeaThings['reports']
+  years?: SeaThings['years']
+  way?: SeaThings['way']
 }
 
 const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -536,14 +542,14 @@ const DIM_SEA_LINK: Readonly<Record<string, { text: string; hash: string }>> = {
 /** 這一件的完整內容頁 */
 export function fullPageOf(t: { place: string; id: string; star?: boolean; reef?: boolean; bird?: boolean; trip?: { id: string }; raw: { id: string } }): { text: string; hash: string } | null {
   const id = encodeURIComponent(t.raw.id)
-  if (t.star || t.reef) return { text: '看完整知識頁 ›', hash: `#knowledge/${id}` }
+  if (t.star || t.reef) return { text: '看完整知識頁 ›', hash: `#knowledge/${id}?full` }
   if (t.bird) return null
   // 週的代號：知識庫檔名是「2026-第52週」，報告頁用「2026-W52」
   const week = /^(\d{4})-第(\d+)週$/.exec(t.raw.id)
   if (t.place === 'days' && week) return { text: '看這週的週報 ›', hash: `#time/week/${week[1]}-W${week[2]!.padStart(2, '0')}` }
   if (t.place === 'days') return { text: ISO.test(t.raw.id) ? '看這天的日報 ›' : '看這個月的月報 ›', hash: `#time/${ISO.test(t.raw.id) ? 'day' : 'month'}/${id}` }
   if (t.place === 'trips') return null
-  if (t.place === 'people') return { text: '看往來的每件事 ›', hash: `#dossier/person/${id}` }
+  if (t.place === 'people') return { text: '看往來的每件事 ›', hash: `#dossier/person/${id}?full` }
   if (t.place === 'dims') return DIM_SEA_LINK[t.raw.id] ?? null
   return null
 }

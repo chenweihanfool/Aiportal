@@ -7,8 +7,9 @@ import { goto } from '../navBack'
 import type { DashboardSummary, HappinessHistoryPoint } from '../portalApi'
 import type { TimelineDetail } from '../timelineApi'
 import { mountSea, type SeaApi } from './sea.js'
-import { actSeaMind, assembleSeaPeriodDetail, loadPhoto, loadSea, loadSeaAhead, loadSeaHappiness365, loadSeaPeriodDetail, loadSeaTimelineLists, openSeaFile, seaLife, type SeaBase } from './seaApi'
+import { actSeaMind, assembleSeaPeriodDetail, loadPhoto, loadSea, loadSeaAhead, loadSeaHappiness365, loadSeaPeriodDetail, loadSeaSay, loadSeaThings, loadSeaTimelineLists, openSeaFile, seaLife, type SeaBase } from './seaApi'
 import { fullPageOf, type SeaPeriodItem, type SeaPeriods, type TimeLevel } from './seaData'
+import type { SeaThings } from './seaThingData'
 import { applyHappinessScores, taipeiToday } from './seaTimeData'
 import { SEA_MARKUP } from './seaMarkup'
 import { isSeaHash } from './seaRoute'
@@ -34,6 +35,9 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
   const periodsRef = useRef<SeaPeriods | null>(null)
   const happinessRef = useRef<HappinessHistoryPoint[]>([])
   const tasksDoneRef = useRef<TasksDone | null>(null)
+  const thingsRef = useRef<SeaThings | null>(null)
+  const thingsSeen = useRef('') // 引擎會在資料上加東西，用原樣的字串比有沒有變
+  useEffect(() => { thingsRef.current = null; thingsSeen.current = '' }, [pw])
   const rawDetailsRef = useRef<Map<string, { level: TimeLevel; periodId: string; detail: TimelineDetail }>>(new Map())
   const detailReqSeq = useRef<Map<string, number>>(new Map())
 
@@ -86,6 +90,7 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
     if (!mounted || !el || !base) return
     let a: SeaApi | null = null
     let alive = true
+    const ctl = new AbortController()
     withDims.current = latest.current.some((d) => (d.subsystemId === 'hhi' || d.subsystemId === 'fitnessforge') && d.data !== null)
 
     const findPeriod = (level: TimeLevel, periodId: string): SeaPeriodItem | null => {
@@ -164,6 +169,8 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
       a = mountSea(el, {
         world: base.world,
         life: seaLife(base, latest.current),
+        things: thingsRef.current,
+        loadSay: (id) => loadSeaSay(pw, id),
         owns: isSeaHash,
         onRoute: () => window.dispatchEvent(new HashChangeEvent('hashchange')),
         loadPhoto: (u) => loadPhoto(pw, u),
@@ -204,6 +211,13 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
       rebuildLoadedDetails()
       api.current?.patchTimeData({ periods: periodsRef.current, listsReady: true })
     })
+    void loadSeaThings(pw, base.life, ctl.signal).then((x) => {
+      const now = JSON.stringify(x)
+      if (!alive || now === thingsSeen.current) return
+      thingsSeen.current = now
+      thingsRef.current = x
+      api.current?.patchThings(x)
+    })
     void loadSeaHappiness365(pw).then((hist365) => {
       if (!alive || !hist365 || hist365.length === 0) return
       happinessRef.current = hist365
@@ -214,7 +228,7 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
       }
     })
 
-    return () => { alive = false; api.current = null; a?.destroy() }
+    return () => { alive = false; ctl.abort(); api.current = null; a?.destroy() }
   }, [mounted, base, pw])
 
   // 等不到六維就先出海；後來才到的話重掛一次補上那幾座山、珊瑚園與水庫。要排在掛載之後，才看得到這次掛上時有沒有六維

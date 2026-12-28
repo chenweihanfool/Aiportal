@@ -380,7 +380,8 @@ export class Scene3D {
       uniform sampler2D u_tex;
       uniform vec3 u_bx, u_by, u_bz;
       uniform vec2 u_tan;
-      uniform float u_t;
+      uniform float u_t, u_R, u_k; // u_R＝日蝕視半徑、u_k＝目標頁
+      uniform vec4 u_f[8]; uniform int u_n; // 每件事一道日冕：角度、長度、亮起、淡
       out vec4 o;
       void main() {
         vec2 q = v_uv * 2.0 - 1.0;
@@ -399,17 +400,33 @@ export class Scene3D {
         vec3 Y = cross(SUN_DIR, X);
         vec2 e = vec2(dot(d, X), dot(d, Y));
         vec2 dq = e / max(length(e), 0.0001);
-        float r = an / SUN_R;
+        float r = an / u_R;
 
+        float gap = 1.0; vec3 fl = vec3(0.0);
+        if (c > 0.0 && u_k > 0.01) {
+          float qa = atan(dq.y, -dq.x), rr = max(r, 1.0);
+          for (int i = 0; i < u_n; i++) {
+            vec4 f = u_f[i];
+            float dd = abs(mod(qa - f.x + 3.14159265, 6.2831853) - 3.14159265);
+            if (f.y < 0.01) { gap *= 1.0 - 0.96 * u_k * exp(-pow(dd / 0.17, 4.0)); continue; }
+            float al = clamp((rr - 1.0) / (f.y * (1.0 + 0.12 * f.z)), 0.0, 1.0);
+            float wob = 0.72 + 0.56 * texture(u_tex, vec2(qa * 1.7, r * 0.16 - u_t * 0.006)).r;
+            float wd = mix(0.17, 0.035, al);
+            fl += vec3(1.0, 0.78, 0.48) * exp(-pow(dd * rr / wd, 2.0)) * pow(1.0 - al, 1.4) * wob * (0.85 + 1.1 * f.z) * f.w;
+            vec2 tip = vec2(-cos(f.x), sin(f.x));
+            fl += vec3(1.0, 0.93, 0.80) * exp(-dot(e / u_R - tip, e / u_R - tip) * 60.0) * f.z * 1.6;
+          }
+          fl *= u_k;
+        }
         if (c > 0.0) {
           float ray = texture(u_tex, dq * 0.25 + vec2(u_t * 0.004, 0.13)).r;
           float oMask = step(1.0, r);
           float rm = max(r, 1.0);
-          col += oMask * (
+          col += oMask * (fl + gap * (1.0 - 0.45 * u_k) * (
             vec3(1.0, 0.72, 0.44) * pow(rm, -5.5) * 0.52
             + vec3(1.0, 0.60, 0.32) * pow(rm, -2.2) * pow(ray * 1.6, 2.8) * 0.26
             + GOLD * pow(rm, -2.0) * 0.04
-          );
+          ));
         }
 
         vec2 cu = d.xz / (d.y + 0.12);
@@ -427,10 +444,10 @@ export class Scene3D {
             * (0.14 + pow(fract(s * 77.0), 5.0) * 1.1) * smoothstep(0.04, 0.28, up) * step(1.6, r);
         }
 
-        col = mix(col, vec3(1.0, 0.76, 0.48) * 1.85, smoothstep(1.0, 0.985, r));
-        col += vec3(1.0, 0.82, 0.60) * exp(-abs(an - SUN_R) * 310.0) * (0.6 + 0.85 * smoothstep(-0.4, 1.0, dot(dq, normalize(vec2(-0.78, -0.58)))));
+        col = mix(col, vec3(1.0, 0.76, 0.48) * 1.85 * gap, smoothstep(1.0, 0.985, r));
+        col += vec3(1.0, 0.82, 0.60) * gap * exp(-abs(an - u_R) * 310.0) * (0.6 + 0.85 * smoothstep(-0.4, 1.0, dot(dq, normalize(vec2(-0.78, -0.58)))));
         if (c > 0.0) {
-          float am = length(e - vec2(0.8, 0.6) * 0.055 * SUN_R) / (SUN_R * 1.012);
+          float am = length(e - vec2(0.8, 0.6) * 0.055 * u_R) / (u_R * 1.012);
           col = mix(col, vec3(0.002, 0.004, 0.007) + vec3(0.015, 0.009, 0.006) * smoothstep(0.55, 1.0, am), smoothstep(1.0, 0.985, am));
         }
 
@@ -2842,6 +2859,10 @@ export class Scene3D {
     const tanH = Math.tan(this.fov * 0.5);
     gl.uniform2f(this.pSky.u('u_tan'), tanH * this.aspect, tanH);
     gl.uniform1f(this.pSky.u('u_t'), t);
+    gl.uniform1f(this.pSky.u('u_R'), this.sunR ?? 0.078);
+    gl.uniform1f(this.pSky.u('u_k'), this.sunK ?? 0);
+    gl.uniform1i(this.pSky.u('u_n'), this.flares ? this.flareN : 0);
+    if (this.flares) gl.uniform4fv(this.pSky.u('u_f'), this.flares);
     gl.bindVertexArray(this.vaoEmpty);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -2870,7 +2891,7 @@ export class Scene3D {
     gl.uniform3fv(this.pSea.u('u_cam'), this.eye);
     gl.uniform1f(this.pSea.u('u_t'), t);
     // 海面有字的地方把碎光收一點，群島那邊維持原樣；跟著鏡頭慢慢過渡
-    const wantGlint = this.world?.place ? 0.42 : 1;
+    const wantGlint = this.world?.place ? ({ cases: 0.08, sun: 0.75 }[this.world.place] ?? 0.42) : 1; // 光路上有字的地方再收一點
     this.glint = this.glint === undefined ? wantGlint : this.glint + (wantGlint - this.glint) * 0.03;
     if (Math.abs(this.glint - wantGlint) < 0.01) this.glint = wantGlint;
     gl.uniform1f(this.pSea.u('u_glint'), this.glint);
