@@ -2669,6 +2669,7 @@ function renderPlaceTextView(tv, place) {
   }
   if (place === 'sun' && LIFE.way) {
     mkHead('目標', PLACES.sun.sub || '');
+    if (!LIFE.way.length) { const p = document.createElement('p'); p.textContent = '現在沒有進行中的目標。'; tv.appendChild(p); }
     for (const g of LIFE.way) list(g.t, g.ev.map((e) => [e.t, `sun/${g.code}/${e.id}`, `${e.d}・${e.way === 'to' ? '往目標走' : '往別處去'}`]));
     return true;
   }
@@ -4314,7 +4315,10 @@ const SAID = new Map();
 function eventSaid(id) {
   if (SAID.has(id)) return SAID.get(id);
   SAID.set(id, ''); if (!env.loadSay) return '';
-  env.loadSay(id).then((x) => { SAID.set(id, x); if (x && !ctl.signal.aborted && state.thing?.raw?.id === id) renderThingNote(); }, () => SAID.set(id, '（這件事的原文暫時讀不到）'));
+  env.loadSay(id).then((x) => { SAID.set(id, x); if (x && !ctl.signal.aborted && state.thing?.raw?.id === id) renderThingNote(); }, () => { // 說讀不到；過一陣子再點開會重試
+    SAID.set(id, '（這件事的原文暫時讀不到）'); setTimeout(() => SAID.delete(id), 15000);
+    if (!ctl.signal.aborted && state.thing?.raw?.id === id) renderThingNote();
+  });
   return '';
 }
 function renderSunNote(el) {
@@ -4334,7 +4338,7 @@ function renderSunNote(el) {
     bindActs(el);
     el.hidden = false; thingNote.key = 'sun'; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight; return;
   }
-  el.innerHTML = `<div class="tn-when">最近往目標走的依據</div>${LIFE.goal.slice(0, state.mobile ? 4 : 6).map((g) => `<p><button type="button" class="tn-goal" data-d="${esc(g.d)}"><span class="tn-d">${esc(g.d.slice(5))}</span>${esc(g.t)}</button></p>`).join('')}`;
+  el.innerHTML = `${LIFE.goal.length ? '<div class="tn-when">最近往目標走的依據</div>' : LIFE.way ? '<p>現在沒有進行中的目標。</p>' : state._thingsReady ? '<p>目標暫時讀不到，等等再看。</p>' : ''}${LIFE.goal.slice(0, state.mobile ? 4 : 6).map((g) => `<p><button type="button" class="tn-goal" data-d="${esc(g.d)}"><span class="tn-d">${esc(g.d.slice(5))}</span>${esc(g.t)}</button></p>`).join('')}`;
   for (const b of el.querySelectorAll('.tn-goal')) { const d = WORLD?.byKey.get(`days/${b.dataset.d}`); if (d) b.addEventListener('click', () => goThing(d)); else b.disabled = true; }
   if (state._thingsReady && LIFE.way) { const b = document.createElement('button'); b.type = 'button'; b.className = 'tn-goal'; b.textContent = '寫下一個目標 ›'; b.addEventListener('click', () => env.go('#future?full')); el.appendChild(b); }
   el.hidden = false; thingNote.key = 'sun'; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight;

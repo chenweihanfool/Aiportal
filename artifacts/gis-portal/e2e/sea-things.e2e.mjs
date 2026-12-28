@@ -48,7 +48,7 @@ const queue = []
 const take = () => (slots > 0 ? (slots--, Promise.resolve()) : new Promise((r) => queue.push(r)))
 const give = () => { const n = queue.shift(); if (n) n(); else slots++ }
 
-async function open(hash, { view = DESK, nogl = false, sea = true, late = 0, fail = 0 } = {}) {
+async function open(hash, { view = DESK, nogl = false, sea = true, late = 0, fail = 0, over = {} } = {}) {
   await take()
   const ctx = await browser.newContext(view)
   ctx.on('close', give)
@@ -70,6 +70,7 @@ async function open(hash, { view = DESK, nogl = false, sea = true, late = 0, fai
     if (req.method() === 'POST') return fail ? r.fulfill({ status: fail, json: {} }) : r.fulfill({ status: 201, json: { ok: true, id: 9, kind: 'wrong', section: '步驟', text: null, correction: { id: 9, kind: 'wrong', section: '步驟', text: null } } })
     if (u.pathname === '/api/feed/sea-world') return sea ? r.fulfill({ json: { available: true, payload: SEA } }) : r.fulfill({ status: 404, json: {} })
     if (late && /hermes-graph|feed\/topics/.test(u.pathname)) await new Promise((ok) => setTimeout(ok, late))
+    if (u.pathname in over) return typeof over[u.pathname] === 'number' ? r.fulfill({ status: over[u.pathname], json: {} }) : r.fulfill({ json: over[u.pathname] })
     const body = data[u.pathname + u.search] ?? data[u.pathname]
     return body === undefined ? r.fulfill({ status: 404, json: {} }) : r.fulfill({ json: body })
   })
@@ -128,6 +129,8 @@ const testKnowPeople = async () => {
     await p.locator('#thing-note button', { hasText: '這句不對' }).click(); await p.waitForTimeout(500)
     check('這句不對：送出並記著', p.posts.some((x) => /knowledge|correction/.test(x) && x.includes('wrong')) && /已記下這句不對/.test(await note(p)), p.posts.join('|') + (await note(p)))
   }
+  await go(p, `#sea/stars/${T0.id}`); await tab(p, '步驟').catch(() => tab(p, '怎麼做')); await p.waitForTimeout(200)
+  check('剛說不對的那句，在清單裡也劃掉', (await p.locator('#thing-note .is-wrong').count()) === 1)
   await go(p, `#knowledge/${T0.id}?full`)
   check('?full 開原本的知識頁', !(await p.locator('.sea-root:visible').count()) && hashOf(p).endsWith('?full'))
   await go(p, `#dossier/person/${enc('阿明')}`, 2500)
@@ -174,6 +177,17 @@ const testLate = async () => {
   check('送不出去要說，不能假裝成功', !/已記成結案/.test(await note(f)) && (await f.locator('#thing-note button', { hasText: '結案了' }).count()) > 0, await note(f)); await clean(f, '送出失敗')
 }
 
+const testGoals = async () => {
+  const p = await open('#future', { over: { '/api/goals': { goals: [] } } }); await ready(p); await p.waitForTimeout(1200)
+  check('沒有目標：說得出來，也有地方寫', /現在沒有進行中的目標/.test(await note(p)), await note(p)); await shot(p, 'sun-none')
+  await p.locator('#thing-note button', { hasText: '寫下一個目標' }).click(); await p.waitForTimeout(1200)
+  check('寫下一個目標開原本的頁', hashOf(p) === '#future?full' && !(await p.locator('.sea-root:visible').count()), hashOf(p)); await clean(p, '沒有目標')
+  const q = await open('#future', { over: { '/api/goals': 500 } }); await ready(q); await q.waitForTimeout(1200)
+  check('目標讀不到：不叫人寫第一個', !/寫下一個目標/.test(await note(q)) && /暫時讀不到/.test(await note(q)), await note(q)); await clean(q, '目標讀不到')
+  const e = await open(`#sea/cases/${enc(`${CASE}/E0`)}`, { over: { '/api/hermes-doc/event/E0': 500 } }); await ready(e); await e.waitForTimeout(1200)
+  check('原文讀不到：當下就說', /原文暫時讀不到/.test(await note(e)), await note(e)); await clean(e, '原文讀不到')
+}
+
 const testPhoneText = async () => {
   const p = await open('#sea/year', { view: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 1.5 } }); await ready(p); await shot(p, 'm-year')
   check('手機：年輪十二個月不被裁掉', await p.evaluate(() => { const L = __chart.things().filter((t) => /^year\/\d{4}-\d\d$/.test(t.key)); return L.length >= 3 && L.every((t) => t.box.left >= 0 && t.box.right <= innerWidth) }))
@@ -193,7 +207,7 @@ const testFallback = async () => {
 }
 
 const run = (n, f) => f().catch((e) => check(`${n} 跑完`, false, e.message.slice(0, 300)))
-await Promise.all([run('案件', testCases), run('做法與人', testKnowPeople), run('報告年輪目標', testReportsYearSun), run('晚到', testLate), run('手機文字', testPhoneText), run('退路', testFallback)])
+await Promise.all([run('案件', testCases), run('做法與人', testKnowPeople), run('報告年輪目標', testReportsYearSun), run('晚到', testLate), run('手機文字', testPhoneText), run('目標空的', testGoals), run('退路', testFallback)])
 await browser.close()
 server.close()
 console.log(failed ? `${failed} 項沒過` : '全部通過')

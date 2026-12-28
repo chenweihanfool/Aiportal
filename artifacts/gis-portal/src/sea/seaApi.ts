@@ -231,13 +231,14 @@ export async function loadSeaThings(pw: string, life: Pick<SeaLife, 'people' | '
   const index = graph?.available && graph.graph ? buildIndex(graph.graph) : null
   const cases = index ? casesOf(index, topics, status ?? [], dims, today) : [], years = history ? yearsOf(history, trips?.trips ?? [], food?.places ?? []) : []
   const files = reports?.available ? reportsOf(reports.latest, API_BASE) : []
-  // 判過的紀錄讀不到時，依據照樣畫，但「不是這樣」的會暫時回來，所以整塊不畫
-  const way = goals && verdicts ? wayOf(goals, goalAi, verdicts, today) : []
+  // 判過的紀錄讀不到時，依據照樣畫，但「不是這樣」的會暫時回來，所以整塊不畫。
+  // 讀不到＝沒有 way；讀到了但沒有進行中的目標＝空陣列（那時才請人寫下一個）
+  const way = goals && verdicts ? wayOf(goals, goalAi, verdicts, today) : null
   return {
     ...(cases.length ? { cases } : {}),
     ...(topics.length ? { know: Object.fromEntries(topics.flatMap((t) => { const k = knowOf(t, pending); return k ? [[t.id, k]] : [] })) } : {}),
     ...(index ? { meet: meetOf(index, life.people.map((p) => p.id), today) } : {}),
-    ...(files.length ? { reports: files } : {}), ...(years.length ? { years } : {}), ...(way.length ? { way } : {}),
+    ...(files.length ? { reports: files } : {}), ...(years.length ? { years } : {}), ...(way ? { way } : {}),
   }
 }
 

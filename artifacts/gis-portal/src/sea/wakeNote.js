@@ -25,9 +25,9 @@ export function wakeNote(t, { esc, longDate, state, WORLD, LIFE, act, said }) {
   } else if (t.wk === 'used') {
     const s = WORLD?.byKey.get(`stars/${r.star}`); when = `${t.owner.full}用到的做法`; P.push(['', para(s?.raw.one || s?.raw.w)]);
   } else if (t.star) {
-    const K = r.know.parts, n = (k) => K.filter((p) => p.k === k).length; when = `累積 ${r.n} 份紀錄${r.u ? `・${longDate(r.u)}更新` : ''}`;
+    const K = r.know.parts, bad = (p) => { const a = p.id && state.mindActed.get(`fact:${r.id}|${p.id}`); return a && 'v' in a ? a.v === 'no' : p.wrong; }, n = (k) => K.filter((p) => p.k === k).length; when = `累積 ${r.n} 份紀錄${r.u ? `・${longDate(r.u)}更新` : ''}`;
     P.push(['一句話', para(r.one || r.w) + `<div class="tn-cap">${[['step', '個步驟'], ['judge', '個判斷'], ['pit', '個坑'], ['ask', '件還不知道']].filter(([k]) => n(k)).map(([k, u]) => `${n(k)} ${u}`).join('・')}</div>`]);
-    for (const k of ['step', 'judge', 'pit', 'law', 'ask']) if (n(k)) P.push([KIND[k], K.filter((p) => p.k === k).map((p, i) => (k === 'step' ? row(String(i + 1), p.t, p.wrong ? 'is-wrong' : '') : `<p class="${p.wrong ? 'is-wrong' : ''}">${esc(p.t)}</p>`)).join('')]);
+    for (const k of ['step', 'judge', 'pit', 'law', 'ask']) if (n(k)) P.push([KIND[k], K.filter((p) => p.k === k).map((p, i) => (k === 'step' ? row(String(i + 1), p.t, bad(p) ? 'is-wrong' : '') : `<p class="${bad(p) ? 'is-wrong' : ''}">${esc(p.t)}</p>`)).join('')]);
     for (const m of r.know.more) P.push([m.t, m.say.map(para).join('')]);
   } else if (t.wk === 'part') {
     when = `${t.owner.full}・${KIND[t.kind]}${t.no ? ` 第 ${t.no} 步` : ''}`; P.push(['', r.id ? act('fact', `${t.owner.id}|${r.id}`, '', '這句不對', r.wrong ? 'no' : null) : '']);
