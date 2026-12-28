@@ -189,6 +189,10 @@ export class Threads {
         if (m.raw.again) { q = null; for (let i = 0; i <= 18; i++) { const g = i / 18 * 6.2832, r = [m.x + Math.cos(g) * R * 1.55, .07, m.z + Math.sin(g) * R * 1.55]; if (q) seg(q, r, GOLD, al * .6, 1.3); q = r; } }
       }
     }
+    this.flush(s, t, V);
+  }
+  /** 把一批線段一次畫完；東西與地方（wake.js）也用同一支筆 */
+  flush(s, t, V) {
     const n = V.length / 12; if (!n) return; const gl = this.gl;
     gl.bindVertexArray(this.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     if (V.length > this.cap) { this.cap = Math.ceil(V.length * 1.4); this.data = new Float32Array(this.cap); gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW); }

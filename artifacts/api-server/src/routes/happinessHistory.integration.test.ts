@@ -127,7 +127,7 @@ describe.skipIf(!enabled)("happiness history API（真實 Postgres）", () => {
     history.forEach((h, i) => { for (const d of DIMS) expect(h.components[d]).toBe(expected(i, d)); });
   });
 
-  it("days=1, days>365 clamp, invalid days fall back to 30 (unchanged behaviour)", async () => {
+  it("days=1, days>4000 clamp, invalid days fall back to 30 (unchanged behaviour)", async () => {
     expect(((await (await get("?days=1")).json()) as { history: unknown[] }).history).toHaveLength(1);
     for (const bad of ["abc", "0", "-5", ""]) {
       const r = await get(`?days=${bad}`);
@@ -139,7 +139,7 @@ describe.skipIf(!enabled)("happiness history API（真實 Postgres）", () => {
       weakestComponent: "x", availableComponents: [], configVersion: "test",
     });
     const big = await (await get("?days=9999")).json() as { history: unknown[] };
-    expect(big.history).toHaveLength(N + 1); // 上限 365，資料只有 N+1 列
+    expect(big.history).toHaveLength(N + 1); // 上限 4000，資料只有 N+1 列
   });
 
   it("a row with all-null raws gives all-null components; an empty table gives an empty history", async () => {

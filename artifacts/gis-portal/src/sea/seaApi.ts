@@ -5,7 +5,6 @@ import { apiFetchCollisions } from '../collideApi'
 import { apiFetchCompanion, apiFetchPersonActions } from '../companion'
 import type { PeriodChildInfo, PeriodLevel } from '../dimscene/period'
 import { apiFetchFood } from '../foodApi'
-import { apiFetchHermesRaw } from '../hermesDocApi'
 import type { Wish } from '../hhiV4Api'
 import { apiFetchInsights } from '../insightApi'
 import { apiFetchVerdicts, apiFetchWeave, apiPostVerdict } from '../insightWeaveApi'
@@ -20,11 +19,20 @@ import { apiFetchIdeaMap } from '../ideaMapApi'
 import { apiFetchClaimVerdicts, apiFetchThought, apiPostClaimVerdict } from '../thoughtApi'
 import type { TimelineDetail, TimelineItem } from '../timelineApi'
 import { fetchTimelineDetailCached, fetchTimelineListCached } from '../timelineCache'
+import { apiFetchHermesDoc, apiFetchHermesRaw } from '../hermesDocApi'
+import { apiFetchHermesGraph } from '../hermesGraphApi'
+import { buildIndex } from '../graphInsights'
+import { apiFetchCaseStatus, apiPostCaseStatus } from '../caseStatusApi'
+import { apiFetchGoalAi, apiFetchGoals, apiFetchGoalVerdicts, apiFetchThingDims, apiPostGoalVerdict, GoalApiError } from '../goalsApi'
+import { loadPending, postCorrection, savePending } from '../knowledgeCorrections'
+import { apiFetchTopicsData } from '../statsApi'
 import { apiFetchTopicNudges } from '../topicNudges'
 import { apiFetchTrips } from '../tripsApi'
 import { dimsOf, ideasOf, parseSeaWorld, tripsOf, type SeaFile, type SeaHeartFace, type SeaLife, type SeaPeriodItem, type SeaPeriods, type SeaPlan, type SeaWorldData, type TimeLevel } from './seaData'
 import { bodyOf, bondsOf, moneyOf, parseFeedWorks, parseManualWorks, taiwanOf, type RawFeedWork, type RawManualWork } from './seaLifeData'
 import { heartOf, ideaExtrasOf, ideaRelsOf, maybesOf, movesOf, nudgesOf, reportOf, returnsOf, thoughtMovesOf } from './seaMindData'
+import { parseReportCatalog } from '../statusAsideModel'
+import { casesOf, knowOf, meetOf, reportsOf, seaSay, wayOf, yearsOf, type SeaThings } from './seaThingData'
 import { buildDayStops, buildPeriodStops, buildSeaPlan, buildSeaPeriodsFromLists, cleanPeriodSummary, initialPeriodsFromSeaWorld, periodHeadline, taipeiToday } from './seaTimeData'
 
 const API_BASE = import.meta.env.BASE_URL ?? '/'
@@ -203,6 +211,41 @@ export async function loadSeaHappiness365(pw: string): Promise<HappinessHistoryP
   return apiFetchHappinessHistory(pw, 365).catch(() => null)
 }
 
+/** 全部歷史：後端每天一筆，十年也才三千多筆 */
+const HISTORY_DAYS = 4000
+const localStore = (): Storage | null => { try { return window.localStorage } catch { return null } }
+
+/** 第四批（東西與地方）：案件、做法的內容、往來、報告、年輪、目標。全部背景平行抓；哪一塊讀不到就少那一塊 */
+export async function loadSeaThings(pw: string, life: Pick<SeaLife, 'people' | 'now'>, signal: AbortSignal): Promise<SeaThings> {
+  const soft = <T,>(p: Promise<T>): Promise<T | null> => p.catch(() => null)
+  const catalog = async () => {
+    const r = await fetch(`${API_BASE}api/reports/catalog?all=1`, { headers: { 'x-admin-password': pw }, signal })
+    return r.ok ? parseReportCatalog(await r.json()) : null
+  }
+  const [graph, topicsData, status, dims, reports, history, trips, food, goals, goalAi, verdicts] = await Promise.all([
+    soft(apiFetchHermesGraph(pw)), soft(apiFetchTopicsData(pw)), soft(apiFetchCaseStatus(pw)), soft(apiFetchThingDims(pw, signal)), soft(catalog()),
+    soft(apiFetchHappinessHistory(pw, HISTORY_DAYS)), soft(apiFetchTrips(pw)), soft(fetchFoodOrEmpty(pw)),
+    soft(apiFetchGoals(pw, signal)), soft(apiFetchGoalAi(pw, signal)), soft(apiFetchGoalVerdicts(pw, signal)),
+  ])
+  const today = life.now || taipeiToday(), topics = topicsData?.value?.topics ?? [], pending = loadPending(localStore())
+  const index = graph?.available && graph.graph ? buildIndex(graph.graph) : null
+  const cases = index ? casesOf(index, topics, status ?? [], dims, today) : [], years = history ? yearsOf(history, trips?.trips ?? [], food?.places ?? []) : []
+  const files = reports?.available ? reportsOf(reports.latest, API_BASE) : []
+  // 判過的紀錄讀不到時，依據照樣畫，但「不是這樣」的會暫時回來，所以整塊不畫
+  const way = goals && verdicts ? wayOf(goals, goalAi, verdicts, today) : []
+  return {
+    ...(cases.length ? { cases } : {}),
+    ...(topics.length ? { know: Object.fromEntries(topics.flatMap((t) => { const k = knowOf(t, pending); return k ? [[t.id, k]] : [] })) } : {}),
+    ...(index ? { meet: meetOf(index, life.people.map((p) => p.id), today) } : {}),
+    ...(files.length ? { reports: files } : {}), ...(years.length ? { years } : {}), ...(way.length ? { way } : {}),
+  }
+}
+
+/** 一件事當時怎麼寫的：點到才抓。沒有這份回空字串，讀不到丟例外 */
+export async function loadSeaSay(pw: string, eventId: string): Promise<string> {
+  return seaSay((await apiFetchHermesDoc(pw, 'event', eventId))?.bodyMd ?? '')
+}
+
 /** 背景平行抓五層時間軸列表，不擋首屏 */
 export async function loadSeaTimelineLists(
   pw: string,
@@ -337,9 +380,13 @@ export async function openSeaFile(pw: string, f: SeaFile): Promise<string | null
 }
 
 /** 念頭操作：人生觀提案 ✓／✕、可能的想法收下／不要、編織確認／否決；成功回 null，失敗回白話原因 */
+export type SeaActKind = 'proposal' | 'maybe' | 'weave' | 'claim' | 'fact' | 'goalfact' | 'goalask' | 'case'
+/** 第四批的編號是「題目或目標|哪一句」 */
+const twoIds = (id: string): [string, string] => { const i = id.indexOf('|'); return i < 0 ? ['', ''] : [id.slice(0, i), id.slice(i + 1)] }
+
 export async function actSeaMind(
   pw: string,
-  kind: 'proposal' | 'maybe' | 'weave' | 'claim',
+  kind: SeaActKind,
   id: string,
   /** null＝收回剛才的判斷（只有可能的想法、橋與拉扯能收回） */
   yes: boolean | null,
@@ -372,6 +419,23 @@ export async function actSeaMind(
       await apiPostVerdict(pw, id, yes ? 'ok' : 'undo')
       return null
     }
+    if (kind === 'fact') { // 知識頁的句子：不對，或收回
+      const [topicId, claimId] = twoIds(id)
+      if (!topicId || !claimId) return '找不到這一句，重新整理後再試。'
+      const r = await postCorrection(pw, { topicId, claimId, kind: yes === null ? 'undo' : 'wrong' }), store = localStore()
+      savePending(store, [...loadPending(store), { id: r.id, topicId, claimId, kind: r.kind, section: r.section, text: r.text, at: Date.now() }])
+      return null
+    }
+    if (kind === 'goalfact' || kind === 'goalask') { // 依據只收「不對」；提案收下或略過
+      const [goalCode, proposalId] = twoIds(id)
+      if (!goalCode || !proposalId) return '找不到這一筆，重新整理後再試。'
+      await apiPostGoalVerdict(pw, { goalCode, proposalId, verdict: kind === 'goalask' && yes ? 'yes' : 'no' })
+      return null
+    }
+    if (kind === 'case') {
+      await apiPostCaseStatus(pw, id, yes ? 'closed' : 'active')
+      return null
+    }
     if (kind === 'claim') {
       await apiPostClaimVerdict(pw, id, yes ? 'yes' : 'no')
       return null
@@ -379,6 +443,7 @@ export async function actSeaMind(
     await apiPostVerdict(pw, id, yes === null ? 'undo' : yes ? 'ok' : 'no')
     return null
   } catch (e) {
+    if (e instanceof GoalApiError && e.status === 409) return '這一筆之前已經判過了。'
     if (e instanceof Error && /\(40[13]\)/.test(e.message)) return '需要登入管理密碼才能儲存。'
     return '儲存失敗，稍後再試。'
   }

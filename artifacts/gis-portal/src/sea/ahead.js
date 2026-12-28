@@ -29,13 +29,13 @@ export function aheadAt(nowPos, s, lat = 0) {
 
 /** 往前的鏡頭（站在今天往西看） */
 export function aheadPlaceCam(nowPos) {
-  const tDesktop = aheadAt(nowPos, 20, 0);
-  const tMobile = aheadAt(nowPos, 18, 0);
+  const tDesktop = aheadAt(nowPos, 8, 0);
+  const tMobile = aheadAt(nowPos, 8, 0);
   return {
     name: '往前',
     sub: '',
-    cam: { yaw: AHEAD_YAW, pitch: 16, dist: 54, target: [tDesktop[0], 1.2, tDesktop[1]] },
-    tall: { yaw: AHEAD_YAW, pitch: 24, dist: 58, target: [tMobile[0], 1.2, tMobile[1]] },
+    cam: { yaw: AHEAD_YAW, pitch: 20, dist: 56, target: [tDesktop[0], 1.2, tDesktop[1]] },
+    tall: { yaw: AHEAD_YAW, pitch: 27, dist: 60, target: [tMobile[0], 1.2, tMobile[1]] },
   };
 }
 
@@ -82,7 +82,7 @@ export function aheadSummary(plan, nowStr) {
 }
 
 /** 建立往前的航道 THINGS 與幾何資料（給 AheadRenderer 畫線與浮標光柱） */
-export function buildAheadThings(life, nowPos, riverAt) {
+export function buildAheadThings(life, nowPos, riverAt, tall = false) {
   const plan = life.plan;
   if (!plan) return { things: [], meta: null };
   const nowStr = life.now;
@@ -147,11 +147,12 @@ export function buildAheadThings(life, nowPos, riverAt) {
     const [lx, lz] = aheadAt(nowPos, s, minLat - 2.2);
     T.push({
       place: 'ahead', id: keyId, sign: true, aheadSign: true,
-      text: label, full: label, x: lx, z: lz, y: 0.1, h: isToday ? 1.25 : 0.95,
+      text: label, full: label, x: lx, z: lz, y: 0.1, h: isToday ? 1.7 : 0.95, lift: isToday ? (tall ? 2.7 : 1.5) : 0,
+      isToday, edge: { a: aheadAt(nowPos, s, minLat - 2.2), b: aheadAt(nowPos, s, maxLat) }, // 日期貼著畫面左緣走，不會被推到畫面外
       col: isToday ? [1.0, 0.88, 0.58] : [0.68, 0.80, 0.92], lamp: 0, raw: { id: keyId },
     });
   };
-  addWeekLine(0, '今天', true, 'wl-today');
+  addWeekLine(0, `今天　${+nowStr.slice(5, 7)}/${+nowStr.slice(8)}`, true, 'wl-today');
 
   const nowDate = new Date(nowStr + 'T00:00:00Z');
   const dow = nowDate.getUTCDay(); // 0=Sun..6=Sat
@@ -218,7 +219,7 @@ export function buildAheadThings(life, nowPos, riverAt) {
   const events = plan.todayEvents || [];
   events.forEach((ev, i) => {
     const frac = events.length === 1 ? 0 : (i / (events.length - 1) - 0.5) * 2;
-    const lat = frac * Math.min(halfSpan * 0.72, 16);
+    const lat = frac * (tall ? 6.4 : Math.min(halfSpan * 0.72, 16)); // 手機窄，三件排得進畫面、只寫時間，點了看全文
     const [ex, ez] = aheadAt(nowPos, 0.2, lat);
     const myIdx = idIdx++;
     const col = [1.0, 0.96, 0.78];
@@ -226,7 +227,7 @@ export function buildAheadThings(life, nowPos, riverAt) {
     T.push({
       place: 'ahead', id: 'ev-' + ev.id, aheadKind: 'event', aheadIdx: myIdx,
       navOrder: -100 + i,
-      text: `${ev.time} ${cut(ev.title, 10)}`, full: `${ev.time} ${ev.title}`,
+      text: tall ? ev.time : `${ev.time} ${cut(ev.title, 10)}`, full: `${ev.time} ${ev.title}`,
       x: ex, z: ez, y: 0.35, h: 1.05, col, lamp: 1.15, d: nowStr, raw: ev,
     });
   });

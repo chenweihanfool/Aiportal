@@ -81,12 +81,12 @@ describe('接既有 API', () => {
 
 describe('網址', () => {
   it('海上的網址', () => {
-    for (const h of ['', '#', '#isles', '#sea/days', '#sea/ahead', '#sea/ahead/t1', '#time', '#time/', '#time/day', '#time/week/2026-W51', '#time/day/2026-12-22/2', '#isle/a/s1', '#case/x/0', '#past/timeline', '#graph/timeline/day/2026-12-22']) expect(isSeaHash(h)).toBe(true)
-    for (const h of ['#dossier/case/x', '#sea', '#islesx', '#sea/']) expect(isSeaHash(h)).toBe(false)
+    for (const h of ['', '#', '#isles', '#sea/days', '#sea/ahead', '#sea/ahead/t1', '#time', '#time/', '#time/day', '#time/week/2026-W51', '#time/day/2026-12-22/2', '#isle/a/s1', '#case/x/0', '#dossier/case/x', '#knowledge/T1', '#past/timeline', '#graph/timeline/day/2026-12-22']) expect(isSeaHash(h)).toBe(true)
+    for (const h of ['#dossier/event/x', '#knowledge/T1?full', '#sea', '#islesx', '#sea/']) expect(isSeaHash(h)).toBe(false)
   })
   it('每一件連得到自己的完整頁', () => {
     const f = (place: string, id: string, x = {}) => fullPageOf({ place, id, raw: { id }, ...x })?.hash
-    expect(f('stars', 'T1', { star: true })).toBe('#knowledge/T1')
+    expect(f('stars', 'T1', { star: true })).toBe('#knowledge/T1?full')
     expect(f('days', '2026-01-09')).toBe('#time/day/2026-01-09')
     expect(f('days', '2026-第02週')).toBe('#time/week/2026-W02')
     expect(f('days', '2026-01')).toBe('#time/month/2026-01')

@@ -16,6 +16,8 @@ const NOT_CREATED_MESSAGE = "報告庫尚未建立";
 const BAD_CATALOG_MESSAGE = "報告庫目錄格式不正確";
 const MAX_REPORT_BYTES = 20 * 1024 * 1024;
 const LATEST_LIMIT = 5;
+/** ?all=1：海上的漂流瓶要全部報告；上限只防目錄壞掉時整包過大 */
+const ALL_LIMIT = 2000;
 
 type EnvLike = { readonly [key: string]: string | undefined };
 
@@ -145,7 +147,7 @@ router.get("/reports/catalog", async (req: Request, res: Response) => {
     return res.json({ available: false, reason: BAD_CATALOG_MESSAGE });
   }
   const reports = (json as { reports: unknown[]; generatedAt?: unknown });
-  const latest = reports.reports.map(toItem).filter((x): x is CatalogItem => x !== null).slice(0, LATEST_LIMIT);
+  const latest = reports.reports.map(toItem).filter((x): x is CatalogItem => x !== null).slice(0, req.query["all"] === "1" ? ALL_LIMIT : LATEST_LIMIT);
   return res.json({
     available: true,
     count: reports.reports.length,

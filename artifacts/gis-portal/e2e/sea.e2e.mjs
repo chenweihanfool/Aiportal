@@ -66,7 +66,7 @@ await Promise.all([
     check('六維晚到會補上', !early.includes('dims') && (await nav(s)).includes('dims') && s.errors.length === 0 && (await s.evaluate(() => window.__mounts)) === 2, `${early}｜${await nav(s)} ${s.errors.join('|')}`); await s.close()
   })(),
   (async () => {
-    const p = await open('', { broken: { '/api/feed/thought-context': 500 } }); await ready(p); check('想法抓不到：其他都在', !(await nav(p)).includes('ideas') && (await nav(p)).includes('people') && p.errors.length === 0, p.errors.join('|')); await p.close()
+    const p = await open('', { broken: { '/api/feed/thought-context': 500 } }); await ready(p); check('思想脈絡抓不到：其他都在（想法還有想法庫可看）', (await nav(p)).includes('ideas') && (await nav(p)).includes('people') && p.errors.length === 0, p.errors.join('|')); await p.close()
     const d = await open('', { sea: { ...SEA, days: [], stars: [], reefs: [], people: [], birds: [] } }); await ready(d); check('日子做法人都空也能出海', (await nav(d)).startsWith('today') && d.errors.length === 0, d.errors.join('|')); await d.close()
     const k = await open(`#sea/people/${encodeURIComponent('小明')}`); await ready(k)
     await esc(k, () => k.getByTestId('m-btn-sys').click(), '系統抽屜'); await esc(k, () => k.getByTestId('m-btn-omni').click(), '全部功能')

@@ -1,4 +1,6 @@
 // sea.js（引擎）的形狀
+import type { SeaActKind } from './seaApi'
+import type { SeaThings } from './seaThingData'
 import type { SeaBody, SeaBond, SeaFile, SeaHeart, SeaIdea, SeaLife, SeaMaybe, SeaMoney, SeaMove, SeaNudge, SeaPeriodItem, SeaPeriodStop, SeaPlan, SeaPeriods, SeaReport, SeaReturn, SeaTaiwan, SeaWorldData, TimeLevel } from './seaData'
 export type { SeaBody, SeaBond, SeaHeart, SeaIdea, SeaMaybe, SeaMoney, SeaMove, SeaNudge, SeaPeriodItem, SeaPeriodStop, SeaPlan, SeaPeriods, SeaReport, SeaReturn, SeaTaiwan, TimeLevel }
 export interface SeaThing {
@@ -18,6 +20,10 @@ export interface SeaThing {
 export interface SeaEnv {
   world: SeaWorldData
   life: SeaLife
+  /** 東西與地方；重掛時手上已有就直接帶進去 */
+  things?: SeaThings | null
+  /** 一件事當時怎麼寫的（點到才抓） */
+  loadSay?(eventId: string): Promise<string>
   /** 這個網址是不是還在海上 */
   owns(hash: string): boolean
   /** 引擎自己換了網址（pushState 不會觸發 hashchange） */
@@ -35,7 +41,7 @@ export interface SeaEnv {
   /** 念頭相關操作（人生觀提案 ✓／✕、可能的想法收下／不要、編織確認／否決）；成功回 null，失敗回白話原因 */
   /** 判過的紀錄：引擎重掛時還在，不會變回沒判 */
   mindActed?: Map<string, unknown>
-  mindAct?(kind: 'proposal' | 'maybe' | 'weave' | 'claim', id: string, yes: boolean | null): Promise<string | null>
+  mindAct?(kind: SeaActKind, id: string, yes: boolean | null): Promise<string | null>
   onError(e: unknown): void
   /** 畫布失效（顯示卡重置），要整個重掛 */
   onLost(): void
@@ -47,6 +53,8 @@ export interface SeaApi {
   focusSearch(): void
   /** 背景抓到列表或甘特圖時增補進場景，不重建、不閃、不彈鏡頭 */
   patchTimeData(patch: { periods?: SeaPeriods; plan?: SeaPlan | null; listsReady?: boolean }): void
+  /** 背景抓到案件、做法內容、往來、報告、年輪、目標時補進場景 */
+  patchThings(things: SeaThings): void
   /** 點進單期抓到（或失敗）時增補支流各站或更新錯誤狀態 */
   patchPeriodDetail(level: TimeLevel, periodId: string, item: SeaPeriodItem): void
 }
