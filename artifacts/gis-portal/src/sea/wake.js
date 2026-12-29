@@ -85,13 +85,16 @@ export function buildWakeThings(life, starThings, peopleThings, tall) {
     meta.knows.set(s, L);
     if (K.chart) { // 流程：左到右是先後，上下是誰做；虛線是退回去重來
       const C = K.chart, N = [], np = C.phases.length, nl = C.lanes.length, wide = 33, high = 14, cnt = {};
-      const L0 = (i, n) => (n < 2 ? 0 : .5 - i / (n - 1)), at = tall ? (p, l) => [L0(l, nl) * 13, L0(p, np) * 24 - 5] : (p, l) => [L0(p, np) * wide, L0(l, nl) * high - 3.4]; // 手機直著排：由上到下是先後
+      const L0 = (i, n) => (n < 2 ? 0 : .5 - i / (n - 1)), at = tall ? (p, l) => [L0(l, nl) * 13.8 - 1.5, L0(p, np) * 24 - 5] : (p, l) => [L0(p, np) * wide, L0(l, nl) * high - 3.4]; // 手機直著排：由上到下是先後
       const node = (id, text, a, e, o) => { const q = dirOf(az + a, el + e), t = inner({ place: 'stars', id: `${s.id}/${id}`, owner: s, text, full: text, x: EYE[0] + q[0] * 300, y: EYE[1] + q[1] * 300, z: EYE[2] + q[2] * 300, h: 4, lamp: 0, raw: {}, ...o }); N.push(t); return t; };
       C.phases.forEach((p, i) => node('phase-' + i, p, tall ? 10.4 : at(i, 0)[0], tall ? at(i, 0)[1] : high * .5 - .6, { wk: 'cword', sign: true, col: [.62, .76, .90] }));
       C.lanes.forEach((l, i) => node('lane-' + i, l, tall ? at(0, i)[0] : wide * .5 + 4.6, tall ? 11.4 : at(0, i)[1], { wk: 'cword', sign: true, col: [1, .78, .50] }));
-      for (const n of C.nodes) { const k = `${n.phase}|${n.lane}`, j = cnt[k] = (cnt[k] ?? -1) + 1, [a, e] = at(n.phase, n.lane); node('n-' + n.id, cut(n.label, tall ? 6 : 9), a - j * (tall ? -3.4 : 1.4), e - j * (tall ? 2.2 : 2.6) + (tall ? 0 : (n.phase % 2) * .9), { wk: 'node', full: n.label, col: n.pitfall ? [1, .70, .55] : n.unknown ? [.74, .80, 1] : n.shape === 'decision' ? GOLD : WHITE, raw: { ...n, h: s.raw.h }, no: C.nodes.indexOf(n) }); }
+      for (const n of C.nodes) { const k = `${n.phase}|${n.lane}`, j = cnt[k] = (cnt[k] ?? -1) + 1, [a, e] = at(n.phase, n.lane); node('n-' + n.id, cut(n.label, tall ? 6 : 9), a - j * (tall ? 3.2 : 1.4), e - j * (tall ? 2.2 : 2.6) + (tall ? 0 : (n.phase % 2) * .9), { wk: 'node', full: n.label, col: n.pitfall ? [1, .70, .55] : n.unknown ? [.74, .80, 1] : n.shape === 'decision' ? GOLD : WHITE, raw: { ...n, h: s.raw.h }, no: C.nodes.indexOf(n) }); }
       const by0 = new Map(N.filter((q) => q.wk === 'node').map((q) => [q.raw.id, q]));
-      C.edges.forEach((e, i) => { const a = by0.get(e.from), b = by0.get(e.to); if (e.label && a && b) { const q = node('e-' + i, e.label, 0, 0, { wk: 'cword', sign: true, h: 3, col: e.back ? [1, .66, .50] : [1, .88, .62] }); const u = .40 + (i % 2) * .34; q.x = a.x + (b.x - a.x) * u; q.y = a.y + (b.y - a.y) * u - 1 - (e.back ? 8 : 0); q.z = a.z + (b.z - a.z) * u; } });
+      C.edges.forEach((e, i) => { const a = by0.get(e.from), b = by0.get(e.to); if (e.label && a && b) { const q = node('e-' + i, e.label, 0, 0, { wk: 'cword', sign: true, onLine: true, h: 3, col: e.back ? [1, .66, .50] : [1, .88, .62] }); const P = (u) => [a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u - 1 - (e.back ? 8 : 0), a.z + (b.z - a.z) * u];
+        // 線上的字挑離旁邊步驟名最遠的一段站，不然會被擠掉
+        const free = (c) => Math.min(...N.filter((t) => t !== q && t.x).map((t) => Math.hypot(Math.hypot(t.x - c[0], t.z - c[2]) / (1.2 + t.text.length * .5 + q.text.length * .5), (t.y + 2 - c[1] - 1.5) / 3.4)));
+        [q.x, q.y, q.z] = [.5, .38, .62, .28, .72, .2, .8].map(P).reduce((m, c) => (free(c) > free(m) + .05 ? c : m)); } });
       (meta.charts ||= new Map()).set(s, { nodes: N, by: new Map(N.filter((q) => q.wk === 'node').map((q) => [q.raw.id, q])), edges: C.edges, bands: C.lanes.map((_, i) => [at(0, i), at(np - 1, i)].map(([a, e]) => { const q = dirOf(az + a, el + e); return [EYE[0] + q[0] * 300, EYE[1] + q[1] * 300 - 1.6, EYE[2] + q[2] * 300]; })) });
     }
   }
@@ -134,7 +137,7 @@ export function buildWakeThings(life, starThings, peopleThings, tall) {
     });
   });
   // 其他目標是日蝕旁邊的小月亮：走到了＝完整的光環，先放著＝虛線，放下了＝暗的；空心那顆等你寫下新的
-  if (life.way) { const act = (life.way || []).length, M = [...(life.goalsPast || [])].slice(0, act < 3 ? 3 : 4); if (act < 3) M.push({ code: 'new', t: '寫下新目標', status: 'new' }); meta.moons = M.map((g, i) => add({ place: 'sun', id: `moon-${g.code}`, wk: 'moon', i, text: cut(g.t, tall ? 6 : 9), full: g.t, x: 0, z: 0, y: 0, h: 2.5, col: { done: GOLD, paused: PALE, dropped: [.52, .54, .60], new: CYAN }[g.status], lamp: 0, raw: g })); meta.tall = tall; }
+  if (life.way) { const act = (life.way || []).length, M = [...(life.goalsPast || [])].slice(0, act < 3 ? 3 : 4); if (act < 3) M.push({ code: 'new', t: '寫下新目標', status: 'new' }); meta.moons = M.map((g, i) => add({ place: 'sun', id: `moon-${g.code}`, wk: 'moon', i, text: cut(g.t, tall ? 6 : 7), full: g.t, x: 0, z: 0, y: 0, h: 2.5, col: { done: GOLD, paused: PALE, dropped: [.52, .54, .60], new: CYAN }[g.status], lamp: 0, raw: g })); meta.tall = tall; }
   return T.length ? meta : null;
 }
 
@@ -201,7 +204,7 @@ export class Wake {
       const up = Math.max(q.hw || 0, w.sel === q ? 1 : 0), was = F[q.i * 4 + 2]; F[q.i * 4] = q.th; F[q.i * 4 + 1] = q.len; F[q.i * 4 + 2] = was + (up - was) * (still ? 1 : .14); F[q.i * 4 + 3] = w.sel && w.sel !== q ? .55 : 1;
       if (Math.abs(up - was) > .01) busy = true;
     }
-    const T = this.meta.tall, n = this.meta.moons?.length || 0; (this.meta.moons || []).forEach((q, i) => { const X = T ? (i - (n - 1) / 2) * .98 : i % 2 ? -2.1 : -3.15, Y = T ? 2.3 : 1.68 - (i >> 1) * .70; q.c = [X, Y]; [q.x, q.y, q.z] = onSun(s.eye, R, X, Y - .42); });
+    const T = this.meta.tall, n = this.meta.moons?.length || 0; (this.meta.moons || []).forEach((q, i) => { const X = T ? (i - (n - 1) / 2) * .98 : i % 2 ? -2.2 : -3.15, Y = T ? 2.3 : 1.86 - (i >> 1) * .66; q.c = [X, Y]; [q.x, q.y, q.z] = onSun(s.eye, R, X, Y - .42); });
     for (const q of this.meta.things) if (q.wk === 'core') [q.x, q.y, q.z] = onSun(s.eye, R, 0, -.10);
     return busy;
   }
