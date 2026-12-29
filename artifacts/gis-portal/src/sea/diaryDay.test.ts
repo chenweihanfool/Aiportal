@@ -35,21 +35,22 @@ describe('日記新結構', () => {
   it('舊格式回 null，照舊解析', () => expect(parseDiaryDay('- 📝 當日總結：甲\n- ⚡ 狀態與決策：乙\n- 😄 當日段子：丙')).toBeNull())
   it('水面上的順序：這一天、時刻、倒影、靈光、還掛著、小插曲；同一段不出現兩次', () => {
     const S = buildDayStops(detail, { today: '2026-01-10', knownDays: new Set(['2026-01-01']) })
-    expect(S.map((s) => s.id)).toEqual(['name', 'mo-0', 'mo-1', 'echo-0', 'spark', 'hang-0', 'joke', 'rest-0', 'rest-1'])
+    expect(S.map((s) => s.id)).toEqual(['name', 'mo-0', 'mo-1', 'echo-0', 'spark', 'hang-0', 'joke', 'rest-0'])
+    expect(JSON.stringify(S)).not.toContain('今日評分')
     expect(S[1]).toMatchObject({ cap: '早上・家庭', title: '番茄紅了' })
     expect(S[3]!.links).toEqual([{ t: '去 1 月 1 日那天 ›', to: '#time/day/2026-01-01' }])
     expect(S.flatMap((s) => s.say).join('')).toContain('第一步：今晚在欄杆貼一個拍照記號')
   })
   it('沒有內容會不見：原文每個字詞都在水面上', () => {
     const all = diaryStops(parseDiaryDay(MD)!, '2026-01-10', () => undefined).flatMap((s) => [s.title, ...s.say, s.cap ?? '']).join('')
-    for (const w of ['原來等也是種菜的一部分', '舊書架修好', '兩片層板', '想種一點能吃的', '買一個墊圈', '番茄比他準時', '收成', '修舊的', '70']) expect(all).toContain(w)
+    for (const w of ['原來等也是種菜的一部分', '舊書架修好', '兩片層板', '想種一點能吃的', '買一個墊圈', '番茄比他準時']) expect(all).toContain(w)
   })
   it('史評接在題名後面：評論分段、出處連站外；不是 https 的不當連結，原樣留著', () => {
-    const md = MD.replace(/- 📝.*\n/, '- 🖋️ 史官評：番茄不是等來的\n  - 評｜他說等是種菜的一部分，我只同意一半。\n  - 評｜真正做事的是每天那一壺水。\n  - 據｜某農業手冊｜https://example.com/a\n  - 據｜壞的｜javascript:alert(1)\n')
+    const md = MD.replace(/- 📝.*\n/, '- 🖋️ 史家評：番茄不是等來的\n  - 評｜他說等是種菜的一部分，我只同意一半。\n  - 評｜真正做事的是每天那一壺水。\n  - 據｜某農業手冊｜https://example.com/a\n  - 據｜壞的｜javascript:alert(1)\n')
     const S = diaryStops(parseDiaryDay(md)!, '2026-01-10', () => undefined)
     expect(S.slice(0, 3).map((s) => s.id)).toEqual(['name', 'verdict-0', 'mo-0'])
-    expect(S[1]).toMatchObject({ chapter: '史官評', title: '番茄不是等來的', say: ['他說等是種菜的一部分，我只同意一半。', '真正做事的是每天那一壺水。'], links: [{ t: '查：某農業手冊 ↗', href: 'https://example.com/a' }] })
-    expect(S.find((s) => s.title === '史官評')?.say.join('')).toContain('壞的')
+    expect(S[1]).toMatchObject({ chapter: '史家評', title: '番茄不是等來的', say: ['他說等是種菜的一部分，我只同意一半。', '真正做事的是每天那一壺水。'], links: [{ t: '查：某農業手冊 ↗', href: 'https://example.com/a' }] })
+    expect(S.find((s) => s.title === '史家評')?.say.join('')).toContain('壞的')
   })
   it('峰照時段由左到右，擠在一起會讓開，份量重的比較高', () => {
     const L = momentsAt([{ s: '下午', w: 1, t: 'a' }, { s: '下午', w: 5, t: 'b' }, { s: '下午', w: 3, t: 'c' }, { s: '晚上', w: 2, t: 'd' }, { s: '深夜', w: 2, t: 'e' }])

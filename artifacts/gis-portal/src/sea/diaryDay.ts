@@ -59,7 +59,7 @@ export function parseDiaryDay(md: string): DiaryDay | null {
       for (const r of rows) { const v = parseVizLine(r); if (v?.kind === 'day') days.push({ date: v.date, text: plain(v.text) }); else odd.push(r) }
       D.echo = { lead, days }; keep(s.title, odd)
     } else if (s.title === '當日段子') { D.joke = lead; keep(s.title, rows) }
-    else if (s.kind === 'score') keep(s.title, s.body.split('\n').map((l) => l.replace(/^\s*[-*•]\s+/, '')))
+    else if (s.kind === 'score') continue // 使用者 2026-12-29：「今日評分沒啥用 拿掉吧」，舊日報裡有的也不放上水面
     else keep(s.title, s.body.split('\n').map((l) => l.replace(/^\s*[-*•]\s+/, '')))
   }
   return D.moments.length ? D : null
