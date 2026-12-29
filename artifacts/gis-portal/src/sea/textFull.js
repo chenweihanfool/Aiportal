@@ -86,7 +86,7 @@ export function textFull(tv, route, { LIFE, env, longDate, redraw, search }) {
   }
   if (place === 'tower' && LIFE.tower) {
     const D = LIFE.tower, tag = (x) => (x.level ? `・要看一下：${x.reason}` : ''), all = !view && !id; head('燈塔', towerSay(D, 'all'));
-    const s = sec(); for (const [k, t] of [['flow', '知識怎麼流'], ['feeds', '送來的資料'], ['jobs', '班表'], ['box', '機器'], ['oil', '燈油'], ['repos', '倉庫'], ['log', '航海日誌'], ['talk', '跟 HERMES 說']]) s.appendChild(link(t, `#sea/tower/~${k}`));
+    const s = sec(); for (const [k, t] of [['flow', '知識怎麼流'], ['feeds', '送來的資料'], ['jobs', '班表'], ['box', '機器'], ['oil', '燈油'], ['repos', '倉庫'], ['log', '航海日誌'], ['ver', '版本歷程'], ['talk', '跟 HERMES 說']]) s.appendChild(link(t, `#sea/tower/~${k}`));
     const on = (k) => all || view === k;
     if (on('flow')) { const b = sec('知識怎麼流'); for (const n of D.nodes) row(b, n.t, `${D.bands[n.band]}${n.last ? `・${n.last}跑過` : ''}${tag(n)}`, [n.say, n.figs.map(([a, v]) => `${a} ${v}`).join('・')]); }
     if (on('feeds')) { const b = sec(`送來的資料（${D.feeds.length}）`); for (const f of D.feeds) row(b, f.t, `${agoText(f.age)}送到${tag(f)}`, '', f.to || ''); }
@@ -94,6 +94,7 @@ export function textFull(tv, route, { LIFE, env, longDate, redraw, search }) {
     if (on('box')) { const b = sec('機器'); for (const g of D.gauges) row(b, g.t, `用掉 ${Math.round(g.v)}%${tag(g)}`, [g.figs.map(([a, v]) => `${a} ${v}`).join('・'), g.say, g.parts.map(([a, v]) => `${a} ${v}`).join('、')]); for (const x of D.boxes) row(b, x.t, `${x.up}${tag(x)}`); }
     if (on('oil')) { const b = sec('燈油'); for (const o of D.oil) { const r = row(b, oilText(o), tag(o).slice(1), [o.figs.map(([a, v]) => `${a} ${v}`).join('・'), o.say]); r.appendChild(link('到它的帳務頁 ↗', o.href)); } }
     if (on('repos')) for (const d of D.repos.domains) { const L = D.repos.list.filter((r) => r.domain === d.id); if (!L.length) continue; const b = sec(`倉庫・${d.t}（${L.length}）`); for (const r of L) row(b, r.id, [r.sub, r.last && `${r.last} 動過`].filter(Boolean).join('・'), r.why, r.href); }
+    if (on('ver') && !all) { const b = sec('版本歷程'); for (const x of D.ver) row(b, x.t, `${x.d}・${x.kind}`, paras(x.say)); }
     if (on('log') && !all) { const b = sec('航海日誌'); for (const x of D.log) row(b, x.t, `${x.d}・${x.kind}`, paras(x.say)); }
     if (view === 'talk') {
       const b = sec('跟 HERMES 說'); b.appendChild(el('p', 'flt-stat', '它能直接刪檔、改設定、重啟服務，不會每一步都問你。重要的事先講清楚範圍。'));

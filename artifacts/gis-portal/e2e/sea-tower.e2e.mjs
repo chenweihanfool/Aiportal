@@ -25,6 +25,23 @@ const talkOver = (events, more = {}) => ({ 'POST /api/hermes-chat/messages': { r
 const bar = (p, t) => p.locator('#mind-bars button', { hasText: t }).first().click().then(() => p.waitForTimeout(1500))
 const body = (p) => p.locator('#text-view').innerText()
 
+// 點版本號＝版本歷程：今天有主機紀錄也要停在最新一版；燈塔的資料卡住也要開得起來
+const testVersion = async () => {
+  const { readFileSync } = await import('node:fs'), V = [...readFileSync(new URL('../src/versionHistoryModel.ts', import.meta.url), 'utf8').matchAll(/^ {4}version: '([\d.]+)'/gm)].map((m) => m[1])
+  const act = { activity: Array.from({ length: 8 }, (_, i) => ({ id: i, message: `虛構主機紀錄 ${i}`, occurredAt: new Date().toISOString() })) }
+  const press = async (p) => { await p.getByTestId('m-btn-ver').click(); await p.waitForFunction((v) => decodeURIComponent(location.hash).endsWith(`/~ver/v${v}`), V[0], { timeout: 6000 }).catch(() => {}); await p.waitForTimeout(900) }
+  for (const [name, hash, over] of [['今天有主機紀錄', '', { 'GET /api/hermes-activity': act }], ['從日子點', `#time/day/${at(1)}`, {}], ['燈塔資料一直沒回來', '', { slow: /github|hermes-status|hermes-activity/ }]]) {
+    const p = await open(hash, { over, hang: over.slow }); await ready(p); await press(p)
+    check(`版本號・${name}：打開版本歷程、停在最新一版`, hashOf(p) === `#sea/tower/~ver/v${V[0]}` && (await note(p)).includes(`共 ${V.length} 則`), `${hashOf(p)} ${await note(p).catch(() => '沒有說明')}`)
+    if (name === '今天有主機紀錄') {
+      await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(900); check('版本歷程往前是上一版', hashOf(p) === `#sea/tower/~ver/v${V[1]}`, hashOf(p))
+      await press(p); check('讀到一半再點版本號，回到最新一版', hashOf(p) === `#sea/tower/~ver/v${V[0]}`, hashOf(p)); await shot(p, 'version')
+      await p.locator('#btn-toggle-text').click(); await p.waitForTimeout(500); check('文字版讀得到版本歷程', (await body(p)).includes(V[0]) && (await body(p)).includes(V.at(-1)))
+    }
+    await clean(p, `版本號・${name}`)
+  }
+  const m = await open('#sea/tower', { view: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 } }); await ready(m); await bar(m, '版本歷程'); check('手機從燈塔進版本歷程', /~ver/.test(hashOf(m)), hashOf(m)); await shot(m, 'version-m'); await clean(m, '手機版本歷程')
+}
 const testTower = async () => {
   const p = await open(''); await ready(p)
   await p.getByTestId('m-btn-sys').click(); await p.waitForTimeout(2200)
@@ -105,5 +122,5 @@ const testPhone = async () => {
   await clean(p, '手機')
 }
 
-await Promise.all([run('燈塔', testTower), run('找', testFind), run('說話', testTalk), run('就地改寫', testActs), run('沒有出口', testNoExit), run('文字版', testText), run('手機', testPhone)])
+await Promise.all([run('燈塔', testTower), run('找', testFind), run('說話', testTalk), run('就地改寫', testActs), run('沒有出口', testNoExit), run('文字版', testText), run('手機', testPhone)].concat(run('版本歷程', testVersion)))
 await finish()

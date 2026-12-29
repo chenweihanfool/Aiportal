@@ -277,6 +277,12 @@ export async function loadSeaTower(pw: string, signal: AbortSignal): Promise<Sea
   })
 }
 
+/** 只有版本歷程的燈塔：版本就在程式裡，點版本號不必等主機、倉庫那些資料回來 */
+export const versionTower = (): SeaTower => towerOf({
+  nowMs: Date.now(), status: null, history: [], pipeline: null, arch: null, usage: null, paid: null, repos: [], tree: null, weeks: null,
+  topics: [], corrections: [], search: null, activity: [], versions: VERSION_HISTORY, messages: [],
+})
+
 /** 一件事當時怎麼寫的：點到才抓。沒有這份回空字串，讀不到丟例外 */
 export async function loadSeaSay(pw: string, eventId: string): Promise<string> {
   return seaSay((await apiFetchHermesDoc(pw, 'event', eventId))?.bodyMd ?? '')

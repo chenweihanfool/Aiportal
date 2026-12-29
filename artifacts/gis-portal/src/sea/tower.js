@@ -6,8 +6,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), G = Math.PI / 180, md = 
 const GOLD = [1, .84, .56], WARM = [1, .74, .42], PALE = [.62, .74, .88], WHITE = [1, .96, .90], EMBER = [1, .46, .30], CYAN = [.58, .86, .98];
 const O = [62, 432], YAW = -14, Y = YAW * G, F = [-Math.sin(Y), -Math.cos(Y)], R = [Math.cos(Y), -Math.sin(Y)];
 const at = (u, v) => [O[0] + R[0] * u + F[0] * v, O[1] + R[1] * u + F[1] * v], FLOOR = 2.45, BASE = 2.0, radius = (y) => 2.55 - y * .078, DIAL = 11.5, RACK = [-46, 30];
-export const TOWER_TABS = [['all', '燈塔'], ['flow', '知識怎麼流'], ['feeds', '送來的資料'], ['jobs', '班表'], ['box', '機器'], ['oil', '燈油'], ['repos', '倉庫'], ['log', '航海日誌'], ['talk', '跟 HERMES 說']];
-export const TOWER_FLOW = new Set(['log', 'talk']);
+export const TOWER_TABS = [['all', '燈塔'], ['flow', '知識怎麼流'], ['feeds', '送來的資料'], ['jobs', '班表'], ['box', '機器'], ['oil', '燈油'], ['repos', '倉庫'], ['log', '航海日誌'], ['ver', '版本歷程'], ['talk', '跟 HERMES 說']];
+export const TOWER_FLOW = new Set(['log', 'ver', 'talk']);
 const hm = (t) => { const [h, m] = t.split(':'); return +h + m / 60; };
 /** 鐘面：0 點離你最近（夜裡的班最多），順時針走一圈 */
 const dial = (h, r = DIAL) => { const a = h / 24 * Math.PI * 2 + Math.PI; return at(Math.sin(a) * r, Math.cos(a) * r); };

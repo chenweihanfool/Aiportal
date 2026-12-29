@@ -6,7 +6,7 @@ import type { TasksDone } from '../milestones'
 import type { DashboardSummary, HappinessHistoryPoint } from '../portalApi'
 import type { TimelineDetail } from '../timelineApi'
 import { mountSea, type SeaApi } from './sea.js'
-import { actSeaMind, assembleSeaPeriodDetail, loadPhoto, loadSea, loadSeaAhead, loadSeaHappiness365, loadSeaPeriodDetail, loadSeaSay, loadSeaThings, loadSeaTimelineLists, loadSeaTower, openSeaFile, seaLife, type SeaBase } from './seaApi'
+import { actSeaMind, assembleSeaPeriodDetail, loadPhoto, loadSea, loadSeaAhead, loadSeaHappiness365, loadSeaPeriodDetail, loadSeaSay, loadSeaThings, loadSeaTimelineLists, loadSeaTower, versionTower, openSeaFile, seaLife, type SeaBase } from './seaApi'
 import { backup, claimAct, goalAct, loadHit, loadReport, loadSource, refreshOil, searchSea, setRepoDomain, talk, talkNew, talkRestart, talkStatus } from './seaActs'
 import { type SeaPeriodItem, type SeaPeriods, type TimeLevel } from './seaData'
 import type { SeaThings } from './seaThingData'
@@ -236,6 +236,9 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
     })
     const seeTower = () => loadSeaTower(pw, ctl.signal).then((x) => { if (!alive) return; towerRef.current = x; api.current?.patchTower(x) }, () => { /* 下一輪再看 */ })
     void seeTower()
+    // 點了版本號而燈塔的資料還在路上：先把版本歷程端出來，其餘到了再補
+    const early = () => { if (alive && !towerRef.current && /^#sea\/tower\/~ver/.test(window.location.hash)) { towerRef.current = versionTower(); api.current?.patchTower(towerRef.current) } }
+    early(); window.addEventListener('hashchange', early)
     const towerTimer = window.setInterval(() => { if (!document.hidden && /^#sea\/tower/.test(window.location.hash)) { void seeTower(); void seeTalk() } }, TOWER_MS)
     void loadSeaHappiness365(pw).then((hist365) => {
       if (!alive || !hist365 || hist365.length === 0) return
@@ -247,7 +250,7 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
       }
     })
 
-    return () => { alive = false; window.clearInterval(towerTimer); ctl.abort(); api.current = null; a?.destroy() }
+    return () => { alive = false; window.removeEventListener('hashchange', early); window.clearInterval(towerTimer); ctl.abort(); api.current = null; a?.destroy() }
   }, [mounted, base, pw])
 
   // 等不到六維就先出海；後來才到的話重掛一次補上那幾座山、珊瑚園與水庫。要排在掛載之後，才看得到這次掛上時有沒有六維

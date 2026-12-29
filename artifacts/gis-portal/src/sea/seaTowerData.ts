@@ -30,7 +30,7 @@ export interface SeaTower {
   now: string; bands: string[]; nodes: TowerNode[]; jobs: TowerJob[]; /** 一直在跑、沒有固定鐘點的 */ steady: string[]
   feeds: TowerFeed[]; gauges: TowerGauge[]; boxes: TowerBox[]; oil: TowerOil[]
   repos: { domains: Array<{ id: string; t: string; subs: Array<{ id: string; t: string }>; loose: boolean }>; list: TowerRepo[]; deps: Array<[string, string, string]> }
-  log: TowerLog[]; talk: TowerTalk[]
+  log: TowerLog[]; /** 版本歷程，新的在前 */ ver: TowerLog[]; talk: TowerTalk[]
   /** 主機太久沒回報時的那句話 */
   stale: string
 }
@@ -198,6 +198,8 @@ export function reposOf(repos: readonly RepoItem[], tree: RepoTreeData | null, w
 }
 
 const LOG_VERSIONS = 60, LOG_WEEKS = 8
+/** 版本歷程：只有版本、全部都在，不跟主機紀錄混在一起（點頂欄的版本號就到這裡） */
+export const versOf = (versions: readonly VersionEntry[]): TowerLog[] => versions.map((v) => ({ id: `v${v.version}`, d: v.date, kind: v.version, t: v.summary, say: v.changes.join('\n') }))
 /** 航海日誌：上線了什麼、每週學到什麼、你更正過什麼、找過什麼、主機出過什麼事 */
 export function logOf(i: Pick<TowerInput, 'nowMs' | 'versions' | 'topics' | 'corrections' | 'search' | 'activity'>): TowerLog[] {
   const out: TowerLog[] = [], today = dayOf(i.nowMs), name = new Map(i.topics.map((t) => [t.id, t.name]))
@@ -221,7 +223,7 @@ export function towerOf(i: TowerInput): SeaTower {
   const at = ms(i.status?.computedAt)
   return {
     now: clockOf(i.nowMs), bands: BANDS, nodes: nodesOf(i), ...jobsOf(i), feeds: feedsOf(i), gauges: gaugesOf(i), boxes: boxesOf(i), oil: oilOf(i.usage, i.paid, i.nowMs),
-    repos: reposOf(i.repos, i.tree, i.weeks), log: logOf(i), talk: talkOf(i.messages),
+    repos: reposOf(i.repos, i.tree, i.weeks), log: logOf(i), ver: versOf(i.versions), talk: talkOf(i.messages),
     stale: !i.status?.available ? '主機的狀況暫時讀不到' : i.status.stale ? `主機${at === null ? '一直' : `從${whenText(at, i.nowMs)}起就`}沒有回報，下面是當時的樣子` : '',
   }
 }

@@ -4872,7 +4872,7 @@ const api = {
     if (keep) { state.thing = WORLD.byKey.get(keep) || WORLD.tower?.M.self || null; WORLD.sel = state.thing; }
     if (first) { rebuildPlacesNav(); if (resolvePending()) return; }
     if (state.mode !== 'place' || state.place !== 'tower') return;
-    if (state.view && WORLD.flow.on && !live) reopenFlow(); else renderThingNote(); refreshCachedMetrics(); scene3d?.renderNow();
+    if (state.view === 'ver' && WORLD.flow.on) renderThingNote(); /* 版本寫在程式裡，不會變，不重排 */ else if (state.view && WORLD.flow.on && !live) reopenFlow(); else renderThingNote(); refreshCachedMetrics(); scene3d?.renderNow();
   },
   patchPeriodDetail(level, periodId, item) {
     if (!LIFE || !WORLD) return;

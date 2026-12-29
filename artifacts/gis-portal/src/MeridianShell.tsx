@@ -49,7 +49,7 @@ export function MeridianShell({ unlockedPassword: pw, children }: { unlockedPass
                   <button type="button" className="m-tool-item" data-testid="m-btn-hermes" aria-label="跟 HERMES 說" onClick={() => goto('#sea/tower/~talk')}>
                     <span style={{ color: 'var(--now)' }} aria-hidden="true">◈</span><span className="m-tool-lbl">HERMES</span>
                   </button>
-                  <button type="button" className="m-tool-item m-tool-lbl m-tool-wide" data-testid="m-btn-ver" aria-label="航海日誌：每次上線改了什麼" onClick={() => goto('#sea/tower/~log')}>v{VERSION_HISTORY[0]!.version}</button>
+                  <button type="button" className="m-tool-item m-tool-lbl m-tool-wide" data-testid="m-btn-ver" aria-label="版本歷程：每一版改了什麼" onClick={() => goto('#sea/tower/~ver')}>v{VERSION_HISTORY[0]!.version}</button>
                 </>
               )}
               <span className="m-tool-lbl m-tool-wide"><AccountBadge /></span>

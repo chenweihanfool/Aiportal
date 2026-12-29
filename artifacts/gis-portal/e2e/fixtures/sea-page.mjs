@@ -46,7 +46,7 @@ const queue = []
 const take = () => (slots > 0 ? (slots--, Promise.resolve()) : new Promise((r) => queue.push(r)))
 const give = () => { const n = queue.shift(); if (n) n(); else slots++ }
 
-async function open(hash, { view = DESK, nogl = false, sea = true, late = 0, fail = 0, over = {} } = {}) {
+async function open(hash, { hang = null, view = DESK, nogl = false, sea = true, late = 0, fail = 0, over = {} } = {}) {
   await take()
   const ctx = await browser.newContext(view)
   ctx.on('close', give)
@@ -64,6 +64,7 @@ async function open(hash, { view = DESK, nogl = false, sea = true, late = 0, fai
   await page.route('**/api/**', async (r) => {
     const req = r.request()
     const u = new URL(req.url())
+    if (hang?.test(u.pathname)) return // 一直不回
     if (req.method() !== 'GET') page.posts.push(`${u.pathname} ${req.postData()}`)
     const own = over[`${req.method()} ${u.pathname}`]; if (own !== undefined) return typeof own === 'number' ? r.fulfill({ status: own, json: {} }) : r.fulfill(typeof own === 'function' ? own(req) : { json: own })
     if (req.method() === 'PATCH') return r.fulfill(fail ? { status: fail, json: {} } : { json: { ...data['/api/goals'].goals[0], ...JSON.parse(req.postData() || '{}') } })
