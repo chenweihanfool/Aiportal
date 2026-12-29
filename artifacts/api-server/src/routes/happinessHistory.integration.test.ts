@@ -15,7 +15,7 @@ const PWD = "integration-test-pwd";
 const DIMS = ["lifeFreedom", "fitness", "calm", "mind", "social", "travel"] as const;
 type Dim = (typeof DIMS)[number];
 
-// 從 2026-10-31（MIND_V3_SINCE）起連續 N 天，六個面向都是同一把尺
+// 從 2026-10-31 起連續 N 天，六個面向都是同一把尺
 const dateAt = (i: number) => new Date(Date.UTC(2026, 9, 31 + i)).toISOString().slice(0, 10);
 // 決定性的原始分數；社交每 7 天缺一天（null）
 const rawAt = (i: number): Record<Dim, number | null> => ({
@@ -153,6 +153,15 @@ describe.skipIf(!enabled)("happiness history API（真實 Postgres）", () => {
 
     await db.db.delete(db.happinessIndexHistoryTable);
     expect(await (await get()).json()).toEqual({ history: [] });
+  });
+
+  it("a v4 row recomputed after the mind formula changed shows the recomputed score and mind", async () => {
+    const i = N - 1;
+    await db.db.update(db.happinessIndexHistoryTable).set({ v4Score: 33, v4Dims: { mind: 44.4, travel: rawAt(i).travel, social: rawAt(i).social } })
+      .where((await import("drizzle-orm")).eq(db.happinessIndexHistoryTable.date, dateAt(i)));
+    const { history } = await (await get("?days=2")).json() as { history: Array<{ finalScore: number; displayedScore: number; formula: string; components: Record<string, number | null> }> };
+    expect(history[1]).toMatchObject({ finalScore: 33, displayedScore: 33, formula: "v4", components: { mind: 44, travel: expected(i, "travel"), fitness: expected(i, "fitness") } });
+    expect(history[0]!.displayedScore).toBe(51 + ((N - 2) % 20));
   });
 
   it("changing a later day's raw never changes an earlier day's components", async () => {

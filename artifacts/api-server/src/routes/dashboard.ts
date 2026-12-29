@@ -144,9 +144,9 @@ router.get("/happiness/history", async (req: Request, res: Response) => {
   const series = computeDimensionSeries(asc, days);
   const history = asc.map((r, i) => ({
     date: r.date,
-    // 舊公式的列有重算值就用重算的；formula：v4＝當天就是新公式、v4-recomputed＝事後重算、legacy＝舊公式（不同一把尺）
-    finalScore: r.formula === null && r.v4Score !== null ? r.v4Score : r.finalScore,
-    displayedScore: r.formula === null && r.v4Score !== null ? r.v4Score : r.displayedScore,
+    // 有重算值就用重算的（舊公式的列、心智換算法之前的列）；formula：v4＝當天就是新公式、v4-recomputed＝事後重算、legacy＝舊公式（不同一把尺）
+    finalScore: r.v4Score !== null ? r.v4Score : r.finalScore,
+    displayedScore: r.v4Score !== null ? r.v4Score : r.displayedScore,
     legacyScore: r.formula === null ? r.displayedScore : null,
     formula: r.formula ?? (r.v4Score !== null ? "v4-recomputed" : "legacy"),
     weakestComponent: r.weakestComponent,

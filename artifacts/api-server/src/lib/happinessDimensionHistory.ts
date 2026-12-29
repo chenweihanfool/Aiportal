@@ -7,6 +7,7 @@
 //
 // 不同一把尺的舊列顯示 null，不換算：
 //   - 幸福指數 v4 之前的列（formula＝null）：玩樂、關係、心智是舊公式；有重算值（v4Dims）就用重算的，沒有才顯示 null
+//   - v4 但心智還是舊算法的列（2026-12-30 前）：有重算值就用重算的，還沒重算先用當天存的
 // 這支檔只有純函式、不碰資料庫，方便單元測試。
 import { clamp, roundHalfUp } from "./happinessIndex";
 
@@ -62,7 +63,7 @@ export function computeDimensionSeries(
   const start = Math.max(0, rowsAsc.length - Math.max(0, Math.floor(returnCount)));
   return rowsAsc.slice(start).map((row) => {
     const components = scoresOfRaws(rawsOfRow(row));
-    if (!row.formula) {
+    if (!row.formula || row.v4Dims) {
       for (const k of ["mind", "social", "travel"] as const) {
         const v = row.v4Dims?.[k];
         components[k] = isNum(v) ? roundHalfUp(clamp(v, 0, 100)) : null;

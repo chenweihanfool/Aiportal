@@ -46,7 +46,7 @@ router.get("/hermes-ideas", async (req: Request, res: Response) => {
     .limit(1);
   const weakest = hhi?.weakest ?? null;
   const { ideas, top } = rankIdeas(row.ideas, weakest);
-  // 🧮 心智分數（幸福指數的心智維度，2026-10-10 起）＝0.8 × 想法分數 ＋ 0.2 × 最新一份日報分數。
+  // 🧮 心智分數（幸福指數的心智維度）：四種事的件數，算法見 lib/mindCombined.ts。
   // mind＝想法分數的組成（今天現算）；mindCombined＝今天的合成分數（與幸福指數同一個來源）；
   // mindShadow＝近 30 天每晚 23:55 存下的想法分數與合成分數（合成分數只從 MIND_COMBINED_SINCE 起有），附當天日報分數。
   const today = taipeiDateString(new Date());

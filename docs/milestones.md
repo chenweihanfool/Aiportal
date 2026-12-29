@@ -72,7 +72,7 @@
   - 運動：FitnessForge `/api/public/summary` 的 `workoutDays`，只算手動記錄；步數是週資料，不算。
   - 逐日資料由 api-server `lib/dailyLife.ts` 算一次，日分修正直接用，前端讀 `GET /api/daily-life`（需解鎖）；任一來源讀不到就那項算 0，當天與基準線一起少，修正不偏。
   - 🏁 里程碑卡一起多這四項：合計、連續天數、年度關卡都算；提示窗列出店名、趟次、動作。
-- 不用在：幸福指數的心智維度仍是 0.8×想法分數＋0.2×AI 自評（`api-server/src/lib/mindCombined.ts`），想法已在心智的 80% 裡，不重複計。
+- 幸福指數的心智維度另外算（2026-12-30 起）：新想法＋已實現想法＋心得＋完成任務，每件 1，三天剩一半，池裡 12 件＝50 分（`api-server/src/lib/mindCombined.ts`）。
 
 ## 2026-11-14：見人列名字、運動算項數、成果評語
 

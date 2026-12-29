@@ -68,6 +68,15 @@ describe('接既有 API', () => {
     const out = tripsOf([trip('舊', '2025-01-01', many(60)), trip('新', '2026-01-01', many(61))])
     expect(out.map((t) => [t.name, t.stops.length])).toEqual([['新', 61], ['舊', 29]])
   })
+  it('心智帶今天幾件、四項與是哪幾件；讀不到件數就不放數字', () => {
+    const hist = Array.from({ length: 10 }, (_, i) => ({ date: `d${i}`, components: { mind: 60 } })) as unknown as HappinessHistoryPoint[]
+    const sum = (mindCombined: unknown) => [{ subsystemId: 'hhi', data: { displayedScore: 70, mindScore: 66, mindCombined } }] as unknown as DashboardSummary[]
+    const d = dimsOf(sum({ score: 66, pool: 18.7, counts: { ideasNew: 1, ideasDone: 0, insights: 2, tasks: 3 }, items: [{ kind: 'tasks', text: '甲' }] }), hist)!.list[0]!
+    expect(d.figs).toEqual([['今天', '6 件'], ['新想法', '1'], ['已實現想法', '0'], ['心得', '2'], ['完成任務', '3']])
+    expect(d.items).toEqual([['完成任務', '甲']])
+    const none = dimsOf(sum({ score: 66, counts: null, items: [] }), hist)!.list[0]!
+    expect(none.figs).toEqual([]); expect(none.items).toBeUndefined()
+  })
   it('六維缺分數或走勢太短就不立山', () => {
     const hist = Array.from({ length: 100 }, (_, i) => ({ date: `d${i}`, components: { calm: 50 + (i % 3), fitness: i > 95 ? 60 : null } })) as unknown as HappinessHistoryPoint[]
     const sum = [{ subsystemId: 'hhi', data: { displayedScore: 71.6, calmScore: 52, fitnessHabitScore: 60 } }] as unknown as DashboardSummary[]
