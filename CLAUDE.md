@@ -26,7 +26,7 @@ pnpm workspace（Node 22、TypeScript 5.9）。細節以程式碼為準；這段
 ### 目錄
 | 路徑 | 是什麼 |
 |---|---|
-| `artifacts/gis-portal/` | 前端：Vite＋React。`src/App.tsx` 是路由與抽屜外殼；首頁是 `HomeBoard.tsx`（舊版 `DesktopBoard.tsx` 仍被抽屜元件共用）。測試與 e2e 在 `src/*.test.ts`、`e2e/*.e2e.mjs`。`nginx.conf` 把 `/api/` 轉給 api-server。 |
+| `artifacts/gis-portal/` | 前端：Vite＋React。整站就是一片海：`src/App.tsx` 只管登入與打不開時的說明，畫面全在 `src/sea/`（入口 `SeaWorld.tsx`、網址 `seaRoute.ts`、資料 `sea*Data.ts`、立體場景 `*.js`）；`src/` 其他檔是海上共用的資料讀取與換算。測試與 e2e 在 `src/**/*.test.ts`、`e2e/sea*.e2e.mjs`。`nginx.conf` 把 `/api/` 轉給 api-server。 |
 | `artifacts/api-server/` | 後端：Express 5。`src/app.ts` 組裝、`src/routes/index.ts` 掛所有路由、`src/lib/` 是業務邏輯（指數計算、驗證、預測）、`src/jobs/` 是定時工作、`src/feeds/registry.ts` 是泛用 feed 登記表。 |
 | `lib/db/` | Drizzle schema（`src/schema/*.ts`）與 migration（`migrations/`，用 `pnpm --filter @workspace/db` 的腳本產生與套用）。 |
 | `lib/api-spec/`、`lib/api-zod/`、`lib/api-client-react/` | OpenAPI → Orval 產生的 Zod 與 React Query hook。`generated/` 底下不要手改。 |
@@ -42,8 +42,8 @@ pnpm workspace（Node 22、TypeScript 5.9）。細節以程式碼為準；這段
 - 改 schema 欄位只增不改；不相容就升 `version`，舊版推送會被 409 擋下，所以**推送端要跟著上線**（部署順序：先 api-server，再 kb-pipeline 腳本）。
 
 ### 前端擴充點
-- 首頁區塊：在 `homeNavModel.ts` 的 `HOME_SECTIONS` 加一筆，再用 `<HomeCard id="…">` 包內容；導覽與標題自動帶上。不是區塊的常用功能加在同檔的 `HOME_SHORTCUTS`。
-- 六個生活面向：註冊表是 `dimensions.ts`（頁面 `DimensionPage.tsx`）。
+- 新內容放到海上：網址加在 `sea/seaRoute.ts`，資料換算放 `sea/sea*Data.ts`（純函式、有測試），場景放 `sea/*.js`。舊頁已移除，不要再開獨立頁面或面板。
+- 六個生活面向：註冊表是 `dimensions.ts`。
 - 色彩與主題 token：`portal.css` 的 `:root` 與 `theme.ts` 的 `CSS_TOKENS` 必須一致，有測試比對。
 - 版本歷程在 `versionHistoryModel.ts`；每個使用者看得到的變更都要升版號並補一筆。
 
@@ -53,7 +53,7 @@ pnpm workspace（Node 22、TypeScript 5.9）。細節以程式碼為準；這段
 - 沒有 `DATABASE_URL` 與 `ADMIN_PASSWORD` 時 api-server 載入會失敗；CI 用假值，測試不會真的連資料庫。
 
 ### 容易踩的地方
-- 前端 `src/` 的元件（`Xxx.tsx`）與純邏輯檔不可只差大小寫：Windows 不分大小寫，`./omniSearch` 會被解析成 `OmniSearch.tsx`，本機 tsc／vite 都會拿錯檔。純邏輯檔一律叫 `xxxModel.ts`（4.7.0 起，16 個舊檔已改名），測試是 `xxxModel.test.ts`。
+- 前端 `src/` 的元件（`Xxx.tsx`）與純邏輯檔不可只差大小寫：Windows 不分大小寫，例如 `./omniSearch` 會被解析成 `OmniSearch.tsx`，本機 tsc／vite 都會拿錯檔。純邏輯檔一律叫 `xxxModel.ts`（4.7.0 起，16 個舊檔已改名），測試是 `xxxModel.test.ts`。
 - 主要分支是 `master`（不是 main）。
 - `package.json` 的 `preinstall` 會刪 `package-lock.json`／`yarn.lock`，只用 pnpm；`pnpm-workspace.yaml` 的 minimum release age 不要關。
 - 會動到資料表或 feed 契約的 PR，合併後要請 HERMES 依序重建（見上面部署順序），交接寫法照控制頻道 §6。

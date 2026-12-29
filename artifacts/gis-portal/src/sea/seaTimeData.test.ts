@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { parseAheadFlatTarget } from '../AheadFlat'
 import type { TasksDone } from '../milestones'
 import { filterCommands } from '../omniSearchModel'
 import type { HappinessHistoryPoint } from '../portalApi'
@@ -684,7 +683,7 @@ describe('擋上線與小問題回歸測試（皆以虛構資料驗證）', () =
     expect(phaseIds).toContain('phase-2026-12-22')
   })
 
-  it('擋上線 3：無 WebGL 往前文字版正確分出逾期、今天行程、7 天內、之後、沒排日期，並解析任務目標網址', () => {
+  it('擋上線 3：無 WebGL 往前文字版正確分出逾期、今天行程、7 天內、之後、沒排日期', () => {
     const gantt: GanttData = {
       computedAt: '2026-12-25T09:00:00Z',
       baseUrl: 'https://tasks.example.test',
@@ -710,10 +709,6 @@ describe('擋上線與小問題回歸測試（皆以虛構資料驗證）', () =
     expect(g.later.map((x) => x.id)).toEqual(['t-33'])
     expect(g.undatedCount).toBe(3)
     expect(g.loadError).toBeNull()
-
-    expect(parseAheadFlatTarget('#sea/ahead')).toBeNull()
-    expect(parseAheadFlatTarget('#sea/ahead/t-26')).toBe('t-26')
-    expect(parseAheadFlatTarget('#sea/ahead/26')).toBe('26')
   })
 
   it('擋上線 4：清掉垃圾站名／表格序號／檔頭內文／「第 4 季・目前有 10 月」，沒有實質內容就不造站', () => {

@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { buildHhiBreakdown } from './boardView'
-import { DIMENSION_HERO_FIELD } from './DimensionCards'
 import { DIMENSIONS, dimensionBySubsystem, dimensionOf, dimensionSiteLinks } from './dimensions'
 
 describe('面向註冊表', () => {
@@ -27,9 +26,6 @@ describe('面向註冊表', () => {
     expect(dimensionBySubsystem('mind-index')?.detail).toBe('mind')
     expect(dimensionOf('nope')).toBeNull()
     expect(dimensionBySubsystem('nope')).toBeNull()
-  })
-  it('只有 detail=subsystem 的四個面向有原始分數欄位對照表（給各面向卡用）', () => {
-    expect(DIMENSION_HERO_FIELD).toEqual({ 'pf-cwh': 'lifeFreedomIndex', fitnessforge: 'habitIndex', vikunja: 'busyIndex', travel: 'travelScore' })
   })
 })
 
