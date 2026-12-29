@@ -3,6 +3,7 @@
 import { hashStr } from './chart.js';
 import { EYE, dirOf, lookCam } from './sky.js';
 import { Threads } from './mind.js';
+import { USE_PLACE, Uses, buildUses, usesCamera, usesOfCase, usesShow } from './uses.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), G = Math.PI / 180;
 const DAY = 86400000, dnum = (d) => Date.parse(d + 'T00:00:00Z') / DAY;
@@ -22,6 +23,7 @@ const SUN = (() => { const v = [.52, .155, -.84], l = Math.hypot(...v), d = v.ma
 const onSun = (e, R, x, y) => [0, 1, 2].map((i) => e[i] + (SUN.d[i] + (SUN.r[i] * x + SUN.u[i] * y) * R) * FAR);
 const cam = (F, u, v, y, o) => { const [x, z] = F.at(u, v); return { yaw: F.yaw, target: [x, y, z], ...o }; };
 export const WAKE_PLACES = {
+  uses: USE_PLACE,
   cases: { name: '案件', sub: '', cam: cam(FLEET, 2, 25, 0, { pitch: 21, dist: 61 }), tall: cam(FLEET, 6, 30, -4, { pitch: 29, dist: 76 }) },
   reports: { name: '報告', sub: '寫完的報告裝進瓶子放進海裡，越遠越久以前', cam: cam(SHORE, 0, 15, .5, { pitch: 12, dist: 27 }), tall: cam(SHORE, 0, 17, -3, { pitch: 20, dist: 33 }) },
   year: { name: '年輪', sub: '一年一圈，外圈是今年；凸出去的日子過得比較好', cam: { yaw: 180, pitch: 43, dist: 66, target: [RING_C[0], 0, RING_C[1] - 1.5] }, get tall() { return { yaw: 180, pitch: 56, dist: typeof innerWidth === 'number' ? Math.max(92, 60 * innerHeight / innerWidth) : 92, target: [RING_C[0], 0, RING_C[1] - 1.5] }; } },
@@ -42,12 +44,13 @@ export function buildWakeThings(life, starThings, peopleThings, tall) {
   const T = [], now = dnum(life.now), add = (o) => { T.push(o); return o; }, subs = new Map(), byId = new Map(); // subs：點開才放到海上的那些；先全放，字會把貼圖塞滿
   const inner = (o) => { o.key = `${o.place}/${o.id}`; const L = subs.get(o.owner); if (L) L.push(o); else subs.set(o.owner, [o]); byId.set(`${o.place}/${o.id}`, o); return o; };
   const meta = { things: T, subs, byId, cases: [], bottles: [], rings: [], way: [], knows: new Map(), meets: new Map(), now };
+  meta.uses = buildUses(life, { add, inner, tall });
   // ── 案件：一件一道航跡，船停在它最後一次動的那天 ──
   (life.cases || []).forEach((c) => {
     const col = c.state === 'closed' ? GOLD : c.state === 'cold' ? PALE : WHITE;
     const t = add({ place: 'cases', id: c.id, wk: 'case', text: cut(c.name, 14), full: c.name, x: 0, z: 0, y: .35, h: 1.15, col, lamp: 0, d: c.last, raw: c, ev: [] });
-    c.ev.slice(0, MAX_EV).forEach((e, i) => {
-      t.ev.push(inner({ place: 'cases', id: `${c.id}/${e.id}`, wk: 'ev', owner: t, i, text: `${+e.d.slice(5, 7)}/${+e.d.slice(8)}　${cut(tellApart(e.t, c.ev[i - 1]?.t, c.ev[i + 1]?.t), 13)}`, full: e.t, x: 0, z: 0, y: .12, h: .95, col: WHITE, lamp: 0, d: e.d, raw: e }));
+    const by = usesOfCase(life, c.id).by; c.ev.slice(0, MAX_EV).forEach((e, i) => {
+      t.ev.push(inner({ place: 'cases', id: `${c.id}/${e.id}`, wk: 'ev', owner: t, i, text: `${+e.d.slice(5, 7)}/${+e.d.slice(8)}　${cut(tellApart(e.t, c.ev[i - 1]?.t, c.ev[i + 1]?.t), 13)}`, full: e.t, x: 0, z: 0, y: .12, h: .95, col: by.has(e.id) ? CYAN : WHITE, lamp: 0, d: e.d, raw: e, judged: by.has(e.id) }));
     });
     t.who = (c.who || []).slice(0, tall ? 3 : 5).map((w) => inner({ place: 'cases', id: `${c.id}/who-${w.id}`, wk: 'who', owner: t, text: w.id, full: w.id, x: 0, z: 0, y: 1, h: .8, col: [1, .84, .62], lamp: 0, raw: w }));
     t.used = (c.stars || []).slice(0, 3).map((id, j) => { const s = starThings.find((q) => q.id === id); return s ? inner({ place: 'cases', id: `${c.id}/star-${id}`, wk: 'used', owner: t, text: s.full.length > 10 ? s.full.slice(0, 9) + '…' : s.full, full: s.full, x: 0, z: 0, y: (tall ? 3.4 : 4.2) + (j % 2) * 1.3, h: .85, col: CYAN, lamp: 0, raw: { star: id } }) : null; }).filter(Boolean);
@@ -148,7 +151,7 @@ export function tellApart(t, ...near) {
 }
 /** 背景抓到的東西併進手上這份生活資料 */
 export function joinThings(life, x) {
-  for (const k of ['cases', 'reports', 'years', 'way', 'goalsPast']) life[k] = x[k];
+  for (const k of ['uses', 'cases', 'reports', 'years', 'way', 'goalsPast']) life[k] = x[k];
   const have = new Set((x.cases || []).map((c) => c.id)), stars = new Set(life.stars.map((s) => s.id));
   for (const c of x.cases || []) c.stars = c.stars.filter((id) => stars.has(id));
   for (const s of life.stars) { s.know = x.know?.[s.id]; s.cases = (s.know?.cases || []).filter((c) => have.has(c)); }
@@ -157,6 +160,7 @@ export function joinThings(life, x) {
 
 /** 這一樣現在要不要出現字 */
 export function wakeShows(t, w) {
+  if (t.place === 'uses') return usesShow(t, w);
   const sel = w.sel, own = sel?.owner || sel;
   if (t.place === 'stars' && own?.star && (w.view === 'chart' || t.wk === 'node' || t.wk === 'cword')) return w.view === 'chart' && t.owner === own && (t.wk === 'node' || t.wk === 'cword') ? 1 : w.view === 'chart' ? 0 : t === own ? 1 : 0; // 看流程時，星星自己讓開
   if (t.place === 'stars') { if (!own?.star || !w.wake?.meta.knows.has(own)) return t.wk ? 0 : 1; return t === own || t.owner === own ? 1 : 0; }
@@ -177,6 +181,7 @@ export const stateOf = (t) => (t.raw.state === 'again' ? 'moving' : t.raw.state)
 /** 看某一件時站哪裡 */
 export function wakeCamera(t, wide, view) {
   const o = t.owner || t;
+  if (t.place === 'uses') return usesCamera(t, wide);
   if (view === 'chart') { const d = [o.x - EYE[0], o.y - EYE[1], o.z - EYE[2]], l = Math.hypot(...d); return lookCam(EYE, Math.atan2(-d[0], -d[2]) / G - (wide ? 9.5 : 0), Math.asin(d[1] / l) / G - (wide ? 3 : 8.5), 60); }
   if (t.place === 'cases') { const [x, z] = t.wk === 'ev' ? t.open : o.home, e = t.wk === 'ev'; const F = FLEET, u = wide ? (e ? 5.5 : 6.4) : 1.6, v = wide ? (e ? 5 : 8) : 5; return { yaw: F.yaw, pitch: wide ? 19 : 23, dist: wide ? 24 : 30, target: [x + F.r[0] * u + F.f[0] * v, wide ? 1.2 : -3.6, z + F.r[1] * u + F.f[1] * v] }; }
   if (t.place === 'people') { const F = frame([t.x, t.z], 32), [x, z] = F.at(wide ? 5.6 : 0, wide ? 7 : 5); return { yaw: 32, pitch: wide ? 16 : 21, dist: wide ? 23 : 33, target: [x, wide ? 1.2 : -2.6, z] }; }
@@ -189,7 +194,7 @@ export function wakeCamera(t, wide, view) {
 
 export class Wake {
   constructor(gl, meta, common) {
-    this.gl = gl; this.meta = meta; this.k = new Map(); this.pen = new Threads(gl, null, null, null); if (meta.bottles.length) this._bottles(common);
+    this.gl = gl; this.meta = meta; this.k = new Map(); this.pen = new Threads(gl, null, null, null); this.uses = new Uses(meta.uses); if (meta.bottles.length) this._bottles(common);
   }
   /** 日蝕放大成主角，每件事的名字貼在自己那道光的外側 */
   _sun(w, still) {
@@ -210,7 +215,7 @@ export class Wake {
   }
   /** 每件案子展開到哪：0＝在自己的航道上，1＝整條往前攤開 */
   tick(w, still) {
-    let busy = this._sun(w, still); const own = w.place === 'cases' ? (w.sel?.owner || w.sel) : null;
+    let busy = this._sun(w, still); busy = this.uses.tick(w, still) || busy; const own = w.place === 'cases' ? (w.sel?.owner || w.sel) : null;
     const f = w.wakeFilter || 'all'; if (w.place === 'cases' && f !== this._laid) { this._laid = f; this.meta.lay((c) => f === 'all' || stateOf(c) === f); this.k.clear(); busy = true; }
     if (w.place === 'cases') for (const c of this.meta.cases) { // 名字寫在船的右邊，不壓在後面那艘身上
       const hs = c.hs || c.h, off = own === c ? 0 : (c.asp || 6) * hs * .5 + (c.raw.state === 'closed' ? .9 : 1.7);
@@ -227,6 +232,7 @@ export class Wake {
     const V = [], px = s.dpr || 1, seg = (a, b, c, al, wd = 1.5, dash = 0) => { if (al > .008) V.push(a[0], a[1], a[2], wd * px, b[0], b[1], b[2], dash, c[0], c[1], c[2], al); };
     const circle = (c, r, col, al, wd, N = 30) => { let p = null; for (let i = 0; i <= N; i++) { const g = i / N * 6.2832, q = [c[0] + Math.cos(g) * r, .06, c[1] + Math.sin(g) * r]; if (p) seg(p, q, col, al, wd); p = q; } };
     const sel = w.sel, own = sel?.owner || sel, M = this.meta; if (w.flow?.on) { if (w.place === 'cases') this._ships(s, t, w); return; }
+    if (w.place === 'uses') this.uses.draw(seg, s, w); else if (!w.place && s.arch && this.uses.L.length) this.uses.isles(seg, w);
     if (w.place === 'cases') {
       for (const c of M.cases) {
         const on = own === c, hot = w.hot === c || w.hot?.owner === c, f = w.wakeFilter || 'all', out = f !== 'all' && stateOf(c) !== f, st = c.raw.state;
@@ -266,13 +272,13 @@ export class Wake {
       if (m && M.rings.length) { const a = (m.mi + .5) / 12, i = M.rings[M.rings.length - 1], A = i.P(a, Math.max(1.5, i.R - 2)), B = M.rings[0].P(a, M.rings[0].R + 3.2); seg([A[0], .08, A[1]], [B[0], .08, B[1]], GOLD, .6, 1.8); for (const d of [m.mi / 12, (m.mi + 1) / 12]) { const C = i.P(d, Math.max(1.5, i.R - 2)), E = M.rings[0].P(d, M.rings[0].R + 2.4); seg([C[0], .06, C[1]], [E[0], .06, E[1]], [.7, .8, .9], .22, 1.1); } }
     }
     this.pen.flush(s, t, V);
-    if (w.place === 'cases') this._ships(s, t, w);
+    if (w.place === 'cases' || w.place === 'uses') this._ships(s, t, w);
     if (w.place === 'reports') this._drawBottles(s, t, w);
   }
   /** 船沿用群島那艘帆船 */
   _ships(s, t, w) {
     if (!s.vaoShip) return; const gl = this.gl, B = [], own = w.sel?.owner || w.sel, still = s.reducedMotion, yaw = Math.atan2(FLEET.r[0] * .9 + FLEET.f[0] * .43, FLEET.r[1] * .9 + FLEET.f[1] * .43);
-    this.meta.cases.forEach((c, i) => {
+    if (w.place === 'uses') this.uses.ships(B, w, t, still); else this.meta.cases.forEach((c, i) => {
       if (c.raw.state === 'closed') return; const f = w.wakeFilter || 'all', on = own === c, hide = own && !on ? 1 - this.fade : 1; if (hide < .03) return;
       const cold = c.raw.state === 'cold', dim = f !== 'all' && stateOf(c) !== f && !on;
       B.push(c.home[0], .03 + (still ? 0 : Math.sin(t * 1.7 + i) * .03), c.home[1], yaw, still ? 0 : Math.sin(t * 1.2 + i) * .04, still ? 0 : Math.cos(t * 1.4 + i * 2) * .04, (cold ? 1.25 : 1.6) * hide + c.hw * .15, cold || dim ? .12 : 1, on ? 1 : 0, dim ? -.8 : cold ? -.35 : c.hw);
@@ -283,10 +289,11 @@ export class Wake {
   }
   lights(pts, t, s, w) {
     const M = this.meta, still = s.reducedMotion, sel = w.sel, own = sel?.owner || sel, up = (q) => (q.hw || 0) + (sel === q ? 1 : 0); if (w.flow?.on) return;
+    if (w.place === 'uses') return this.uses.lights(pts, t, s, w); if (!w.place && s.arch && this.uses.L.length) return this.uses.isleLights(pts, t, s, w);
     if (w.place === 'cases') for (const c of M.cases) {
       const on = own === c, st = c.raw.state, f = w.wakeFilter || 'all', m = (own && !on ? .04 : 1) * (f !== 'all' && stateOf(c) !== f && !on ? .15 : 1);
       if (st !== 'closed') pts.push(c.home[0], .7, c.home[1], st === 'cold' ? 14 : 34, 1, .80, .50, (st === 'cold' ? .30 : .85) * m);
-      for (const q of c.ev) { const a = (on ? .95 : st === 'cold' ? .34 : .62) * m, dim = on && q.raw.dims?.[0] ? w.byKey.get(`dims/${q.raw.dims[0]}`)?.col : null, k = dim || (st === 'cold' ? PALE : [1, .82, .54]); pts.push(q.x, .12, q.z, (on ? 24 : 13) + up(q) * 16, k[0], k[1], k[2], Math.min(1, a + up(q) * .3)); }
+      for (const q of c.ev) { const a = (on ? .95 : st === 'cold' ? .34 : .62) * m, dim = on && q.raw.dims?.[0] ? w.byKey.get(`dims/${q.raw.dims[0]}`)?.col : null, k = q.judged ? CYAN : dim || (st === 'cold' ? PALE : [1, .82, .54]); pts.push(q.x, .12, q.z, (on ? 24 : 13) * (q.judged ? 1.6 : 1) + up(q) * 16, k[0], k[1], k[2], Math.min(1, a + up(q) * .3)); }
       if (on) { for (const q of c.who) { const y = .45 + (still ? 0 : Math.sin(t * .8 + q.x * 3) * .05); pts.push(q.x, y, q.z, 40 + up(q) * 14, 1, .72, .36, .9, q.x, y, q.z, 72, 1, .5, .18, .28); } for (const q of c.used) pts.push(q.x, q.y - .25, q.z, 34 + up(q) * 16, .72, .90, 1, .95); }
     }
     const chart = w.place === 'stars' && w.view === 'chart' ? M.charts?.get(own) : null;
@@ -341,6 +348,7 @@ export class Wake {
   }
   /** 點得到的範圍（字以外） */
   hit(t, w) {
+    if (t.place === 'uses') return this.uses.hit(t, w);
     if (t.sx === undefined) return null; const r = (x, up, dn) => ({ left: t.sx - x, right: t.sx + x, top: t.sy - up, bottom: t.sy + dn });
     if (t.wk === 'case' && w.place === 'cases' && !(w.sel && (w.sel.owner || w.sel) !== t)) { const q = w.s.project(t.home[0], .1, t.home[1]); if (!q) return null; const wide = Math.max(14, 1.3 * t.pxPer); return { left: q.x - wide, right: q.x + wide, top: q.y - Math.max(18, 2.4 * t.pxPer), bottom: q.y + 10 }; }
     if (t.wk === 'jar' && w.place === 'reports') return r(.62 * t.pxPer, 1.7 * t.pxPer, .2 * t.pxPer);

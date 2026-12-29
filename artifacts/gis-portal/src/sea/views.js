@@ -1,6 +1,7 @@
 // 同一件東西的幾種走法：遠看是它在海上的樣子，走進去就沿著水流一件一件讀。每一種都留在這片海裡。
 import { EYE, STAR_YAW } from './sky.js';
 import { shortSeaHeadline } from './seaTimeData';
+import { useFlow } from './uses.js';
 
 const G = 180 / Math.PI, md = (d) => `${+d.slice(5, 7)}/${+d.slice(8)}`, zh = (d, now) => (d.slice(0, 4) === now.slice(0, 4) ? md(d) : `${d.slice(0, 4)}/${md(d)}`);
 export const SECTION = { step: '怎麼做', judge: '碰到這種情況怎麼選', pit: '踩過的坑', law: '規定', ask: '還不知道' };
@@ -9,6 +10,7 @@ const SRC_KIND = { pdf: 'PDF', word: 'Word', excel: 'Excel', image: '圖片', te
 /** 這件東西有哪幾種走法；第一種是它在海上的樣子 */
 export function viewsOf(t, life) {
   const o = t?.owner || t; if (!o) return [];
+  if (o.wk === 'use') return [['', '海流'], ['walk', `一次一次讀 ${o.raw.steps.length + o.raw.next.length}`]];
   if (o.wk === 'case') return [['', '航跡'], ['walk', `一件一件讀 ${o.raw.ev.length}`]];
   if (o.place === 'people' && o.raw.meet?.length) return [['', '來往'], ['walk', `一次一次讀 ${o.raw.meet.length}`]];
   if (o.star && o.raw.know) { const k = o.raw.know; return [['', '內容'], k.chart && ['chart', '流程'], ['text', '全文'], k.src?.length && ['src', `來源 ${k.src.length}`], k.grow?.length && ['grow', '怎麼長成的']].filter(Boolean); }
@@ -18,6 +20,7 @@ export function viewsOf(t, life) {
 /** 走進去：要排在水流上的東西。回傳 null＝這種走法不是用讀的 */
 export function flowOf(t, name, { life, world, frameOf }) {
   const o = t.owner || t, now = life.now;
+  if (o.wk === 'use') return name === 'walk' ? useFlow(o, frameOf(o), now) : null;
   if (o.wk === 'case' && name === 'walk') return { ...frameOf(o), look: 'wake', key: `${o.key}/~walk`, start: 'end', items: [...o.raw.ev].reverse().map((e) => ({ id: e.id, d: e.d, cap: zh(e.d, now), t: e.t, who: e.who, dims: e.dims, ev: e, ...(e.say ? { say: paras(e.say) } : {}) })) };
   if (o.place === 'people' && name === 'walk') return !o.raw.meet ? null : { ...frameOf(o), look: 'braid', key: `${o.key}/~walk`, start: 'end', items: [...o.raw.meet].reverse().map((m) => ({ id: m.id, d: m.d, cap: `${zh(m.d, now)}${m.case ? `　${m.case}` : ''}`, t: m.t, who: m.with || [], dims: m.dims || [], ev: m, ...(m.say ? { say: paras(m.say) } : {}) })) };
   if (o.tw === 'self' && (name === 'log' || name === 'ver' || name === 'talk')) { const L = life.tower[name]; return { ...frameOf(o), look: 'wake', key: `tower/~${name}`, start: 'end', items: (name === 'talk' ? L : name === 'ver' ? [...L].reverse() : [...L].sort((a, b) => (a.d || '').localeCompare(b.d || ''))).map((e) => ({ id: e.id, d: e.d, cap: [e.d && zh(e.d, now), e.kind || (e.who === 'me' ? '你' : 'HERMES')].filter(Boolean).join('　'), t: e.t, say: paras(e.say), links: e.links, talk: name === 'talk' ? e : undefined, lamp: e.who === 'me' ? [.62, .88, 1] : undefined })) }; }

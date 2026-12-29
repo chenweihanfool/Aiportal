@@ -1,0 +1,233 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "case-judgments v1：案件裡的判斷",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "generatedAt",
+    "uses"
+  ],
+  "properties": {
+    "generatedAt": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 40
+    },
+    "uses": {
+      "type": "array",
+      "maxItems": 300,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "t",
+          "s",
+          "rule",
+          "star",
+          "steps",
+          "next"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]{0,15}-\\d{1,5}$"
+          },
+          "t": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "s": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 30
+          },
+          "rule": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "star": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 200
+          },
+          "steps": {
+            "type": "array",
+            "maxItems": 40,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "d",
+                "case",
+                "ev",
+                "stop",
+                "role",
+                "t",
+                "met",
+                "chose",
+                "got",
+                "gotS",
+                "off",
+                "quote",
+                "from"
+              ],
+              "properties": {
+                "t": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "case": {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 200
+                },
+                "stop": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9]{0,15}/[a-z][a-z0-9]{0,15}$"
+                },
+                "got": {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 100
+                },
+                "gotS": {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 40
+                },
+                "quote": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "from": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "id": {
+                  "type": "string",
+                  "pattern": "^s\\d{1,4}$"
+                },
+                "d": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "ev": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "role": {
+                  "enum": [
+                    "born",
+                    "used",
+                    "changed",
+                    "kept",
+                    "other",
+                    "doubt"
+                  ]
+                },
+                "met": {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 100
+                },
+                "chose": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "off": {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 40
+                }
+              }
+            },
+            "minItems": 1
+          },
+          "next": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "d",
+                "case",
+                "stop",
+                "role",
+                "t",
+                "got",
+                "gotS",
+                "quote",
+                "from",
+                "guess"
+              ],
+              "properties": {
+                "t": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                },
+                "case": {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 200
+                },
+                "stop": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9]{0,15}/[a-z][a-z0-9]{0,15}$"
+                },
+                "got": {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 100
+                },
+                "gotS": {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 40
+                },
+                "quote": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "from": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "id": {
+                  "type": "string",
+                  "pattern": "^n\\d$"
+                },
+                "d": {
+                  "type": "string",
+                  "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$"
+                },
+                "role": {
+                  "enum": [
+                    "next",
+                    "owe"
+                  ]
+                },
+                "guess": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
