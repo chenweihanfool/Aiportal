@@ -71,6 +71,16 @@ const run = async (label, view, want, ideas = 400) => {
     check(`${label} ${place}：看得到至少 ${least} 個名字`, n >= least, `只有 ${n} 個`)
     if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/names-${label}-${place}.png` })
   }
+  if (want.cases >= 12) {
+    await p.evaluate(() => { location.hash = '#sea/cases' }); await p.waitForTimeout(600); await p.waitForFunction(() => !__chart.flying())
+    await p.locator('#mind-bars button, #wake-bars button', { hasText: '結案了' }).first().click(); await p.waitForTimeout(1500)
+    const closed = await p.evaluate(() => __chart.things().filter((t) => /虛構案件第[3-8]\d號/.test(t.text)).length)
+    check(`${label}：換篩選「結案了」後船名跟著出來`, closed >= 6, `只有 ${closed} 個`)
+    await p.locator('#mind-bars button, #wake-bars button', { hasText: '全部' }).first().click(); await p.waitForTimeout(600)
+    await p.locator('#search-input').fill('虛構案件第85號'); await p.waitForTimeout(1500)
+    check(`${label}：搜尋很遠的那件，海上看得到名字`, await p.evaluate(() => __chart.things().some((t) => t.text.startsWith('虛構案件第85號'))))
+    await p.locator('#search-input').fill(''); await p.waitForTimeout(600)
+  }
   const rest = () => p.evaluate(() => { const a = [window.__packs, window.__frames]; return new Promise((r) => setTimeout(() => r([window.__packs - a[0], (window.__frames - a[1]) / 2]), 2000)) })
   await p.waitForTimeout(1200)
   const [packs, fps] = await rest()
