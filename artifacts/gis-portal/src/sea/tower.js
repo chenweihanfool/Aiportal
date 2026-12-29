@@ -17,6 +17,9 @@ const far = (k) => 10 + Math.min(20, 7 * Math.log2(1 + k));
 const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 export const agoText = (m) => (m < 60 ? `${Math.round(m)} 分鐘前` : m < 2880 ? `${Math.round(m / 60)} 小時前` : `${Math.round(m / 1440)} 天前`);
 
+/** 有上限的寫剩幾成，沒有的寫它自己的說法 */
+export const oilText = (o) => `${o.t}　${o.v === null ? o.word : `剩 ${Math.round(o.v)}%`}`;
+
 export function buildTowerThings(D, tall) {
   if (!D) return null; const T = [], add = (o) => { const t = { place: 'tower', z: 0, y: .3, h: .9, lamp: 0, col: WHITE, raw: {}, ...o }; T.push(t); return t; }, put = (u, v, o) => { const [x, z] = at(u, v); return add({ x, z, ...o }); };
   const M = { things: T, D, tall, self: put(0, 0, { id: 'self', tw: 'self', text: '', full: '燈塔', y: 18 }) };
@@ -40,7 +43,7 @@ export function buildTowerThings(D, tall) {
   M.gauges = D.gauges.map((g, i) => put(-12.2 - i * 3.9, -5.2, { id: 'g-' + g.id, tw: 'gauge', text: `${g.t}　${Math.round(g.v)}%`, full: g.t, y: 5.3, h: .8, raw: g, col: g.v > 85 ? EMBER : WHITE }));
   M.boats = D.boxes.map((b, i) => put(-10.6 - (i % 5) * 2.9 - Math.floor(i / 5) * 1.4, -9.4 - Math.floor(i / 5) * 3.4, { id: 'b-' + b.id, tw: 'boat', text: b.t, full: b.t, y: 1.2, h: .62, raw: b, col: bad(b) ? EMBER : WHITE }));
   // 燈油：一盞一種付費服務，油面多高就剩多少
-  M.oil = D.oil.map((o, i) => put(8.4 + i * 3.2, -8.6, { id: 'o-' + o.id, tw: 'oil', text: `${o.t}　${o.v === null ? '固定月費' : `剩 ${Math.round(o.v)}%`}`, full: o.t, y: 3.5 + (i % 2) * .85, h: .72, raw: o, col: o.v !== null && o.v < 20 ? EMBER : WHITE }));
+  M.oil = D.oil.map((o, i) => put(8.4 + i * 3.2, -8.6, { id: 'o-' + o.id, tw: 'oil', text: oilText(o), full: o.t, y: 3.5 + (i % 2) * .85, h: .72, raw: o, col: o.v !== null && o.v < 20 ? EMBER : WHITE }));
   // 蚵棚：一座一個倉庫，十二串是最近十二週，越亮那週動得越多
   M.racks = []; let col = 0; D.repos.domains.forEach((d, i) => {
     const L = D.repos.list.filter((r) => r.domain === d.id), w = 2, nc = tall ? 2 : 3, u0 = RACK[0] + (i % nc) * 17 - 6, v0 = RACK[1] + Math.floor(i / nc) * 21; put(u0 + 3.4, v0 - 4.2, { id: 'd-' + d.id, tw: 'domain', sign: true, text: d.t, full: d.t, y: .1, h: 1.35, raw: d, col: GOLD });
@@ -132,18 +135,18 @@ export class Tower {
 
 /** 說明：整座塔一段話，點到哪個就說哪個 */
 export function towerSay(D, tab) {
-  const wrong = [...D.nodes, ...D.jobs, ...D.feeds, ...D.boxes].filter(bad), r = D.repos.list, hot = [...r].sort((a, b) => sum(b.weeks) - sum(a.weeks))[0], late = D.feeds.filter(bad);
-  return { all: wrong.length ? `${wrong.length} 處要看一下：${wrong.slice(0, 3).map((x) => x.t).join('、')}` : '全部好好的', flow: '原料從最底下進來，一層一層往上，最後變成塔頂的光', feeds: `${D.feeds.length} 種資料，${late.length ? `${late.length} 種晚到` : '都準時'}・虛線裡面是準時，越久沒來漂得越遠`, jobs: `水面一圈是一天，光束指著現在・每天 ${D.jobs.reduce((n, j) => n + j.at.length, 0)} 班`, box: `${D.boxes.filter((b) => !bad(b)).length} 艘船都在・水尺是硬碟、記憶體、處理器用掉多少`, oil: '油面多高，就是還剩多少', repos: `${r.length} 個倉庫・一座棚十二串是最近十二週，越亮那週動得越多；最近最忙的是 ${hot?.id}` }[tab] || '';
+  const wrong = [...D.nodes, ...D.jobs, ...D.feeds, ...D.boxes, ...D.gauges, ...D.oil].filter(bad), r = D.repos.list, hot = [...r].sort((a, b) => sum(b.weeks) - sum(a.weeks))[0], late = D.feeds.filter(bad);
+  return { all: wrong.length ? `${wrong.length} 處要看一下：${wrong.slice(0, 3).map((x) => x.t).join('、')}` : '全部好好的', flow: '原料從最底下進來，一層一層往上，最後變成塔頂的光', feeds: `${D.feeds.length} 種資料，${late.length ? `${late.length} 種晚到` : '都準時'}・虛線裡面是準時，越久沒來漂得越遠`, jobs: `水面一圈是一天，光束指著現在・${D.jobs.reduce((n, j) => n + j.at.length, 0)} 班${D.steady?.length ? `，另外 ${D.steady.length} 件一直在跑` : ''}`, box: `${D.boxes.some(bad) ? `${D.boxes.filter(bad).length} 艘船有狀況` : `${D.boxes.length} 艘船都在`}・水尺是硬碟、記憶體、處理器用掉多少`, oil: '油面多高，就是還剩多少', repos: `${r.length} 個倉庫・一座棚十二串是最近十二週，越亮那週動得越多${hot && sum(hot.weeks) ? `；最近最忙的是 ${hot.id}` : ''}` }[tab] || '';
 }
 const sum = (L) => L.reduce((a, b) => a + b, 0);
 export function towerNote(t, { esc, D, md: _ }) {
   const r = t.raw, H = [], p = (x) => x && H.push(`<p>${esc(x)}</p>`), cap = (x) => x && H.push(`<div class="tn-cap">${esc(x)}</div>`), fig = (L) => H.push(`<dl class="tn-figs">${L.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>`), links = []; let when = '';
   if (t.tw === 'node') { when = bad(r) ? '這裡停住了' : r.last ? `${r.last}跑過` : D.bands[r.band]; p(r.say); if (r.figs?.length) fig(r.figs); if (r.days) H.push(spark(r.days, '近十四天')); for (const n of D.nodes) if (n.to?.includes(r.id)) links.push([`從：${n.t} ›`, n.id]); for (const id of r.to || []) { const n = D.nodes.find((x) => x.id === id); if (n) links.push([`往：${n.t} ›`, id]); } }
   else if (t.tw === 'feed') { when = `${agoText(r.age)}送到・${r.page}`; if (bad(r)) p(r.reason); cap(`大約每 ${r.every < 60 ? `${r.every} 分鐘` : r.every < 2880 ? `${Math.round(r.every / 60)} 小時` : `${Math.round(r.every / 1440)} 天`}來一次`); if (r.items) fig([['這次有', `${r.items} 筆`]]); if (r.to) links.push([`去看 ›`, r.to]); }
-  else if (t.tw === 'job') { when = r.later ? `今天 ${r.h} 會跑` : `${r.h} 跑過${r.took ? `・花了 ${r.took}` : ''}`; if (bad(r)) p(r.reason); p(r.say); if (r.at.length > 1) cap(`一天 ${r.at.length} 次：${r.at.join('、')}`); }
-  else if (t.tw === 'gauge') { when = '現在'; fig([['用掉', `${Math.round(r.v)}%`], ...(r.figs || [])]); p(r.say); if (r.series) H.push(spark(r.series, r.span || '近三十天', true)); for (const x of r.parts || []) H.push(`<p><span class="tn-d">${esc(x[1])}</span>${esc(x[0])}</p>`); }
-  else if (t.tw === 'boat') { when = bad(r) ? '沒有在跑' : r.up || '正常'; p(r.say); }
-  else if (t.tw === 'oil') { when = r.v === null ? '固定月費' : `還剩 ${Math.round(r.v)}%`; if (r.figs) fig(r.figs); p(r.say); if (r.series) H.push(spark(r.series, '近十四天')); if (r.href) links.push(['到它的帳務頁 ↗', null, r.href]); }
+  else if (t.tw === 'job') { when = r.last ? `${r.last} 跑過` : '還沒跑過'; if (r.later && /今天沒有/.test(r.say) === false) cap(`今天 ${r.h} 會跑`); if (bad(r)) p(r.reason); p(r.say); if (r.at.length > 1) cap(`一天 ${r.at.length} 次：${r.at.join('、')}`); }
+  else if (t.tw === 'gauge') { when = '現在'; fig([['用掉', `${Math.round(r.v)}%`], ...(r.figs || [])]); if (bad(r)) p(r.reason); p(r.say); if (r.series) H.push(spark(r.series, r.span || '近三十天', true)); for (const x of r.parts || []) H.push(`<p><span class="tn-d">${esc(x[1])}</span>${esc(x[0])}</p>`); }
+  else if (t.tw === 'boat') { when = r.up || '正常'; if (bad(r)) p(r.reason); p(r.say); }
+  else if (t.tw === 'oil') { when = r.v === null ? r.word : `還剩 ${Math.round(r.v)}%`; if (bad(r)) p(r.reason); if (r.figs?.length) fig(r.figs); p(r.say); if (r.series) H.push(spark(r.series, `最近 ${r.series.length} 次`)); if (r.href) links.push(['到它的帳務頁 ↗', null, r.href]); }
   else if (t.tw === 'repo') { const d = D.repos.domains.find((x) => x.id === r.domain); when = `${d?.t || ''}・${r.last ? `${md(r.last)} 動過` : '很久沒動'}`; p(r.why); H.push(spark(r.weeks, `十二週 ${sum(r.weeks)} 次`)); for (const [a, b, l] of D.repos.deps) if (a === r.id || b === r.id) links.push([`${a === r.id ? `${l}給` : `${l}來自`}：${a === r.id ? b : a} ›`, 'r-' + (a === r.id ? b : a)]); if (r.href) links.push(['GitHub ↗', null, r.href]); if (r.site) links.push(['打開網站 ↗', null, r.site]); }
   return { html: `<div class="tn-when">${esc(when)}</div><h2>${esc(t.full)}</h2>${H.join('')}`, links };
 }

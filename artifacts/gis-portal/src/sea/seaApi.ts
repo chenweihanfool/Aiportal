@@ -1,5 +1,7 @@
 // 一片海要的資料：海圖、想法、遊記、六維先開海；時間列表、甘特圖、行程平行背景補入，單期內容點進才抓。
-import { apiFetchIdeas } from '../boardApi'
+import { apiFetchBoardStatus, apiFetchIdeas, apiFetchPaidServices, apiFetchUsage, type BoardStatus } from '../boardApi'
+import { apiFetchArchStats } from '../archStats'
+import { fetchMessages } from '../chatApi'
 import { apiFetchReports } from '../briefView'
 import { apiFetchCollisions } from '../collideApi'
 import { apiFetchCompanion, apiFetchPersonActions } from '../companion'
@@ -10,7 +12,10 @@ import { apiFetchInsights } from '../insightApi'
 import { apiFetchVerdicts, apiFetchWeave, apiPostVerdict } from '../insightWeaveApi'
 import { apiFetchLifeViews, apiFetchViewVerdicts, apiPostViewVerdict } from '../lifeViewApi'
 import { apiFetchTasksDone, type TasksDone } from '../milestones'
-import { apiFetchHappinessHistory, type DashboardSummary, type HappinessHistoryPoint } from '../portalApi'
+import { apiFetchHappinessHistory, apiFetchHermesActivity, apiFetchHermesPipeline, apiFetchHermesStatusHistory, type DashboardSummary, type HappinessHistoryPoint, type HermesStatusData } from '../portalApi'
+import { apiFetchRepos } from '../repoApi'
+import { apiFetchRepoActivity, apiFetchRepoTree } from '../repoTreeApi'
+import { VERSION_HISTORY } from '../versionHistoryModel'
 import { apiFetchPrinciples } from '../principleApi'
 import { apiFetchCalendarToday } from '../pushTriggersApi'
 import { apiFetchGantt } from '../taskGanttModel'
@@ -25,14 +30,15 @@ import { buildIndex } from '../graphInsights'
 import { apiFetchCaseStatus, apiPostCaseStatus } from '../caseStatusApi'
 import { apiFetchGoalAi, apiFetchGoals, apiFetchGoalVerdicts, apiFetchThingDims, apiPostGoalVerdict, GoalApiError } from '../goalsApi'
 import { loadPending, postCorrection, savePending } from '../knowledgeCorrections'
-import { apiFetchTopicsData } from '../statsApi'
+import { apiFetchTopicsData, fetchSearchStats14 } from '../statsApi'
 import { apiFetchTopicNudges } from '../topicNudges'
 import { apiFetchTrips } from '../tripsApi'
 import { dimsOf, ideasOf, parseSeaWorld, tripsOf, type SeaFile, type SeaHeartFace, type SeaLife, type SeaPeriodItem, type SeaPeriods, type SeaPlan, type SeaWorldData, type TimeLevel } from './seaData'
 import { bodyOf, bondsOf, moneyOf, parseFeedWorks, parseManualWorks, taiwanOf, type RawFeedWork, type RawManualWork } from './seaLifeData'
 import { heartOf, ideaExtrasOf, ideaRelsOf, maybesOf, movesOf, nudgesOf, reportOf, returnsOf, thoughtMovesOf } from './seaMindData'
 import { parseReportCatalog } from '../statusAsideModel'
-import { casesOf, knowOf, meetOf, reportsOf, seaSay, wayOf, yearsOf, type SeaThings } from './seaThingData'
+import { casesOf, knowOf, meetOf, pastGoalsOf, reportsOf, seaSay, wayOf, yearsOf, type SeaThings } from './seaThingData'
+import { towerOf, type Correction, type SeaTower } from './seaTowerData'
 import { buildDayStops, buildPeriodStops, buildSeaPlan, buildSeaPeriodsFromLists, cleanPeriodSummary, initialPeriodsFromSeaWorld, periodHeadline, taipeiToday } from './seaTimeData'
 
 const API_BASE = import.meta.env.BASE_URL ?? '/'
@@ -238,8 +244,37 @@ export async function loadSeaThings(pw: string, life: Pick<SeaLife, 'people' | '
     ...(cases.length ? { cases } : {}),
     ...(topics.length ? { know: Object.fromEntries(topics.flatMap((t) => { const k = knowOf(t, pending); return k ? [[t.id, k]] : [] })) } : {}),
     ...(index ? { meet: meetOf(index, life.people.map((p) => p.id), today) } : {}),
-    ...(files.length ? { reports: files } : {}), ...(years.length ? { years } : {}), ...(way ? { way } : {}),
+    ...(files.length ? { reports: files } : {}), ...(years.length ? { years } : {}), ...(way ? { way } : {}), ...(goals ? { goalsPast: pastGoalsOf(goals) } : {}),
   }
+}
+
+/** 更正由舊到新、一頁最多 500 筆，一路往後拿 */
+async function fetchCorrections(pw: string, signal: AbortSignal): Promise<Correction[]> {
+  const all: Correction[] = []
+  for (let page = 0, after = 0; page < 40; page++) {
+    const r = await fetch(`${API_BASE}api/knowledge/corrections?after=${after}`, { headers: { 'x-admin-password': pw }, signal })
+    if (!r.ok) break
+    const L = ((await r.json()) as { corrections?: Correction[] } | null)?.corrections ?? []
+    all.push(...L)
+    const last = L.reduce((m, c) => Math.max(m, c.id), after)
+    if (L.length < 500 || last === after) break
+    after = last
+  }
+  return all
+}
+
+/** 燈塔：主機、班表、推送、用量、倉庫、紀錄、對話。哪一塊讀不到就少那一塊；連主機狀況都沒有的舊後端不畫燈塔 */
+export async function loadSeaTower(pw: string, signal: AbortSignal): Promise<SeaTower> {
+  const soft = <T,>(p: Promise<T>): Promise<T | null> => p.catch(() => null)
+  const [status, history, pipeline, arch, usage, paid, repos, tree, weeks, topics, corrections, search, activity, messages] = await Promise.all([
+    soft(apiFetchBoardStatus(pw) as Promise<BoardStatus & Pick<HermesStatusData, 'scheduledTasks'>>), soft(apiFetchHermesStatusHistory(pw, 30)), soft(apiFetchHermesPipeline(pw)), soft(apiFetchArchStats(pw)),
+    soft(apiFetchUsage(pw)), soft(apiFetchPaidServices(pw)), soft(apiFetchRepos(pw)), soft(apiFetchRepoTree(pw)), soft(apiFetchRepoActivity(pw)),
+    soft(apiFetchTopicsData(pw)), soft(fetchCorrections(pw, signal)), soft(fetchSearchStats14(pw)), soft(apiFetchHermesActivity(pw, 60)), soft(fetchMessages(pw)),
+  ])
+  return towerOf({
+    nowMs: Date.now(), status, history: history ?? [], pipeline, arch, usage, paid, repos: repos?.repos ?? [], tree, weeks: weeks?.weeks ?? null,
+    topics: topics?.value?.topics ?? [], corrections: corrections ?? [], search: search?.value ?? null, activity: activity ?? [], versions: VERSION_HISTORY, messages: messages ?? [],
+  })
 }
 
 /** 一件事當時怎麼寫的：點到才抓。沒有這份回空字串，讀不到丟例外 */

@@ -1,4 +1,5 @@
 // 一片海的資料：把 feed sea-world、想法（feed thought-context）、遊記、六維整理成引擎要的形狀。純邏輯，抓資料在 seaApi.ts。
+import type { SeaTower } from './seaTowerData'
 import type { SeaThings } from './seaThingData'
 import { DIMENSIONS } from '../dimensions'
 import { factsOf } from '../dimFacts'
@@ -324,6 +325,8 @@ export interface SeaReport {
   secs: Array<{ t: string; say: string[] }>
 }
 export interface SeaLife {
+  /** 燈塔：這片海怎麼運作的；背景到了才補進來 */
+  tower?: SeaTower
   now: string
   src: Record<string, string>
   ideas: SeaIdea[]

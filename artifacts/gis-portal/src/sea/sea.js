@@ -13,7 +13,7 @@ import { CASE_FILTERS, caseSummary, joinThings, reportFilters, wakeCamera } from
 import { viewsOf, flowOf, paras } from './views.js';
 import { readReport, reportItems } from './reportRead.js';
 import { flowNote } from './flowNote.js';
-import { TOWER_FLOW, TOWER_TABS, tabOf, towerCamera, towerFrame, towerNote, towerSay } from './tower.js';
+import { oilText, TOWER_FLOW, TOWER_TABS, tabOf, towerCamera, towerFrame, towerNote, towerSay } from './tower.js';
 import { wakeLinks, wakeNote } from './wakeNote.js';
 import { aheadSummary } from './ahead.js';
 import { TIME_LEVELS, LEVEL_BY_ID, levelCamera, branchStopCamera, timeRiverSummary } from './timeRiver.js';
@@ -3532,9 +3532,10 @@ function frameOf(o) {
 }
 /** 當時怎麼寫的：快讀到才抓，抓到就接在標題底下 */
 function loadFlowSay(item) {
-  const id = item.src?.id || item.ev?.id, fl = WORLD.flow, put = (say) => { if (fl.items?.includes(item)) { item.say = say; fl.refresh(); scene3d.lastInputTime = performance.now(); } };
-  const get = item.src ? env.loadSource : env.loadSay; if (!get || !id) return put([]);
-  get(id).then((x) => put(paras(x).filter((p) => p !== item.t)), () => put([{ t: '（這件的原文暫時讀不到）', tone: 'soft' }]));
+  const doc = item.hit?.doc, id = doc ? doc.id : item.src?.id || item.ev?.id, fl = WORLD.flow, put = (say) => { if (fl.items?.includes(item)) { item.say = say; fl.refresh(); scene3d.lastInputTime = performance.now(); } };
+  const get = doc ? () => env.loadHit(doc) : item.src ? env.loadSource : env.loadSay; if (!get || !id) return put([]);
+  // 來源另外帶回原檔在哪：有的話，右上角才有「開原檔」
+  get(id).then((x) => { const text = typeof x === 'string' ? x : x.text; if (item.src && x.raw) Object.assign(item.src, { raw: x.raw, name: x.name }); put(paras(text || item.hit?.say).filter((p) => p !== item.t)); if (fl.at() === item) renderThingNote(); }, () => put([...paras(item.hit?.say), { t: '（這件的原文暫時讀不到）', tone: 'soft' }]));
 }
 function onFlowAt(item) {
   if (!item || !state.view) return; const h = viewHash(state.thing, state.view, item.id);
@@ -3556,7 +3557,7 @@ function tapLine(l) {
 }
 function renderFlowNote(el) {
   const fl = WORLD.flow, item = fl.at(), t = state.thing;
-  const api2 = { goThing, goView, findDay: (d) => { const p = d && WORLD?.timeRiver?.meta?.periodMap?.get(`day/${d}`); return p && !p.missing ? p : WORLD?.byKey.get(`days/${d}`) || null; }, speak: speakHere, write: writeOnWater, claim: judgeClaim, file: (f) => env.openFile?.(f) };
+  const api2 = { goThing, goView, findDay: (d) => { const p = d && WORLD?.timeRiver?.meta?.periodMap?.get(`day/${d}`); return p && !p.missing ? p : WORLD?.byKey.get(`days/${d}`) || null; }, speak: speakHere, write: writeOnWater, claim: judgeClaim, file: async (f) => { const err = await env.openFile(f); if (err) seaSays(err); }, says: seaSays, redo: renderThingNote, talk: env.talk };
   const N = flowNote({ thing: t, view: state.view, item, n: fl.items.length, esc, longDate, WORLD, api: api2 });
   el.innerHTML = `<div class="tn-body">${N.html}</div><div class="tn-act"></div><div class="tn-links"></div><div class="tn-nav"></div>`;
   const mk = (box, [text, fn], cls = '', on = true) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.className = cls; b.disabled = !on; b.addEventListener('click', fn); el.querySelector(box).appendChild(b); };
@@ -3570,12 +3571,21 @@ function writeOnWater(item, how) {
   const fl = WORLD.flow, L = (fl.see || []).filter((l) => l.item === item && l.box && !l.head), last = L[L.length - 1], first = L[0]; if (!first) return;
   const c = item.claim, px = (first.box.bottom - first.box.top) * .68;
   inkAt({ x: first.box.left + 12, y: how === 'edit' ? first.box.top : last.box.bottom + 2, w: Math.min(innerWidth - first.box.left - 24, fl.W * (first.box.right - first.box.left) / first.w), size: px, text: how === 'edit' ? c.now || c.t : '', hide: how === 'edit' ? item : null, hint: how === 'edit' ? '改好按 Enter' : '寫下要補的一句，按 Enter' }, (text) => {
-    if (how === 'edit') { if (text === c.t) delete c.now; else c.now = text; env.claimAct?.(state.thing.id, c.id, 'edit', text); }
-    else { const P = state.thing.raw.know.parts, at = P.indexOf(c), n = { k: c.k, t: text, id: `mine-${Date.now()}`, mine: true }; P.splice(at + 1, 0, n); env.claimAct?.(state.thing.id, c.id, 'add', text); state.viewAt = n.id; }
+    const topic = state.thing.id, was = { now: c.now, wrong: c.wrong };
+    if (how === 'edit') { if (text === (c.now || c.t)) return; if (text === c.t) delete c.now; else c.now = text; void keepOr(text === c.t ? env.claimAct?.(topic, c.id, 'undo') : env.claimAct?.(topic, c.id, 'edit', text), () => putBack(c, was)); }
+    else { const P = state.thing.raw.know.parts, at = P.indexOf(c), n = { k: c.k, t: text, id: `mine-${Date.now()}`, mine: true }; P.splice(at + 1, 0, n); state.viewAt = n.id; void keepOr(env.claimAct?.(topic, c.id, 'add', text), () => { const i = P.indexOf(n); if (i >= 0) P.splice(i, 1); if (state.viewAt === n.id) state.viewAt = c.id; }); }
     reopenFlow();
   });
 }
-function judgeClaim(item, how) { const c = item.claim; if (how === 'wrong') c.wrong = true; else { delete c.wrong; delete c.now; } env.claimAct?.(state.thing.id, c.id, how); reopenFlow(); }
+function judgeClaim(item, how) { const c = item.claim, was = { now: c.now, wrong: c.wrong }; if (how === 'wrong') c.wrong = true; else { delete c.wrong; delete c.now; } void keepOr(env.claimAct?.(state.thing.id, c.id, how), () => putBack(c, was)); reopenFlow(); }
+const putBack = (c, was) => { for (const k of ['now', 'wrong']) if (was[k] === undefined) delete c[k]; else c[k] = was[k]; };
+/** 先照你說的改，存不進去就放回原樣，並在海上說為什麼 */
+async function keepOr(p, undo) {
+  let err = null; try { err = await p; } catch { err = '沒有連上，等一下再試'; } if (!err || ctl.signal.aborted) return !err;
+  undo(); seaSays(`沒有存成：${err}`); if (state.view && WORLD?.flow.on) reopenFlow(); else renderThingNote(); return false;
+}
+let saysTimer = 0;
+function seaSays(text) { if (state.tie) return; const el = $('tie-hint'); el.textContent = text; clearTimeout(saysTimer); saysTimer = setTimeout(() => { if (!state.tie && el.textContent === text) el.textContent = ''; }, 7000); }
 function reopenFlow() { const fl = flowOf(state.thing, state.view, { life: LIFE, world: WORLD, frameOf }); WORLD.flow.open({ ...fl, load: loadFlowSay, onAt: onFlowAt }, !state.mobile, state.viewAt); WORLD.flow.was = null; renderThingNote(); scene3d.lastInputTime = performance.now(); }
 /** 一支筆：在海上某個位置打字 */
 function inkAt({ x, y, w, size, text, hint, hide, center }, done) {
@@ -3593,13 +3603,13 @@ function renderTowerNote(el) {
   if (t) {
     const N = towerNote(t, { esc, D }); put(N.html);
     for (const [text, to, href] of N.links) { if (href) { const a = document.createElement('a'); a.textContent = text; a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; el.querySelector('.tn-links').appendChild(a); } else { const q = byId(to) || (to && WORLD.peek(to)); if (q) mk('.tn-links', text, () => goThing(q), true, 'is-case'); else if (to?.startsWith('#')) mk('.tn-links', text, () => navigateSeaHash(to), true, 'is-case'); } }
-    if (t.tw === 'repo') { if (state.sortRepo === t.raw.id) for (const d of D.repos.domains) { if (d.id !== t.raw.domain) mk('.tn-act', d.t, () => { t.raw.domain = d.id; state.sortRepo = null; env.setRepoDomain?.(t.raw.id, d.id); THINGS = WORLD.updateTower(LIFE); goThing(byId(`r-${t.raw.id}`), true); }); } else mk('.tn-act', '搬到別區', () => { state.sortRepo = t.raw.id; renderThingNote(); }); }
-    if (t.tw === 'oil' && t.raw.refresh) mk('.tn-act', '現在再看一次剩多少', async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = '正在看…'; const v = await env.refreshOil?.(t.raw.id).catch(() => null); if (v) { Object.assign(t.raw, v); t.text = `${t.raw.t}　剩 ${Math.round(t.raw.v)}%`; WORLD.appendAtlas([t]); renderThingNote(); } else b.textContent = '暫時看不到'; });
+    if (t.tw === 'repo') { if (state.sortRepo === t.raw.id) for (const d of D.repos.domains) { if (d.id !== t.raw.domain && !d.loose) mk('.tn-act', d.t, () => { const r = t.raw, was = r.domain, move = (to) => { r.domain = to; const here = state.thing?.key === `tower/r-${r.id}`; THINGS = WORLD.updateTower(LIFE); if (here) goThing(WORLD.byKey.get(`tower/r-${r.id}`), true); }; state.sortRepo = null; move(d.id); void keepOr(env.setRepoDomain?.(r.id, d.id), () => move(was)); }); } else mk('.tn-act', '搬到別區', () => { state.sortRepo = t.raw.id; renderThingNote(); }); }
+    if (t.tw === 'oil' && t.raw.refresh) mk('.tn-act', '現在再看一次剩多少', async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = '正在看…'; const v = await env.refreshOil?.(t.raw.id).catch(() => null); if (v) { Object.assign(t.raw, v); t.text = oilText(t.raw); WORLD.appendAtlas([t]); renderThingNote(); } else b.textContent = '暫時看不到'; });
     const L = neighbours(t), i = L.indexOf(t); mk('.tn-nav', '‹ 前一個', () => stepThing(-1), i > 0); mk('.tn-nav', '後一個 ›', () => stepThing(1), i < L.length - 1); mk('.tn-nav', `回到${TOWER_TABS.find((x) => x[0] === tab)[1]}`, leaveThing);
   } else {
     put(`${tab === 'all' ? `<div class="tn-when">${esc(D.now)}</div>` : ''}<h2>${esc(tab === 'all' ? towerSay(D, tab) : TOWER_TABS.find((x) => x[0] === tab)[1])}</h2>${tab === 'all' ? '<p>塔身是知識怎麼一層層變成光，水面是一天的班表，浮標是送來的資料，外海的蚵棚是倉庫。</p>' : `<p>${esc(towerSay(D, tab))}</p>`}`);
     const bad = WORLD.tower.M.things.filter((x) => x.raw.level === 'warn' || x.raw.level === 'crit' || x.raw.ok === false); for (const x of (tab === 'all' ? bad : bad.filter((q) => tabOf(q) === tab)).slice(0, 4)) mk('.tn-links', `${x.full}：${x.raw.reason || '要看一下'} ›`, () => goThing(x), true, 'is-warn');
-    if (tab === 'all' && env.backup) mk('.tn-act', '匯出一份備份', () => env.backup());
+    if (tab === 'all' && env.backup) mk('.tn-act', '匯出一份備份', async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = '正在準備…'; const err = await env.backup(); b.disabled = false; b.textContent = err ? '再試一次' : '備份存好了'; if (err) seaSays(`沒有存成：${err}`); });
   }
   for (const c of ['.tn-act', '.tn-links', '.tn-nav']) { const b = el.querySelector(c); if (b && !b.childElementCount) b.remove(); }
   el.hidden = false; thingNote.key = 'tower'; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight;
@@ -3607,8 +3617,10 @@ function renderTowerNote(el) {
 /** 對著海說一句，回話從遠處漂過來 */
 function speakHere() {
   const W = innerWidth, w = Math.min(620, W - 40); inkAt({ x: state.mobile ? 20 : W * .5 - w / 2, y: innerHeight - (state.mobile ? 170 : 150), w, size: 22, text: '', hint: '想問什麼、要它做什麼，按 Enter' }, async (text) => {
-    const L = LIFE.tower.talk, id = Date.now(), wait = { id: `a${id}`, d: LIFE.now, who: 'hermes', t: '收到，正在想…', say: '' }; L.push({ id: `q${id}`, d: LIFE.now, who: 'me', t: text, say: '' }, wait); state.viewAt = wait.id; reopenFlow();
-    try { const r = await env.hermes(text); wait.t = r.t; wait.say = r.say; wait.links = r.links; } catch (_) { wait.t = '這次沒有連上，等一下再說一次'; } if (state.view === 'talk') reopenFlow();
+    const L = LIFE.tower.talk, id = Date.now(), wait = { id: `a${id}`, d: LIFE.now, who: 'hermes', t: '正在送出…', say: '' }; L.push({ id: `q${id}`, d: LIFE.now, who: 'me', t: text, say: '' }, wait); state.viewAt = wait.id; reopenFlow();
+    // 回話一段一段來：最多每 0.6 秒重排一次，讀到別句去了就不拉回來
+    let timer = 0; const show = () => { timer = 0; if (state.view === 'talk' && !ctl.signal.aborted) reopenFlow(); }, on = (r) => { Object.assign(wait, { t: r.t, say: [r.doing && `正在做：${r.doing}`, r.approval && `它想執行：${r.approval.command}`, r.approval?.description, r.say].filter(Boolean).join('\n'), ask: !!r.approval, busy: !r.done }); if (r.done || r.approval) { clearTimeout(timer); show(); } else if (!timer) timer = setTimeout(show, 600); };
+    try { wait.busy = true; wait.run = await env.hermes(text, on); } catch (e) { wait.busy = false; wait.t = '這句沒有送出去'; wait.say = e?.message || '等一下再說一次'; show(); }
   });
 }
 // ── 報告：瓶子打開，裡面寫的東西順著水流出來 ──
@@ -3616,7 +3628,7 @@ let openDoc = null;
 function syncReport() {
   const t = state.view === 'read' && state.thing?.wk === 'jar' ? state.thing : null; if (openDoc === t) return;
   if (openDoc) { openDoc.raw.doc?.close?.(); openDoc.raw.doc = null; } openDoc = t; if (!t) return;
-  const D = t.raw.doc = { items: null }; Promise.resolve(env.loadReport?.(t.raw)).then((x) => readReport(x.html, !state.mobile)).then((R) => { if (openDoc !== t) return R.close(); Object.assign(D, R, { items: reportItems(R, t.raw, paras) }); applyMode({ preserveCamera: true }); }, () => { D.failed = true; if (openDoc === t) renderThingNote(); });
+  const D = t.raw.doc = { items: null }; Promise.resolve(env.loadReport(t.raw)).then((x) => readReport(x.html, !state.mobile)).then((R) => { if (openDoc !== t) return R.close(); Object.assign(D, R, { items: reportItems(R, t.raw, paras) }); applyMode({ preserveCamera: true }); }, () => { D.failed = true; if (openDoc === t) renderThingNote(); });
 }
 // ── 找東西：找到的一件件排在水上 ──
 const FOUND = new Map();
@@ -4485,7 +4497,7 @@ function renderSunNote(el) {
     put(`${goalTabs}<div class="tn-tabs">${P.map((p, i) => `<button type="button" data-page="${i}"${i === n ? ' aria-current="true"' : ''}>${esc(p[0])}</button>`).join('')}</div>`, P[n][1]);
     for (const b of el.querySelectorAll('[data-page]')) b.addEventListener('click', () => { state.notePage = { key: `goal/${g.code}`, n: +b.dataset.page }; renderThingNote(); });
     for (const b of el.querySelectorAll('[data-tie]')) b.addEventListener('click', () => { const q = WORLD?.find(b.dataset.tie); if (q) goThing(q); });
-    for (const b of el.querySelectorAll('[data-untie]')) b.addEventListener('click', () => { g.ties = g.ties.filter((x) => x.ref !== b.dataset.untie); env.goalAct?.(g.code, 'untie', b.dataset.untie); renderThingNote(); });
+    for (const b of el.querySelectorAll('[data-untie]')) b.addEventListener('click', () => { const was = g.ties; g.ties = was.filter((x) => x.ref !== b.dataset.untie); void keepGoal(g.code, 'untie', b.dataset.untie, () => { g.ties = was; }); renderThingNote(); });
     if (n === 1 || n === 2) mk('.tn-act', n === 1 ? '從心得裡接一條過來' : '從想法裡接一條過來', () => startTie(g, n === 1 ? 'heart' : 'ideas'));
     else { mk('.tn-act', '改這句話', () => writeGoal(g)); mk('.tn-act', '走到了', () => goalAct(g, 'done')); mk('.tn-act', '先放著', () => goalAct(g, 'paused')); mk('.tn-act', '放下', () => goalAct(g, 'dropped')); }
   }
@@ -4500,9 +4512,16 @@ function writeGoal(g) {
   if (WORLD) WORLD.goalCode = null; inkAt({ x: s.x, y: s.y - 30, w: R * 1.62, size: state.mobile ? 19 : 25, text: g?.t || '', hint: g ? '改好按 Enter' : '想往哪裡走？', center: true }, (text) => goalAct(g || { code: 'new' }, 'write', text));
   const back = () => { if (WORLD) WORLD.goalCode = state.goalCode; scene3d.lastInputTime = performance.now(); }, a = $('ink').querySelector('textarea'); a.addEventListener('blur', back, { once: true });
 }
+/** 目標存不進去：放回原樣再說原因。新寫的目標存好後換成正式的編號 */
+async function keepGoal(code, how, arg, undo) {
+  let r = null; try { r = await env.goalAct?.(code, how, arg); } catch { r = { err: '沒有連上，等一下再試' }; } if (ctl.signal.aborted) return null;
+  if (r?.err) { undo(); seaSays(`沒有存成：${r.err}`); renderThingNote(); } return r;
+}
+function redrawGoals() { THINGS = WORLD.updateWake(LIFE); if (state.goalCode !== null && !LIFE.way.some((g) => g.code === state.goalCode)) state.goalCode = LIFE.way[0]?.code || null; WORLD.goalCode = state.goalCode; if (state.thing) state.thing = WORLD.find(state.thing.key); WORLD.sel = state.thing; if (state.mode === 'place' && state.place === 'sun') applyMode({ preserveCamera: true }); else renderThingNote(); }
 function goalAct(g, how, text) {
-  const W0 = LIFE.way; env.goalAct?.(g.code, how, text);
-  if (how === 'write' && g.code === 'new') { const n = { code: `G-${Date.now()}`, t: text, detail: '', say: '', since: LIFE.now, ev: [], ask: [], ties: [], past: [] }; W0.push(n); state.goalCode = n.code; }
+  const W0 = LIFE.way, was = { way: [...W0], past: [...(LIFE.goalsPast || [])], t: g.t, old: [...(g.past || [])], code: state.goalCode };
+  void keepGoal(g.code, how, text, () => { LIFE.way = was.way; LIFE.goalsPast = was.past; if (g.code !== 'new') { g.t = was.t; g.past = was.old; } state.goalCode = was.code; redrawGoals(); }).then((r) => { if (!r?.code) return; const n = LIFE.way.find((x) => x.temp); if (n) { if (state.goalCode === n.code) state.goalCode = r.code; n.code = r.code; delete n.temp; redrawGoals(); } });
+  if (how === 'write' && g.code === 'new') { const n = { code: `G-${Date.now()}`, temp: true, t: text, detail: '', say: '', since: LIFE.now, ev: [], ask: [], ties: [], past: [] }; W0.push(n); state.goalCode = n.code; }
   else if (how === 'write') { (g.past ||= []).unshift({ d: LIFE.now, t: g.t }); g.t = text; }
   else if (how === 'active') { LIFE.goalsPast = LIFE.goalsPast.filter((x) => x !== g); W0.push({ ev: [], ask: [], ties: [], past: [], say: '', ...g }); state.goalCode = g.code; }
   else { LIFE.way = W0.filter((x) => x !== g); (LIFE.goalsPast ||= []).unshift({ ...g, status: how, d: LIFE.now }); state.goalCode = LIFE.way[0]?.code || null; }
@@ -4512,7 +4531,7 @@ function goalAct(g, how, text) {
 function startTie(g, place) { state.tie = { code: g.code, page: place === 'heart' ? 1 : 2 }; goPlace(place); root.classList.add('is-tying'); $('tie-hint').textContent = `點一個，接到「${g.t}」・Esc 不接了`; }
 function endTie(t) {
   const T = state.tie, g = LIFE.way?.find((x) => x.code === T.code); state.tie = null; root.classList.remove('is-tying'); $('tie-hint').textContent = '';
-  if (t && g) { g.ties = [{ ref: t.key }, ...(g.ties || []).filter((x) => x.ref !== t.key)]; env.goalAct?.(g.code, 'tie', t.key); } state.goalCode = T.code; state.notePage = { key: `goal/${T.code}`, n: T.page }; goPlace('sun');
+  if (t && g) { const was = g.ties || []; g.ties = [{ ref: t.key }, ...was.filter((x) => x.ref !== t.key)]; if (was.some((x) => x.ref === t.key)) g.ties = was; else void keepGoal(g.code, 'tie', t.key, () => { g.ties = was; }); } state.goalCode = T.code; state.notePage = { key: `goal/${T.code}`, n: T.page }; goPlace('sun');
 }
 function updateThingNote() {
   const el = $('thing-note'), W = scene3d.width, H = scene3d.height, home = state.mode === 'place' && state.place === 'today' && !state.thing && !state.query;
@@ -4808,6 +4827,16 @@ const api = {
     }
     if (state.textView) renderTextView();
     syncPlaces(); syncMindBars(); syncTimeBars(); renderThingNote(); refreshCachedMetrics(); scene3d?.renderNow();
+  },
+  /** 燈塔的資料到了，或過一會兒更新。正在跟 HERMES 說話時，手上這段對話留著 */
+  patchTower(tower) {
+    if (!LIFE) return; const was = LIFE.tower, live = was?.talk.some((x) => x.busy || /^[aq]\d/.test(x.id)); if (live) tower.talk = was.talk;
+    LIFE.tower = tower; if (!WORLD) { rebuildPlacesNav(); if (state.textView) renderTextView(); return; }
+    const keep = state.thing?.tw ? state.thing.key : null, first = !was; THINGS = WORLD.updateTower(LIFE);
+    if (keep) { state.thing = WORLD.byKey.get(keep) || WORLD.tower?.M.self || null; WORLD.sel = state.thing; }
+    if (first) { rebuildPlacesNav(); if (resolvePending()) return; }
+    if (state.mode !== 'place' || state.place !== 'tower') return;
+    if (state.textView) renderTextView(); if (state.view && WORLD.flow.on && !live) reopenFlow(); else renderThingNote(); refreshCachedMetrics(); scene3d?.renderNow();
   },
   patchPeriodDetail(level, periodId, item) {
     if (!LIFE || !WORLD) return;

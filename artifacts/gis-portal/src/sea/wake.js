@@ -148,7 +148,7 @@ export function tellApart(t, ...near) {
 }
 /** 背景抓到的東西併進手上這份生活資料 */
 export function joinThings(life, x) {
-  for (const k of ['cases', 'reports', 'years', 'way']) life[k] = x[k];
+  for (const k of ['cases', 'reports', 'years', 'way', 'goalsPast']) life[k] = x[k];
   const have = new Set((x.cases || []).map((c) => c.id)), stars = new Set(life.stars.map((s) => s.id));
   for (const c of x.cases || []) c.stars = c.stars.filter((id) => stars.has(id));
   for (const s of life.stars) { s.know = x.know?.[s.id]; s.cases = (s.know?.cases || []).filter((c) => have.has(c)); }

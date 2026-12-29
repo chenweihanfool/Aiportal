@@ -9,7 +9,7 @@ import { evidenceId, pendingProposalsForGoal, sortGoals, withoutWrong, type Goal
 import type { GraphIndex } from '../graphInsights'
 import type { ThingDims } from '../horizonModel'
 import { overlay, isWrongNow, type PendingItem } from '../knowledgeCorrections'
-import { bulletId, displayOf, matchClaims, parseBody, type Bullet, type BulletSection, type Topic } from '../knowledgeViewModel'
+import { bulletId, displayOf, matchClaims, parseBody, type Bullet, type BulletSection, type Topic, type TopicDiagram } from '../knowledgeViewModel'
 import { isSelf } from '../selfModel'
 import { reportFileHref, type ReportCatalogItem } from '../statusAsideModel'
 import type { Trip } from '../tripsApi'
@@ -20,8 +20,11 @@ export interface SeaCaseEvent { id: string; d: string; t: string; who: string[];
 export interface SeaCase { id: string; name: string; state: SeaCaseState; now: string; stars: string[]; ev: SeaCaseEvent[]; n: number; undated: number; first: string; last: string; who: Array<{ id: string; n: number }> }
 export type SeaPartKind = 'step' | 'judge' | 'pit' | 'law' | 'ask'
 /** id＝句子帳本的編號；沒有帳本的句子不能回報 */
-export interface SeaPart { k: SeaPartKind; t: string; id?: string; wrong?: boolean }
-export interface SeaKnow { parts: SeaPart[]; more: Array<{ t: string; say: string[] }>; cases: string[] }
+export interface SeaPart { k: SeaPartKind; t: string; id?: string; wrong?: boolean; /** 憑哪幾份來源（從 1 起算） */ src?: number[]; /** 剛改寫、還沒收進知識庫的字 */ now?: string; /** 自己剛補的一句 */ mine?: boolean; /** 這一步用到的範本 */ file?: string; tpl?: string }
+export interface SeaSource { id: string; type: string; title: string; date?: string; month?: string; case?: string }
+export interface SeaChartNode { id: string; label: string; phase: number; lane: number; shape: 'step' | 'decision'; pitfall: boolean; unknown: boolean; sub: string; src: number[] }
+export interface SeaChart { name: string; lanes: string[]; phases: string[]; nodes: SeaChartNode[]; edges: Array<{ from: string; to: string; label: string; back: boolean }> }
+export interface SeaKnow { parts: SeaPart[]; more: Array<{ t: string; say: string[] }>; cases: string[]; src: SeaSource[]; grow: Array<{ date: string; text: string }>; chart?: SeaChart }
 export interface SeaMeet { id: string; d: string; t: string; case: string; with: string[] }
 export interface SeaReportFile { id: string; d: string; t: string; say: string; proj: string; href: string }
 export interface SeaYear {
@@ -30,7 +33,8 @@ export interface SeaYear {
   trips: Array<[string, string, number]>; food: number; spots: number
 }
 export interface SeaWayEvent { id: string; d: string; t: string; way: 'to' | 'away'; dim: string | null; from?: string }
-export interface SeaWay { code: string; t: string; detail: string; say: string; sayD: string; ev: SeaWayEvent[]; ask: Array<{ id: string; t: string; why: string; ref?: string }> }
+export interface SeaWay { code: string; t: string; detail: string; say: string; sayD: string; ev: SeaWayEvent[]; ask: Array<{ id: string; t: string; why: string; ref?: string }>; since: string; past: Array<{ d: string; t: string }>; /** link＝後端的編號，拿掉時要用 */ ties: Array<{ ref: string; link: number }> }
+export interface SeaPastGoal { code: string; t: string; status: 'done' | 'paused' | 'dropped'; d: string; days: number; detail: string }
 export interface SeaThings {
   cases?: SeaCase[]
   /** 做法星的內容，照題目編號 */
@@ -40,6 +44,7 @@ export interface SeaThings {
   reports?: SeaReportFile[]
   years?: SeaYear[]
   way?: SeaWay[]
+  goalsPast?: SeaPastGoal[]
 }
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/
@@ -92,8 +97,9 @@ export function knowOf(topic: Topic, pending: readonly PendingItem[] = []): SeaK
   const p = parseBody(topic.body), claims = topic.claims ?? [], hit = matchClaims(p, claims)
   const soon = overlay(claims, pending.filter((x) => x.topicId === topic.id)).byClaim, parts: SeaPart[] = []
   const put = (k: SeaPartKind, sec: BulletSection, L: readonly Bullet[], say?: (b: Bullet) => string) => L.forEach((b, i) => {
-    const c = hit.get(bulletId(sec, i)), wrong = !!c && isWrongNow(c, soon.get(c.id)), t = (say?.(b) || displayOf(b, c).text).replace(/~~/g, '').trim()
-    if (t) parts.push({ k, t, ...(c ? { id: c.id } : {}), ...(wrong ? { wrong } : {}) })
+    const c = hit.get(bulletId(sec, i)), entry = c ? soon.get(c.id) : undefined, wrong = !!c && isWrongNow(c, entry), t = (say?.(b) || displayOf(b, c).text).replace(/~~/g, '').trim()
+    const now = entry?.kind === 'fix' ? entry.text : null, src = b.refs.filter((n) => n >= 1 && n <= topic.sources.length), doc = c ? topic.steps?.find((s) => s.claim === c.id)?.docs[0] : undefined
+    if (t) parts.push({ k, t, ...(c ? { id: c.id } : {}), ...(wrong ? { wrong } : {}), ...(src.length ? { src } : {}), ...(now ? { now } : {}), ...(doc ? { file: doc.family, tpl: doc.templateId } : {}) })
   })
   put('step', 'steps', p.steps); if (!p.steps.length) put('step', 'how', p.how)
   put('judge', 'decisions', p.decisions, (b) => (b.when && b.then ? `如果${b.when}，就${b.then}` : ''))
@@ -105,7 +111,35 @@ export function knowOf(topic: Topic, pending: readonly PendingItem[] = []): SeaK
   const more = ([['為什麼', p.why], ['在做什麼', p.what], ['先準備', p.prep], ['實例', p.examples], ...(p.steps.length ? [['怎麼做的補充', p.how] as const] : [])] as ReadonlyArray<readonly [string, readonly Bullet[]]>)
     .filter(([, L]) => L.length).map(([t, L]) => ({ t, say: L.map((b) => b.text.replace(/~~/g, '')) }))
   if (!parts.length && !more.length) return null
-  return { parts, more, cases: [...new Set(topic.sources.map((s) => s.case).filter((c): c is string => !!c))] }
+  const chart = chartOf(topic.diagram)
+  return {
+    parts, more, cases: [...new Set(topic.sources.map((s) => s.case).filter((c): c is string => !!c))],
+    src: topic.sources.map((s) => ({ id: s.id, type: s.type ?? 'other', title: s.title, ...(s.date ? { date: s.date } : {}), ...(s.month ? { month: s.month.replace('-', '/') } : {}), ...(s.case ? { case: s.case } : {}) })),
+    grow: topic.growth.filter((g) => ISO.test(g.date)).map((g) => ({ date: g.date, text: g.text })).sort((a, b) => b.date.localeCompare(a.date)),
+    ...(chart ? { chart } : {}),
+  }
+}
+
+/** 三種圖解都排成同一種走法：左到右是先後，上下是誰做／哪一條線 */
+export function chartOf(d: TopicDiagram | null | undefined): SeaChart | null {
+  if (!d) return null
+  const node = (n: { id: string; label: string; sub?: string; note?: string; src: number[]; unknown?: boolean }, phase: number, lane: number, o: Partial<SeaChartNode> = {}): SeaChartNode =>
+    ({ id: n.id, label: n.label, phase, lane, shape: 'step', pitfall: false, unknown: !!n.unknown, sub: [n.sub, n.note].filter(Boolean).join('\n'), src: n.src, ...o })
+  if (d.type === 'flow') {
+    return d.nodes.length ? { name: '流程', lanes: d.lanes, phases: d.phases, nodes: d.nodes.map((n) => node(n, n.phase, n.lane, { shape: n.shape, pitfall: !!n.pitfall })), edges: d.edges.map((e) => ({ from: e.from, to: e.to, label: e.label ?? '', back: !!e.back })) } : null
+  }
+  if (d.type === 'map') {
+    const cols = [d.observations, d.frameworks, d.judgments]
+    return cols.some((c) => c.length) ? { name: '想法怎麼連起來', lanes: Array.from({ length: Math.max(...cols.map((c) => c.length)) }, () => ''), phases: ['看到的', '怎麼想', '所以'], nodes: cols.flatMap((c, p) => c.map((n, i) => node(n, p, i))), edges: d.links.map((l) => ({ from: l.from, to: l.to, label: '', back: false })) } : null
+  }
+  if (!d.items.length) return null
+  // 時間線：照日期切成最多六段，每段的字是那一段從哪天開始
+  const L = [...d.items].sort((a, b) => a.date.localeCompare(b.date)), n = Math.min(6, L.length), per = L.length / n, at = (i: number) => Math.min(n - 1, Math.floor(i / per)), lanes = d.tracks.map((t) => t.label), last = new Map<string, string>(), edges: SeaChart['edges'] = []
+  const nodes = L.map((x, i) => {
+    const id = `t${i}`, prev = last.get(x.track); if (prev) edges.push({ from: prev, to: id, label: '', back: false }); last.set(x.track, id)
+    return node({ ...x, id, sub: [x.end ? `${x.date} 到 ${x.end}` : x.date, x.sub].filter(Boolean).join('　') }, at(i), Math.max(0, d.tracks.findIndex((t) => t.id === x.track)))
+  })
+  return { name: '一路走來', lanes, phases: Array.from({ length: n }, (_, p) => L[L.findIndex((_x, i) => at(i) === p)]!.date), nodes, edges }
 }
 
 export const reportsOf = (items: readonly ReportCatalogItem[], base: string): SeaReportFile[] =>
@@ -143,10 +177,21 @@ export function wayOf(goals: readonly Goal[], feed: GoalAiFeed | null, verdicts:
         id: evidenceId(g.code, x), d: x.date, t: x.text, way: x.stance === 'aligned' ? 'to' : 'away', dim: x.dim,
         ...(x.ref && (x.source === 'idea' || x.source === 'insight') ? { from: `${x.source === 'idea' ? 'ideas' : 'heart'}/${x.ref}` } : {}),
       })).sort(newest),
+      since: ([...g.titleHistory].map((h) => h.createdAt).sort().pop() || g.createdAt).slice(0, 10),
+      past: pastTitles(g),
+      ties: g.links.map((l) => ({ ref: `${l.kind === 'idea' ? 'ideas' : 'heart'}/${l.ref}`, link: l.id })),
       ask: pendingProposalsForGoal(g.code, feed, judged).map((p) => (p.type === 'retitle' ? { id: p.id, t: `改寫成「${p.text}」`, why: p.why } : { id: p.id, t: '這也是它的根據', why: p.why, ref: `${p.kind === 'idea' ? 'ideas' : 'heart'}/${p.ref}` })),
     }
   })
 }
+
+/** 以前的說法：現在這句不算，新的在前 */
+const pastTitles = (g: Goal): Array<{ d: string; t: string }> =>
+  [...g.titleHistory].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).filter((h, i) => !(i === 0 && h.title === g.title)).map((h) => ({ d: h.createdAt.slice(0, 10), t: h.title }))
+
+export const pastGoalsOf = (goals: readonly Goal[]): SeaPastGoal[] =>
+  goals.filter((g) => g.status !== 'active').map((g) => ({ code: g.code, t: g.title, status: g.status as SeaPastGoal['status'], d: g.updatedAt.slice(0, 10), days: Math.max(1, diffDays(g.updatedAt.slice(0, 10), g.createdAt.slice(0, 10)) + 1), detail: g.detail ?? '' }))
+    .sort((a, b) => b.d.localeCompare(a.d))
 
 /** 事件頁的正文 → 看得懂的幾行：去掉標題、欄位、連結符號與出處那一節 */
 export function seaSay(md: string): string {
