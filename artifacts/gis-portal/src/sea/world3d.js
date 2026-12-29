@@ -381,8 +381,20 @@ export class World3D {
   _repackAtlas(items) {
     const cur = this.sel?.owner || this.sel, keep = new Set(items);
     if (this.wake) for (const o of [...(this._opened || [])]) if (o !== cur && !this.wake.meta.subs.get(o).some((t) => keep.has(t))) { const gone = new Set(this.wake.meta.subs.get(o)); this.things = this.things.filter((t) => !gone.has(t)); for (const t of gone) this.byKey.delete(t.key); this._opened.delete(o); }
+    this._packText(items);
+  }
+  /** 從頭排一次：first 先排，再來是眼前這一處的，其餘放得下才放 */
+  _packText(first) {
+    this._cantFit = null;
     this._atlasCtx.clearRect(0, 0, ATLAS, ATLAS); this._atlasSeen = new Map(); this._atlasX = this._atlasY = 0; this._atlasFull = false;
-    this._drawAtlasItems([...new Set([...items, ...this.things])]); this._atlasFull = false;
+    this._drawAtlasItems([...new Set([...first, ...this.things.filter((t) => t.place === this.place), ...this.things])]); this._atlasFull = false;
+  }
+  /** 該出現卻沒有字的（貼圖放不下、被別批擠掉了）：讓它們先排，擠掉眼前用不到的 */
+  _refillText() {
+    const now = performance.now(); if (!this._noText?.length || now < (this._refillNext || 0)) return;
+    const L = this._noText; this._noText = null;
+    this._packText([...L, ...(this.list || []).filter((t) => t.uv && t.want > 0)]); this._uploadAtlas(); this.s.lastInputTime = now;
+    this._cantFit = new Set(L.filter((t) => !t.uv)); this._refillNext = now + 600; // 眼前的連整張都放不下：近的先，剩下的不再反覆重排
   }
   /** 增補新文字進現有圖集，不重建整個場景、不閃 */
   appendAtlas(items) {
@@ -517,6 +529,7 @@ export class World3D {
   }
   /** 每幀：算螢幕位置、挑哪些字站得出來（近的先、不互相蓋、不蓋介面） */
   layout(dt) {
+    this._refillText(); const noText = [];
     const s = this.s, W = s.width, H = s.height, k0 = (H * 0.5) / Math.tan(s.fov * 0.5), e = s.eye, list = [];
     const wkBusy = this.wake?.tick(this, s.reducedMotion), trBusy = (this.timeRiver ? this.timeRiver.tick(s.reducedMotion) : false) || wkBusy || this.flow.tick(s.reducedMotion);
     const mobile = W <= 768, minPx = mobile ? 21 : 23, maxPx = mobile ? 34 : 42;
@@ -595,6 +608,7 @@ export class World3D {
           t.pri = 400 + D;
           list.push(t);
         }
+        if (t.text && !this._cantFit?.has(t) && t.h * pxPer > 6.5 && (sel || hit || (t.place === this.place && !t.reef) || (t.reef && this.reefOf === t.raw.h)) && p.x > -W * .2 && p.x < W * 1.2 && p.y > -H * .2 && p.y < H * 1.2) { t.D = D; noText.push(t); }
         continue;
       }
       const twNamed = t.twPlace && this.taiwan && (this.taiwan.filter === 'want' || this.taiwan.filter === 'nearby'); // 只剩幾個地點時，遠看也要讀得到名字
@@ -691,7 +705,8 @@ export class World3D {
       t.a += (t.want - t.a) * step; if (Math.abs(t.want - t.a) < .01) t.a = t.want; else busy = true;
       const g = this.hot === t ? 1 : 0; t.hw += (g - t.hw) * (1 - Math.exp(-dt * 16)); if (Math.abs(g - t.hw) < .01) t.hw = g; else busy = true;
     }
-    this.list = list; this.busy = busy || trBusy;
+    this._noText = noText.sort((a, b) => (b === this.sel) - (a === this.sel) || a.D - b.D);
+    this.list = list; this.busy = busy || trBusy || noText.length > 0;
   }
   draw(gl, t) {
     const s = this.s; const D = this.data;
