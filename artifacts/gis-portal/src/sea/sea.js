@@ -13,6 +13,7 @@ import { CASE_FILTERS, caseSummary, joinThings, reportFilters, wakeCamera } from
 import { viewsOf, flowOf, paras } from './views.js';
 import { readReport, reportItems } from './reportRead.js';
 import { flowNote } from './flowNote.js';
+import { textFull, textNav } from './textFull.js';
 import { oilText, TOWER_FLOW, TOWER_TABS, tabOf, towerCamera, towerFrame, towerNote, towerSay } from './tower.js';
 import { wakeLinks, wakeNote } from './wakeNote.js';
 import { aheadSummary } from './ahead.js';
@@ -1048,13 +1049,13 @@ function renderSearchResults() {
           const act = cmd.action;
           if (act.type === 'hash') {
             const h = act.hash.startsWith('#') ? act.hash : `#${act.hash}`;
-            if (env.owns(h)) navigateSeaHash(h);
-            else env.go(h);
+            navigateSeaHash(h);
           } else if (act.type === 'ideas') {
-            if (hasPlace('ideas')) goPlace('ideas');
-            else env.go('#sea/ideas');
+            goPlace('ideas');
           } else if (act.type === 'repoList') {
-            if (WORLD?.tower) goView(WORLD.tower.M.self, 'repos');
+            navigateSeaHash('#sea/tower/~repos');
+          } else if (act.type === 'chat') {
+            navigateSeaHash('#sea/tower/~talk');
           } else {
             goFind(trimmedQ);
           }
@@ -2048,6 +2049,14 @@ function parseSeaHash(rawInput) {
     return { mode: 'place', place: 'days', timeLevel: lv, timePeriod: null, timeStopIdx: 0, thing: pThing, canonicalTime: canonical, pendingAnchor: stopRef || null, pendingPhrase: routePhrase || null, explicitStop: !!stopRef && !routePhrase, routeStop: stopRef || null };
   }
   const late = parts[0] === 'sea' && LATE_PLACES.has(parts[1]), here = `#${raw}`;
+  // 一件事：在哪趟船上就到那趟船的那一件；沒有上船的看是哪一天；都不是就用找的
+  if (parts[0] === 'sea' && parts[1] === 'event') {
+    let id = parts.slice(2).join('/'); try { id = decodeURIComponent(id); } catch (_) {}
+    if (!state._thingsReady) return { mode: 'place', place: 'today', thing: null, pendingTimeHash: here };
+    const c = LIFE.cases?.find((q) => q.ev.some((e) => e.id === id)), who = c ? null : LIFE.people.find((q) => q.meet?.some((m) => m.id === id || m.id.endsWith(`.${id}`))), d = /\d{4}-\d{2}-\d{2}/.exec(id)?.[0];
+    return parseHash(c ? `#sea/cases/${encodeURIComponent(c.id)}/~walk/${encodeURIComponent(id)}` : who ? `#sea/people/${encodeURIComponent(who.id)}/~walk` : d ? `#time/day/${d}` : `#sea/find/${encodeURIComponent(id)}`);
+  }
+  if (parts[0] === 'sea' && parts[1] === 'tower' && !LIFE.tower) return { mode: 'place', place: 'today', thing: null, pendingTimeHash: here };
   if (parts[0] === 'sea' && (!Object.hasOwn(PLACES, parts[1] || '') || !hasPlace(parts[1]))) {
     return { mode: 'place', place: 'today', thing: null, pendingTimeHash: parts[1] === 'ahead' ? inputStr : late && !state._thingsReady ? here : null, missing: late && state._thingsReady ? here : null };
   }
@@ -2327,14 +2336,14 @@ function renderPlaceTextView(tv, place) {
       div.innerHTML = `${esc(label)}${meta ? `<span class="tv-case-meta">${esc(meta)}</span>` : ''}`;
       return div;
     }
+    if (!state.use3D) { // 沒有立體海面：名字就是名字，內容已經在下面
+      const d = document.createElement('div'); d.className = 'tv-stop-name'; d.dataset.key = key; d.innerHTML = `${esc(label)}${meta ? `<span class="tv-case-meta">${esc(meta)}</span>` : ''}`; return d;
+    }
     const b = document.createElement('button');
-    b.type = 'button';
+    b.type = 'button'; b.dataset.key = key;
     b.className = 'tv-stop-name';
     b.innerHTML = `${esc(label)}${meta ? `<span class="tv-case-meta">${esc(meta)}</span>` : ''}`;
-    b.addEventListener('click', () => {
-      if (!forceNoGL && state.use3D) setTextView(false);
-      goThing(th);
-    });
+    b.addEventListener('click', () => { setTextView(false); goThing(th); });
     return b;
   };
   if (place === 'heart' && LIFE.heart) {
@@ -2689,12 +2698,34 @@ function renderPlaceTextView(tv, place) {
   return false;
 }
 
+/** 文字版站在哪：只看網址與資料，沒有立體場景也對得到 */
+function textRoute() {
+  const full = window.location.hash, m = VIEW_TAIL.exec(full), h0 = m ? full.slice(0, m.index) : full, dec = (x) => { try { return decodeURIComponent(x); } catch (_) { return x; } };
+  const h = (canonicalSeaTimeHash(h0) ?? canonicalSeaPlaceHash(h0) ?? h0).replace(/^#/, '').split('?')[0].split('#')[0], q = h.split('/'), view = m?.[1] || (h0.startsWith('#sea/') ? null : /\/~([a-z]+)$/.exec(h)?.[1]) || null;
+  if (!h) return { place: 'today', id: null, view };
+  if (q[0] === 'time') return { place: 'days', level: q[1] || 'day', id: q[2] ? dec(q[2]) : null, view };
+  if (q[0] !== 'sea') return { place: null, id: null, view };
+  const id = q.slice(2).filter((x) => !x.startsWith('~')).map(dec).join('/') || null;
+  if (q[1] === 'event') { const c = LIFE.cases?.find((x) => x.ev.some((e) => e.id === id)), d = /\d{4}-\d{2}-\d{2}/.exec(id || '')?.[0]; return c ? { place: 'cases', id: c.id, view } : d ? { place: 'days', level: 'day', id: d, view } : { place: 'find', id, view }; }
+  if (q[1] === 'days') return { place: 'days', level: 'day', id, view };
+  return { place: q[1], id, view };
+}
+/** 上面那排：每一處的名字與網址 */
+const textPlaces = () => PLACE_ORDER.filter(hasPlace).map((k) => (k === 'isles' ? ['業務', ISLES, null] : [PLACES[k].name, k === 'today' ? '#' : k === 'days' ? '#time/day' : `#sea/${k}`, k]));
+let textAt = null;
 function renderTextView() {
-  const tv = $('text-view');
+  const tv = $('text-view'), typing = tv.contains(document.activeElement) && document.activeElement.value; if (typing) return; // 正在打字：等送出再重畫
+  const top = tv.scrollTop, again = textAt === window.location.hash; textAt = window.location.hash;
   tv.innerHTML = '';
-
-  if (state.mode === 'place' && ['trips', 'body', 'money', 'people', 'heart', 'ideas', 'today', 'ahead', 'cases', 'reports', 'year', 'sun', 'stars'].includes(state.place)) {
-    if (renderPlaceTextView(tv, state.place)) return;
+  const route = textRoute(); route.say = (text) => sendTalk(text, renderTextView);
+  tv.appendChild(textNav(textPlaces(), route.place, (q) => { window.location.hash = `#sea/find/${encodeURIComponent(q)}`; }));
+  const settle = () => { tv.scrollTop = again ? top : 0; if (again || !route.id) return; const at = [...tv.querySelectorAll('[data-key]')].find((x) => x.dataset.key === `${route.place}/${route.id}`); at?.scrollIntoView({ block: 'start' }); };
+  if (route.place) {
+    if (!textFull(tv, route, { LIFE, env, longDate, redraw: renderTextView, search: (q) => findThing(q).raw }) && !renderPlaceTextView(tv, route.place)) {
+      const p = document.createElement('p'), wait = route.place === 'tower' ? !LIFE.tower : route.place === 'days' ? !LIFE.periods : route.place === 'ahead' ? !LIFE.plan : !state._thingsReady;
+      p.className = 'flt-stat'; p.textContent = wait ? '這裡的資料還在路上…' : '這裡沒有這一件。上面可以換個地方，或找找看。'; tv.appendChild(p);
+    }
+    settle(); return;
   }
 
   const head = document.createElement('div');
@@ -2734,7 +2765,7 @@ function renderTextView() {
         sBtn.className = 'tv-stop-name';
         sBtn.textContent = `${s.name}${kindTag}`;
         sBtn.addEventListener('click', () => {
-          if (!forceNoGL) setTextView(false);
+          if (state.use3D) setTextView(false);
           navigateToIsle(h.id, s.id);
         });
         st.appendChild(sBtn);
@@ -2811,10 +2842,7 @@ function renderTextView() {
 
 /** 沒有立體繪圖：文字版也要停在網址指的那一區 */
 function openTextFallback() {
-  const p = parseHash();
-  state.mode = p.mode;
-  state.place = p.place || null;
-  setTextView(true);
+  state.use3D = false; root.dataset.textOnly = '1'; setTextView(true);
 }
 
 function setTextView(on) {
@@ -2824,6 +2852,7 @@ function setTextView(on) {
   const btn = $('btn-toggle-text');
   btn.textContent = state.textView ? '回到海圖' : '用文字看';
   btn.setAttribute('aria-pressed', String(state.textView));
+  btn.hidden = state.textView && !state.use3D; // 沒有海圖可以回去
   if (state.textView) renderTextView();
 }
 
@@ -3099,7 +3128,7 @@ function bindEvents() {
 
   on(window, 'keydown', (e) => {
     if (state.textView) {
-      if (e.key === 'Escape' && !forceNoGL) setTextView(false);
+      if (e.key === 'Escape' && state.use3D) setTextView(false);
       return;
     }
     const tag = document.activeElement?.tagName;
@@ -3179,7 +3208,10 @@ function bindEvents() {
 
   const onRoutePop = () => {
     if (routing || !env.owns(window.location.hash)) return; // 離開這片海了，由外殼換頁
-    if (state._toShell?.(window.location.hash)) return;
+    if (!state.use3D) { // 只有文字：照網址重畫就好
+      const c = canonicalSeaTimeHash(window.location.hash) ?? canonicalSeaPlaceHash(window.location.hash); if (c && c !== window.location.hash) history.replaceState(history.state, '', c);
+      renderTextView(); return;
+    }
     const parsed = parseHash();
     const wasPlace = state.mode === 'place';
     const preserve = !!state._preserveCamOnNextPop;
@@ -3210,7 +3242,6 @@ function bindEvents() {
     }
     if (parsed.place === 'ideas') state.ideaFilter = parsed.ideaFilter || (parsed.thing ? state.ideaFilter : 'all');
     if (parsed.place === 'heart') state.mindFilter = parsed.mindFilter || (parsed.thing ? state.mindFilter : 'all');
-    if (!state.use3D) { renderTextView(); return; }
     applyMode({ immediate: false, preserveCamera: preserve });
     if (parsed.twFilter) applyTwRoute(parsed.twFilter);
   };
@@ -3614,14 +3645,16 @@ function renderTowerNote(el) {
   for (const c of ['.tn-act', '.tn-links', '.tn-nav']) { const b = el.querySelector(c); if (b && !b.childElementCount) b.remove(); }
   el.hidden = false; thingNote.key = 'tower'; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight;
 }
+/** 說一句給 HERMES，回話來了就叫 redraw。第一次帶著正在等的那一句 */
+async function sendTalk(text, redraw) {
+  const L = LIFE.tower.talk, id = Date.now(), wait = { id: `a${id}`, d: LIFE.now, who: 'hermes', t: '正在送出…', say: '' }; L.push({ id: `q${id}`, d: LIFE.now, who: 'me', t: text, say: '' }, wait); redraw(wait);
+  // 回話一段一段來：最多每 0.6 秒重排一次，讀到別句去了就不拉回來
+  let timer = 0; const show = () => { timer = 0; if (!ctl.signal.aborted) redraw(); }, on = (r) => { Object.assign(wait, { t: r.t, say: [r.doing && `正在做：${r.doing}`, r.approval && `它想執行：${r.approval.command}`, r.approval?.description, r.say].filter(Boolean).join('\n'), ask: !!r.approval, busy: !r.done }); if (r.done || r.approval) { clearTimeout(timer); show(); } else if (!timer) timer = setTimeout(show, 600); };
+  try { wait.busy = true; wait.run = await env.hermes(text, on); } catch (e) { wait.busy = false; wait.t = '這句沒有送出去'; wait.say = e?.message || '等一下再說一次'; show(); }
+}
 /** 對著海說一句，回話從遠處漂過來 */
 function speakHere() {
-  const W = innerWidth, w = Math.min(620, W - 40); inkAt({ x: state.mobile ? 20 : W * .5 - w / 2, y: innerHeight - (state.mobile ? 170 : 150), w, size: 22, text: '', hint: '想問什麼、要它做什麼，按 Enter' }, async (text) => {
-    const L = LIFE.tower.talk, id = Date.now(), wait = { id: `a${id}`, d: LIFE.now, who: 'hermes', t: '正在送出…', say: '' }; L.push({ id: `q${id}`, d: LIFE.now, who: 'me', t: text, say: '' }, wait); state.viewAt = wait.id; reopenFlow();
-    // 回話一段一段來：最多每 0.6 秒重排一次，讀到別句去了就不拉回來
-    let timer = 0; const show = () => { timer = 0; if (state.view === 'talk' && !ctl.signal.aborted) reopenFlow(); }, on = (r) => { Object.assign(wait, { t: r.t, say: [r.doing && `正在做：${r.doing}`, r.approval && `它想執行：${r.approval.command}`, r.approval?.description, r.say].filter(Boolean).join('\n'), ask: !!r.approval, busy: !r.done }); if (r.done || r.approval) { clearTimeout(timer); show(); } else if (!timer) timer = setTimeout(show, 600); };
-    try { wait.busy = true; wait.run = await env.hermes(text, on); } catch (e) { wait.busy = false; wait.t = '這句沒有送出去'; wait.say = e?.message || '等一下再說一次'; show(); }
-  });
+  const W = innerWidth, w = Math.min(620, W - 40); inkAt({ x: state.mobile ? 20 : W * .5 - w / 2, y: innerHeight - (state.mobile ? 170 : 150), w, size: 22, text: '', hint: '想問什麼、要它做什麼，按 Enter' }, (text) => sendTalk(text, (wait) => { if (wait) state.viewAt = wait.id; if (state.view === 'talk') reopenFlow(); }));
 }
 // ── 報告：瓶子打開，裡面寫的東西順著水流出來 ──
 let openDoc = null;
@@ -3634,7 +3667,7 @@ function syncReport() {
 const FOUND = new Map();
 function findThing(q) {
   let t = FOUND.get(q); if (t) return t; t = { place: 'find', id: q, key: `find/${q}`, full: `找「${q}」`, text: '', x: 0, y: 0, z: 0, h: 1, raw: { res: null } }; FOUND.set(q, t);
-  Promise.resolve(env.search?.(q)).then((r) => { t.raw.res = r || { hits: [], kinds: [], months: [] }; }, () => { t.raw.res = { hits: [], kinds: [], months: [], failed: true }; FOUND.delete(q); }).then(() => { if (state.thing === t) applyMode({ preserveCamera: true }); });
+  Promise.resolve(env.search?.(q)).then((r) => { t.raw.res = r || { hits: [], kinds: [], months: [] }; }, () => { t.raw.res = { hits: [], kinds: [], months: [], failed: true }; setTimeout(() => FOUND.delete(q), 3000); }).then(() => { if (state.textView) renderTextView(); else if (state.thing === t) applyMode({ preserveCamera: true }); });
   return t;
 }
 function goFind(q) { if (!q) return; clearSearch(); goView(findThing(q), 'all'); }
@@ -4242,8 +4275,7 @@ function renderThingNote() {
     for (const lk of r.links) {
       if (!lk.t || !lk.to) continue;
       link(lk.t, () => {
-        if (lk.to.startsWith('#time/') || lk.to.startsWith('#sea/') || lk.to.startsWith('#case/') || lk.to.startsWith('#isle/')) navigateSeaHash(lk.to);
-        else env.go(lk.to);
+        navigateSeaHash(lk.to);
       }, 'is-case');
     }
   }
@@ -4283,21 +4315,11 @@ function renderThingNote() {
     a.rel = 'noopener noreferrer';
     links.appendChild(a);
   }
-  let dimMapped = false;
-  if (t.place === 'dims') {
-    const dimLink = env.fullPage(t);
-    if (dimLink) {
-      dimMapped = true;
-      const seaDest = dimLink.hash.startsWith('#sea/') ? dimLink.hash.slice(5).split('/')[0] : null;
-      if (seaDest) {
-        if (hasPlace(seaDest)) link(dimLink.text, () => goPlace(seaDest), 'is-case');
-      } else {
-        link(dimLink.text, () => env.go(dimLink.hash));
-      }
-    }
-  }
+  // 有自己一塊地方的面向，直接過去
+  const [dimText, dimPlace] = (t.place === 'dims' && { fitness: ['看身體這座珊瑚園 ›', 'body'], lifeFreedom: ['看財務這座水庫 ›', 'money'], social: ['看每一個人的燈 ›', 'people'], travel: ['看台灣這座島 ›', 'trips'], mind: ['看想通的事 ›', 'heart'] }[t.id]) || [];
+  const dimMapped = !!dimPlace && hasPlace(dimPlace); if (dimMapped) link(dimText, () => goPlace(dimPlace), 'is-case');
   mindLinks(t, link);
-  wakeLinks(t, { link, links, WORLD, ARCH, goThing, goView, goCase: navigateToCase, goSea: navigateSeaHash, goOut: env.go, findDayThing });
+  wakeLinks(t, { link, links, WORLD, ARCH, goThing, goView, goCase: navigateToCase, goSea: navigateSeaHash, findDayThing });
   if (t.star && ARCH.islandByKey.has(r.h)) {
     link(`到「${ARCH.islandByKey.get(r.h).name}」群島 ›`, () => navigateToIsle(r.h), 'is-case');
     const q = WORLD?.byKey.get(`reefs/${r.id}`); if (q && !r.know) link(`踩過的 ${q.raw.pits.length} 個坑 ›`, () => goThing(q), 'is-case');
@@ -4606,15 +4628,7 @@ function init() {
   renderRecentCasesDock();
   bindEvents();
 
-  // 文字版沒收的地方（時間、往前、六維各面、想法、心得）交回外殼開舊頁
-  const wantsTextFallback = (h) => !!canonicalSeaTimeHash(h) || /^#sea\/(?:ahead|dims|ideas|heart|cases|reports|year|stars|sun)(?:\/|$)/.test(canonicalSeaPlaceHash(h) ?? h);
-  state._toShell = (h) => { if (state.use3D || !wantsTextFallback(h)) return false; env.onError(new Error('WebGL2 unavailable')); return true; };
-
   if (forceNoGL) {
-    if (wantsTextFallback(window.location.hash)) {
-      env.onError(new Error('WebGL2 disabled'));
-      return;
-    }
     openTextFallback();
     return;
   }
@@ -4646,18 +4660,10 @@ function init() {
       bindHover();
       try { WORLD = new World3D(scene3d, THINGS, env.loadPhoto); WORLD.obstacles = () => [...cachedHudObstacles, ...(thingNote.rect ? [thingNote.rect] : []), ...(state.mode === 'place' ? [] : WORLD.domPlaced || [])]; scene3d.world = WORLD; } catch (err) { console.error('海上的字畫不出來：', err); }
     } else {
-      if (wantsTextFallback(window.location.hash)) {
-        env.onError(new Error('WebGL2 unavailable'));
-        return;
-      }
       openTextFallback();
       return;
     }
   } catch (err) {
-    if (wantsTextFallback(window.location.hash)) {
-      env.onError(err);
-      return;
-    }
     console.warn('WebGL2 啟動失敗，切換文字版：', err);
     openTextFallback();
     return;
@@ -4750,7 +4756,7 @@ const api = {
     routeNow(); scene3d?.start();
   },
   destroy() { stopAutoSail(); if (WORLD) WORLD.dispose?.(); clearTimeout(searchFrameTimer); active = false; ctl.abort(); scene3d?.stop(); scene3d?.gl?.getExtension('WEBGL_lose_context')?.loseContext(); if (window.__chart?.root === root) delete window.__chart; root.innerHTML = ''; },
-  focusSearch() { $('search-input')?.focus(); },
+  focusSearch() { (state.textView ? $('text-view').querySelector('.tv-find input') : $('search-input'))?.focus(); },
   patchTimeData(patch) {
     if (!LIFE || !WORLD) return;
     let changed = false;
@@ -4825,18 +4831,17 @@ const api = {
       const still = !!scene3d.fly || !scene3d.isRotatedFromDefault(), cam = thingCamera(state.thing);
       scene3d.placeCam = cam; scene3d.defaultCam = scene3d.getDefaultCamera(); if (still) flyFar(cam, 700);
     }
-    if (state.textView) renderTextView();
     syncPlaces(); syncMindBars(); syncTimeBars(); renderThingNote(); refreshCachedMetrics(); scene3d?.renderNow();
   },
   /** 燈塔的資料到了，或過一會兒更新。正在跟 HERMES 說話時，手上這段對話留著 */
   patchTower(tower) {
     if (!LIFE) return; const was = LIFE.tower, live = was?.talk.some((x) => x.busy || /^[aq]\d/.test(x.id)); if (live) tower.talk = was.talk;
-    LIFE.tower = tower; if (!WORLD) { rebuildPlacesNav(); if (state.textView) renderTextView(); return; }
+    LIFE.tower = tower; if (!WORLD) return;
     const keep = state.thing?.tw ? state.thing.key : null, first = !was; THINGS = WORLD.updateTower(LIFE);
     if (keep) { state.thing = WORLD.byKey.get(keep) || WORLD.tower?.M.self || null; WORLD.sel = state.thing; }
     if (first) { rebuildPlacesNav(); if (resolvePending()) return; }
     if (state.mode !== 'place' || state.place !== 'tower') return;
-    if (state.textView) renderTextView(); if (state.view && WORLD.flow.on && !live) reopenFlow(); else renderThingNote(); refreshCachedMetrics(); scene3d?.renderNow();
+    if (state.view && WORLD.flow.on && !live) reopenFlow(); else renderThingNote(); refreshCachedMetrics(); scene3d?.renderNow();
   },
   patchPeriodDetail(level, periodId, item) {
     if (!LIFE || !WORLD) return;
@@ -4905,6 +4910,15 @@ const api = {
     }
   },
 };
+// 資料補進來：沒有立體場景時只換資料；文字版開著就照新的資料重畫
+const plain = {
+  patchTimeData(p) { if (p.listsReady) state._listsReady = true; if (p.periods !== undefined) LIFE.periods = p.periods; if (p.plan !== undefined) LIFE.plan = p.plan || undefined; },
+  patchThings(x) { joinThings(LIFE, x); state._thingsReady = true; },
+  patchPeriodDetail(level, id, item) { const L = LIFE.periods?.[level], i = L ? L.findIndex((x) => x.id === id) : -1; if (i >= 0) L[i] = item; },
+};
+for (const k of ['patchTimeData', 'patchThings', 'patchTower', 'patchPeriodDetail']) {
+  const full = api[k]; api[k] = (...a) => { if (!LIFE) return; if (WORLD || !plain[k]) full.apply(api, a); else plain[k](...a); if (state.textView) renderTextView(); };
+}
 // 顯示卡重置、休眠醒來：畫布已經沒用了，請外層整個重掛
 $('sea').addEventListener('webglcontextlost', () => env.onLost(), { signal: ctl.signal });
 try { init(); } catch (err) { api.destroy(); throw err; }

@@ -57,7 +57,7 @@ export function wakeNote(t, { esc, longDate, state, WORLD, LIFE, act, said }) {
 }
 
 /** 沿著水流走：每一條都通到海上另一樣東西 */
-export function wakeLinks(t, { link, links, WORLD, ARCH, goThing, goView, goCase, goSea, goOut, findDayThing }) {
+export function wakeLinks(t, { link, links, WORLD, ARCH, goThing, goView, goCase, goSea, findDayThing }) {
   const r = t.raw, cutN = (s) => (s.length > 13 ? s.slice(0, 12) + '…' : s), go = (key, pre = '') => { const q = WORLD?.peek(key); if (q) link(`${pre}${cutN(q.full)} ›`, () => goThing(q), 'is-case'); };
   const day = (d) => { const q = findDayThing(d); if (q) link(`看 ${d.slice(5)} 那天 ›`, () => goThing(q), 'is-case'); };
   if (t.wk === 'case') { if (ARCH.shipByName.has(r.name)) link('走一遍它停過的島 ›', () => goCase(r.name, 0), 'is-case'); for (const s of r.stars) go(`stars/${s}`, '做法：'); }

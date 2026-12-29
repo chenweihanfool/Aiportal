@@ -533,26 +533,3 @@ export function dimsOf(summaries: readonly DashboardSummary[], history: readonly
   return list.length ? { total: Math.round(num(total)), list } : null
 }
 
-const DIM_SEA_LINK: Readonly<Record<string, { text: string; hash: string }>> = {
-  lifeFreedom: { text: '走近水庫 ›', hash: '#sea/money' },
-  fitness: { text: '走進珊瑚園 ›', hash: '#sea/body' },
-  travel: { text: '到台灣島 ›', hash: '#sea/trips' },
-  social: { text: '去看人 ›', hash: '#sea/people' },
-  calm: { text: '看往前的航道 ›', hash: '#sea/ahead' },
-  mind: { text: '去看想法 ›', hash: '#sea/ideas' },
-}
-
-/** 這一件的完整內容頁 */
-export function fullPageOf(t: { place: string; id: string; star?: boolean; reef?: boolean; bird?: boolean; trip?: { id: string }; raw: { id: string } }): { text: string; hash: string } | null {
-  const id = encodeURIComponent(t.raw.id)
-  if (t.star || t.reef) return { text: '看完整知識頁 ›', hash: `#knowledge/${id}?full` }
-  if (t.bird) return null
-  // 週的代號：知識庫檔名是「2026-第52週」，報告頁用「2026-W52」
-  const week = /^(\d{4})-第(\d+)週$/.exec(t.raw.id)
-  if (t.place === 'days' && week) return { text: '看這週的週報 ›', hash: `#time/week/${week[1]}-W${week[2]!.padStart(2, '0')}` }
-  if (t.place === 'days') return { text: ISO.test(t.raw.id) ? '看這天的日報 ›' : '看這個月的月報 ›', hash: `#time/${ISO.test(t.raw.id) ? 'day' : 'month'}/${id}` }
-  if (t.place === 'trips') return null
-  if (t.place === 'people') return { text: '看往來的每件事 ›', hash: `#dossier/person/${id}?full` }
-  if (t.place === 'dims') return DIM_SEA_LINK[t.raw.id] ?? null
-  return null
-}
