@@ -6,7 +6,7 @@ export function flowNote({ thing, view, item, n, esc, longDate, WORLD, api, act 
   const go = (key, pre = '') => { const q = WORLD?.peek(key); if (q) links.push([`${pre}${cut(q.full)} ›`, () => api.goThing(q)]); return q; };
   if (item?.stop) { H.push(`<div class="tn-when">${esc(api.when(item.stop.parentPeriod))}</div><h2>第 ${item.i + 1} 段<span class="tn-of">共 ${n} 段</span></h2>`); for (const x of api.phrase(item)) H.push(`<div class="tn-cap"${x.miss ? ' data-phrase-miss="true"' : ''}>${esc(x.t)}</div>`); for (const l of item.stop.raw.links || []) { if (l.t && /^https:\/\//.test(l.href || '')) links.push([l.t, null, l.href]); else if (l.t && l.to) links.push([l.t, () => api.goSea(l.to)]); } return { html: H.join(''), links, acts }; }
   H.push(`<div class="tn-when">${esc(o.full)}</div>`);
-  const i = item ? item.i + 1 : 0, unit = { walk: o.wk === 'case' ? '件' : '次', talk: '句', src: '份', grow: '次', text: '句', read: '段', log: '則' }[view] || '則';
+  const i = item ? item.i + 1 : 0, unit = { walk: o.wk === 'case' ? '件' : '次', talk: '句', src: '份', grow: '次', text: '句', read: '段', log: '則', ver: '版' }[view] || '則';
   if (item) H.push(`<h2>第 ${i} ${unit}<span class="tn-of">共 ${n} ${unit}</span></h2>`);
   if (view === 'walk' && item) {
     if (item.d) cap(longDate(item.d)); if (item.gap > 1) cap(o.wk === 'case' ? `隔了 ${Math.round(item.gap)} 天` : `中間 ${Math.round(item.gap)} 天沒見`);

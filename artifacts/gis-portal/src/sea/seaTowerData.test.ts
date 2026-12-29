@@ -77,3 +77,11 @@ it('航海日誌新的在前；對話第一行當標題', () => {
   expect(L.map((x) => [x.kind, x.t])).toEqual([['這週學到', '1 份做法長大了'], ['更正', '你說這句不對：甲做法'], ['上線 1.0.0', '上線']])
   expect(talkOf([{ id: 1, role: 'user', content: '# 今天**好嗎**\n第二行', at: 1766450000 }, { id: 2, role: 'assistant', content: '  ', at: 0 }] as never)).toEqual([{ id: 'm1', who: 'me', t: '今天好嗎', say: '第二行', d: '2025-12-23' }])
 })
+
+it('版本歷程只有版本、全部都在、新的在前；其他資料都沒回來也有', () => {
+  const versions = Array.from({ length: 90 }, (_, i) => ({ version: `2.${90 - i}.0`, date: '2026-12-01', summary: `第 ${90 - i} 版`, changes: ['一', '二'] }))
+  const T = towerOf({ ...NONE, versions: versions as never, activity: [{ id: 1, message: '主機', occurredAt: '2026-12-22T00:00:00Z' }] as never })
+  expect(T.ver).toHaveLength(90)
+  expect(T.ver[0]).toEqual({ id: 'v2.90.0', d: '2026-12-01', kind: '2.90.0', t: '第 90 版', say: '一\n二' })
+  expect(T.log.some((x) => x.id === 'a1')).toBe(true)
+})

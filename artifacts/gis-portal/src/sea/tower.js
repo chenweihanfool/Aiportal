@@ -6,8 +6,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), G = Math.PI / 180, md = 
 const GOLD = [1, .84, .56], WARM = [1, .74, .42], PALE = [.62, .74, .88], WHITE = [1, .96, .90], EMBER = [1, .46, .30], CYAN = [.58, .86, .98];
 const O = [62, 432], YAW = -14, Y = YAW * G, F = [-Math.sin(Y), -Math.cos(Y)], R = [Math.cos(Y), -Math.sin(Y)];
 const at = (u, v) => [O[0] + R[0] * u + F[0] * v, O[1] + R[1] * u + F[1] * v], FLOOR = 2.45, BASE = 2.0, radius = (y) => 2.55 - y * .078, DIAL = 11.5, RACK = [-46, 30];
-export const TOWER_TABS = [['all', '燈塔'], ['flow', '知識怎麼流'], ['feeds', '送來的資料'], ['jobs', '班表'], ['box', '機器'], ['oil', '燈油'], ['repos', '倉庫'], ['log', '航海日誌'], ['talk', '跟 HERMES 說']];
-export const TOWER_FLOW = new Set(['log', 'talk']);
+export const TOWER_TABS = [['all', '燈塔'], ['flow', '知識怎麼流'], ['feeds', '送來的資料'], ['jobs', '班表'], ['box', '機器'], ['oil', '燈油'], ['repos', '倉庫'], ['log', '航海日誌'], ['ver', '版本歷程'], ['talk', '跟 HERMES 說']];
+export const TOWER_FLOW = new Set(['log', 'ver', 'talk']);
 const hm = (t) => { const [h, m] = t.split(':'); return +h + m / 60; };
 /** 鐘面：0 點離你最近（夜裡的班最多），順時針走一圈 */
 const dial = (h, r = DIAL) => { const a = h / 24 * Math.PI * 2 + Math.PI; return at(Math.sin(a) * r, Math.cos(a) * r); };
@@ -136,8 +136,8 @@ export class Tower {
 /** 說明：整座塔一段話，點到哪個就說哪個 */
 export function towerSay(D, tab) {
   const wrong = [...D.nodes, ...D.jobs, ...D.feeds, ...D.boxes, ...D.gauges, ...D.oil].filter(bad), r = D.repos.list, hot = [...r].sort((a, b) => sum(b.weeks) - sum(a.weeks))[0], late = D.feeds.filter(bad);
-  const none = '暫時讀不到，等一下再看';
-  return { all: D.stale && !wrong.length ? D.stale : wrong.length ? `${wrong.length} 處要看一下：${wrong.slice(0, 3).map((x) => x.t).join('、')}` : '全部好好的', flow: '原料從最底下進來，一層一層往上，最後變成塔頂的光', feeds: !D.feeds.length ? none : `${D.feeds.length} 種資料，${late.length ? `${late.length} 種晚到` : '都準時'}・虛線裡面是準時，越久沒來漂得越遠`, jobs: !D.jobs.length ? none : `水面一圈是一天，光束指著現在・${D.jobs.reduce((n, j) => n + j.at.length, 0)} 班${D.steady?.length ? `，另外 ${D.steady.length} 件一直在跑` : ''}`, box: !D.boxes.length && !D.gauges.length ? none : `${D.boxes.some(bad) ? `${D.boxes.filter(bad).length} 艘船有狀況` : `${D.boxes.length} 艘船都在`}・水尺是硬碟、記憶體、處理器用掉多少`, oil: '油面多高，就是還剩多少', repos: `${r.length} 個倉庫・一座棚十二串是最近十二週，越亮那週動得越多${hot && sum(hot.weeks) ? `；最近最忙的是 ${hot.id}` : ''}` }[tab] || '';
+  const none = D.partial ? '正在看各處的狀況…' : '暫時讀不到，等一下再看';
+  return { all: D.partial ? none : D.stale && !wrong.length ? D.stale : wrong.length ? `${wrong.length} 處要看一下：${wrong.slice(0, 3).map((x) => x.t).join('、')}` : '全部好好的', flow: '原料從最底下進來，一層一層往上，最後變成塔頂的光', feeds: !D.feeds.length ? none : `${D.feeds.length} 種資料，${late.length ? `${late.length} 種晚到` : '都準時'}・虛線裡面是準時，越久沒來漂得越遠`, jobs: !D.jobs.length ? none : `水面一圈是一天，光束指著現在・${D.jobs.reduce((n, j) => n + j.at.length, 0)} 班${D.steady?.length ? `，另外 ${D.steady.length} 件一直在跑` : ''}`, box: !D.boxes.length && !D.gauges.length ? none : `${D.boxes.some(bad) ? `${D.boxes.filter(bad).length} 艘船有狀況` : `${D.boxes.length} 艘船都在`}・水尺是硬碟、記憶體、處理器用掉多少`, oil: '油面多高，就是還剩多少', repos: `${r.length} 個倉庫・一座棚十二串是最近十二週，越亮那週動得越多${hot && sum(hot.weeks) ? `；最近最忙的是 ${hot.id}` : ''}` }[tab] || '';
 }
 const sum = (L) => L.reduce((a, b) => a + b, 0);
 export function towerNote(t, { esc, D, md: _ }) {
