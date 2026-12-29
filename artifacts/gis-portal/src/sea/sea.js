@@ -10,14 +10,15 @@ import { World3D, buildThings, PLACES, riverAt } from './world3d.js';
 import { HEART_FILTERS, IDEA_FILTERS, originLine } from './mind.js';
 import { EYE, lookCam } from './sky.js';
 import { CASE_FILTERS, caseSummary, joinThings, reportFilters, wakeCamera } from './wake.js';
-import { viewsOf, flowOf, paras } from './views.js';
+import { viewsOf, flowOf, dayFlow, paras } from './views.js';
 import { readReport, reportItems } from './reportRead.js';
 import { flowNote } from './flowNote.js';
 import { textFull, textNav } from './textFull.js';
 import { oilText, TOWER_FLOW, TOWER_TABS, tabOf, towerCamera, towerFrame, towerNote, towerSay } from './tower.js';
 import { wakeLinks, wakeNote } from './wakeNote.js';
 import { aheadSummary } from './ahead.js';
-import { TIME_LEVELS, LEVEL_BY_ID, levelCamera, branchStopCamera, timeRiverSummary } from './timeRiver.js';
+import { TIME_LEVELS, LEVEL_BY_ID, timeRiverSummary } from './timeRiver.js';
+import { daysCamera } from './dayWaves.js';
 import { TAIWAN_FILTERS, TAIWAN_PLACE_CAM, WORK_KIND_ZH, isTaiwanTerrainBlocked, twToWorld } from './taiwanSea.js';
 import { bodySummary } from './coral.js';
 import { canonicalSeaPlaceHash, canonicalSeaTimeHash } from './seaRoute';
@@ -77,7 +78,6 @@ const state = {
   timeLevel: 'day', // 'day' | 'week' | 'month' | 'quarter' | 'year'
   timePeriod: null, // 支流展開中的期別
   timeStopIdx: 0,
-  _timeFocusS: null,
   _pendingTimeAnchor: null, // 帶錨點進單期但詳情尚未載完時暫存
   _pendingAt: null,          // 開始等的時候網址停在哪；變了就代表使用者走開了
   _pendingTimeHash: null,   // 背景列表尚未回來前暫存目標期別網址
@@ -3162,6 +3162,10 @@ function bindEvents() {
       return;
     }
 
+    if (state.mode === 'place' && state.place === 'days' && !state.thing && WORLD?.timeRiver && ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'PageDown', 'PageUp', 'Enter'].includes(e.key) && !(e.key === 'Enter' && document.activeElement !== document.body)) {
+      e.preventDefault(); e.stopImmediatePropagation(); const R = WORLD.timeRiver; if (e.key === 'Enter') { const p = R.front(); if (p) goThing(p); return; }
+      document.activeElement?.closest?.('#time-levels')?.contains(document.activeElement) && document.activeElement.blur(); R.step({ ArrowUp: 1, ArrowRight: 1, PageUp: 7, ArrowDown: -1, ArrowLeft: -1, PageDown: -7 }[e.key]); scene3d.lastInputTime = performance.now(); return;
+    }
     if (state.mode === 'place' && state.thing && ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'PageDown', 'PageUp'].includes(e.key)) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -3568,7 +3572,24 @@ function loadFlowSay(item) {
   // 來源另外帶回原檔在哪：有的話，右上角才有「開原檔」
   get(id).then((x) => { const text = typeof x === 'string' ? x : x.text; if (item.src && x.raw) Object.assign(item.src, { raw: x.raw, name: x.name }); put(paras(text || item.hit?.say).filter((p) => p !== item.t)); if (fl.at() === item) renderThingNote(); }, () => put([...paras(item.hit?.say), { t: '（這件的原文暫時讀不到）', tone: 'soft' }]));
 }
+const normSay = (s) => String(s || '').replace(/[\s。！？!?，、；：「」『』（）()—–\-]/g, '');
+const periodWhen = (p) => { const r = p.raw; return `${r.level === 'day' ? formatDayHeading(r.start || r.id) : r.label}${typeof r.score === 'number' ? `　${r.level === 'day' ? '幸福' : '幸福均'} ${Math.round(r.score)}` : ''}`; };
+/** 走進一天：整天的內容排在水面上，那天的浪留在遠處。已經開著同一天就只移到那一段 */
+function openDay() {
+  const p = state.timePeriod, i = state.timeStopIdx, fl = WORLD.flow, f = state._phraseFocus, sig = [p.key, state.mobile, f?.phrase, p.stops.map((s) => `${s.raw.id}${(s.raw.say || []).length}`).join()].join('|');
+  if (fl.on?.sig === sig) { if (fl.at()?.i !== i) fl.jump(i); return; }
+  const o = dayFlow(p, riverAt(0), state.mobile, { when: periodWhen(p), same: normSay, hit: f && f.periodId === p.periodId ? { i, t: f.matchedSentence || '' } : null });
+  fl.open({ ...o, sig, onAt: onFlowAt }, !state.mobile, `s${i}`);
+}
+/** 內容後到：接著打開，鏡頭還沒到讀的位置才飛過去 */
+function showDay() { const was = WORLD.flow.on; openDay(); if (was) return; const cam = WORLD.flow.camera(); scene3d.placeCam = cam; scene3d.defaultCam = scene3d.getDefaultCamera(); flyFar(cam, 900); }
+function onDayAt(item) {
+  const st = item.stop; if (state.thing === st || state.timePeriod !== st.parentPeriod) return void renderThingNote();
+  state.thing = st; state.timeStopIdx = st.stopIdx; state._userSteppedStop = true; WORLD.sel = st; if (WORLD.timeRiver) WORLD.timeRiver.activeStopIdx = st.stopIdx;
+  const b = `#time/${st.periodLevel}/${encodeURIComponent(st.periodId)}`; history.replaceState(history.state, '', st.stopIdx ? `${b}/${st.raw?.id ? encodeURIComponent(st.raw.id) : st.stopIdx}` : b); syncTimeBars(); renderThingNote();
+}
 function onFlowAt(item) {
+  if (item?.stop) return onDayAt(item);
   if (!item || !state.view) return; const h = viewHash(state.thing, state.view, item.id);
   if (window.location.hash !== h) history.replaceState(history.state, '', h);
   state.viewAt = item.id; renderThingNote();
@@ -3586,14 +3607,24 @@ function tapLine(l) {
   const fl = WORLD.flow, i = fl.items.indexOf(l.item); if (l.pic) { fl.big = fl.big === l ? null : l; scene3d.lastInputTime = performance.now(); return; } if (l.part?.go) return goThing(l.part.go);
   fl.sel = l; if (l.item !== fl.at()) fl.jump(i); renderThingNote(); scene3d.lastInputTime = performance.now();
 }
+/** 從「今天」的短句點進來：說清楚對到哪一段，或沒有對到 */
+function dayPhrase(item) {
+  const p = item.stop.periodId, f = state._phraseFocus, m = state._phraseMiss;
+  return [...(f && f.periodId === p && f.stopId === (item.stop.raw.id || null) ? [{ t: `對應「${f.phrase}」` }] : []), ...(m && m.periodId === p && !item.i ? [{ t: `這天日報找不到與「${m.phrase}」對應的段落，先停在這天的開頭`, miss: true }] : [])];
+}
 function renderFlowNote(el) {
   const fl = WORLD.flow, item = fl.at(), t = state.thing;
-  const api2 = { goThing, goView, findDay: (d) => { const p = d && WORLD?.timeRiver?.meta?.periodMap?.get(`day/${d}`); return p && !p.missing ? p : WORLD?.byKey.get(`days/${d}`) || null; }, speak: speakHere, write: writeOnWater, claim: judgeClaim, file: async (f) => { const err = await env.openFile(f); if (err) seaSays(err); }, says: seaSays, redo: renderThingNote, talk: env.talk };
+  const api2 = { goThing, goView, findDay: (d) => { const p = d && WORLD?.timeRiver?.meta?.periodMap?.get(`day/${d}`); return p && !p.missing ? p : WORLD?.byKey.get(`days/${d}`) || null; }, speak: speakHere, write: writeOnWater, claim: judgeClaim, goSea: navigateSeaHash, when: periodWhen, phrase: dayPhrase, file: async (f) => { const err = await env.openFile(f); if (err) seaSays(err); }, says: seaSays, redo: renderThingNote, talk: env.talk };
   const N = flowNote({ thing: t, view: state.view, item, n: fl.items.length, esc, longDate, WORLD, api: api2 });
   el.innerHTML = `<div class="tn-body">${N.html}</div><div class="tn-act"></div><div class="tn-links"></div><div class="tn-nav"></div>`;
   const mk = (box, [text, fn], cls = '', on = true) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.className = cls; b.disabled = !on; b.addEventListener('click', fn); el.querySelector(box).appendChild(b); };
   for (const a of N.acts) mk('.tn-act', a); for (const l of N.links) mk('.tn-links', l, 'is-case');
   if (!N.acts.length) el.querySelector('.tn-act').remove();
+  if (item?.stop) {
+    const P = WORLD.timeRiver?.meta.byLevel[item.stop.periodLevel] || [], i = P.indexOf(item.stop.parentPeriod), u = { day: '天', week: '週', month: '月', quarter: '季', year: '年' }[t.periodLevel];
+    mk('.tn-nav', ['‹ 前一段', () => fl.step(-1)], '', item.i > 0); mk('.tn-nav', ['後一段 ›', () => fl.step(1)], '', item.i < fl.items.length - 1); mk('.tn-nav', [`‹ 前一${u}`, () => stepPeriod(1)], '', i < P.length - 1); mk('.tn-nav', [`後一${u} ›`, () => stepPeriod(-1)], '', i > 0); mk('.tn-nav', ['回到日子', leaveThing]);
+    el.hidden = false; thingNote.key = 'flow'; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight; return;
+  }
   mk('.tn-nav', ['‹ 前一個', () => fl.step(-1)], '', item?.i > 0); mk('.tn-nav', ['後一個 ›', () => fl.step(1)], '', item?.i < fl.items.length - 1); mk('.tn-nav', [`回到${(t.owner || t).wk === 'jar' ? '瓶子' : (t.owner || t).wk === 'case' ? '這趟船' : t.star ? '這份做法' : (t.owner || t).full}`, leaveThing]);
   el.hidden = false; thingNote.key = 'flow'; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight;
 }
@@ -3683,9 +3714,7 @@ function flyFar(cam, ms) {
 
 function placeCamera(k) {
   if (k === 'days' && LIFE.periods) {
-    const focusS = state._timeFocusS;
-    state._timeFocusS = null;
-    return levelCamera(state.timeLevel || 'day', riverAt, state.mobile, focusS);
+    return daysCamera(riverAt(0), state.mobile);
   }
   const p = PLACES[k];
   return state.mobile ? p.tall : p.cam;
@@ -3697,7 +3726,7 @@ function thingCamera(t) {
   const opened = (t.wk || (t.star && WORLD?.wake?.meta.knows.has(t)) || (t.place === 'people' && WORLD?.wake?.meta.meets.has(t))) && wakeCamera(t, !state.mobile, state.view);
   if (opened) return opened;
   const wide = !state.mobile, base = placeCamera(t.place), photo = !!t.photo;
-  if (t.isStop) return branchStopCamera(t, state.mobile);
+  if (t.isStop || t.isPeriod) return daysCamera(riverAt(0), state.mobile);
   if (t.place === 'heart') { // 眼睛往那顆星升過去，星在畫面左上、字在右邊
     const d = [t.x - EYE[0], t.y - EYE[1], t.z - EYE[2]], l = Math.hypot(...d), go = t.mind === 'face' ? 70 : t.mind === 'rule' ? 120 : 105, e = d.map((v, i) => EYE[i] + v / l * go);
     const near = lookCam(e, Math.atan2(-d[0], -d[2]) * 180 / Math.PI - (wide ? 9 : 0), Math.asin(d[1] / l) * 180 / Math.PI - (wide ? (t.mind === 'ins' ? 6 : 1) : 13));
@@ -3749,7 +3778,7 @@ function enterPlace(immediate, keep) {
     if (state.place === 'days') {
       if (state.timePeriod) WORLD.timeRiver.setBranch(state.timePeriod, state.timeStopIdx);
       else {
-        const focusP = state._timeFocusPeriod || null;
+        const focusP = state._timeFocusPeriod || (state.thing?.isPeriod ? state.thing : null);
         state._timeFocusPeriod = null;
         WORLD.timeRiver.setBranch(null, 0);
         WORLD.timeRiver.setLevel(state.timeLevel || 'day', immediate || reducedMotion, focusP);
@@ -3772,15 +3801,15 @@ function enterPlace(immediate, keep) {
   if (WORLD) { WORLD.sel = state.thing; WORLD.mindFilter = state.mindFilter; WORLD.ideaFilter = state.ideaFilter; }
   if (WORLD) { WORLD.view = state.view; WORLD.towerTab = state.place !== 'tower' ? 'all' : state.thing && state.thing.tw !== 'self' ? tabOf(state.thing) : state.view || 'all'; }
   syncReport();
-  const fl = WORLD && state.view && state.thing ? flowOf(state.thing, state.view, { life: LIFE, world: WORLD, frameOf }) : null;
-  if (fl?.items.length) WORLD.flow.open({ ...fl, load: loadFlowSay, onAt: onFlowAt }, !state.mobile, state.viewAt); else WORLD?.flow.close();
+  const day = WORLD && state.place === 'days' && state.timePeriod?.stops?.length, fl = day ? null : WORLD && state.view && state.thing ? flowOf(state.thing, state.view, { life: LIFE, world: WORLD, frameOf }) : null;
+  if (day) openDay(); else if (fl?.items.length) WORLD.flow.open({ ...fl, load: loadFlowSay, onAt: onFlowAt }, !state.mobile, state.viewAt); else WORLD?.flow.close();
   const cam = WORLD?.flow.on ? WORLD.flow.camera() : state.thing ? thingCamera(state.thing) : placeCamera(state.place);
   scene3d.placeCam = cam;
   scene3d.defaultCam = scene3d.getDefaultCamera();
   if (immediate) scene3d.setCamera(cam); else flyFar(cam, keep ? 900 : 0);
   renderThingNote();
   const hint = $('cam-hint');
-  if (hint) hint.textContent = state.thing ? '滾輪／左右鍵換站・拖曳旋轉' : '拖曳旋轉・右鍵平移・滾輪遠近';
+  if (hint) hint.textContent = state.place === 'days' ? (state.thing ? '滾輪往下讀・左右鍵換一段' : '滾輪往以前走・點一道浪讀那一段日子') : state.thing ? '滾輪／左右鍵換站・拖曳旋轉' : '拖曳旋轉・右鍵平移・滾輪遠近';
 }
 
 function goPlace(k) {
@@ -3804,17 +3833,15 @@ function goTimeLevel(newLevel) {
     const closest = WORLD.timeRiver.findClosestPeriod(scene3d.cam.target);
     if (closest) curDate = closest.raw.end || closest.raw.start;
   }
-  let focusS = null, focusP = null;
+  let focusP = null;
   if (curDate && WORLD?.timeRiver) {
     const targetP = WORLD.timeRiver.findContainingPeriod(newLevel, curDate);
     if (targetP) {
-      focusS = targetP.midAge * LEVEL_BY_ID[newLevel].perDay;
       focusP = targetP;
     }
   }
   state.mode = 'place'; state.place = 'days'; state.timeLevel = newLevel;
   state.timePeriod = null; state.timeStopIdx = 0; state.thing = null;
-  state._timeFocusS = focusS;
   state._timeFocusPeriod = focusP;
   pushHash(`#time/${newLevel}`);
   applyMode({ preserveCamera: true });
@@ -4022,6 +4049,7 @@ function wheelThing(dy) {
   if (state.mode !== 'place') return false;
   if (WORLD?.flow.on) { WORLD.flow.scroll(clamp(dy, -160, 160) * .024); scene3d.lastInputTime = performance.now(); return true; }
   if (!state.thing) {
+    if (state.place === 'days' && WORLD?.timeRiver) { WORLD.timeRiver.scroll(clamp(dy, -160, 160) * .0085); scene3d.lastInputTime = performance.now(); return true; }
     if (state.place === 'ahead') {
       const now = performance.now();
       if (now >= wheelLockUntil && Math.abs(dy) > 3) {
@@ -4574,7 +4602,7 @@ function updateThingNote() {
     dn.classList.toggle('is-on', on);
     if (on) { dn.textContent = `${g.d.slice(5)}　${g.v === null ? '沒有紀錄' : Math.round(g.v)}`; dn.style.transform = `translate3d(${g.x.toFixed(1)}px,${g.y.toFixed(1)}px,0) translate(-50%,-100%)`; }
   }
-  scene3d.scrimSoft = state.mode === 'place'; root.classList.toggle('is-flow', !!WORLD?.flow.on); root.classList.toggle('is-reading', !!state.view || state.place === 'find' || (state.place === 'tower' && !!state.thing?.tw && state.thing.tw !== 'self'));
+  scene3d.scrimSoft = state.mode === 'place'; root.classList.toggle('is-flow', !!WORLD?.flow.on); root.classList.toggle('is-reading', !!state.view || (state.place === 'days' && !!WORLD?.flow.on) || state.place === 'find' || (state.place === 'tower' && !!state.thing?.tw && state.thing.tw !== 'self'));
   if (el.hidden) { scene3d.scrimRect = state.mode === 'place' ? null : scene3d.scrimRect; return; }
   const ready = !scene3d.fly || (performance.now() - scene3d.fly.t0) / scene3d.fly.dur > .82;
   el.classList.toggle('is-on', ready);
@@ -4600,7 +4628,7 @@ function updateThingNote() {
       }
     }
     else if (t.twStop) { x = clamp(Math.max(b.right + 150, W * 0.64), W * 0.60, W - w - 28); y = clamp(H * 0.28, 100, H - h - 84); }
-    else if (t.isStop) { x = clamp(Math.max(b.right + 36, W - w - 40), W * 0.56, W - w - 28); y = clamp(H * 0.26, 100, H - h - 96); }
+    else if (t.isPeriod) { x = W * 0.46; y = H * 0.75; } // 那道浪前面的水上
     else if (t.wk || t.star && t.raw.know || t.place === 'people' && t.raw.meet?.length) { x = clamp(W * (t.wk === 'jar' ? .56 : .635), 40, W - w - 36); y = clamp(H * (t.place === 'stars' ? .24 : .27), 96, H - h - 64); }
     else { x = clamp(b.right + (t.mind || t.back ? 64 : 34), 40, W - w - 36); y = clamp((t.photo ? b.top + 8 : b.top - 8), 96, H - h - 64); }
   }
@@ -4646,7 +4674,7 @@ function init() {
       onPickIsland: (isl) => navigateToIsle(isl.harbourId, isl.stopId || null),
       onPickThing: (t) => goThing(t),
       onWheelThing: (dy) => wheelThing(dy),
-      onDragThing: (dx, dy) => { if (!WORLD?.flow.on) return false; WORLD.flow.scroll(-dy * .045); return true; },
+      onDragThing: (dx, dy, touch) => { if (touch && state.mode === 'place' && state.place === 'days' && !state.thing && WORLD?.timeRiver) { WORLD.timeRiver.scroll(dy * .022); return true; } if (!WORLD?.flow.on) return false; WORLD.flow.scroll(-dy * .045); return true; },
       onWheelVoyage: (deltaY) => {
         const now = performance.now();
         if (now < wheelLockUntil) return;
@@ -4784,11 +4812,7 @@ const api = {
           state.timeStopIdx = nextIdx;
           state.thing = np.stops[nextIdx];
           WORLD.timeRiver?.setBranch(np, nextIdx);
-          if (state._routeStop && nextIdx !== prevStopIdx) {
-            const cam = thingCamera(state.thing);
-            scene3d.placeCam = cam;
-            flyFar(cam, 650);
-          }
+          if (state.mode === 'place' && state.place === 'days') showDay();
         } else {
           state.thing = np;
         }
@@ -4894,18 +4918,14 @@ const api = {
         }
         WORLD.timeRiver?.setBranch(pThing, state.timeStopIdx);
         WORLD.sel = state.thing;
-        if (!wasOnStop) {
-          const cam = thingCamera(state.thing);
-          scene3d.placeCam = cam;
-          flyFar(cam, 650);
-        }
+        showDay();
       } else {
         if (isPendingForThis && item?.detailLoaded) {
           state._pendingTodayPhrase = null;
           state._phraseMiss = { periodId, phrase: pendingPh.phrase };
         }
-        state.thing = pThing;
-        WORLD.sel = pThing;
+        state.thing = pThing; state.timePeriod = null;
+        WORLD.sel = pThing; WORLD.flow.close(); // 剛才讀的那一天收起來，這一天的內容還在路上
       }
       syncTimeBars();
       renderThingNote();

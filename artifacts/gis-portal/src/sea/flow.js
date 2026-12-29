@@ -81,7 +81,7 @@ export class Flow {
     for (const l of this.see) {
       if (l.pic) { busy = this._pic(l, s, still) || busy; continue; }
       let sl = l.slot; if (!sl || sl.line !== l) { if (up > 5) { l.box = null; continue; } sl = this.slots.reduce((a, b) => (b.used < a.used ? b : a)); if (sl.line) sl.line.slot = null; sl.line = l; l.slot = sl; this._paint(sl, l); up++; busy = true; }
-      sl.used = this.tick_; const w = l.H * l.px / ROW, p = this.P(this.uX + w / 2, l.g), a = s.project(p[0] - this.r[0] * w / 2, .05, p[2] - this.r[1] * w / 2), b = s.project(p[0] + this.r[0] * w / 2, .05 + l.H, p[2] + this.r[1] * w / 2); if (a && b) l.a *= clamp((H - 62 - a.y) / 34, 0, 1); l.p = p; l.w = w; l.box = a && b && l.a > .01 ? { left: a.x, right: b.x, top: b.y, bottom: a.y } : null; void W; void H;
+      sl.used = this.tick_; const w = l.H * l.px / ROW, p = this.P(this.uX + w / 2, l.g), a = s.project(p[0] - this.r[0] * w / 2, .05, p[2] - this.r[1] * w / 2), b = s.project(p[0] + this.r[0] * w / 2, .05 + l.H, p[2] + this.r[1] * w / 2); if (a && b) l.a *= clamp((H - (this.on.foot || 62) - a.y) / 34, 0, 1); l.p = p; l.w = w; l.box = a && b && l.a > .01 ? { left: a.x, right: b.x, top: b.y, bottom: a.y } : null; void W; void H;
       const h = this.hot === l || this.sel && l.part && this.sel.part === l.part && this.sel.item === l.item ? 1 : 0; l.hw += (h - l.hw) * .25; if (Math.abs(h - l.hw) > .02) busy = true;
     }
     if (up) { const gl = this.gl; gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.generateMipmap(gl.TEXTURE_2D); gl.activeTexture(gl.TEXTURE0); }

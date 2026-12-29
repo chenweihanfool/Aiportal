@@ -4,6 +4,7 @@ const SRC = { pdf: 'PDF', word: 'Word', excel: 'Excel', image: '圖片', text: '
 export function flowNote({ thing, view, item, n, esc, longDate, WORLD, api, act }) {
   const o = thing.owner || thing, H = [], links = [], acts = [], cap = (x) => H.push(`<div class="tn-cap">${esc(x)}</div>`), cut = (s) => (s.length > 14 ? s.slice(0, 13) + '…' : s);
   const go = (key, pre = '') => { const q = WORLD?.peek(key); if (q) links.push([`${pre}${cut(q.full)} ›`, () => api.goThing(q)]); return q; };
+  if (item?.stop) { H.push(`<div class="tn-when">${esc(api.when(item.stop.parentPeriod))}</div><h2>第 ${item.i + 1} 段<span class="tn-of">共 ${n} 段</span></h2>`); for (const x of api.phrase(item)) H.push(`<div class="tn-cap"${x.miss ? ' data-phrase-miss="true"' : ''}>${esc(x.t)}</div>`); for (const l of item.stop.raw.links || []) if (l.t && l.to) links.push([l.t, () => api.goSea(l.to)]); return { html: H.join(''), links, acts }; }
   H.push(`<div class="tn-when">${esc(o.full)}</div>`);
   const i = item ? item.i + 1 : 0, unit = { walk: o.wk === 'case' ? '件' : '次', talk: '句', src: '份', grow: '次', text: '句', read: '段', log: '則' }[view] || '則';
   if (item) H.push(`<h2>第 ${i} ${unit}<span class="tn-of">共 ${n} ${unit}</span></h2>`);

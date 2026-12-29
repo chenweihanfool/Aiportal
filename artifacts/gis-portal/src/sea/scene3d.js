@@ -2463,7 +2463,7 @@ export class Scene3D {
 
         if (this.pointers.size === 1 && this.wasDragged) {
           this._markOperated();
-          if (this.onDragThing?.(dx, dy)) { /* 正在讀：手指往上推，水往前走 */ } else if (this.dragMode === 'pan') {
+          if (this.onDragThing?.(dx, dy, e.pointerType === 'touch')) { /* 正在讀：手指往上推，水往前走 */ } else if (this.dragMode === 'pan') {
             this._panByPixels(dx, dy);
           } else {
             const dYaw = -dx * 0.24;

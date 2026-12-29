@@ -55,7 +55,7 @@ async function open(hash, { view = DESK, nogl = false, sea = true, late = 0, fai
   page.posts = []
   page.on('pageerror', (e) => page.errors.push(e.message))
   await page.addInitScript((g) => {
-    localStorage.setItem('portal_unlocked', 'pw')
+    try { localStorage.setItem('portal_unlocked', 'pw') } catch { return } // 報告在隔離的框裡，沒有儲存空間
     if (g) {
       const c = HTMLCanvasElement.prototype.getContext
       HTMLCanvasElement.prototype.getContext = function (k, ...a) { return /webgl/.test(k) ? null : c.call(this, k, ...a) }
