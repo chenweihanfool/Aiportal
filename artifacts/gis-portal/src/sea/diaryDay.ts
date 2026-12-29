@@ -1,4 +1,4 @@
-// 日記新結構（kb-pipeline schedules/daily-insight.txt，2026-12-29）：先寫這一天（題名、留下的一句、總結、幾個時刻），再寫留給明天的。
+// 日記新結構（kb-pipeline schedules/daily-insight.txt，2026-12-29）：先寫這一天（題名、留下的一句、史評（沒有史評的舊日報是總結）、幾個時刻），再寫留給明天的。
 // 海上的浪直接長自「時刻」：從早到晚一個時刻一個峰，份量多重就多高。純函式；不是這個結構的日報回 null，照舊解析。
 import { DAY_SLOTS, parseReportSections, parseVizLine } from '../reportSections'
 import type { SeaDayMoment, SeaPeriodStop } from './seaData'
@@ -8,9 +8,11 @@ const rowsOf = (body: string) => body.split('\n').map((l) => /^\s*[-*•]\s+(.+?
 const plain = (s: string) => s.replace(/\*\*/g, '').replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, '$2').trim()
 
 export interface DiaryMoment { slot: string; tag: string; weight: number; title: string; text: string }
+/** 史評：查過資料、帶著判斷寫的評論；據＝查到的出處，只收 https */
+export interface DiaryVerdict { who: string; title: string; text: string[]; src: Array<{ t: string; href: string }> }
 export interface DiaryHang { since: string; what: string; date: string; next: string }
 export interface DiaryDay {
-  name: string; kept: string; lead: string; moments: DiaryMoment[]
+  name: string; kept: string; lead: string; moments: DiaryMoment[]; verdicts: DiaryVerdict[]
   echo: { lead: string; days: Array<{ date: string; text: string }> } | null
   spark: { idea: string; first: string } | null
   hangs: DiaryHang[]; joke: string
@@ -21,14 +23,24 @@ export interface DiaryDay {
 export function parseDiaryDay(md: string): DiaryDay | null {
   const { sections } = parseReportSections(String(md ?? ''))
   if (!sections.some((s) => s.title === '時刻')) return null
-  const D: DiaryDay = { name: '', kept: '', lead: '', moments: [], echo: null, spark: null, hangs: [], joke: '', rest: [] }
+  const D: DiaryDay = { name: '', kept: '', lead: '', moments: [], verdicts: [], echo: null, spark: null, hangs: [], joke: '', rest: [] }
   const keep = (title: string, lines: string[]) => { const L = lines.map(plain).filter(Boolean); if (L.length) D.rest.push({ title, lines: L }) }
   for (const s of sections) {
     const rows = rowsOf(s.body), lead = plain(s.body.split('\n').filter((l) => !/^\s*[-*•]\s/.test(l)).join('\n').trim())
     if (s.title === '這一天') { D.name = lead.replace(/[。，、]+$/, ''); keep(s.title, rows) }
     else if (s.title === '留下的一句') { D.kept = lead; keep(s.title, rows) }
     else if (s.title === '當日總結') { D.lead = lead; keep(s.title, rows) }
-    else if (s.title === '時刻') {
+    else if (/^(史評|史官評|史家評)$/.test(s.title)) {
+      const V: DiaryVerdict = { who: s.title, title: lead, text: [], src: [] }, odd: string[] = []
+      for (const r of rows) {
+        const [k = '', a = '', ...b] = cut(r)
+        if (k === '評' && a) V.text.push(plain([a, ...b].join('｜')))
+        else if (k === '據' && a && /^https:\/\/\S+$/.test(b[0] ?? '')) V.src.push({ t: plain(a), href: b[0]! })
+        else odd.push(r)
+      }
+      if (V.text.length) D.verdicts.push(V); else keep(s.title, [lead])
+      keep(s.title, odd)
+    } else if (s.title === '時刻') {
       const odd: string[] = lead ? [lead] : []
       for (const r of rows) {
         const [slot = '', tag = '', w = '', title = '', ...text] = cut(r)
@@ -59,10 +71,11 @@ export const dayMoments = (D: DiaryDay): SeaDayMoment[] => D.moments.map((m) => 
 const md = (d: string) => `${Number(d.slice(5, 7))} 月 ${Number(d.slice(8))} 日`
 const ago = (a: string, b: string) => { const n = Math.round((Date.parse(a) - Date.parse(b)) / 86_400_000); return n >= 360 && n <= 370 ? '一年前' : `${n} 天前` }
 
-/** 一天在水面上的順序：題名與那句話 → 一個時刻一段 → 想起的那天 → 靈光 → 還掛著 → 小插曲 */
+/** 一天在水面上的順序：題名與那句話 → 史評 → 一個時刻一段 → 想起的那天 → 靈光 → 還掛著 → 小插曲 */
 export function diaryStops(D: DiaryDay, date: string, links: (text: string) => SeaPeriodStop['links'], known?: ReadonlySet<string>): SeaPeriodStop[] {
   const out: SeaPeriodStop[] = [], add = (id: string, chapter: string, title: string, say: string[], x: Partial<SeaPeriodStop> = {}) => out.push({ id, chapter, title, d: date, say: say.filter(Boolean), ...x })
   add('name', '這一天', D.name || D.moments.reduce((a, b) => (b.weight > a.weight ? b : a)).title, [D.kept, D.lead])
+  D.verdicts.forEach((v, i) => add(`verdict-${i}`, v.who, v.title || v.who, v.text, v.src.length ? { links: v.src.map((x) => ({ t: `查：${x.t} ↗`, href: x.href })) } : {}))
   D.moments.forEach((m, i) => { const l = links(`${m.title} ${m.text}`); add(`mo-${i}`, m.slot, m.title, [m.text], { cap: `${m.slot}・${m.tag}`, ...(l?.length ? { links: l } : {}) }) })
   if (D.echo && (D.echo.lead || D.echo.days.length)) { const d = D.echo.days[0]?.date; add('echo-0', '倒影', d ? `想起 ${ago(date, d)}` : '想起以前', [D.echo.lead, ...D.echo.days.map((x) => x.text)], d ? { ...(known?.has(d) ? { links: [{ t: `去 ${md(d)}那天 ›`, to: `#time/day/${d}` }] } : {}) } : {}) }
   if (D.spark?.idea) add('spark', '靈光', '靈光一閃', [D.spark.idea, D.spark.first && `第一步：${D.spark.first}`])

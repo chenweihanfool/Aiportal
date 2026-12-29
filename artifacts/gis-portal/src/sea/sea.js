@@ -3618,10 +3618,10 @@ function renderFlowNote(el) {
   const N = flowNote({ thing: t, view: state.view, item, n: fl.items.length, esc, longDate, WORLD, api: api2 });
   el.innerHTML = `<div class="tn-body">${N.html}</div><div class="tn-act"></div><div class="tn-links"></div><div class="tn-nav"></div>`;
   const mk = (box, [text, fn], cls = '', on = true) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.className = cls; b.disabled = !on; b.addEventListener('click', fn); el.querySelector(box).appendChild(b); };
-  for (const a of N.acts) mk('.tn-act', a); for (const l of N.links) mk('.tn-links', l, 'is-case');
+  for (const a of N.acts) mk('.tn-act', a); for (const l of N.links) { if (!l[2]) { mk('.tn-links', l, 'is-case'); continue; } const a = document.createElement('a'); a.textContent = l[0]; a.href = l[2]; a.target = '_blank'; a.rel = 'noopener noreferrer'; el.querySelector('.tn-links').appendChild(a); }
   if (!N.acts.length) el.querySelector('.tn-act').remove();
   if (item?.stop) {
-    const P = WORLD.timeRiver?.meta.byLevel[item.stop.periodLevel] || [], i = P.indexOf(item.stop.parentPeriod), u = { day: '天', week: '週', month: '月', quarter: '季', year: '年' }[t.periodLevel];
+    const P = WORLD.timeRiver?.meta.byLevel[item.stop.periodLevel] || [], i = P.findIndex((x) => x.id === item.stop.parentPeriod.id), u = { day: '天', week: '週', month: '月', quarter: '季', year: '年' }[t.periodLevel];
     mk('.tn-nav', ['‹ 前一段', () => fl.step(-1)], '', item.i > 0); mk('.tn-nav', ['後一段 ›', () => fl.step(1)], '', item.i < fl.items.length - 1); mk('.tn-nav', [`‹ 前一${u}`, () => stepPeriod(1)], '', i < P.length - 1); mk('.tn-nav', [`後一${u} ›`, () => stepPeriod(-1)], '', i > 0); mk('.tn-nav', ['回到日子', leaveThing]);
     el.hidden = false; thingNote.key = 'flow'; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight; return;
   }
@@ -4305,6 +4305,7 @@ function renderThingNote() {
   }
   if (t.isStop && Array.isArray(r.links)) {
     for (const lk of r.links) {
+      if (lk.t && /^https:\/\//.test(lk.href || '')) { const a = document.createElement('a'); a.textContent = lk.t; a.href = lk.href; a.target = '_blank'; a.rel = 'noopener noreferrer'; links.appendChild(a); continue; }
       if (!lk.t || !lk.to) continue;
       link(lk.t, () => {
         navigateSeaHash(lk.to);

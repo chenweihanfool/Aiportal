@@ -44,6 +44,13 @@ describe('日記新結構', () => {
     const all = diaryStops(parseDiaryDay(MD)!, '2026-01-10', () => undefined).flatMap((s) => [s.title, ...s.say, s.cap ?? '']).join('')
     for (const w of ['原來等也是種菜的一部分', '舊書架修好', '兩片層板', '想種一點能吃的', '買一個墊圈', '番茄比他準時', '收成', '修舊的', '70']) expect(all).toContain(w)
   })
+  it('史評接在題名後面：評論分段、出處連站外；不是 https 的不當連結，原樣留著', () => {
+    const md = MD.replace(/- 📝.*\n/, '- 🖋️ 史官評：番茄不是等來的\n  - 評｜他說等是種菜的一部分，我只同意一半。\n  - 評｜真正做事的是每天那一壺水。\n  - 據｜某農業手冊｜https://example.com/a\n  - 據｜壞的｜javascript:alert(1)\n')
+    const S = diaryStops(parseDiaryDay(md)!, '2026-01-10', () => undefined)
+    expect(S.slice(0, 3).map((s) => s.id)).toEqual(['name', 'verdict-0', 'mo-0'])
+    expect(S[1]).toMatchObject({ chapter: '史官評', title: '番茄不是等來的', say: ['他說等是種菜的一部分，我只同意一半。', '真正做事的是每天那一壺水。'], links: [{ t: '查：某農業手冊 ↗', href: 'https://example.com/a' }] })
+    expect(S.find((s) => s.title === '史官評')?.say.join('')).toContain('壞的')
+  })
   it('峰照時段由左到右，擠在一起會讓開，份量重的比較高', () => {
     const L = momentsAt([{ s: '下午', w: 1, t: 'a' }, { s: '下午', w: 5, t: 'b' }, { s: '下午', w: 3, t: 'c' }, { s: '晚上', w: 2, t: 'd' }, { s: '深夜', w: 2, t: 'e' }])
     for (let i = 1; i < L.length; i++) expect(L[i].u - L[i - 1].u).toBeGreaterThan(.15)
