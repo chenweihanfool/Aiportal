@@ -19,11 +19,16 @@ export function wakeNote(t, { esc, longDate, state, WORLD, LIFE, act, said }) {
     P.push([`全部 ${r.n} 件`, r.ev.slice(0, ALL).map((e) => row(e.d.slice(0, 4) === LIFE.now.slice(0, 4) ? md(e.d) : e.d.slice(2).replace(/-0?/g, '/'), e.t)).join('') + (r.n > ALL || r.undated ? `<div class="tn-cap">${[r.n > ALL ? `更早還有 ${r.n - ALL} 件` : '', r.undated ? `另有 ${r.undated} 件沒寫日期` : ''].filter(Boolean).join('、')}</div>` : '')]);
   } else if (t.wk === 'ev' || t.wk === 'meet') {
     when = [longDate(r.d), t.wk === 'ev' ? t.owner.full : r.case].filter(Boolean).join('・');
-    const who = t.wk === 'ev' ? r.who : r.with; const L = said(r.id).split('\n').filter((x) => x && x !== r.t); P.push(['', L.map(para).join('') + (who?.length ? `<div class="tn-cap">${t.wk === 'ev' ? '一起的人' : '還有'}：${who.map(esc).join('、')}</div>` : '') + (r.dims?.some(name) ? `<div class="tn-cap">影響到：${r.dims.map(name).filter(Boolean).map(esc).join('、')}</div>` : '')]);
+    const who = t.wk === 'ev' ? r.who : r.with; const L = (r.say || said(r.id)).split('\n').filter((x) => x && x !== r.t); P.push(['', L.map(para).join('') + (who?.length ? `<div class="tn-cap">${t.wk === 'ev' ? '一起的人' : '還有'}：${who.map(esc).join('、')}</div>` : '') + (r.dims?.some(name) ? `<div class="tn-cap">影響到：${r.dims.map(name).filter(Boolean).map(esc).join('、')}</div>` : '')]);
   } else if (t.wk === 'who') {
     const c = t.owner.raw; when = t.owner.full; P.push(['', `<p>一起做過 ${r.n} 件</p>` + c.ev.filter((e) => e.who.includes(r.id)).slice(0, few).map((e) => row(md(e.d), e.t)).join('')]);
   } else if (t.wk === 'used') {
     const s = WORLD?.byKey.get(`stars/${r.star}`); when = `${t.owner.full}用到的做法`; P.push(['', para(s?.raw.one || s?.raw.w)]);
+  } else if (t.wk === 'node') {
+    const C = t.owner.raw.know.chart, S = (r.src || []).map((k) => t.owner.raw.know.src?.[k - 1]).filter(Boolean), out = C.edges.filter((e) => e.from === r.id).map((e) => [e, C.nodes.find((n) => n.id === e.to)]);
+    when = `${C.phases[r.phase]}・${C.lanes[r.lane]}`; P.push(['', (r.pitfall ? '<div class="tn-cap">這裡踩過坑</div>' : '') + para(r.sub) + out.map(([e, n]) => row(e.label || (e.back ? '退回' : '接著'), n.label)).join('') + (S.length ? `<div class="tn-cap">憑：${S.map((x) => esc(x.title)).join('、')}</div>` : '')]);
+  } else if (t.star && state.view === 'chart') {
+    const C = r.know.chart; when = `${C.nodes.length} 個步驟，${C.lanes.length} 種人一起做`; P.push(['', '<p>由左到右是先後，每一層是一種人。</p><div class="tn-cap">大一點的是要做決定的地方，紅的踩過坑，虛線是退回去重來</div>']);
   } else if (t.star) {
     const K = r.know.parts, bad = (p) => { const a = p.id && state.mindActed.get(`fact:${r.id}|${p.id}`); return a && 'v' in a ? a.v === 'no' : p.wrong; }, n = (k) => K.filter((p) => p.k === k).length; when = `累積 ${r.n} 份紀錄${r.u ? `・${longDate(r.u)}更新` : ''}`;
     P.push(['一句話', para(r.one || r.w) + `<div class="tn-cap">${[['step', '個步驟'], ['judge', '個判斷'], ['pit', '個坑'], ['ask', '件還不知道']].filter(([k]) => n(k)).map(([k, u]) => `${n(k)} ${u}`).join('・')}</div>`]);
@@ -52,19 +57,17 @@ export function wakeNote(t, { esc, longDate, state, WORLD, LIFE, act, said }) {
 }
 
 /** 沿著水流走：每一條都通到海上另一樣東西 */
-export function wakeLinks(t, { link, links, WORLD, ARCH, goThing, goCase, goSea, goOut, findDayThing }) {
+export function wakeLinks(t, { link, links, WORLD, ARCH, goThing, goView, goCase, goSea, findDayThing }) {
   const r = t.raw, cutN = (s) => (s.length > 13 ? s.slice(0, 12) + '…' : s), go = (key, pre = '') => { const q = WORLD?.peek(key); if (q) link(`${pre}${cutN(q.full)} ›`, () => goThing(q), 'is-case'); };
   const day = (d) => { const q = findDayThing(d); if (q) link(`看 ${d.slice(5)} 那天 ›`, () => goThing(q), 'is-case'); };
-  if (t.wk === 'case') { if (ARCH.shipByName.has(r.name)) link('走一遍它停過的島 ›', () => goCase(r.name, 0), 'is-case'); for (const s of r.stars) go(`stars/${s}`, '做法：'); link('看完整卷宗 ›', () => goOut(`#dossier/case/${encodeURIComponent(r.id)}?full`)); }
+  if (t.wk === 'case') { if (ARCH.shipByName.has(r.name)) link('走一遍它停過的島 ›', () => goCase(r.name, 0), 'is-case'); for (const s of r.stars) go(`stars/${s}`, '做法：'); }
   if (t.wk === 'ev') { for (const w of r.who.slice(0, 5)) go(`people/${w}`, '人：'); day(r.d); }
   if (t.wk === 'who') go(`people/${r.id}`, '看你們的來往：');
   if (t.wk === 'used') go(`stars/${r.star}`, '打開這份做法：');
   if (t.wk === 'mate') go(`people/${r.who}`, '人：');
   if (t.star && r.know) for (const c of (r.cases || []).slice(0, 2)) go(`cases/${c}`, '用過它：');
-  if (t.star && r.know) link('圖解、來源與改寫 ›', () => goOut(`#knowledge/${encodeURIComponent(r.id)}?full`));
-  if (t.place === 'people' && !t.wk && r.meet?.length) link('看完整往來 ›', () => goOut(`#dossier/person/${encodeURIComponent(r.id)}?full`));
-  if (t.wk === 'meet') { if (r.case) go(WORLD?.peek(`cases/${r.case}/${r.id}`) ? `cases/${r.case}/${r.id}` : `cases/${r.case}`, '那趟船：'); for (const w of (r.with || []).slice(0, 5)) go(`people/${w}`, '人：'); day(r.d); }
-  if (t.wk === 'jar') { const a = document.createElement('a'); a.textContent = '打開這份報告 ↗'; a.href = r.href; a.target = '_blank'; a.rel = 'noopener noreferrer'; links.appendChild(a); day(r.d); }
+  if (t.wk === 'meet') { if (r.case) { const k = `cases/${r.case}/${r.evId || r.id}`; go(WORLD?.peek(k) ? k : `cases/${r.case}`, '那趟船：'); } for (const w of (r.with || []).slice(0, 5)) go(`people/${w}`, '人：'); day(r.d); }
+  if (t.wk === 'jar') { link('打開來讀 ›', () => goView(t, 'read')); day(r.d); }
   if (t.wk === 'ring') link(`看 ${r.y} 年的年報 ›`, () => goSea(`#time/year/${r.y}`), 'is-case');
   if (t.wk === 'month') link(`看 ${r.m + 1} 月的月報 ›`, () => goSea(`#time/month/${r.y.y}-${String(r.m + 1).padStart(2, '0')}`), 'is-case');
 }

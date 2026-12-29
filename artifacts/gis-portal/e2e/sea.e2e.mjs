@@ -52,10 +52,6 @@ const ready = async (p) => { await p.waitForSelector('[data-testid=sea-world][da
 const place = (p, k) => p.locator(`#places button[data-place=${k}]`).click()
 
 const nav = (p) => p.locator('#places button').evaluateAll((l) => l.map((b) => b.dataset.place).join(' '))
-const esc = async (p, open, name) => {
-  const before = p.url(); await open(); await p.waitForSelector('[aria-modal="true"]'); await p.keyboard.press('Escape'); await p.waitForTimeout(500)
-  check(`Esc 只關${name}`, p.url() === before && (await p.locator('[aria-modal="true"]').count()) === 0, p.url())
-}
 await Promise.all([
   (async () => {
     for (const [name, broken] of [['六維走勢', { '/api/happiness/history': 500 }], ['總覽', { '/api/dashboard': 500 }]]) {
@@ -69,12 +65,10 @@ await Promise.all([
     const p = await open('', { broken: { '/api/feed/thought-context': 500 } }); await ready(p); check('思想脈絡抓不到：其他都在（想法還有想法庫可看）', (await nav(p)).includes('ideas') && (await nav(p)).includes('people') && p.errors.length === 0, p.errors.join('|')); await p.close()
     const d = await open('', { sea: { ...SEA, days: [], stars: [], reefs: [], people: [], birds: [] } }); await ready(d); check('日子做法人都空也能出海', (await nav(d)).startsWith('today') && d.errors.length === 0, d.errors.join('|')); await d.close()
     const k = await open(`#sea/people/${encodeURIComponent('小明')}`); await ready(k)
-    await esc(k, () => k.getByTestId('m-btn-sys').click(), '系統抽屜'); await esc(k, () => k.getByTestId('m-btn-omni').click(), '全部功能')
+    await k.getByTestId('m-btn-sys').click(); await k.waitForTimeout(1800); check('燈號帶到燈塔', (await st(k)).startsWith('place/tower'), await st(k)); await k.goBack(); await k.waitForTimeout(1500)
     const at0 = await st(k)
     await k.evaluate(() => { const i = document.createElement('textarea'); i.id = 'out'; document.body.appendChild(i); i.focus() }); await k.keyboard.press('Escape'); await k.waitForTimeout(400); check('在別的輸入框按 Esc，海不動', (await st(k)) === at0, await st(k))
     await k.evaluate(() => { document.querySelector('#out').remove(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true })) }); await k.waitForTimeout(400); check('選字中的 Esc 不算', (await st(k)) === at0, await st(k))
-    await k.locator('.m-tool-item', { hasText: 'HERMES' }).click(); await k.waitForTimeout(500); await k.keyboard.press('Escape'); await k.waitForTimeout(400); check('HERMES 對話開著時 Esc 不退海', (await st(k)) === at0, await st(k))
-    await k.locator('.m-tool-item', { hasText: 'HERMES' }).click(); await k.waitForTimeout(300)
     await k.evaluate(() => document.querySelector('#sea').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()); await k.waitForTimeout(500); await ready(k)
     check('畫布失效會重掛在原處', (await st(k)) === 'place/people/people/小明' && await k.evaluate(() => !document.querySelector('#sea').getContext('webgl2').isContextLost()), await st(k))
     await k.goto(`${BASE}/#sea/constructor`); await k.waitForTimeout(500); check('亂打的地方回今天', (await st(k)) === 'place/today/' && k.errors.length === 0, k.errors.join('|')); await k.close()
@@ -94,7 +88,7 @@ await Promise.all([
     const dl = p.waitForEvent('download', { timeout: 5000 }); await p.locator('#isle-float .file-link', { hasText: '申請書範本' }).click(); check('範本下載', (await dl).suggestedFilename() === '申請書.docx')
     check('拿不到的檔案不給點', await p.locator('#isle-float .file-link.is-static', { hasText: '舊掃描' }).count() === 1)
     await p.goto(`${BASE}/#isle/bb/in`); await p.waitForTimeout(1500); await p.locator('#isle-float .file-link', { hasText: '申請書範本' }).click(); await p.waitForTimeout(400); check('下載失敗有說明', (await p.locator('.file-err').count()) === 1)
-    await p.goto(`${BASE}/#sea/people/${encodeURIComponent('小明')}`); await ready(p); await p.evaluate(() => { location.hash = '#present/insights' }); await p.waitForTimeout(1000); check('去還沒搬進海的頁，海收起來', p.url().includes('#present/insights') && await p.locator('.sea-root').isHidden(), p.url())
+    await p.goto(`${BASE}/#sea/people/${encodeURIComponent('小明')}`); await ready(p); await p.evaluate(() => { location.hash = '#present/insights' }); await p.waitForTimeout(1000); check('以前的頁都落在海上', p.url().includes('#sea/') && await p.locator('.sea-root').isVisible(), p.url())
     await p.goBack(); await p.waitForTimeout(800); check('回到同一個人', (await st(p)) === 'place/people/people/小明' && await p.locator('.sea-root').isVisible(), await st(p))
     await p.goto(`${BASE}/#case/${encodeURIComponent('甲業務虛構案')}/0`); await ready(p); await p.keyboard.press('ArrowDown'); await p.waitForTimeout(600); check('沿案件往下一站', p.url().endsWith('/1'), p.url())
     check('沒有例外（群島）', p.errors.length === 0, p.errors.join('|')); await p.close()
@@ -103,8 +97,8 @@ await Promise.all([
     const p = await open('', { size: { width: 390, height: 844 } }); await ready(p)
     check('手機不橫捲', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await place(p, 'isles'); await p.waitForTimeout(2000); check('手機到群島', p.url().endsWith('#isles'))
     check('沒有例外（手機）', p.errors.length === 0, p.errors.join('|')); await p.close()
-    const a = await open('', { sea: null }); await a.waitForTimeout(2500); check('沒有海圖時是原首頁', (await a.locator('.sea-root').count()) === 0 && (await a.locator('.m-scroll').innerText()).length > 5); await a.close()
-    const b = await open('', { unlocked: false }); await b.waitForTimeout(1500); check('沒解鎖不載海', (await b.locator('.sea-root').count()) === 0); await b.close()
+    const a = await open('', { sea: null }); await a.waitForTimeout(2500); check('沒有海圖時說清楚、可以再試', await a.getByTestId('sea-down').isVisible()); await a.close()
+    const b = await open('', { unlocked: false }); await b.waitForTimeout(1500); check('沒解鎖不載海，給登入', (await b.locator('.sea-root').count()) === 0 && await b.getByTestId('sea-gate').isVisible()); await b.close()
     const c = await open('', { nogl: true }); await c.waitForTimeout(3000); check('沒有立體繪圖時用文字版', await c.locator('#text-view').isVisible()); await c.close()
   })(),
 ])

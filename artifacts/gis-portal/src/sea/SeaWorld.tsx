@@ -1,15 +1,16 @@
 // 一片海（7.0.0）：業務群島、想法、日子、旅途、人、六維、做法、暗礁都在同一片海上，換地方只移動鏡頭。
 // 引擎在 sea.js；這裡只管掛上／暫停／拆掉、把資料交進去、跟外殼接起來。離開海面去別頁時只暫停，回來不必重載。
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { openOmni, SEA_OPEN } from '../horizonActions'
+import { SEA_OPEN } from '../horizonActions'
 import type { TasksDone } from '../milestones'
-import { goto } from '../navBack'
 import type { DashboardSummary, HappinessHistoryPoint } from '../portalApi'
 import type { TimelineDetail } from '../timelineApi'
 import { mountSea, type SeaApi } from './sea.js'
-import { actSeaMind, assembleSeaPeriodDetail, loadPhoto, loadSea, loadSeaAhead, loadSeaHappiness365, loadSeaPeriodDetail, loadSeaSay, loadSeaThings, loadSeaTimelineLists, openSeaFile, seaLife, type SeaBase } from './seaApi'
-import { fullPageOf, type SeaPeriodItem, type SeaPeriods, type TimeLevel } from './seaData'
+import { actSeaMind, assembleSeaPeriodDetail, loadPhoto, loadSea, loadSeaAhead, loadSeaHappiness365, loadSeaPeriodDetail, loadSeaSay, loadSeaThings, loadSeaTimelineLists, loadSeaTower, openSeaFile, seaLife, type SeaBase } from './seaApi'
+import { backup, claimAct, goalAct, loadHit, loadReport, loadSource, refreshOil, searchSea, setRepoDomain, talk, talkNew, talkRestart, talkStatus } from './seaActs'
+import { type SeaPeriodItem, type SeaPeriods, type TimeLevel } from './seaData'
 import type { SeaThings } from './seaThingData'
+import type { SeaTower } from './seaTowerData'
 import { applyHappinessScores, taipeiToday } from './seaTimeData'
 import { SEA_MARKUP } from './seaMarkup'
 import { isSeaHash } from './seaRoute'
@@ -19,6 +20,8 @@ import './sea.css'
 const DASH_WAIT_MS = 4000
 /** 離開這麼久再回到海上，就看看有沒有新內容；一直看著的時候不換，免得畫面在眼前重掛 */
 const STALE_MS = 5 * 60_000
+/** 站在燈塔旁邊時，這麼久重新看一次主機 */
+const TOWER_MS = 3 * 60_000
 
 export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolean; dashboard: DashboardSummary[]; onFail: () => void }) {
   const root = useRef<HTMLDivElement>(null)
@@ -37,7 +40,8 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
   const tasksDoneRef = useRef<TasksDone | null>(null)
   const thingsRef = useRef<SeaThings | null>(null)
   const thingsSeen = useRef('') // 引擎會在資料上加東西，用原樣的字串比有沒有變
-  useEffect(() => { thingsRef.current = null; thingsSeen.current = '' }, [pw])
+  const towerRef = useRef<SeaTower | null>(null)
+  useEffect(() => { thingsRef.current = null; thingsSeen.current = ''; towerRef.current = null }, [pw])
   const rawDetailsRef = useRef<Map<string, { level: TimeLevel; periodId: string; detail: TimelineDetail }>>(new Map())
   const detailReqSeq = useRef<Map<string, number>>(new Map())
 
@@ -165,19 +169,31 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
       })
     }
 
+    const talking = { say: '', fresh: () => talkNew(pw), restart: () => talkRestart(pw, false) }
+    const seeTalk = () => talkStatus(pw).then((s) => { talking.say = s.say }, () => { talking.say = '' })
+    void seeTalk()
+
     try {
       a = mountSea(el, {
         world: base.world,
-        life: seaLife(base, latest.current),
+        life: { ...seaLife(base, latest.current), ...(towerRef.current ? { tower: towerRef.current } : {}) },
         things: thingsRef.current,
         loadSay: (id) => loadSeaSay(pw, id),
         owns: isSeaHash,
         onRoute: () => window.dispatchEvent(new HashChangeEvent('hashchange')),
         loadPhoto: (u) => loadPhoto(pw, u),
         openFile: (f) => openSeaFile(pw, f),
-        fullPage: fullPageOf,
-        go: (h) => { goto(h) },
-        searchAll: openOmni,
+        loadSource: (id) => loadSource(pw, id),
+        loadHit: (x) => loadHit(pw, x),
+        loadReport: (r) => loadReport(pw, r.href),
+        search: (q) => searchSea(pw, q, thingsRef.current?.cases ?? []),
+        claimAct: (topic, claim, how, text) => claimAct(pw, topic, claim, how, text),
+        goalAct: (code, how, arg) => goalAct(pw, code, how, arg),
+        setRepoDomain: (repo, domain) => setRepoDomain(pw, towerRef.current, repo, domain),
+        backup: () => backup(pw, taipeiToday()),
+        refreshOil: (id) => refreshOil(pw, id),
+        hermes: (text, on) => talk(pw, text, on, () => alive),
+        talk: talking,
         loadPeriodDetail,
         mindActed: mindActed.current,
         mindAct: (kind, id, yes) => actSeaMind(pw, kind, id, yes, base.life.heart?.faces),
@@ -218,6 +234,9 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
       thingsRef.current = x
       api.current?.patchThings(x)
     })
+    const seeTower = () => loadSeaTower(pw, ctl.signal).then((x) => { if (!alive) return; towerRef.current = x; api.current?.patchTower(x) }, () => { /* 下一輪再看 */ })
+    void seeTower()
+    const towerTimer = window.setInterval(() => { if (!document.hidden && /^#sea\/tower/.test(window.location.hash)) { void seeTower(); void seeTalk() } }, TOWER_MS)
     void loadSeaHappiness365(pw).then((hist365) => {
       if (!alive || !hist365 || hist365.length === 0) return
       happinessRef.current = hist365
@@ -228,7 +247,7 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
       }
     })
 
-    return () => { alive = false; ctl.abort(); api.current = null; a?.destroy() }
+    return () => { alive = false; window.clearInterval(towerTimer); ctl.abort(); api.current = null; a?.destroy() }
   }, [mounted, base, pw])
 
   // 等不到六維就先出海；後來才到的話重掛一次補上那幾座山、珊瑚園與水庫。要排在掛載之後，才看得到這次掛上時有沒有六維

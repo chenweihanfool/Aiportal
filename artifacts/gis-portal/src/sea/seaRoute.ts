@@ -167,10 +167,18 @@ export function canonicalSeaPlaceHash(hash: string): string | null {
   const path = (qIdx >= 0 ? withoutAnchor.slice(0, qIdx) : withoutAnchor).replace(/\/+$/, '')
   const query = qIdx >= 0 ? withoutAnchor.slice(qIdx + 1) : ''
 
-  // 東西與地方。加上 ?full＝看原本的完整頁（圖解、來源、改寫、調整目標），不收進海上
-  if (/(?:^|&)full(?:=|&|$)/.test(query)) return null
-  const thing = /^(?:dossier|crew|thing)\/(case|person)\/(.+)$/.exec(path)
-  if (thing) return `#sea/${thing[1] === 'case' ? 'cases' : 'people'}/${encodeURIComponent(safeDecode(thing[2]!).trim())}`
+  // 一件東西：認得的種類到它在海上的位置，其餘（物件、概念、原文）用名字在海上找
+  const thing = /^(?:dossier|past\/dossier|crew|thing)\/([a-z]+)\/(.+)$/.exec(path)
+  if (thing) { const id = encodeURIComponent(safeDecode(thing[2]!).trim()); return KIND_PLACE[thing[1]!]?.(id) ?? `#sea/find/${id}` }
+  if (path === 'crew' || path === 'relations' || path.startsWith('relations/') || path === 'graph') return '#sea/cases'
+  // 這片海怎麼運作的
+  if (path === 'architecture' || path.startsWith('architecture/')) return '#sea/tower/~flow'
+  if (path === 'repos' || path.startsWith('repos/')) return '#sea/tower/~repos'
+  // 以前的四個地方
+  if (path === 'home' || path === 'legacy') return '#'
+  if (path === 'present' || path === 'dim') return '#sea/dims'
+  if (path === 'present/play') return '#sea/trips'
+  if (path === 'past' || path === 'thing') return '#time/day'
   if (path === 'dossier' || path === 'past/dossier' || path.startsWith('past/dossier/')) return '#sea/cases'
   if (path === 'knowledge') return '#sea/stars'
   if (path.startsWith('knowledge/')) return `#sea/stars/${encodeURIComponent(safeDecode(path.slice('knowledge/'.length).split('/')[0]!).trim())}`
@@ -193,7 +201,7 @@ export function canonicalSeaPlaceHash(hash: string): string | null {
   }
   if (path.startsWith('dim/')) {
     const key = safeDecode(path.slice('dim/'.length).split('/')[0] ?? '').trim()
-    if (!DIM_KEYS.has(key)) return null
+    if (!DIM_KEYS.has(key)) return '#sea/dims'
     if (key === 'travel' && query) {
       try {
         const q = new URLSearchParams(query)
@@ -246,52 +254,18 @@ export function canonicalSeaPlaceHash(hash: string): string | null {
     const id = safeDecode(path.slice('insight/'.length).split('/')[0] ?? '').trim()
     return id ? `#sea/heart/${encodeURIComponent(id)}` : '#sea/heart'
   }
+  // 舊頁裡沒有單獨收過來的分頁：到那一塊
+  if (path.startsWith('present/')) return '#sea/dims'
+  if (path.startsWith('past/')) return '#time/day'
+  if (path.startsWith('future/')) return '#sea/sun'
   return null
 }
 
-/** 這片海開不了（沒登入、沒海圖、沒有立體繪圖）時，海上的網址對應到哪個舊頁；沒有對應的回 null */
-export function legacyOfSeaHash(hash: string): string | null {
-  const h = hash.replace(/^#/, '').split('?')[0]!.split('#')[0]!.replace(/\/+$/, '')
-  if (h === 'sea/trips/nearby') return '#food/nearby'
-  if (h === 'sea/trips/want') return '#dim/travel?map=&chip=want'
-  if (h.startsWith('sea/trips/trip-')) return `#trips/${h.slice('sea/trips/trip-'.length)}`
-  if (h === 'sea/trips' || h.startsWith('sea/trips/')) return '#dim/travel?map='
-  const at: Record<string, string> = { body: 'fitness', money: 'lifeFreedom', people: 'social' }
-  const m = /^sea\/(?:(body|money)(?:\/|$)|(people)$)/.exec(h)
-  if (m) return `#dim/${at[(m[1] ?? m[2])!]}`
-  const d = /^sea\/dims\/([^/]+)$/.exec(h)
-  if (d && DIM_KEYS.has(d[1]!)) return `#dim/${d[1]}`
-
-  const first = (root: string) => encodeURIComponent(safeDecode(safeDecode(h.slice(root.length)).split('/')[0]!))
-  if (h.startsWith('sea/people/')) return `#dossier/person/${first('sea/people/')}`
-  if (h === 'sea/cases') return '#dossier'
-  if (h.startsWith('sea/cases/')) return `#dossier/case/${first('sea/cases/')}`
-  if (h === 'sea/stars') return '#knowledge'
-  if (h.startsWith('sea/stars/')) return `#knowledge/${first('sea/stars/')}`
-  if (h === 'sea/reports' || h.startsWith('sea/reports/')) return '#past/reports'
-  const ring = /^sea\/year(?:\/(20\d{2}))?/.exec(h)
-  if (ring) return ring[1] ? `#year/${ring[1]}` : '#year'
-  if (h === 'sea/sun') return '#goal'
-  if (h.startsWith('sea/sun/')) return `#goal/${first('sea/sun/')}`
-
-  if (h === 'sea/ideas') return '#ideas'
-  if (h.startsWith('sea/ideas/')) {
-    const seg = safeDecode(h.slice('sea/ideas/'.length).split('/')[0] ?? '').trim()
-    if (seg === 'maybe') return '#future/maybe'
-    if (seg === 'how') return '#past/thought'
-    if (/^X-[\w-]+$/.test(seg)) return `#ideas/maybe/${encodeURIComponent(seg)}`
-    if (/^IDEA-[\w-]+$/.test(seg)) return `#ideas/${encodeURIComponent(seg)}`
-    return '#ideas'
-  }
-  if (h === 'sea/heart') return '#past/islands'
-  if (h.startsWith('sea/heart/')) {
-    const seg = safeDecode(h.slice('sea/heart/'.length).split('/')[0] ?? '').trim()
-    if (/^V[\w-]+$/.test(seg)) return `#view/${encodeURIComponent(seg)}`
-    if (/^P[\w-]+$/.test(seg)) return `#past/principles/${encodeURIComponent(seg)}`
-    if (/^INS[\w-]+$/.test(seg)) return `#insight/${encodeURIComponent(seg)}`
-    return '#past/islands'
-  }
-  return null
+/** 舊頁網址裡的「這是什麼」→ 海上的地方 */
+const KIND_PLACE: Record<string, (id: string) => string> = {
+  case: (id) => `#sea/cases/${id}`, person: (id) => `#sea/people/${id}`, idea: (id) => `#sea/ideas/${id}`, topic: (id) => `#sea/stars/${id}`,
+  insight: (id) => `#sea/heart/${id}`, view: (id) => `#sea/heart/${id}`, principle: (id) => `#sea/heart/${id}`, trip: (id) => `#sea/trips/trip-${id}`, place: (id) => `#sea/trips/${id}`,
+  event: (id) => `#sea/event/${id}`, diary: (id) => (ISO_DAY.test(safeDecode(id)) ? `#time/day/${id}` : '#time/day'), goal: (id) => `#sea/sun/${id}`, repo: (id) => `#sea/tower/r-${id}`,
 }
 
 export function isSeaHash(hash: string): boolean {

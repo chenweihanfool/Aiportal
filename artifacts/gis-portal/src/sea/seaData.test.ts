@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { DashboardSummary, HappinessHistoryPoint } from '../portalApi'
 import type { ThoughtPayload } from '../thoughtModel'
 import type { Trip } from '../tripsApi'
-import { dimsOf, fullPageOf, ideasOf, parseSeaWorld, tripsOf } from './seaData'
+import { dimsOf, ideasOf, parseSeaWorld, tripsOf } from './seaData'
 import { isSeaHash } from './seaRoute'
 
 const raw = {
@@ -81,22 +81,7 @@ describe('接既有 API', () => {
 
 describe('網址', () => {
   it('海上的網址', () => {
-    for (const h of ['', '#', '#isles', '#sea/days', '#sea/ahead', '#sea/ahead/t1', '#time', '#time/', '#time/day', '#time/week/2026-W51', '#time/day/2026-12-22/2', '#isle/a/s1', '#case/x/0', '#dossier/case/x', '#knowledge/T1', '#past/timeline', '#graph/timeline/day/2026-12-22']) expect(isSeaHash(h)).toBe(true)
-    for (const h of ['#dossier/event/x', '#knowledge/T1?full', '#sea', '#islesx', '#sea/']) expect(isSeaHash(h)).toBe(false)
-  })
-  it('每一件連得到自己的完整頁', () => {
-    const f = (place: string, id: string, x = {}) => fullPageOf({ place, id, raw: { id }, ...x })?.hash
-    expect(f('stars', 'T1', { star: true })).toBe('#knowledge/T1?full')
-    expect(f('days', '2026-01-09')).toBe('#time/day/2026-01-09')
-    expect(f('days', '2026-第02週')).toBe('#time/week/2026-W02')
-    expect(f('days', '2026-01')).toBe('#time/month/2026-01')
-    expect(f('trips', 'x-0', { trip: { id: 'x' } })).toBeUndefined()
-    expect(f('dims', 'calm')).toBe('#sea/ahead')
-    expect(f('dims', 'fitness')).toBe('#sea/body')
-    expect(f('dims', 'lifeFreedom')).toBe('#sea/money')
-    expect(f('dims', 'travel')).toBe('#sea/trips')
-    expect(f('dims', 'social')).toBe('#sea/people')
-    expect(f('dims', 'mind')).toBe('#sea/ideas')
-    expect(f('today', '2026-01-09', { bird: true })).toBeUndefined()
+    for (const h of ['', '#', '#isles', '#sea/days', '#sea/ahead', '#sea/ahead/t1', '#time', '#time/', '#time/day', '#time/week/2026-W51', '#time/day/2026-12-22/2', '#isle/a/s1', '#case/x/0', '#dossier/case/x', '#dossier/event/x', '#knowledge/T1', '#knowledge/T1?full', '#past/timeline', '#graph/timeline/day/2026-12-22']) expect(isSeaHash(h)).toBe(true)
+    for (const h of ['#sea', '#islesx', '#sea/']) expect(isSeaHash(h)).toBe(false)
   })
 })

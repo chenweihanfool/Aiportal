@@ -105,6 +105,7 @@ export class Scene3D {
     this.onWheelVoyage = opts.onWheelVoyage || null;
     this.onPickThing = opts.onPickThing || null;
     this.onWheelThing = opts.onWheelThing || null;
+    this.onDragThing = opts.onDragThing || null;
     this.onHoverChange = opts.onHoverChange || null;
     this.getRoute = opts.getRoute || null;
 
@@ -2462,7 +2463,7 @@ export class Scene3D {
 
         if (this.pointers.size === 1 && this.wasDragged) {
           this._markOperated();
-          if (this.dragMode === 'pan') {
+          if (this.onDragThing?.(dx, dy, e.pointerType === 'touch')) { /* 正在讀：手指往上推，水往前走 */ } else if (this.dragMode === 'pan') {
             this._panByPixels(dx, dy);
           } else {
             const dYaw = -dx * 0.24;

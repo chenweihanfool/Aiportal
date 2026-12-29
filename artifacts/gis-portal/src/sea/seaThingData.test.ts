@@ -6,7 +6,7 @@ import type { Topic } from '../knowledgeViewModel'
 import { parseTopics } from '../knowledgeViewModel'
 // @ts-expect-error 引擎是純 JS
 import { tellApart } from './wake.js'
-import { casesOf, knowOf, meetOf, reportsOf, seaSay, wayOf, yearsOf } from './seaThingData'
+import { chartOf, pastGoalsOf, casesOf, knowOf, meetOf, reportsOf, seaSay, wayOf, yearsOf } from './seaThingData'
 
 const TODAY = '2026-12-20'
 const ev = (id: string, date: string, title: string, c: string | null) => ({ id, date, title, status: null, tags: [], case: c })
@@ -73,7 +73,7 @@ it('往來：一次一筆，附那次還有誰、哪個案', () => {
 describe('做法的內容', () => {
   it('分節對到步驟、判斷、坑、還不知道；有帳本的句子才有編號', () => {
     const k = knowOf(topic)!
-    expect(k.parts.filter((p) => p.k === 'step')).toEqual([{ k: 'step', t: '繞一圈看地面', id: 'c1' }, { k: 'step', t: '記下遮蔽' }])
+    expect(k.parts.filter((p) => p.k === 'step')).toEqual([{ k: 'step', t: '繞一圈看地面', id: 'c1', src: [1] }, { k: 'step', t: '記下遮蔽' }])
     expect(k.parts.find((p) => p.k === 'judge')!.t).toBe('如果天空被擋住，就換一個點')
     expect(k.parts.find((p) => p.k === 'pit')!.t).toBe('只看地圖：到現場才發現有樹')
     expect(k.parts.find((p) => p.k === 'ask')!.t).toBe('雨天會不會影響')
@@ -107,7 +107,7 @@ it('年輪：一年一圈，有新公式就不混舊公式；沒有紀錄的日�
 })
 
 it('目標：只畫進行中的；往別的方向拉的是缺口；說過不是這樣的不再出現', () => {
-  const g = (code: string, status: string) => ({ id: 1, code, title: `目標${code}`, detail: '', status, dims: [], createdAt: '', checkpoints: [], links: [], history: [] }) as unknown as Goal
+  const g = (code: string, status: string) => ({ id: 1, code, title: `目標${code}`, detail: '', status, dims: [], createdAt: '', checkpoints: [], links: [], titleHistory: [] }) as unknown as Goal
   const e = (date: string, stance: 'aligned' | 'drift', text: string, source = 'diary', ref: string | null = null) => ({ date, stance, dim: 'calm', text, source, ref })
   const feed = { generatedAt: '', goals: [{ code: 'G-01', conclusion: { text: '大致往前', date: TODAY }, proposals: [{ id: 'p1', type: 'root', kind: 'principle', ref: 'P2', why: '常一起出現' }, { id: 'p2', type: 'retitle', text: '新寫法', why: '' }], evidence: [e('2026-12-01', 'aligned', '往前'), e('2026-12-10', 'drift', '岔開', 'idea', 'IDEA-0001'), e('2026-12-11', 'aligned', '錯的')] }] } as unknown as GoalAiFeed
   const no = evidenceId('G-01', { date: '2026-12-11', text: '錯的' })
@@ -126,4 +126,21 @@ it('相鄰幾件開頭都一樣時，從不一樣的地方寫起；短的、相�
   expect(tellApart('甲乙丙丁戊己庚辛成果表', '甲乙丙丁戊己庚辛展點圖')).toBe('…成果表')
   expect(tellApart('寄出第一版', '寄出第二版')).toBe('寄出第一版')
   expect(tellApart('甲乙丙丁戊己庚辛', '甲乙丙丁戊己庚辛', undefined)).toBe('甲乙丙丁戊己庚辛')
+})
+
+describe('圖解搬上海', () => {
+  it('流程照原本的人與階段；時間線切成幾段、同一條線前後相連；沒有圖就是沒有', () => {
+    expect(chartOf(null)).toBeNull()
+    const f = chartOf({ type: 'flow', version: 1, lanes: ['甲'], phases: ['一', '二'], nodes: [{ id: 'n1', label: '問', lane: 0, phase: 0, shape: 'decision', src: [] }, { id: 'n2', label: '做', lane: 0, phase: 1, shape: 'step', src: [2], unknown: true }], edges: [{ from: 'n1', to: 'n2', label: '否' }] } as never)!
+    expect(f.nodes.map((n) => [n.id, n.shape, n.unknown])).toEqual([['n1', 'decision', false], ['n2', 'step', true]])
+    expect(f.edges).toEqual([{ from: 'n1', to: 'n2', label: '否', back: false }])
+    const t = chartOf({ type: 'timeline', version: 1, tracks: [{ id: 'a', label: '甲' }, { id: 'b', label: '乙' }], items: [{ track: 'a', date: '2026-03-01', label: '後', src: [] }, { track: 'a', date: '2026-01-01', label: '先', src: [] }, { track: 'b', date: '2026-02-01', label: '別條', src: [] }], metrics: [] } as never)!
+    expect(t.nodes.map((n) => [n.label, n.phase, n.lane])).toEqual([['先', 0, 0], ['別條', 1, 1], ['後', 2, 0]])
+    expect(t.edges).toHaveLength(1); expect(t.phases).toEqual(['2026-01-01', '2026-02-01', '2026-03-01'])
+  })
+})
+it('以前的目標：進行中的不算，走了幾天頭尾都算', () => {
+  const g = (code: string, status: string, updatedAt: string) => ({ id: 1, code, title: code, detail: '', status, dims: [], createdAt: '2026-01-01T00:00:00Z', updatedAt, checkpoints: [], links: [], titleHistory: [] }) as unknown as Goal
+  const L = pastGoalsOf([g('G-01', 'active', '2026-02-01T00:00:00Z'), g('G-02', 'done', '2026-02-10T00:00:00Z')])
+  expect(L.map((x) => [x.t, x.status, x.d, x.days])).toEqual([['G-02', 'done', '2026-02-10', 41]])
 })
