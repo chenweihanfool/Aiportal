@@ -10,7 +10,7 @@ export function flowNote({ thing, view, item, n, esc, longDate, WORLD, api, act 
   const i = item ? item.i + 1 : 0, unit = { walk: o.wk === 'case' ? '件' : '次', talk: '句', src: '份', grow: '次', text: '句', read: '段', log: '則' }[view] || '則';
   if (item) H.push(`<h2>第 ${i} ${unit}<span class="tn-of">共 ${n} ${unit}</span></h2>`);
   if (view === 'walk' && item?.use) {
-    const u = item.use; if (item.d) cap(longDate(item.d)); if (u.guess) cap('這一筆是照紀錄推的，還沒發生'); const c = u.case && WORLD.peek(`cases/${u.case}`); if (c) links.push([`那件案子：${cut(c.full)} ›`, () => (u.ev ? api.goView(c, 'walk', u.ev) : api.goThing(c))]); const day = api.findDay(item.d); if (day) links.push([`看 ${item.d.slice(5)} 那天 ›`, () => api.goThing(day)]);
+    const u = item.use; if (item.d) cap(longDate(item.d)); if (u.guess) cap('這一筆是照紀錄推的，還沒發生'); const at = api.isle(u.stop); if (at) links.push([`業務：${at.name} ›`, at.go]); const c = u.case && WORLD.peek(`cases/${u.case}`); if (c) links.push([`那件案子：${cut(c.full)} ›`, () => (u.ev ? api.goView(c, 'walk', u.ev) : api.goThing(c))]); const day = api.findDay(item.d); if (day) links.push([`看 ${item.d.slice(5)} 那天 ›`, () => api.goThing(day)]);
   } else if (view === 'walk' && item) {
     if (item.d) cap(longDate(item.d)); if (item.gap > 1) cap(o.wk === 'case' ? `隔了 ${Math.round(item.gap)} 天` : `中間 ${Math.round(item.gap)} 天沒見`);
     if (item.who?.length) H.push(`<p>一起：${item.who.map(esc).join('、')}</p>`);

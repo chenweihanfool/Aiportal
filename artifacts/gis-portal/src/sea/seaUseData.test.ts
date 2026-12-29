@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseUses } from './seaUseData'
 // @ts-expect-error 引擎是純 JS
-import { useCount, useSummary, usesOfCase } from './uses.js'
+import { judgesAt, useCount, useHome, useRoute, useSummary, usesOfCase } from './uses.js'
 
 const step = (id: string, o: Record<string, unknown> = {}) => ({ id, t: `第 ${id} 次`, d: '2026-11-01', case: '甲案', quote: '原文', ...o })
 const U = { id: 'u', t: '超過就不用', steps: [step('a', { role: 'born', ev: 'E1' }), step('b', { ev: 'E2' })], next: [{ id: 'n', t: '下一份報告', case: '甲案' }] }
@@ -32,5 +32,26 @@ describe('判斷的航線', () => {
     expect(r.next.map((x: { s: { id: string } }) => x.s.id)).toEqual(['n'])
     expect(usesOfCase({ uses }, '乙案').list).toEqual([])
     expect(usesOfCase({}, '甲案').list).toEqual([])
+  })
+})
+
+describe('判斷併在業務的步驟上', () => {
+  const V = parseUses({ uses: [
+    { id: 'a', t: '甲', steps: [step('1', { stop: 'x/1' }), step('2', { stop: 'x/1' }), step('3', { stop: 'x/2', hand: true })], next: [{ id: 'n', t: '下一次', stop: 'y/1' }] },
+    { id: 'b', t: '乙', steps: [step('1', { stop: 'x/2' })] },
+    { id: 'c', t: '丙', steps: [step('1')] },
+  ] })
+  it('放在最早出現的那一步，流過來的排後面', () => {
+    expect(useHome(V[0])).toBe('x/1')
+    expect(judgesAt(V, 'x/2').map((j: { u: { id: string }; home: boolean }) => [j.u.id, j.home])).toEqual([['b', true], ['a', false]])
+  })
+  it('還沒發生的只算接下來，沒有步驟的不會冒出來', () => {
+    expect(judgesAt(V, 'y/1')).toMatchObject([{ n: 0, nx: 1, home: false, from: 'x/1' }])
+    expect(judgesAt(V, '')).toEqual([])
+    expect(judgesAt(undefined, 'x/1')).toEqual([])
+  })
+  it('走過的步驟照順序，連著的只算一次；人工判讀的留著記號', () => {
+    expect(useRoute(V[0])).toEqual(['x/1', 'x/2', 'y/1'])
+    expect(V[0]!.steps.map((s) => s.hand)).toEqual([false, false, true])
   })
 })

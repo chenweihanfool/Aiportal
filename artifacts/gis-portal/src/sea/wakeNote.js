@@ -61,10 +61,11 @@ export function wakeNote(t, ctx) {
 }
 
 /** 沿著水流走：每一條都通到海上另一樣東西 */
-export function wakeLinks(t, { link, links, WORLD, ARCH, goThing, goView, goCase, goSea, findDayThing, LIFE }) {
+export function wakeLinks(t, { link, links, WORLD, ARCH, goThing, goView, goCase, goSea, goIsle, findDayThing, LIFE }) {
   const r = t.raw, cutN = (s) => (s.length > 13 ? s.slice(0, 12) + '…' : s), go = (key, pre = '') => { const q = WORLD?.peek(key); if (q) link(`${pre}${cutN(q.full)} ›`, () => goThing(q), 'is-case'); };
   const day = (d) => { const q = findDayThing(d); if (q) link(`看 ${d.slice(5)} 那天 ›`, () => goThing(q), 'is-case'); };
   if (t.wk === 'case') { if (ARCH.shipByName.has(r.name)) link('走一遍它停過的島 ›', () => goCase(r.name, 0), 'is-case'); for (const s of r.stars) go(`stars/${s}`, '做法：'); }
+  if (t.place === 'uses') for (const k of t.wk === 'use' ? innerWidth <= 768 ? [] : [...new Set([...r.steps, ...r.next].map((s) => s.stop).filter((k) => k && k !== r.steps[0].stop))] : [r.stop]) { const i = ARCH.islandByKey.get(k); if (i) link(`業務：${LIFE.stopName(k, (t.owner || t).raw.steps[0].stop, true)} ›`, () => goIsle(i.harbourId, i.stopId), 'is-case'); }
   if (t.place === 'uses') { const c = r.case && WORLD?.peek(`cases/${r.case}`); if (c) link(`那件案子：${cutN(c.full)} ›`, () => (r.ev ? goView(c, 'walk', r.ev) : goThing(c)), 'is-case'); if (r.d) day(r.d); if (r.star) go(`stars/${r.star}`, '寫在做法裡：'); }
   if (t.wk === 'case') for (const u of usesOfCase(LIFE, r.id).list.slice(0, 4)) link(`判斷：${u.s || u.t} ›`, () => goThing(WORLD.peek(`uses/${u.id}`)), 'is-case');
   if (t.wk === 'ev') { for (const { u, s } of usesOfCase(LIFE, t.owner.raw.id).by.get(r.id) || []) link(`這一步靠的是：${u.s || u.t} ›`, () => goThing(WORLD.find(`uses/${u.id}/${s.id}`)), 'is-case'); for (const w of r.who.slice(0, 5)) go(`people/${w}`, '人：'); day(r.d); }

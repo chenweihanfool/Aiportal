@@ -11,7 +11,7 @@ function step(s: Record<string, unknown>, fallback: string): SeaUseStep | null {
   if (!id || !t) return null
   return {
     id, t, d: ISO.test(d) ? d : '', case: S(s.case), ev: S(s.ev), role: (USE_ROLES as readonly string[]).includes(role) ? role : fallback,
-    met: S(s.met), chose: S(s.chose), got: S(s.got), gotS: S(s.gotS), off: S(s.off), quote: S(s.quote), from: S(s.from), guess: s.guess === true,
+    met: S(s.met), chose: S(s.chose), got: S(s.got), gotS: S(s.gotS), off: S(s.off), quote: S(s.quote), from: S(s.from), guess: s.guess === true, stop: S(s.stop), hand: s.hand === true,
   }
 }
 

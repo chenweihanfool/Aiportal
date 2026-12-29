@@ -232,7 +232,7 @@ export class Wake {
     const V = [], px = s.dpr || 1, seg = (a, b, c, al, wd = 1.5, dash = 0) => { if (al > .008) V.push(a[0], a[1], a[2], wd * px, b[0], b[1], b[2], dash, c[0], c[1], c[2], al); };
     const circle = (c, r, col, al, wd, N = 30) => { let p = null; for (let i = 0; i <= N; i++) { const g = i / N * 6.2832, q = [c[0] + Math.cos(g) * r, .06, c[1] + Math.sin(g) * r]; if (p) seg(p, q, col, al, wd); p = q; } };
     const sel = w.sel, own = sel?.owner || sel, M = this.meta; if (w.flow?.on) { if (w.place === 'cases') this._ships(s, t, w); return; }
-    if (w.place === 'uses') this.uses.draw(seg, s, w);
+    if (w.place === 'uses') this.uses.draw(seg, s, w); else if (!w.place && s.arch && this.uses.L.length) this.uses.isles(seg, w);
     if (w.place === 'cases') {
       for (const c of M.cases) {
         const on = own === c, hot = w.hot === c || w.hot?.owner === c, f = w.wakeFilter || 'all', out = f !== 'all' && stateOf(c) !== f, st = c.raw.state;
@@ -289,7 +289,7 @@ export class Wake {
   }
   lights(pts, t, s, w) {
     const M = this.meta, still = s.reducedMotion, sel = w.sel, own = sel?.owner || sel, up = (q) => (q.hw || 0) + (sel === q ? 1 : 0); if (w.flow?.on) return;
-    if (w.place === 'uses') return this.uses.lights(pts, t, s, w);
+    if (w.place === 'uses') return this.uses.lights(pts, t, s, w); if (!w.place && s.arch && this.uses.L.length) return this.uses.isleLights(pts, t, s, w);
     if (w.place === 'cases') for (const c of M.cases) {
       const on = own === c, st = c.raw.state, f = w.wakeFilter || 'all', m = (own && !on ? .04 : 1) * (f !== 'all' && stateOf(c) !== f && !on ? .15 : 1);
       if (st !== 'closed') pts.push(c.home[0], .7, c.home[1], st === 'cold' ? 14 : 34, 1, .80, .50, (st === 'cold' ? .30 : .85) * m);

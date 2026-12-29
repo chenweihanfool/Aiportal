@@ -9,6 +9,7 @@ import { Scene3D } from './scene3d.js';
 import { World3D, buildThings, PLACES, riverAt } from './world3d.js';
 import { HEART_FILTERS, IDEA_FILTERS, originLine } from './mind.js';
 import { EYE, lookCam } from './sky.js';
+import { judgesAt, useHome, useSummary } from './uses.js';
 import { CASE_FILTERS, caseSummary, joinThings, reportFilters, wakeCamera } from './wake.js';
 import { viewsOf, flowOf, dayFlow, paras } from './views.js';
 import { readReport, reportItems } from './reportRead.js';
@@ -366,7 +367,8 @@ function buildWorldLabelDOM() {
       const caseCnt = (DATA.voyages || []).filter((v) => v.harbour === isl.harbourId).length;
       const sub = document.createElement('div');
       sub.className = 'harbour-sub';
-      sub.textContent = `${isl.harbour._stopCount} 站・${caseCnt} 案`;
+      const jn = (LIFE.uses || []).filter((u) => useHome(u).split('/')[0] === isl.harbourId).length;
+      sub.textContent = `${isl.harbour._stopCount} 站・${caseCnt} 案${jn ? `・${jn} 個判斷` : ''}`;
       node.appendChild(sub);
 
       world.appendChild(node);
@@ -389,7 +391,8 @@ function buildWorldLabelDOM() {
 
       const tplCnt = isl.tplCount || 0;
       const vCnt = visitedCount(isl);
-      const subParts = [];
+      const subParts = [], jn = judgesAt(LIFE.uses, isl.key).length;
+      if (jn) subParts.push(`靠 ${jn} 個判斷`);
       if (tplCnt > 0) subParts.push(`範本 ${tplCnt}`);
       if (vCnt > 0) subParts.push(`${vCnt} 案來過`);
       if (subParts.length) {
@@ -717,6 +720,10 @@ function update3DLabels() {
     return;
   }
 
+  for (const j of WORLD?.judgeAt?.L || []) { // 走到這一步靠什麼決定：寫在島前面的水上，先佔位置
+    const p = j.node && scene3d.project(j.p[0], .14, j.p[1]), w = j.w || 200, h = j.h || 48, r = p && { left: p.x + 18, top: p.y - 17, right: p.x + 18 + w, bottom: p.y - 17 + h };
+    const on = p && p.inView && r.left > pad && r.right < W - pad && r.bottom < H - pad && !cachedHudObstacles.some((o) => rectsOverlap(r, o, 4)); if (j.node) { j.node.style.opacity = on ? '1' : '0'; j.node.style.pointerEvents = on ? 'auto' : 'none'; if (on) { j.node.style.transform = `translate3d(${r.left.toFixed(1)}px, ${r.top.toFixed(1)}px, 0)`; placed.push(r); } }
+  }
   const candidates = [];
   const curVoyageStop = state.mode === 'voyage' ? scene3d.activeVoyage?.legs?.[scene3d.activeLegIdx]?.stop : null;
 
@@ -1535,6 +1542,13 @@ function renderIsleFloat(harbourId, stopId) {
       box.appendChild(sec);
     }
 
+    const own = (LIFE.uses || []).filter((u) => useHome(u).split('/')[0] === h.id);
+    if (own.length) {
+      const sec = document.createElement('div'); sec.className = 'flt-sec'; sec.innerHTML = `<h3 class="flt-sec-title">靠什麼決定（${own.length}）</h3>`;
+      for (const u of own) { const n = judgeNode({ u, home: true }); n.lastChild.textContent = `${stopName(useHome(u))}・${useSummary(u)}`; sec.appendChild(n); }
+      box.insertBefore(sec, head.nextSibling);
+    }
+
     const stops = h.route?.stops || [];
     if (stops.length) {
       const sec = document.createElement('div');
@@ -1624,6 +1638,11 @@ function renderIsleFloat(harbourId, stopId) {
     box.appendChild(sec);
   };
 
+  const judges = judgesAt(LIFE.uses, key);
+  if (judges.length && (state.mobile || !scene3d)) { // 手機的水面放不下，寫在這裡
+    const sec = document.createElement('div'); sec.className = 'flt-sec'; sec.innerHTML = '<h3 class="flt-sec-title">走到這一步，靠什麼決定</h3>';
+    for (const j of judges) sec.appendChild(judgeNode(j)); box.appendChild(sec);
+  }
   const howItems = (stop.how && stop.how.length) ? stop.how : (stop.heads || []);
   addSection('怎麼做', howItems);
   addSection('依據', stop.law);
@@ -1693,6 +1712,23 @@ function renderIsleFloat(harbourId, stopId) {
     sec.appendChild(chips);
     box.appendChild(sec);
   }
+}
+
+/** 步驟的名字；跟判斷的來處不同業務時，說出是哪個業務 */
+function stopName(k, home = '', full = false) { const i = ARCH.islandByKey.get(k), h = ARCH.islandByKey.get(home); if (!i) return ''; const o = i.harbourName.split('、')[0]; return !h || h.harbourId === i.harbourId ? i.name : full ? `${o}・${i.name}` : o; }
+/** 一條判斷：名字與它在這一步的份量，點了就打開那道海流 */
+function judgeNode({ u, n, nx, home, from }) {
+  const d = document.createElement('div'), b = document.createElement('button'), s = document.createElement('div'); d.className = 'judge-lbl'; b.type = 'button'; b.textContent = state.mobile ? u.s || u.t : u.t; s.className = 'step-sub';
+  s.textContent = home ? useSummary(u) : `從「${ARCH.islandByKey.get(from)?.name || '別的步驟'}」流過來・${n ? `在這裡用了 ${n} 次` : `接下來會用到${nx > 1 ? ` ${nx} 處` : ''}`}`;
+  b.addEventListener('click', () => goThing(WORLD.find(`uses/${u.id}`))); d.append(b, s); return d;
+}
+/** 停在一座步驟島：把它靠的判斷排在島前面的水上 */
+function layJudges() {
+  for (const n of document.querySelectorAll('#world > .judge-lbl')) n.remove(); if (!WORLD) return; WORLD.judgeAt = null;
+  const key = `${state.isleHarbourId}/${state.isleStopId}`, isl = state.mode === 'isle' && state.isleStopId && ARCH.islandByKey.get(key), L = isl ? judgesAt(LIFE.uses, key) : []; if (!L.length) return;
+  const y = scene3d.cam.yaw * Math.PI / 180, R = [Math.cos(y), -Math.sin(y)], B = [Math.sin(y), Math.cos(y)], side = state.mobile ? -1.2 : -1.7;
+  L.forEach((j, i) => { const v = isl.coastR + (state.mobile ? .7 : 1.15) + i * (state.mobile ? .5 : 1.05), u = side + i * .22; j.p = [isl.wx + R[0] * u + B[0] * v, isl.wz + R[1] * u + B[1] * v]; if (state.mobile) return; j.node = judgeNode(j); j.node.classList.add('map-label'); j.node.style.opacity = '0'; $('world').appendChild(j.node); j.w = j.node.offsetWidth; j.h = j.node.offsetHeight; j.node.addEventListener('mouseenter', () => { if (WORLD.judgeAt) WORLD.judgeAt.hot = j.u; }); j.node.addEventListener('mouseleave', () => { if (WORLD.judgeAt) WORLD.judgeAt.hot = null; }); });
+  WORLD.judgeAt = { key, L, hot: null };
 }
 
 // ── 自動航行 ──
@@ -1788,6 +1824,7 @@ function stepToLeg(nextIdx, opts = {}) {
 
 function applyMode({ immediate = false, preserveCamera = false } = {}) {
   state.mobile = window.innerWidth <= 768;
+  if (state.mode === 'place' && state.place === 'uses' && !state.thing) { state.mode = 'explore'; state.place = null; history.replaceState(history.state, '', ISLES); } // 判斷沒有自己的總覽，都在業務的島上
 
   $('hud-explore').hidden = state.mode === 'voyage';
   $('hud-voyage').hidden = state.mode !== 'voyage';
@@ -1878,6 +1915,7 @@ function applyMode({ immediate = false, preserveCamera = false } = {}) {
     syncDockVisibility();
   }
 
+  layJudges();
   refreshCachedMetrics();
   update3DLabels();
   syncCameraUI();
@@ -2775,6 +2813,7 @@ function renderTextView() {
         });
         st.appendChild(sBtn);
 
+        for (const j of judgesAt(LIFE.uses, `${h.id}/${s.id}`)) { const b = document.createElement('button'), m = document.createElement('div'); b.type = 'button'; b.className = 'tv-stop-name'; b.textContent = `判斷：${j.u.t} ›`; b.addEventListener('click', () => { if (state.use3D) { setTextView(false); goThing(WORLD.find(`uses/${j.u.id}`)); } else window.location.hash = `#sea/uses/${encodeURIComponent(j.u.id)}`; }); m.className = 'flt-stat'; m.textContent = `${j.u.rule}　${useSummary(j.u)}`; st.append(b, m); }
         if ((s.files || []).length) {
           const fl = document.createElement('div');
           fl.className = 'tv-stop-files';
@@ -3272,7 +3311,7 @@ function bindEvents() {
 }
 
 // ── 一片海：換地方只移動鏡頭 ──
-const PLACE_ORDER = ['today', 'dims', 'isles', 'cases', 'uses', 'stars', 'ideas', 'heart', 'days', 'ahead', 'trips', 'people', 'reports', 'sun', 'tower'];
+const PLACE_ORDER = ['today', 'dims', 'isles', 'cases', 'stars', 'ideas', 'heart', 'days', 'ahead', 'trips', 'people', 'reports', 'sun', 'tower'];
 const longDate = (d) => { const [y, m, k] = d.split('-').map(Number); return `${y} 年 ${m} 月 ${k} 日`; };
 const WEEKDAY_ZH = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
 const formatDayHeading = (d) => {
@@ -3444,12 +3483,12 @@ function peopleSummary(bonds) {
 
 function syncPlaces() {
   const cur = state.mode === 'place' ? state.place : 'isles';
-  const navCur = (cur === 'body' || cur === 'money') ? 'dims' : (cur === 'reefs' ? 'isles' : cur === 'year' ? 'days' : cur);
+  const navCur = (cur === 'body' || cur === 'money') ? 'dims' : (cur === 'reefs' || cur === 'uses' ? 'isles' : cur === 'year' ? 'days' : cur);
   for (const b of $('places').children) { if (b.dataset.place === navCur) { b.setAttribute('aria-current', 'true'); if (state.mobile) { const n = $('places'); n.scrollLeft = b.offsetLeft - (n.clientWidth - b.offsetWidth) / 2; } } else b.removeAttribute('aria-current'); }
   const backDims = $('btn-back-dims');
   if (backDims) backDims.hidden = !(cur === 'body' || cur === 'money');
-  $('overview-title').textContent = cur === 'isles' ? '業務群島' : PLACES[cur].name;
-  const baseSub = cur === 'isles' ? '' : cur === 'cases' ? caseSummary(LIFE) : cur === 'today' ? (LIFE.days.length ? `最新一天的紀錄：${longDate(THINGS.find((t) => t.place === 'today' && !t.bird && !t.nudge)?.d || LIFE.days[0].id)}` : '') : cur === 'dims' && LIFE.dims ? `幸福指數 ${LIFE.dims.total}・稜線是這 90 天的起伏，右端是今天` : cur === 'body' && LIFE.body ? bodySummary(LIFE.body) : cur === 'people' && LIFE.bonds ? peopleSummary(LIFE.bonds) : cur === 'ahead' && LIFE.plan ? aheadSummary(LIFE.plan, LIFE.now) : cur === 'days' && LIFE.periods ? timeRiverSummary(LIFE.periods, state.timeLevel) : cur === 'heart' || (cur === 'ideas' && (LIFE.maybes || LIFE.returns || LIFE.moves)) ? mindSub(cur) : PLACES[cur].sub;
+  $('overview-title').textContent = cur === 'isles' || cur === 'uses' ? '業務群島' : PLACES[cur].name;
+  const useAt = cur === 'uses' && ARCH.islandByKey.get(useHome((state.thing?.owner || state.thing)?.raw || { steps: [] })); const baseSub = useAt ? `${useAt.harbourName}・${useAt.name}` : cur === 'isles' ? (LIFE.uses?.length ? '青色水流是判斷：繞著島的，是走到這一步靠什麼決定' : '') : cur === 'cases' ? caseSummary(LIFE) : cur === 'today' ? (LIFE.days.length ? `最新一天的紀錄：${longDate(THINGS.find((t) => t.place === 'today' && !t.bird && !t.nudge)?.d || LIFE.days[0].id)}` : '') : cur === 'dims' && LIFE.dims ? `幸福指數 ${LIFE.dims.total}・稜線是這 90 天的起伏，右端是今天` : cur === 'body' && LIFE.body ? bodySummary(LIFE.body) : cur === 'people' && LIFE.bonds ? peopleSummary(LIFE.bonds) : cur === 'ahead' && LIFE.plan ? aheadSummary(LIFE.plan, LIFE.now) : cur === 'days' && LIFE.periods ? timeRiverSummary(LIFE.periods, state.timeLevel) : cur === 'heart' || (cur === 'ideas' && (LIFE.maybes || LIFE.returns || LIFE.moves)) ? mindSub(cur) : PLACES[cur].sub;
   const sub = $('place-sub');
   const text = (cur === 'trips' && state._nearbyNotice)
     ? state._nearbyNotice
@@ -3567,7 +3606,7 @@ function frameOf(o) {
   if (o.tw) return towerFrame(state.mobile);
   if (o.wk === 'jar') { const [x, z] = [o.x, o.z], y = 24 * Math.PI / 180, f = [-Math.sin(y), -Math.cos(y)], r = [Math.cos(y), -Math.sin(y)], g = state.mobile ? 17 : 16, u = state.mobile ? -3.3 : -8.2; return { yaw: 24, at: [x - f[0] * g - r[0] * u, z - f[1] * g - r[1] * u] }; }
   if (o.place === 'find') return { yaw: 58, at: [-52, 96] };
-  if (o.wk === 'use') { const g = state.mobile ? 17 : 15.5; return { yaw: -14, at: [20 + g * .24, 452 + 6] }; }
+  if (o.wk === 'use') { const g = state.mobile ? 17 : 15.5; return { yaw: -14, at: [14 + g * .24, 118 + 6] }; }
   const yaw = o.place === 'people' ? 32 : -10, y = yaw * Math.PI / 180, f = [-Math.sin(y), -Math.cos(y)], r = [Math.cos(y), -Math.sin(y)], [x, z] = o.home || [o.x, o.z], g = state.mobile ? 17 : 15.5, u = state.mobile ? -3.2 : -7.9;
   return { yaw, at: [x - f[0] * g - r[0] * u, z - f[1] * g - r[1] * u] };
 }
@@ -3620,7 +3659,7 @@ function dayPhrase(item) {
 }
 function renderFlowNote(el) {
   const fl = WORLD.flow, item = fl.at(), t = state.thing;
-  const api2 = { goThing, goView, findDay: (d) => { const p = d && WORLD?.timeRiver?.meta?.periodMap?.get(`day/${d}`); return p && !p.missing ? p : WORLD?.byKey.get(`days/${d}`) || null; }, speak: speakHere, write: writeOnWater, claim: judgeClaim, goSea: navigateSeaHash, when: periodWhen, phrase: dayPhrase, file: async (f) => { const err = await env.openFile(f); if (err) seaSays(err); }, says: seaSays, redo: renderThingNote, talk: env.talk };
+  const api2 = { isle: (k) => { const i = ARCH.islandByKey.get(k); return i && { name: i.name, go: () => navigateToIsle(i.harbourId, i.stopId) }; }, goThing, goView, findDay: (d) => { const p = d && WORLD?.timeRiver?.meta?.periodMap?.get(`day/${d}`); return p && !p.missing ? p : WORLD?.byKey.get(`days/${d}`) || null; }, speak: speakHere, write: writeOnWater, claim: judgeClaim, goSea: navigateSeaHash, when: periodWhen, phrase: dayPhrase, file: async (f) => { const err = await env.openFile(f); if (err) seaSays(err); }, says: seaSays, redo: renderThingNote, talk: env.talk };
   const N = flowNote({ thing: t, view: state.view, item, n: fl.items.length, esc, longDate, WORLD, api: api2 });
   el.innerHTML = `<div class="tn-body">${N.html}</div><div class="tn-act"></div><div class="tn-links"></div><div class="tn-nav"></div>`;
   const mk = (box, [text, fn], cls = '', on = true) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.className = cls; b.disabled = !on; b.addEventListener('click', fn); el.querySelector(box).appendChild(b); };
@@ -3999,12 +4038,14 @@ function goThing(t, replace = false) {
   applyMode({ preserveCamera: !!t.isStop });
 }
 
+const useIsle = (t) => ARCH.islandByKey.get(useHome((t.owner || t).raw));
 function leaveThing() {
   if (WORLD?.flow.on && WORLD.flow.big) { WORLD.flow.big = null; scene3d.lastInputTime = performance.now(); return; }
   clearPhraseState();
   if (state.place === 'tower' && state.thing && state.thing.tw !== 'self') return goView(WORLD.tower.M.self, tabOf(state.thing));
   if (state.place === 'find') return goPlace('today');
   if (state.view && state.thing) return goView(state.thing, null);
+  if (state.thing?.wk === 'use') { const i = useIsle(state.thing), h = i ? `#isle/${i.key}` : ISLES; if (history.state?.depth > 0 && history.state.parentHash === h) history.back(); else if (i) navigateToIsle(i.harbourId, i.stopId); else goIsles(); return; }
   if (state.thing?.reef) { const h = state.thing.raw.h; if (history.state?.depth > 0) history.back(); else navigateToIsle(h); return; }
   const hs = history.state;
   if (state.thing?.owner) { const o = state.thing.owner, h = `#sea/${o.place}/${encodeURIComponent(o.id)}`; if (hs?.depth > 0 && hs.parentHash === h) history.back(); else goThing(o, true); return; }
@@ -4357,7 +4398,7 @@ function renderThingNote() {
   const [dimText, dimPlace] = (t.place === 'dims' && { fitness: ['看身體這座珊瑚園 ›', 'body'], lifeFreedom: ['看財務這座水庫 ›', 'money'], social: ['看每一個人的燈 ›', 'people'], travel: ['看台灣這座島 ›', 'trips'], mind: ['看想通的事 ›', 'heart'] }[t.id]) || [];
   const dimMapped = !!dimPlace && hasPlace(dimPlace); if (dimMapped) link(dimText, () => goPlace(dimPlace), 'is-case');
   mindLinks(t, link);
-  wakeLinks(t, { link, links, WORLD, ARCH, goThing, goView, goCase: navigateToCase, goSea: navigateSeaHash, findDayThing, LIFE });
+  wakeLinks(t, { link, links, WORLD, ARCH, goThing, goView, goCase: navigateToCase, goSea: navigateSeaHash, goIsle: navigateToIsle, findDayThing, LIFE });
   if (t.star && ARCH.islandByKey.has(r.h)) {
     link(`到「${ARCH.islandByKey.get(r.h).name}」群島 ›`, () => navigateToIsle(r.h), 'is-case');
     const q = WORLD?.byKey.get(`reefs/${r.id}`); if (q && !r.know) link(`踩過的 ${q.raw.pits.length} 個坑 ›`, () => goThing(q), 'is-case');
@@ -4389,7 +4430,7 @@ function renderThingNote() {
     nb('後一張 ›', i < L.length - 1, () => stepThing(1));
     nb('回到台灣', true, leaveThing);
   } else {
-    nb('‹ 前一個', i > 0, () => stepThing(-1)); nb('後一個 ›', i < L.length - 1, () => stepThing(1)); nb(t.reef ? '回到群島' : t.owner ? `回到${{ uses: '這道海流', cases: '這趟船', stars: '這份做法', people: t.owner.full }[t.place]}` : `回到${PLACES[t.place].name}`, true, leaveThing);
+    nb('‹ 前一個', i > 0, () => stepThing(-1)); nb('後一個 ›', i < L.length - 1, () => stepThing(1)); nb(t.reef ? '回到群島' : t.wk === 'use' ? `回到${useIsle(t)?.name || '業務'}` : t.owner ? `回到${{ uses: '這道海流', cases: '這趟船', stars: '這份做法', people: t.owner.full }[t.place]}` : `回到${PLACES[t.place].name}`, true, leaveThing);
   }
   el.appendChild(nav);
   for (const b of el.querySelectorAll('.tn-tabs button')) b.addEventListener('click', () => { state.notePage = { key: t.key, n: +b.dataset.page }; renderThingNote(); });
@@ -4652,7 +4693,7 @@ function init() {
     ARCH = buildArchipelago(DATA);
     buildSearchIndex();
     LIFE = env.life;
-    if (env.things) { joinThings(LIFE, env.things); state._thingsReady = true; }
+    if (env.things) { joinThings(LIFE, env.things); state._thingsReady = true; LIFE.stopName = stopName; }
     prepareThings();
   } catch (err) {
     env.onError(err);
@@ -4853,8 +4894,9 @@ const api = {
   patchThings(things) {
     if (!LIFE || !WORLD) return;
     const keep = state.thing?.key || null;
-    joinThings(LIFE, things); state._thingsReady = true;
+    joinThings(LIFE, things); state._thingsReady = true; LIFE.stopName = stopName;
     THINGS = WORLD.updateWake(LIFE);
+    if (LIFE.uses?.length) { buildWorldLabelDOM(); if (state.mode === 'isle') { renderIsleFloat(state.isleHarbourId, state.isleStopId); layJudges(); } }
     indexThingHay(THINGS.filter((t) => t.wk || t.star || t.place === 'people'));
     if (keep && state.place !== 'find') { state.thing = WORLD.find(keep); THINGS = WORLD.things; WORLD.openWake(state.thing); } // 正在找的那一件不是海上的東西，留著
     if (!LIFE.way?.some((g) => g.code === state.goalCode)) state.goalCode = LIFE.way?.[0]?.code || null;
