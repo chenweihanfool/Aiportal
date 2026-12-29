@@ -8,8 +8,7 @@
 //   修正＝(今日分 − 自己近 28 天平均) × 0.15，上下限 ±6
 // 平常的一天等於 0，比平常好就加、比平常差就減。23:55 快照前一天還沒過完，只加不扣（早上分數一定低）。
 //
-// 評分公式與前端 gis-portal/src/dailyScore.ts 相同（時間軸要逐日現算，兩邊各一份）；
-// 常數一致由 gis-portal 的 dailyScore.test.ts 讀這支檔比對。生活面向（見人、新店、旅行、運動）的逐日資料見 dailyLife.ts。
+// 評分公式只有這一份（前端那份跟著舊頁在 2026-12-30 移除）。生活面向（見人、新店、旅行、運動）的逐日資料見 dailyLife.ts。
 // 使用者 2026-11-14 選定：見人計數改算人數但點數不變（一天最多 2 點）；運動改每項 1 點、上限 4（2 項＝2 點，與舊制同）。
 import type { HermesIdea } from "@workspace/db";
 import type { LifeDay } from "./dailyLife";
