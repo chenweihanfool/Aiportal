@@ -1,73 +1,56 @@
-// 🧮 心智分數：0.5 × 想法分數 ＋ 0.3 × 心得分數 ＋ 0.2 × 每日報告分數（幸福指數 v4，2026-11-29 起）。
-// 使用者 2026-11-28：「心得目前缺漏了 應該也要納入」。心得分＝100×(1−0.5^(近 14 天點數÷5))，
-// 新增／強化 1 點、修正／推翻 2 點（推翻與修正代表真的長進了）。心得或日報缺就把其餘權重重新正規化。
-// 以下是 2026-10-10 版（0.8 想法＋0.2 日報）的原始說明：
-// 使用者 2026-10-10：「心智分數根據每日報告分數20%+現有想法分數80%計算」→「直接採用今天的最新合成版 可直接上線 舊的就不要了」。
-// 取代原本的「近 3 天日記篇數」（dailyEngagementScore）。
-// 想法分數是主體：沒有想法分數就不算；沒有日報分數（沒寫日記、舊日報沒有 📊 段）就只用想法分數。
-// 日報分數取「最新一份」：今天的日報 22:00 產出，推送總管約 10 分鐘內推上入口網（kb-pipeline#146），
-// 所以白天用的是昨天那份，23:55 快照用的是當天那份。
-import type { ReportScore } from "./reportScore";
+// 🧮 心智分數（2026-12-30 起）：做了幾件事，慢慢消退。純函式，資料讀取在 mindCombinedSource.ts。
+// 使用者 2026-12-30：「心智能否採用新算法 … 新想法+已實現想法+心得+今日已完成任務數」；隔天怎麼算選「慢慢消退」。
+//   每一件算 1，不加權：新想法、已實現想法（第一次 done）、心得、完成任務。
+//   池＝每件 × 0.5^(過了幾天 ÷ MIND_HALF_LIFE)；分數＝100 × (1 − 0.5^(池 ÷ MIND_HALF_POOL))。
+//   今天做的當天全額反映，之後逐日退掉（和玩樂同一種算法，見 playScore.ts）。
+// 取代 2026-11-29 的「想法 50%＋心得 30%＋日報 20%」；日報 2026-12-29 起不再打分數。
 import type { DimensionToday } from "./todayItems";
 
-export const MIND_IDEAS_WEIGHT = 0.5;
-export const MIND_INSIGHTS_WEIGHT = 0.3;
-export const MIND_REPORT_WEIGHT = 0.2;
-export const INSIGHT_WINDOW_DAYS = 14;
-export const INSIGHT_HALF_POINTS = 5; // 2026-10-22～11-29 每 14 天點數的中位數＝5（範圍 2～10）
-export const INSIGHT_POINTS: Record<string, number> = { new: 1, reinforce: 1, refine: 2, overturn: 2 };
+/** 幾天退掉一半 */
+export const MIND_HALF_LIFE = 3;
+/**
+ * 池裡有幾件拿 50 分。依 2026-10-09～12-29 的真實件數訂（一天中位 4 件、平均 4.7、最多 11）：
+ * 12 時分數中位 73、十天有八天在 63～82、最高 85；和舊算法的中位 77 接近，做得更多仍看得到差別。
+ */
+export const MIND_HALF_POOL = 12;
 /** 這天起 happiness_index_history.mind_raw 存的是合成版；之前是日記篇數版，不拿來當百分位歷史。 */
 export const MIND_COMBINED_SINCE = "2026-10-10";
-/** 這天起想法分數改用修正後的公式（見 ideasMind.ts）；之前的 mind_raw 飽和，不和新分數畫在一起。 */
-export const MIND_V3_SINCE = "2026-10-31";
 
-export interface InsightsMind {
-  score: number;
-  /** 近 14 天心得則數與點數 */
-  count: number;
-  points: number;
-}
+export const MIND_KINDS = ["ideasNew", "ideasDone", "insights", "tasks"] as const;
+export type MindKind = (typeof MIND_KINDS)[number];
+export const MIND_LABEL: Record<MindKind, string> = { ideasNew: "新想法", ideasDone: "已實現想法", insights: "心得", tasks: "完成任務" };
+
+/** 某一天的一件事；完成任務沒帶標題時 text＝""，n＝那天沒標題的件數 */
+export interface MindEvent { date: string; kind: MindKind; text: string; n: number }
 
 export interface CombinedMind {
+  /** 想法庫或完成任務讀不到＝null（不當成 0 件） */
   score: number | null;
+  pool: number;
+  /** 想法分數（ideasMind.ts）：只另存進歷史 mind_ideas_raw，不計入分數 */
   ideas: number | null;
-  /** 心得分；讀不到＝null */
-  insights?: InsightsMind | null;
-  report: (ReportScore & { date: string }) | null;
-  /** 今天 ▲ 的明細用：拿掉今天的想法與心得會是幾分、今天有哪些事 */
+  /** 今天四項各幾件、是哪幾件 */
+  counts: Record<MindKind, number> | null;
+  items: Array<{ kind: MindKind; text: string }>;
+  halfLife: number;
+  halfPool: number;
+  /** 今天 ▲ 的明細用：拿掉今天的事會是幾分、今天有哪些事 */
   today?: DimensionToday;
 }
 
-export function combineMind(ideas: number | null, report: number | null, insights: number | null = null): number | null {
-  if (ideas === null || !Number.isFinite(ideas)) return null;
-  const parts: Array<[number, number]> = [[ideas, MIND_IDEAS_WEIGHT]];
-  if (insights !== null && Number.isFinite(insights)) parts.push([insights, MIND_INSIGHTS_WEIGHT]);
-  if (report !== null && Number.isFinite(report)) parts.push([report, MIND_REPORT_WEIGHT]);
-  const w = parts.reduce((s, [, x]) => s + x, 0);
-  return Math.round((parts.reduce((s, [v, x]) => s + v * x, 0) / w) * 10) / 10;
+export const emptyMind = (): CombinedMind => ({ score: null, pool: 0, ideas: null, counts: null, items: [], halfLife: MIND_HALF_LIFE, halfPool: MIND_HALF_POOL });
+
+const dayNo = (d: string): number => Math.round(Date.parse(`${d}T00:00:00Z`) / 86_400_000);
+
+/** 到 today 為止還剩幾件的餘韻；未來與壞日期不算 */
+export function mindPool(events: readonly MindEvent[], today: string): number {
+  const t = dayNo(today);
+  let pool = 0;
+  for (const e of events) {
+    const age = t - dayNo(e.date);
+    if (Number.isFinite(age) && age >= 0) pool += e.n * 0.5 ** (age / MIND_HALF_LIFE);
+  }
+  return pool;
 }
 
-/** 近 14 天（含今天）的心得 → 心得分；relation 不認得的不算 */
-export function computeInsightsMind(items: ReadonlyArray<{ date: string; relation: string }>, today: string): InsightsMind {
-  const end = Date.parse(`${today}T00:00:00Z`);
-  const from = end - (INSIGHT_WINDOW_DAYS - 1) * 86_400_000;
-  let count = 0;
-  let points = 0;
-  for (const it of items) {
-    const t = Date.parse(`${it.date}T00:00:00Z`);
-    const p = INSIGHT_POINTS[it.relation];
-    if (!Number.isFinite(t) || t < from || t > end || p === undefined) continue;
-    count++;
-    points += p;
-  }
-  return { score: Math.round(1000 * (1 - 0.5 ** (points / INSIGHT_HALF_POINTS))) / 10, count, points };
-}
-
-/** 今天的日報分數優先，沒有就用昨天的；都沒有＝null。 */
-export function pickLatestReport(reports: Map<string, ReportScore>, today: string, yesterday: string): (ReportScore & { date: string }) | null {
-  for (const d of [today, yesterday]) {
-    const s = reports.get(d);
-    if (s) return { date: d, ...s };
-  }
-  return null;
-}
+export const mindScoreOf = (pool: number): number => Math.round(1000 * (1 - 0.5 ** (Math.max(0, pool) / MIND_HALF_POOL))) / 10;

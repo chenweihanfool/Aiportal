@@ -37,6 +37,11 @@ describe("computeDimensionSeries", () => {
     expect(old!.components).toMatchObject({ mind: null, social: null, travel: null, calm: 90 });
   });
 
+  it("v4 但心智已重算的列：用重算的心智", () => {
+    const [s] = computeDimensionSeries([{ ...row("2026-12-20", 90), formula: "v4", v4Dims: { mind: 60.6, travel: 90, social: 90 } }], 1);
+    expect(s!.components).toMatchObject({ mind: 61, travel: 90, social: 90, fitness: 90 });
+  });
+
   it("每天六個 key 都在", () => {
     const [s] = computeDimensionSeries([row("2026-11-01", null)], 1);
     expect(Object.keys(s!.components).sort()).toEqual([...DIMENSION_KEYS].sort());

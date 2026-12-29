@@ -112,25 +112,37 @@ export function relationFacts(d: Data): DimFacts {
   ])
 }
 
+export type MindKind = 'ideasNew' | 'ideasDone' | 'insights' | 'tasks'
 export interface MindCombinedData {
   score: number | null
-  ideas: number | null
-  report: { date: string; total: number; parts: Array<{ label: string; value: number; note: string }> } | null
-  /** v4：心得分（心智的 30%）；舊後端沒有＝undefined */
-  insights?: { score: number; count: number; points: number } | null
+  /** 還有餘韻的件數（一件過 halfLife 天剩一半） */
+  pool?: number
+  /** 今天四項各幾件；讀不到或舊後端沒有＝null／undefined */
+  counts?: Record<MindKind, number> | null
+  /** 今天是哪幾件 */
+  items?: Array<{ kind: MindKind; text: string }>
+  halfLife?: number
+  halfPool?: number
+  /** 舊後端的日報自評；現在沒有 */
+  report?: { date: string; total: number; parts: Array<{ label: string; value: number; note: string }> } | null
 }
+export const MIND_KIND_LABEL: Record<MindKind, string> = { ideasNew: '新想法', ideasDone: '已實現想法', insights: '心得', tasks: '完成任務' }
+const MIND_KINDS = Object.keys(MIND_KIND_LABEL) as MindKind[]
 
 /** d＝hhi 摘要的 data（心智的明細放在 mindCombined） */
 export const mindOf = (d: Data): MindCombinedData | null => (d?.['mindCombined'] ?? null) as MindCombinedData | null
 
 export function mindFacts(d: Data): DimFacts {
-  const mc = mindOf(d), rep = mc?.report ?? null
-  return facts({ label: '心智指標（計入幸福指數）', formula: rep ? '想法分數 × 50% ＋ 心得分 × 30% ＋ 最新日報分數 × 20%（缺哪一項就用剩下的按比例算）' : '想法分數與心得分按 50：30 合起來算；日報不再打分數' }, [
-    { label: rep ? '想法分數（50%）' : '想法分數', value: mc?.ideas != null ? mc.ideas.toFixed(1) : '—', pct: mc?.ideas ?? null, formula: '產生 40%（近 7 天新想法，6 個＝50 分）＋ 實行 60%（近 28 天實行，8 個＝50 分），都是遞減曲線；回補的舊想法不算；明細見 HERMES 戰情室想法庫' },
-    ...(mc?.insights ? [{ label: rep ? '心得分（30%）' : '心得分', value: String(mc.insights.score), pct: mc.insights.score, formula: `近 14 天的心得（${mc.insights.count} 則，共 ${mc.insights.points} 點）換算成 0–100` }] : []),
-    ...(rep ? [{ label: `日報分數（20%，${rep.date.slice(5)}）`, value: String(rep.total), pct: rep.total, formula: '日報最後的 📊 評分段：推進／決策／卡點／覺察／能量 各 0–4，加總 × 5；取今天或昨天最新的一份（日報每晚 22:00 產出、約 10 分鐘內推上來，所以 22:10 以前用的是昨天那份）' }] : []),
+  const mc = mindOf(d), c = mc?.counts ?? null, life = mc?.halfLife ?? 3, half = mc?.halfPool ?? 12
+  const total = c ? MIND_KINDS.reduce((n, k) => n + c[k], 0) : null
+  return facts({ label: '心智指標（計入幸福指數）', formula: `新想法＋已實現想法＋心得＋完成任務，每件算 1；做完當天全算，每過 ${life} 天剩一半。還有餘韻的加起來 ${half} 件＝50 分，越多越慢` }, [
+    { label: '今天', value: total !== null ? `${total} 件` : '—', formula: mc?.pool !== undefined ? `四項加起來；連同前幾天的餘韻現在有 ${mc.pool} 件` : '四項加起來' },
+    ...MIND_KINDS.map((k): Fact => ({ label: MIND_KIND_LABEL[k], value: c ? String(c[k]) : '—' })),
   ])
 }
+
+/** 今天是哪幾件（海上點開心智時列出來） */
+export const mindItems = (d: Data): Array<[string, string]> => (mindOf(d)?.items ?? []).map((x) => [MIND_KIND_LABEL[x.kind] ?? '', x.text])
 
 /** 面向 key → 數字與算法；summary＝該子系統的 data，hhi＝幸福指數摘要的 data（心智用） */
 export function factsOf(key: string, summary: Data, hhi: Data): DimFacts | null {

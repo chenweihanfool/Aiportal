@@ -1,4 +1,4 @@
-// 想法庫 API 與心智分數來源整合測試（🧮 合成版心智分數：0.8×想法＋0.2×日報）：掛上真實路由、對真實 Postgres 驗證。
+// 想法庫 API 與心智分數來源整合測試（🧮 心智分數與歷史重算）：掛上真實路由、對真實 Postgres 驗證。
 // 預設跳過。執行方式（只准對「拋棄式」資料庫）：
 //   TEST_DATABASE_URL=postgres://.../aiportal_test pnpm exec vitest run src/routes/hermesIdeas.integration.test.ts
 // 安全閘：資料庫名必須以 `_test` 結尾，否則整組測試拒絕執行（測試會清空並寫入相關資料表）。
@@ -65,23 +65,38 @@ describe.skipIf(!enabled)("hermes-ideas API／loadCombinedMind（真實 Postgres
     expect(body).not.toHaveProperty("mindReport");
   });
 
-  it("loadCombinedMind: today's report first, else yesterday's; v4 0.5 ideas + 0.2 report (no insights → renormalized); ideas-only without a report", async () => {
+  const tasksDone = (days: unknown) => ({ name: "tasks-done", version: 1, payload: { computedAt: "2026-10-10T00:00:00+08:00", since: null, days }, contentHash: "h" });
+
+  it("loadCombinedMind: ideas + done tasks counted one each and fading; no tasks feed → null, not zero", async () => {
     const { loadCombinedMind } = await import("../lib/mindCombinedSource");
-    const { computeIdeasMind } = await import("../lib/ideasMind");
-    const ideas = [idea(1, "2026-10-09T10:00:00+08:00"), idea(2, "2026-10-08T10:00:00+08:00")];
-    await db.db.update(db.hermesIdeasSnapshotTable).set({ ideas: ideas as never });
-    const ideasScore = computeIdeasMind(ideas as never, "2026-10-10").score;
+    const { mindScoreOf } = await import("../lib/mindCombined");
+    await db.db.delete(db.feedSnapshotTable);
+    await db.db.update(db.hermesIdeasSnapshotTable).set({ ideas: [idea(1, "2026-10-09T10:00:00+08:00"), idea(2, "2026-10-10T10:00:00+08:00")] as never });
+    expect((await loadCombinedMind("2026-10-10")).score).toBeNull();
+    await db.db.insert(db.feedSnapshotTable).values(tasksDone([{ date: "2026-10-10", count: 2, titles: ["甲", "乙"] }]) as never);
+    const m = await loadCombinedMind("2026-10-10");
+    expect(m.counts).toEqual({ ideasNew: 1, ideasDone: 0, insights: 0, tasks: 2 });
+    expect(m.score).toBe(mindScoreOf(3 + 0.5 ** (1 / 3)));
+    expect((await loadCombinedMind("2026-10-13")).score).toBe(mindScoreOf((3 + 0.5 ** (1 / 3)) / 2)); // 三天剩一半
+  });
 
-    expect(await loadCombinedMind("2026-10-10")).toMatchObject({ score: Math.round(ideasScore * 10) / 10, ideas: ideasScore, insights: null, report: null });
-
-    await db.db.insert(db.hermesTimelineEntryTable).values([day("2026-10-09", scored("2026-10-09")), day("2026-10-08", scored("2026-10-08").replace("推進 3", "推進 0"))]);
-    const y = await loadCombinedMind("2026-10-10");                       // 今天還沒推上來 → 用昨天的
-    expect(y.report).toMatchObject({ date: "2026-10-09", total: 65 });
-    expect(y.score).toBe(Math.round(((0.5 * ideasScore + 0.2 * 65) / 0.7) * 10) / 10);
-
-    await db.db.insert(db.hermesTimelineEntryTable).values(day("2026-10-10", scored("2026-10-10").replace("能量 3", "能量 4")));
-    expect((await loadCombinedMind("2026-10-10")).report).toMatchObject({ date: "2026-10-10", total: 70 });
-    expect((await loadCombinedMind("2026-10-12")).report).toBeNull();     // 只看今天與昨天，不拿兩天前的
+  it("recomputeHistory: old-formula v4 rows get only mind replaced, stored scores untouched, current rows skipped, repeatable", async () => {
+    const { recomputeHistory } = await import("../lib/happinessRecompute");
+    const { getHappinessConfigVersion } = await import("../lib/happinessIndex");
+    const { mindAt, loadMindData } = await import("../lib/mindCombinedSource");
+    await db.db.delete(db.feedSnapshotTable);
+    await db.db.update(db.hermesIdeasSnapshotTable).set({ ideas: [idea(1, "2026-12-20T10:00:00+08:00")] as never });
+    await db.db.insert(db.feedSnapshotTable).values({ name: "companion", version: 1, payload: {}, contentHash: "c" } as never);
+    const v4 = (date: string, configVersion: string) => ({ ...hhiRow(date, 50, 90), configVersion, formula: "v4", lifeFreedomRaw: 60, fitnessHabitRaw: 60, calmRaw: 60, travelRaw: 40, socialRaw: null });
+    await db.db.insert(db.happinessIndexHistoryTable).values([v4("2026-12-20", "6075d7056e33"), v4("2026-12-21", getHappinessConfigVersion())]);
+    await expect(recomputeHistory()).rejects.toThrow("不重算"); // 完成任務讀不到：歷史不動
+    await db.db.insert(db.feedSnapshotTable).values(tasksDone([{ date: "2026-12-19", count: 4 }]) as never);
+    for (let k = 0; k < 2; k++) expect(await recomputeHistory()).toMatchObject({ recomputed: 1, skipped: 1, from: "2026-12-20" });
+    const rows = await db.db.select().from(db.happinessIndexHistoryTable).orderBy(db.happinessIndexHistoryTable.date);
+    const mind = mindAt(await loadMindData(), "2026-12-20").score;
+    expect(rows[0]).toMatchObject({ displayedScore: 60, mindRaw: 90, v4Dims: { lifeFreedom: 60, fitness: 60, calm: 60, mind, travel: 40, social: null } });
+    expect(rows[0]!.v4Score).toBeGreaterThan(0);
+    expect(rows[1]).toMatchObject({ v4Score: null, v4Dims: null });
   });
 
   it("GET returns absorbed ideas with mergedInto / absorbed and never ranks them", async () => {
@@ -97,7 +112,6 @@ describe.skipIf(!enabled)("hermes-ideas API／loadCombinedMind（真實 Postgres
 
   it("loadCombinedMind is null-scored without any ideas", async () => {
     const { loadCombinedMind } = await import("../lib/mindCombinedSource");
-    await db.db.insert(db.hermesTimelineEntryTable).values(day("2026-10-10", scored("2026-10-10")));
-    expect(await loadCombinedMind("2026-10-10")).toMatchObject({ score: null, ideas: null, report: { total: 65 } });
+    expect(await loadCombinedMind("2026-10-10")).toMatchObject({ score: null, ideas: null, counts: null });
   });
 });
