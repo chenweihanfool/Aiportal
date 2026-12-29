@@ -180,7 +180,7 @@ export function canonicalSeaPlaceHash(hash: string): string | null {
   if (path === 'present/play') return '#sea/trips'
   if (path === 'past' || path === 'thing') return '#time/day'
   if (path === 'dossier' || path === 'past/dossier' || path.startsWith('past/dossier/')) return '#sea/cases'
-  if (path === 'knowledge') return '#sea/stars'
+  if (path === 'knowledge') return '#isles'
   if (path.startsWith('knowledge/')) return `#sea/stars/${encodeURIComponent(safeDecode(path.slice('knowledge/'.length).split('/')[0]!).trim())}`
   if (path === 'reports' || path === 'past/reports' || path.startsWith('past/reports/')) return '#sea/reports'
   const ring = /^year(?:\/(20\d{2}))?$/.exec(path)

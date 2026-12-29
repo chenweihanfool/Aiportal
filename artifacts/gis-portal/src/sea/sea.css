@@ -1438,3 +1438,5 @@ a.tv-stop-name { display: block; text-decoration: none; min-height: 28px; } a.tv
 .judge-lbl .step-sub { color: var(--cyan); font-size: 14px; }
 #isle-float .judge-lbl { margin: 4px 0 8px; } #isle-float .judge-lbl button { font-size: 16px; min-height: 32px; }
 #isle-float .judge-lbl .step-sub { white-space: normal; }
+.way-lbl .step-sub { color: var(--gold) !important; }
+button.flt-from { background: none; border: 0; text-align: left; cursor: pointer; font: inherit; font-size: 14px; min-height: 28px; } button.flt-from:hover { color: var(--gold); }

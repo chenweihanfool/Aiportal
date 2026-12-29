@@ -13,7 +13,7 @@ export function viewsOf(t, life) {
   if (o.wk === 'use') return [['', '海流'], ['walk', `一次一次讀 ${o.raw.steps.length + o.raw.next.length}`]];
   if (o.wk === 'case') return [['', '航跡'], ['walk', `一件一件讀 ${o.raw.ev.length}`]];
   if (o.place === 'people' && o.raw.meet?.length) return [['', '來往'], ['walk', `一次一次讀 ${o.raw.meet.length}`]];
-  if (o.star && o.raw.know) { const k = o.raw.know; return [['', '內容'], k.chart && ['chart', '流程'], ['text', '全文'], k.src?.length && ['src', `來源 ${k.src.length}`], k.grow?.length && ['grow', '怎麼長成的']].filter(Boolean); }
+  if (o.star && o.raw.know) { const k = o.raw.know; return [['', '走過的步驟'], k.chart && ['chart', '流程'], ['text', '全文'], k.src?.length && ['src', `來源 ${k.src.length}`], k.grow?.length && ['grow', '怎麼長成的']].filter(Boolean); }
   if (o.wk === 'jar') return [['', '瓶子'], ['read', '打開來讀']];
   void life; return [];
 }
@@ -30,7 +30,7 @@ export function flowOf(t, name, { life, world, frameOf }) {
     return { ...frameOf(o), look: 'wake', key: `find/${o.id}/~${name}`, items: [...A, ...R.hits.filter((h) => !name || name === 'all' || h.kind === name || (h.d || '').startsWith(name)).map((h) => ({ id: h.id, d: h.d, cap: [h.d && zh(h.d, now), h.kindT].filter(Boolean).join('　'), t: h.t, ...(h.doc ? {} : { say: paras(h.say) }), links: h.links, hit: h }))] };
   }
   if (!o.star || !o.raw.know) return null; // 內容還沒到：等到了再打開
-  const k = o.raw.know, at = [EYE[0], EYE[2]], d = [o.x - EYE[0], o.z - EYE[2]], F = { at, yaw: d[0] || d[1] ? Math.atan2(-d[0], -d[1]) * G : STAR_YAW }, base = { ...F, look: 'wake', key: `${o.key}/~${name}` };
+  const k = o.raw.know, at = [EYE[0], EYE[2]], F = { at, yaw: STAR_YAW }, base = { ...F, look: 'wake', key: `${o.key}/~${name}` };
   if (name === 'text') {
     const items = []; if (k.parts.length) for (const s of Object.keys(SECTION)) { const L = k.parts.filter((p) => p.k === s); if (!L.length) continue; L.forEach((p, i) => items.push({ id: p.id || `${s}-${i}`, t: i ? '' : SECTION[s], cap: '', say: [{ t: `${s === 'step' ? `${i + 1}. ` : ''}${p.now || p.t}`, tap: true, claim: p, dead: p.wrong, tone: p.now ? 'cyan' : p.mine ? 'cyan' : undefined }], claim: p, lamp: { pit: [1, .56, .38], ask: [.66, .74, 1], law: [.6, .88, 1] }[s] })); }
     for (const m of k.more || []) items.push({ id: `more-${m.t}`, t: m.t, say: m.say });

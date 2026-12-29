@@ -193,8 +193,11 @@ const CLUSTER_ANCHORS = {
 };
 
 // 群與群之間再拉開（同一群的小島維持原間隔），每一群自成一片；整體往北挪，南邊留給「今天」
-export const GROUP_GAP = 1.38;
-for (const a of Object.values(CLUSTER_ANCHORS)) { a.cx *= SPREAD * GROUP_GAP; a.cz = a.cz * SPREAD * GROUP_GAP - 15; }
+const num = (k, d) => { const v = typeof location !== 'undefined' ? parseFloat(new URLSearchParams(location.search).get(k)) : NaN; return Number.isFinite(v) ? v : d; };
+export const GROUP_GAP = num('group', 1.62);
+/** 同一群的步驟島彼此再拉開幾倍；SHORE_GAP＝岸到岸至少隔多遠 */
+export const STEP_GAP = num('step', 1.5), SHORE_GAP = num('shore', 3.1);
+for (const a of Object.values(CLUSTER_ANCHORS)) { a.cx *= SPREAD * GROUP_GAP; a.cz = a.cz * SPREAD * GROUP_GAP - num('north', 26); }
 
 // 為單一業務的 route.stops 依順序與 edges 排出自然蜿蜒的島鏈（非圓圈串珠，也非直尺排列）
 function layoutHarbourStops(h, anchor) {
@@ -396,8 +399,8 @@ export function buildArchipelago(data) {
       const terrainKind = isEnd ? 'peaks' : 'islet';
       const foot = measureIslandFootprint(terrainKind, seed, spanXZ, height);
 
-      const wx = anchor.cx + lx * SPREAD;
-      const wz = anchor.cz + lz * SPREAD;
+      const wx = anchor.cx + lx * SPREAD * STEP_GAP;
+      const wz = anchor.cz + lz * SPREAD * STEP_GAP;
       const isl = {
         index: islands.length,
         key,
@@ -472,7 +475,7 @@ export function buildArchipelago(data) {
       for (let j = i + 1; j < N; j++) {
         const b = islands[j];
         const sameH = a.harbourId === b.harbourId;
-        const gap = sameH ? 1.45 : (a.isMain && b.isMain ? 4.2 : 2.55);
+        const gap = sameH ? SHORE_GAP : (a.isMain && b.isMain ? 7 : 5.5);
         const minD = a.coastR + b.coastR + gap;
         let dx = b.wx - a.wx;
         let dz = b.wz - a.wz;
@@ -513,7 +516,7 @@ export function buildArchipelago(data) {
       const a = islands[i];
       for (let j = i + 1; j < N; j++) {
         const b = islands[j];
-        const minD = a.coastR + b.coastR + 1.32;
+        const minD = a.coastR + b.coastR + (a.harbourId === b.harbourId ? SHORE_GAP * .92 : 5);
         const dx = b.wx - a.wx;
         const dz = b.wz - a.wz;
         const d = Math.hypot(dx, dz) || 0.001;
