@@ -2074,7 +2074,9 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
         }), 400),
         reefs: seaList(seaObj(["id", "t", "h", "pits"], { id: seaText(40, 1), t: seaText(200, 1), h: SEA_ID, pits: { ...seaList(seaText(1000, 1), 20), minItems: 1 } }), 400),
         birds: seaList(seaObj(["id", "t", "src"], { id: SEA_DATE, t: seaText(40, 1), src: SEA_DATE }), 8),
-        days: seaList(seaObj(["id", "t", "full", "ph"], { id: SEA_DATE, t: seaText(600), full: seaText(4000), ph: seaList(seaText(20, 1), 7) }), 120),
+        days: seaList(seaObj(["id", "t", "full", "ph"], { id: SEA_DATE, t: seaText(600), full: seaText(4000), ph: seaList(seaText(20, 1), 7),
+          // 日報「時刻」（2026-12-29 起）：時段、份量 1–5、小標；舊日報沒有這欄
+          mo: seaList(seaObj(["s", "w", "t"], { s: seaText(4, 1), w: { type: "integer", minimum: 1, maximum: 5 }, t: seaText(40, 1) }), 6) }), 120),
         weeks: seaList(SEA_PERIOD, 20),
         months: seaList(SEA_PERIOD, 20),
         people: seaList(seaObj(["id", "t", "n", "last", "ev"], { id: seaText(80, 1), t: seaText(80, 1), n: { type: "integer", minimum: 1 }, last: SEA_DATE, ev: seaList(seaObj(["d", "t"], { d: SEA_DATE, t: seaText(80) }), 10) }), 80),

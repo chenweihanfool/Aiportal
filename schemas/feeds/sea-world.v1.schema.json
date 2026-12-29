@@ -739,6 +739,36 @@
               "minLength": 1,
               "maxLength": 20
             }
+          },
+          "mo": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "s",
+                "w",
+                "t"
+              ],
+              "properties": {
+                "s": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4
+                },
+                "w": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5
+                },
+                "t": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                }
+              }
+            }
           }
         }
       }

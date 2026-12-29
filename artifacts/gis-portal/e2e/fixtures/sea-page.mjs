@@ -66,7 +66,7 @@ async function open(hash, { view = DESK, nogl = false, sea = true, late = 0, fai
     const u = new URL(req.url())
     if (req.method() !== 'GET') page.posts.push(`${u.pathname} ${req.postData()}`)
     const own = over[`${req.method()} ${u.pathname}`]; if (own !== undefined) return typeof own === 'number' ? r.fulfill({ status: own, json: {} }) : r.fulfill(typeof own === 'function' ? own(req) : { json: own })
-    if (req.method() === 'PATCH') return r.fulfill(fail ? { status: fail, json: {} } : { json: { goal: { ...data['/api/goals'].goals[0], ...JSON.parse(req.postData() || '{}') } } })
+    if (req.method() === 'PATCH') return r.fulfill(fail ? { status: fail, json: {} } : { json: { ...data['/api/goals'].goals[0], ...JSON.parse(req.postData() || '{}') } })
     if (/^\/api\/reports\/file\//.test(u.pathname)) return r.fulfill({ contentType: 'text/html', body: '<h1>老街外業成果</h1><p>第一段在說怎麼量的。</p><h2>怎麼查的</h2><p>第二段在說怎麼核對。</p>' })
     if (req.method() === 'POST') return fail ? r.fulfill({ status: fail, json: {} }) : r.fulfill({ status: 201, json: { ok: true, id: 9, kind: 'wrong', section: '步驟', text: null, correction: { id: 9, kind: 'wrong', section: '步驟', text: null } } })
     if (u.pathname === '/api/feed/sea-world') return sea ? r.fulfill({ json: { available: true, payload: SEA } }) : r.fulfill({ status: 404, json: {} })

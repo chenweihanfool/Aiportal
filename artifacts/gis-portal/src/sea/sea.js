@@ -4574,6 +4574,7 @@ async function keepGoal(code, how, arg, undo) {
 }
 function redrawGoals() { THINGS = WORLD.updateWake(LIFE); if (state.goalCode !== null && !LIFE.way.some((g) => g.code === state.goalCode)) state.goalCode = LIFE.way[0]?.code || null; WORLD.goalCode = state.goalCode; if (state.thing) state.thing = WORLD.find(state.thing.key); WORLD.sel = state.thing; if (state.mode === 'place' && state.place === 'sun') applyMode({ preserveCamera: true }); else renderThingNote(); }
 function goalAct(g, how, text) {
+  g = LIFE.way.find((x) => x.code === g.code) || (LIFE.goalsPast || []).find((x) => x.code === g.code) || g; // 寫字時資料可能剛好重抓過，要改的是現在這一份
   const W0 = LIFE.way, was = { way: [...W0], past: [...(LIFE.goalsPast || [])], t: g.t, old: [...(g.past || [])], code: state.goalCode };
   void keepGoal(g.code, how, text, () => { LIFE.way = was.way; LIFE.goalsPast = was.past; if (g.code !== 'new') { g.t = was.t; g.past = was.old; } state.goalCode = was.code; redrawGoals(); }).then((r) => { if (!r?.code) return; const n = LIFE.way.find((x) => x.temp); if (n) { if (state.goalCode === n.code) state.goalCode = r.code; n.code = r.code; delete n.temp; redrawGoals(); } });
   if (how === 'write' && g.code === 'new') { const n = { code: `G-${Date.now()}`, temp: true, t: text, detail: '', say: '', since: LIFE.now, ev: [], ask: [], ties: [], past: [] }; W0.push(n); state.goalCode = n.code; }

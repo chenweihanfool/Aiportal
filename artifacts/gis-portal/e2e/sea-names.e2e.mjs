@@ -47,7 +47,7 @@ let failed = 0
 const check = (name, ok, more = '') => { if (!ok) failed++; console.log(`${ok ? '✓' : '✗'} ${name}${ok ? '' : `　${more}`}`) }
 const run = async (label, view, want, ideas = 400) => {
   const p = await (await browser.newContext(view)).newPage(), errors = []
-  p.setDefaultTimeout(9000); p.on('pageerror', (e) => errors.push(e.message))
+  p.setDefaultTimeout(9000); p.on('pageerror', (e) => errors.push(e.stack))
   await p.addInitScript(() => {
     localStorage.setItem('portal_unlocked', 'pw'); window.__packs = window.__frames = 0
     const a = CanvasRenderingContext2D.prototype.clearRect, b = WebGL2RenderingContext.prototype.clear

@@ -125,10 +125,10 @@ export const mindOf = (d: Data): MindCombinedData | null => (d?.['mindCombined']
 
 export function mindFacts(d: Data): DimFacts {
   const mc = mindOf(d), rep = mc?.report ?? null
-  return facts({ label: '心智指標（計入幸福指數）', formula: '想法分數 × 50% ＋ 心得分 × 30% ＋ 最新日報分數 × 20%（缺哪一項就用剩下的按比例算）' }, [
-    { label: '想法分數（50%）', value: mc?.ideas != null ? mc.ideas.toFixed(1) : '—', pct: mc?.ideas ?? null, formula: '產生 40%（近 7 天新想法，6 個＝50 分）＋ 實行 60%（近 28 天實行，8 個＝50 分），都是遞減曲線；回補的舊想法不算；明細見 HERMES 戰情室想法庫' },
-    ...(mc?.insights ? [{ label: '心得分（30%）', value: String(mc.insights.score), pct: mc.insights.score, formula: `近 14 天的心得（${mc.insights.count} 則，共 ${mc.insights.points} 點）換算成 0–100` }] : []),
-    { label: rep ? `日報分數（20%，${rep.date.slice(5)}）` : '日報分數（20%）', value: rep ? String(rep.total) : '—', pct: rep?.total ?? null, formula: '日報最後的 📊 評分段：推進／決策／卡點／覺察／能量 各 0–4，加總 × 5；取今天或昨天最新的一份（日報每晚 22:00 產出、約 10 分鐘內推上來，所以 22:10 以前用的是昨天那份）' },
+  return facts({ label: '心智指標（計入幸福指數）', formula: rep ? '想法分數 × 50% ＋ 心得分 × 30% ＋ 最新日報分數 × 20%（缺哪一項就用剩下的按比例算）' : '想法分數與心得分按 50：30 合起來算；日報不再打分數' }, [
+    { label: rep ? '想法分數（50%）' : '想法分數', value: mc?.ideas != null ? mc.ideas.toFixed(1) : '—', pct: mc?.ideas ?? null, formula: '產生 40%（近 7 天新想法，6 個＝50 分）＋ 實行 60%（近 28 天實行，8 個＝50 分），都是遞減曲線；回補的舊想法不算；明細見 HERMES 戰情室想法庫' },
+    ...(mc?.insights ? [{ label: rep ? '心得分（30%）' : '心得分', value: String(mc.insights.score), pct: mc.insights.score, formula: `近 14 天的心得（${mc.insights.count} 則，共 ${mc.insights.points} 點）換算成 0–100` }] : []),
+    ...(rep ? [{ label: `日報分數（20%，${rep.date.slice(5)}）`, value: String(rep.total), pct: rep.total, formula: '日報最後的 📊 評分段：推進／決策／卡點／覺察／能量 各 0–4，加總 × 5；取今天或昨天最新的一份（日報每晚 22:00 產出、約 10 分鐘內推上來，所以 22:10 以前用的是昨天那份）' }] : []),
   ])
 }
 
