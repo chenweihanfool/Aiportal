@@ -376,6 +376,11 @@ export class World3D {
     if (this.wake) for (const o of [...(this._opened || [])]) if (o !== cur && !this.wake.meta.subs.get(o).some((t) => keep.has(t))) { const gone = new Set(this.wake.meta.subs.get(o)); this.things = this.things.filter((t) => !gone.has(t)); for (const t of gone) this.byKey.delete(t.key); this._opened.delete(o); }
     this._packText(items);
   }
+  /** 照現在的篩選與遠近，這個字本來就會不會出現 */
+  _shows(t) {
+    if (t.place === 'heart' || t.place === 'ideas') return mindShows(t, this);
+    return this.wake && (t.wk || t.place === 'stars' || t.place === 'people') ? wakeShows(t, this) : 1;
+  }
   /** 從頭排一次：first 先排，再來是眼前這一處的，其餘放得下才放 */
   _packText(first) {
     this._cantFit = null;
@@ -384,10 +389,13 @@ export class World3D {
   }
   /** 該出現卻沒有字的（貼圖放不下、被別批擠掉了）：讓它們先排，擠掉眼前用不到的 */
   _refillText() {
+    // 眼前的字連整張貼圖都放不下時，排過一次就算數；換地方、換選的、換篩選或搜尋、鏡頭走遠了才再排，不然會互相擠來擠去停不下來
+    const c = this.s.cam, at = [this.place, this.sel?.key, this.view, this.wakeFilter, this.mindFilter, this.ideaFilter, ...[c.target[0] / 24, c.target[2] / 24, c.dist / 16, c.yaw / 20].map(Math.round)].join('|');
+    if (at !== this._fullAt || this.match !== this._fullMatch) { this._fullAt = at; this._fullMatch = this.match; this._cantFit = null; }
     const now = performance.now(); if (!this._noText?.length || now < (this._refillNext || 0)) return;
     const L = this._noText; this._noText = null;
     this._packText([...L, ...(this.list || []).filter((t) => t.uv && t.want > 0)]); this._uploadAtlas(); this.s.lastInputTime = now;
-    this._cantFit = new Set(L.filter((t) => !t.uv)); this._refillNext = now + 600; // 眼前的連整張都放不下：近的先，剩下的不再反覆重排
+    this._cantFit = new Set(this.things.filter((t) => t.text && !t.uv)); this._refillNext = now + 600;
   }
   /** 增補新文字進現有圖集，不重建整個場景、不閃 */
   appendAtlas(items) {
@@ -593,7 +601,7 @@ export class World3D {
           t.pri = 400 + D;
           list.push(t);
         }
-        if (t.text && !this._cantFit?.has(t) && t.h * pxPer > 6.5 && (sel || hit || (t.place === this.place && !t.reef) || (t.reef && this.reefOf === t.raw.h)) && p.x > -W * .2 && p.x < W * 1.2 && p.y > -H * .2 && p.y < H * 1.2) { t.D = D; noText.push(t); }
+        if (t.text && !this._cantFit?.has(t) && t.h * pxPer > 6.5 && (sel || hit || (t.place === this.place && !t.reef) || (t.reef && this.reefOf === t.raw.h)) && p.x > -W * .2 && p.x < W * 1.2 && p.y > -H * .2 && p.y < H * 1.2 && (sel || hit || this._shows(t) > .02)) { t.D = D; noText.push(t); }
         continue;
       }
       const twNamed = t.twPlace && this.taiwan && (this.taiwan.filter === 'want' || this.taiwan.filter === 'nearby'); // 只剩幾個地點時，遠看也要讀得到名字
@@ -682,7 +690,7 @@ export class World3D {
       if (photoBoxes.some((pb) => pb.t !== t && hit(t.box, pb.box, 6))) continue;
       placed.push(t.box);
       const dimMul = (aheadActive && t.place === 'ahead' && !t.sign && t !== aheadActive) ? 0.36 : 1;
-      t.want = t.vis * dimMul;
+      t.want = (t.vis || 0) * dimMul; // 沒有字的（那天沒日報）沒算過 vis，不可變成 NaN：動畫會永遠停不下來
     }
     const step = 1 - Math.exp(-dt * 11); let busy = false;
     for (const t of this.things) {
