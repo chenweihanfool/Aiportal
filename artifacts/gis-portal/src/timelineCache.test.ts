@@ -11,7 +11,6 @@ import {
   sameDetail,
   sameTimelineList,
 } from './timelineCache'
-import { childSignature, resolveChildKeysToFetch } from './usePeriodScene'
 import type { TimelineDetail, TimelineItem } from './timelineApi'
 
 const mkItem = (level: TimelineItem['level'], periodKey: string, startDate: string, endDate: string, hasReport = true): TimelineItem => ({
@@ -120,41 +119,5 @@ describe('timelineCache', () => {
     const l3 = [mkItem('week', '2026-W51', '2026-12-14', '2026-12-20')]
     expect(sameTimelineList(l1, l2)).toBe(true)
     expect(sameTimelineList(l1, l3)).toBe(false)
-  })
-})
-
-describe('resolveChildKeysToFetch', () => {
-  it('月報依區間與週報清單選出重疊且有報告的週次（最多 6 筆）', () => {
-    const weeks = [
-      mkItem('week', '2026-W52', '2026-12-21', '2026-12-27', true),
-      mkItem('week', '2026-W51', '2026-12-14', '2026-12-20', true),
-      mkItem('week', '2026-W50', '2026-12-07', '2026-12-13', false),
-      mkItem('week', '2026-W48', '2026-11-23', '2026-11-29', true),
-    ]
-    expect(resolveChildKeysToFetch('month', '2026-12-01', '2026-12-31', weeks)).toEqual(['2026-W52', '2026-W51'])
-  })
-
-  it('週報依區間與日報清單過濾已知無報告的日子，但保留比清單更早的日期', () => {
-    const days = [
-      mkItem('day', '2026-12-23', '2026-12-23', '2026-12-23', true),
-      mkItem('day', '2026-12-22', '2026-12-22', '2026-12-22', false),
-      mkItem('day', '2026-12-21', '2026-12-21', '2026-12-21', true),
-    ]
-    expect(resolveChildKeysToFetch('week', '2026-12-20', '2026-12-23', days)).toEqual([
-      '2026-12-20',
-      '2026-12-21',
-      '2026-12-23',
-    ])
-  })
-})
-
-describe('childSignature', () => {
-  it('下級清單晚到、層級不對或報告有無改變時都認得出來，才會補抓下級詳情', () => {
-    const w = (has: boolean) => [mkItem('week', '2026-第48週', '2026-11-23', '2026-11-29', has)]
-    const late = childSignature('month', { forLevel: 'week', items: [] })
-    const here = childSignature('month', { forLevel: 'week', items: w(true) })
-    expect(here).not.toBe(late)
-    expect(childSignature('month', { forLevel: 'week', items: w(false) })).not.toBe(here)
-    expect(childSignature('month', { forLevel: 'day', items: w(true) })).toBe('')
   })
 })

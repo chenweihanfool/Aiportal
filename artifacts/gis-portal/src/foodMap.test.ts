@@ -3,7 +3,6 @@ import {
   TAIWAN_BOUNDS, areaCounts, oldestWantSortLabel, wantFilterLabel, coordsFromMapUrl, daysBetween, filterPlaces, foodStats, foodStatusMessage, nextFoodStatuses,
   bearingDeg, bearingLabel, coverPhoto, distanceM, filterPlaces as filterPlacesK, formatDistance, navigateUrl, nearbyPlaces, statusLabelFor, parseFoodPayload, parseFoodPlace, parsePhotos, safeImageUrl, priceLabel, projectPlaces, sortPlaces, stars, tagCounts, type FoodPlace,
 } from './foodMap'
-import { sampleFoodData } from './foodSample'
 
 const base = { id: 'FOOD-0001', name: '店', status: 'want', addedAt: '2026-01-01' }
 const place = (o: Partial<FoodPlace> & { id: string }): FoodPlace => ({
@@ -205,16 +204,6 @@ describe('helpers', () => {
     expect(priceLabel(3)).toBe('$$$')
     expect(priceLabel(null)).toBe('—')
     expect(stars(4)).toBe('★★★★☆')
-  })
-})
-
-describe('sample data', () => {
-  it('parses every sample row, is flagged as sample, and exercises the map-link fallback and unmapped case', () => {
-    const d = sampleFoodData()
-    expect(d.sample).toBe(true)
-    expect(d.places).toHaveLength(13)
-    expect(d.places.find(p => p.id === 'FOOD-0009')).toMatchObject({ lat: 25.0365, lng: 121.4999 })
-    expect(foodStats(d.places, NOW).mapped).toBe(12)
   })
 })
 

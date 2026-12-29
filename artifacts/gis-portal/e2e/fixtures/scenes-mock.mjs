@@ -1,4 +1,4 @@
-// 場景頁檢查用的靜態伺服器與假 API（全虛構資料）；給 scenes.e2e.mjs 用
+// 海面測試用的靜態伺服器與假 API（全虛構資料）；sea*.e2e.mjs 都用這份
 import http from 'node:http'
 import fs from 'node:fs'
 import os from 'node:os'
