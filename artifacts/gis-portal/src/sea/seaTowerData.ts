@@ -222,6 +222,6 @@ export function towerOf(i: TowerInput): SeaTower {
   return {
     now: clockOf(i.nowMs), bands: BANDS, nodes: nodesOf(i), ...jobsOf(i), feeds: feedsOf(i), gauges: gaugesOf(i), boxes: boxesOf(i), oil: oilOf(i.usage, i.paid, i.nowMs),
     repos: reposOf(i.repos, i.tree, i.weeks), log: logOf(i), talk: talkOf(i.messages),
-    stale: !i.status ? '主機的狀況暫時讀不到' : i.status.stale ? `主機${at === null ? '一直' : `從${whenText(at, i.nowMs)}起就`}沒有回報，下面是當時的樣子` : '',
+    stale: !i.status?.available ? '主機的狀況暫時讀不到' : i.status.stale ? `主機${at === null ? '一直' : `從${whenText(at, i.nowMs)}起就`}沒有回報，下面是當時的樣子` : '',
   }
 }

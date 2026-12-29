@@ -2003,7 +2003,7 @@ function parseSeaHash(rawInput) {
   const canonicalPlace = canonicalTime ? null : canonicalSeaPlaceHash(inputStr);
   const canonical = canonicalTime ?? canonicalPlace;
   const raw = (canonical ?? inputStr).replace(/^#/, '').trim();
-  if (!raw) return { mode: 'place', place: 'today', thing: null };
+  if (!raw) return { mode: 'place', place: 'today', thing: null, canonicalTime: canonical ? '#' : undefined };
   const qIdx = raw.indexOf('?');
   const rawPath = qIdx >= 0 ? raw.slice(0, qIdx) : raw;
   const rawQuery = qIdx >= 0 ? raw.slice(qIdx + 1) : '';
@@ -2054,7 +2054,7 @@ function parseSeaHash(rawInput) {
     let id = parts.slice(2).join('/'); try { id = decodeURIComponent(id); } catch (_) {}
     if (!state._thingsReady) return { mode: 'place', place: 'today', thing: null, pendingTimeHash: here };
     const c = LIFE.cases?.find((q) => q.ev.some((e) => e.id === id)), who = c ? null : LIFE.people.find((q) => q.meet?.some((m) => m.id === id || m.id.endsWith(`.${id}`))), d = /\d{4}-\d{2}-\d{2}/.exec(id)?.[0];
-    return parseHash(c ? `#sea/cases/${encodeURIComponent(c.id)}/~walk/${encodeURIComponent(id)}` : who ? `#sea/people/${encodeURIComponent(who.id)}/~walk` : d ? `#time/day/${d}` : `#sea/find/${encodeURIComponent(id)}`);
+    const to = c ? `#sea/cases/${encodeURIComponent(c.id)}/~walk/${encodeURIComponent(id)}` : who ? `#sea/people/${encodeURIComponent(who.id)}/~walk` : d ? `#time/day/${d}` : `#sea/find/${encodeURIComponent(id)}`, r = parseHash(to); r.canonicalTime ||= to; return r;
   }
   if (parts[0] === 'sea' && parts[1] === 'tower' && !LIFE.tower) return { mode: 'place', place: 'today', thing: null, pendingTimeHash: here };
   if (parts[0] === 'sea' && (!Object.hasOwn(PLACES, parts[1] || '') || !hasPlace(parts[1]))) {
@@ -3640,7 +3640,10 @@ function renderTowerNote(el) {
   } else {
     put(`${tab === 'all' ? `<div class="tn-when">${esc(D.now)}</div>` : ''}<h2>${esc(tab === 'all' ? towerSay(D, tab) : TOWER_TABS.find((x) => x[0] === tab)[1])}</h2>${tab === 'all' ? '<p>塔身是知識怎麼一層層變成光，水面是一天的班表，浮標是送來的資料，外海的蚵棚是倉庫。</p>' : `<p>${esc(towerSay(D, tab))}</p>`}`);
     const bad = WORLD.tower.M.things.filter((x) => x.raw.level === 'warn' || x.raw.level === 'crit' || x.raw.ok === false); for (const x of (tab === 'all' ? bad : bad.filter((q) => tabOf(q) === tab)).slice(0, 4)) mk('.tn-links', `${x.full}：${x.raw.reason || '要看一下'} ›`, () => goThing(x), true, 'is-warn');
-    if (tab === 'all' && env.backup) mk('.tn-act', '匯出一份備份', async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = '正在準備…'; const err = await env.backup(); b.disabled = false; b.textContent = err ? '再試一次' : '備份存好了'; if (err) seaSays(`沒有存成：${err}`); });
+    if (state.view === 'talk') { // 還沒說過話：從這裡開口
+      put('<h2>跟 HERMES 說</h2><p>還沒有說過話。想問什麼、要它做什麼，直接說。</p><div class="tn-cap">它能直接刪檔、改設定、重啟服務，不會每一步都問你。重要的事先講清楚範圍</div>'); mk('.tn-act', '說一句', speakHere);
+    } else if (tab === 'all' && D.stale) el.querySelector('h2').insertAdjacentHTML('afterend', `<p>${esc(D.stale)}</p>`);
+    if (tab === 'all' && state.view !== 'talk' && env.backup) mk('.tn-act', '匯出一份備份', async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = '正在準備…'; const err = await env.backup(); b.disabled = false; b.textContent = err ? '再試一次' : '備份存好了'; if (err) seaSays(`沒有存成：${err}`); });
   }
   for (const c of ['.tn-act', '.tn-links', '.tn-nav']) { const b = el.querySelector(c); if (b && !b.childElementCount) b.remove(); }
   el.hidden = false; thingNote.key = 'tower'; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight;
@@ -4710,7 +4713,7 @@ function resolvePending() {
     if (!parsed.pendingTimeHash) {
       state._pendingTimeHash = null;
       const settled = canonicalSeaPlaceHash(window.location.hash); // 從舊網址進來的，換成海上的網址
-      if (settled && !parsed.missing) history.replaceState(history.state, '', settled);
+      if ((parsed.canonicalTime || settled) && !parsed.missing) history.replaceState(history.state, '', parsed.canonicalTime || settled);
       state._invalidPeriodNotice = parsed.invalidPeriodLevel ? '沒有這一期' : null;
       if (parsed.invalidPeriodLevel) {
         const fallbackHash = `#time/${parsed.invalidPeriodLevel}`;
@@ -4822,11 +4825,12 @@ const api = {
     joinThings(LIFE, things); state._thingsReady = true;
     THINGS = WORLD.updateWake(LIFE);
     indexThingHay(THINGS.filter((t) => t.wk || t.star || t.place === 'people'));
-    if (keep) { state.thing = WORLD.find(keep); THINGS = WORLD.things; WORLD.openWake(state.thing); }
+    if (keep && state.place !== 'find') { state.thing = WORLD.find(keep); THINGS = WORLD.things; WORLD.openWake(state.thing); } // 正在找的那一件不是海上的東西，留著
     if (!LIFE.way?.some((g) => g.code === state.goalCode)) state.goalCode = LIFE.way?.[0]?.code || null;
     WORLD.goalCode = state.goalCode; WORLD.wakeFilter = state.wakeFilter; WORLD.sel = state.thing;
     rebuildPlacesNav();
     if (resolvePending()) return;
+    if (state.view && state.thing && state.place !== 'find' && state.place !== 'tower' && !WORLD.flow.on) { applyMode({ preserveCamera: true }); return; } // 網址要直接讀內文，內容這才到
     if (state.thing && scene3d.placeCam) { // 沒自己轉過鏡頭（或還在飛過去的路上）才跟著調；轉過的只更新「回正」的位置
       const still = !!scene3d.fly || !scene3d.isRotatedFromDefault(), cam = thingCamera(state.thing);
       scene3d.placeCam = cam; scene3d.defaultCam = scene3d.getDefaultCamera(); if (still) flyFar(cam, 700);

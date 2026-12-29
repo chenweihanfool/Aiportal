@@ -90,7 +90,7 @@ let sites: Promise<ReadonlyMap<string, { t: string; href: string }>> | null = nu
 const toolsOf = (pw: string) => (sites ??= apiFetchSites(pw).then((L) => new Map(L.flatMap((s) => { const l = s.links.find((x) => /^https?:\/\//i.test(x.url)); return l ? [[String(s.id), { t: s.name, href: l.url }] as const] : [] })), () => { sites = null; return new Map() }))
 export async function searchSea(pw: string, raw: string, cases: readonly SeaCase[]): Promise<SeaFound> {
   const q = raw.trim().slice(0, MAX_QUERY_LEN), [resp, tools] = await Promise.all([apiSearch(pw, q, null, undefined, { limit: 20 }), toolsOf(pw)])
-  if (!resp) return { answer: null, hits: [], kinds: [], months: [], total: 0 }
+  if (!resp) throw new Error('找不成') // 連不上不等於沒有，要分清楚
   const best = resp.best ? await apiSearchPreview(pw, resp.best.kind, resp.best.id).catch(() => null) : null
   void apiSearchLog(pw, { q, kind: null, total: resp.total, clickedKind: null, clickedId: null })
   return findOf(resp, best, { cases, tools })

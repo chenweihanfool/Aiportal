@@ -324,7 +324,7 @@ const testTextViews = async () => {
   await p.context().close()
 }
 
-// 4. 舊網址轉址 + 海開不了（沒海圖／沒立體繪圖）反向退路
+// 4. 舊網址轉址 + 沒海圖／沒立體繪圖
 const testRedirectsAndFallbacks = async () => {
   const p = await open('')
   await ready(p)
@@ -365,14 +365,14 @@ const testRedirectsAndFallbacks = async () => {
     const g = await open(from, { sea: false })
     await g.waitForTimeout(1500)
     const got = decodeURIComponent(new URL(g.url()).hash)
-    check(`沒海圖退路 ${from} → ${to}`, got === to && !(await g.locator('.sea-root:visible').count()) && g.errors.length === 0, `${got} ${g.errors.join('|')}`)
+    check(`沒有海圖 ${from}：網址留著，可以再試`, (got === from || got === to) && await g.getByTestId('sea-down').isVisible() && g.errors.length === 0, `${got} ${g.errors.join('|')}`)
     await g.context().close()
   }))
 
   const ng = await open('#sea/heart/V1', { nogl: true })
   await ng.waitForTimeout(1800)
   const gotNg = decodeURIComponent(new URL(ng.url()).hash)
-  check('沒立體繪圖退路 #sea/heart/V1 → #view/V1', gotNg === '#view/V1' && !(await ng.locator('.sea-root:visible').count()) && ng.errors.length === 0, `${gotNg} ${ng.errors.join('|')}`)
+  check('沒有立體繪圖：人生觀用文字讀', gotNg === '#sea/heart/V1' && /人生觀/.test(await ng.locator('#text-view').innerText()) && ng.errors.length === 0, `${gotNg} ${ng.errors.join('|')}`)
   await ng.context().close()
 }
 

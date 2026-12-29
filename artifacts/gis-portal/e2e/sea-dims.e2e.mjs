@@ -110,10 +110,8 @@ const misc = async () => {
   await clean(n, '桌機-附近'); await n.context().close()
   const f = await open('#sea/trips', { over: { '/api/hermes-places': 500, '/api/feed/works': 500, '/api/play/works': 500, '/api/play/wishes': 500, '/api/feed/companion': 500, '/api/hermes-trips': 500 } }); await ready(f)
   check('台灣相關全壞，海還在', (await st(f)) === 'place/today/' && f.errors.length === 0, `${await st(f)} ${f.errors.join('|')}`); await f.context().close()
-  for (const [h, to] of [['#sea/trips', '#dim/travel?map='], ['#sea/body', '#dim/fitness'], ['#sea/trips/nearby', '#food/nearby'], ['#sea/trips/trip-T1', '#trips/T1'], ['#dim/calm', '#dim/calm']]) for (const o of [{ sea: false }, { nogl: true }]) {
-    if (o.nogl && !/dim\/calm/.test(h)) continue
-    const g = await open(h, o); await g.waitForTimeout(2500); check(`海開不了（${o.nogl ? '沒有立體繪圖' : '沒有海圖'}）：${h} 開舊頁`, g.url().endsWith(to) && !(await g.locator('.sea-root:visible').count()) && g.errors.length === 0, `${g.url()} ${g.errors.join('|')}`); await g.context().close()
-  }
+  for (const h of ['#sea/trips', '#sea/body', '#sea/trips/nearby', '#sea/trips/trip-T1']) { const g = await open(h, { sea: false }); await g.waitForTimeout(2500); check(`沒有海圖：${h} 說清楚`, await g.getByTestId('sea-down').isVisible() && g.errors.length === 0, g.errors.join('|')); await g.context().close() }
+  { const g = await open('#dim/calm', { nogl: true }); await g.waitForTimeout(2500); check('沒有立體繪圖：六維用文字讀', /最高 \d+/.test(await g.locator('#text-view').innerText()) && g.errors.length === 0, g.errors.join('|')); await g.context().close() }
   const x = await open('#isles'); await ready(x); await x.locator('#btn-toggle-text').click(); await x.locator('#text-view button', { hasText: '案件航程' }).click(); await x.waitForTimeout(300)
   check('文字版案件航程有內容', /甲業務虛構案/.test(await x.locator('#text-view').innerText()) && x.errors.length === 0, x.errors.join('|')); await x.context().close()
   const y = await open('#sea/trips', { nogl: true }); await y.waitForSelector('#text-view:visible'); await y.evaluate(() => { location.hash = '#sea/people' }); await y.waitForTimeout(500); check('文字版換網址會跟著換', /人・文字版/.test(await y.locator('#text-view').innerText())); await y.context().close()

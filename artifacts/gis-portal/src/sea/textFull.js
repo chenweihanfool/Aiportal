@@ -13,7 +13,7 @@ export function textNav(places, here, onFind) {
   const nav = el('nav', 'tv-nav'); nav.setAttribute('aria-label', '海上的地方（文字版）');
   for (const [name, hash, id] of places) { const a = el('a', '', name); a.href = hash; if (id === here) a.setAttribute('aria-current', 'page'); nav.appendChild(a); }
   const f = el('form', 'tv-find'), i = el('input'); i.type = 'search'; i.placeholder = '找什麼？按 Enter'; i.setAttribute('aria-label', '找什麼'); i.autocomplete = 'off'; f.appendChild(i);
-  f.addEventListener('submit', (e) => { e.preventDefault(); const q = i.value.trim(); if (q) onFind(q); }); nav.appendChild(f); return nav;
+  f.addEventListener('submit', (e) => { e.preventDefault(); const q = i.value.trim(); if (q) { i.value = ''; i.blur(); onFind(q); } }); nav.appendChild(f); return nav;
 }
 
 /** 這個網址有自己的文字版就畫，回 true；沒有就交回去。redraw＝資料到了重畫 */
@@ -29,11 +29,11 @@ export function textFull(tv, route, { LIFE, env, longDate, redraw, search }) {
   const none = (t) => sec().appendChild(el('p', 'flt-stat', t));
 
   if (place === 'dims' && LIFE.dims) {
-    const L = id ? LIFE.dims.filter((d) => d.id === id) : LIFE.dims; head(id && L[0] ? L[0].t : '六維', id ? `${Math.round(L[0]?.score ?? 0)} 分` : '六個面向最近的樣子');
+    const A = LIFE.dims.list, one = id && A.find((d) => d.id === id), L = one ? [one] : A; head(one ? one.t : '六維', `${Math.round(one ? one.score : LIFE.dims.total)} 分`);
     const to = { lifeFreedom: ['水庫', '#sea/money'], fitness: ['珊瑚園', '#sea/body'], travel: ['台灣', '#sea/trips'], social: ['人', '#sea/people'], calm: ['往前', '#sea/ahead'], mind: ['想法', '#sea/ideas'] };
     for (const d of L) {
       const K = d.series.filter((x) => typeof x[1] === 'number'), hi = K.length && K.reduce((a, b) => (b[1] > a[1] ? b : a)), lo = K.length && K.reduce((a, b) => (b[1] < a[1] ? b : a));
-      const s = sec(), r = row(s, d.t, `${Math.round(d.score)} 分`, [d.figs.map(([a, b]) => `${a} ${b}`).join('・'), hi && `最高 ${Math.round(hi[1])}（${hi[0]}），最低 ${Math.round(lo[1])}（${lo[0]}）`], id ? '' : `#sea/dims/${enc(d.id)}`); if (to[d.id]) r.appendChild(link(`到${to[d.id][0]} ›`, to[d.id][1]));
+      const s = sec(), r = row(s, d.t, `${Math.round(d.score)} 分`, [d.figs.map(([a, b]) => `${a} ${b}`).join('・'), hi && `最高 ${Math.round(hi[1])}（${hi[0]}），最低 ${Math.round(lo[1])}（${lo[0]}）`], one ? '' : `#sea/dims/${enc(d.id)}`); if (to[d.id]) r.appendChild(link(`到${to[d.id][0]} ›`, to[d.id][1]));
     }
     return true;
   }
@@ -85,7 +85,7 @@ export function textFull(tv, route, { LIFE, env, longDate, redraw, search }) {
     if (!R.res.hits.length && !R.res.failed) none('沒有找到。換個說法試試。'); return true;
   }
   if (place === 'tower' && LIFE.tower) {
-    const D = LIFE.tower, tag = (x) => (x.level ? `・要看一下：${x.reason}` : ''), all = !view && !id; head('燈塔', D.stale || towerSay(D, 'all'));
+    const D = LIFE.tower, tag = (x) => (x.level ? `・要看一下：${x.reason}` : ''), all = !view && !id; head('燈塔', towerSay(D, 'all'));
     const s = sec(); for (const [k, t] of [['flow', '知識怎麼流'], ['feeds', '送來的資料'], ['jobs', '班表'], ['box', '機器'], ['oil', '燈油'], ['repos', '倉庫'], ['log', '航海日誌'], ['talk', '跟 HERMES 說']]) s.appendChild(link(t, `#sea/tower/~${k}`));
     const on = (k) => all || view === k;
     if (on('flow')) { const b = sec('知識怎麼流'); for (const n of D.nodes) row(b, n.t, `${D.bands[n.band]}${n.last ? `・${n.last}跑過` : ''}${tag(n)}`, [n.say, n.figs.map(([a, v]) => `${a} ${v}`).join('・')]); }

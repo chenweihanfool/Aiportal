@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canonicalSeaPlaceHash, isSeaHash, legacyOfSeaHash } from './seaRoute'
-import { parseStage } from '../timeRulerModel'
+import { canonicalSeaPlaceHash, isSeaHash } from './seaRoute'
 
 describe('canonicalSeaPlaceHash（念頭與舊頁轉址）', () => {
   const cases: ReadonlyArray<readonly [string, string]> = [
@@ -48,53 +47,21 @@ describe('canonicalSeaPlaceHash（念頭與舊頁轉址）', () => {
     }
   })
 
-  it('不屬於海上的其他頁不誤轉', () => {
-    for (const h of ['#repos', '#architecture', '#dossier/event/E1', '#dossier/object/x', '#knowledge/t1?full', '#dossier/case/a?full', '#goal/G-01?full', '#year/1999']) {
-      expect(canonicalSeaPlaceHash(h), h).toBeNull()
-      expect(isSeaHash(h), h).toBe(false)
+  it('以前的每一頁都有海上的位置，帶 ?full 也一樣', () => {
+    const e = encodeURIComponent
+    for (const [from, to] of [
+      ['#repos', '#sea/tower/~repos'], ['#architecture', '#sea/tower/~flow'], ['#dossier/event/E1', '#sea/event/E1'], ['#thing/event/E1', '#sea/event/E1'],
+      ['#thing/diary/2026-12-01', '#time/day/2026-12-01'], ['#dossier/object/測站', `#sea/find/${e('測站')}`], ['#crew/object/x', '#sea/find/x'], ['#thing/concept/c1', '#sea/find/c1'],
+      ['#thing/idea/IDEA-0001', '#sea/ideas/IDEA-0001'], ['#thing/insight/INS-1', '#sea/heart/INS-1'], ['#thing/trip/T1', '#sea/trips/trip-T1'], ['#thing/topic/t1', '#sea/stars/t1'],
+      ['#knowledge/t1?full', '#sea/stars/t1'], ['#dossier/case/a?full', '#sea/cases/a'], ['#dossier/person/a?full', '#sea/people/a'], ['#goal/G-01?full', '#sea/sun/G-01'], ['#future?full', '#sea/sun'],
+      ['#home', '#'], ['#legacy', '#'], ['#present', '#sea/dims'], ['#present/play', '#sea/trips'], ['#present/whatever', '#sea/dims'], ['#dim', '#sea/dims'], ['#past', '#time/day'], ['#past/whatever', '#time/day'], ['#graph', '#sea/cases'], ['#relations/x', '#sea/cases'], ['#crew', '#sea/cases'],
+    ] as const) {
+      expect(canonicalSeaPlaceHash(from), from).toBe(to)
+      expect(isSeaHash(from), from).toBe(true)
+      expect(to === '#' || isSeaHash(to), to).toBe(true)
     }
   })
-})
-
-describe('legacyOfSeaHash（反向退路且不無窮迴圈）', () => {
-  const fallbacks: ReadonlyArray<readonly [string, string]> = [
-    ['#sea/ideas', '#ideas'],
-    ['#sea/ideas/open', '#ideas'],
-    ['#sea/ideas/back', '#ideas'],
-    ['#sea/ideas/maybe', '#future/maybe'],
-    ['#sea/ideas/how', '#past/thought'],
-    ['#sea/ideas/IDEA-0001', '#ideas/IDEA-0001'],
-    ['#sea/ideas/X-0a1b2c01', '#ideas/maybe/X-0a1b2c01'],
-    ['#sea/heart', '#past/islands'],
-    ['#sea/heart/new', '#past/islands'],
-    ['#sea/heart/bridge', '#past/islands'],
-    ['#sea/heart/pull', '#past/islands'],
-    ['#sea/heart/loose', '#past/islands'],
-    ['#sea/heart/V1', '#view/V1'],
-    ['#sea/heart/P1', '#past/principles/P1'],
-    ['#sea/heart/INS-2026-12-20-a1b2c300', '#insight/INS-2026-12-20-a1b2c300'],
-    ['#sea/heart/B-1', '#past/islands'],
-    ['#sea/trips', '#dim/travel?map='],
-    ['#sea/body', '#dim/fitness'],
-    ['#sea/people', '#dim/social'],
-    ['#sea/people/%E9%98%BF%E6%98%8E%2FE1', '#dossier/person/%E9%98%BF%E6%98%8E'],
-    ['#sea/cases', '#dossier'],
-    ['#sea/cases/%E7%94%B2%E6%A1%88%2FE1', '#dossier/case/%E7%94%B2%E6%A1%88'],
-    ['#sea/stars', '#knowledge'],
-    ['#sea/stars/t1%2Fstep-0', '#knowledge/t1'],
-    ['#sea/reports', '#past/reports'],
-    ['#sea/reports/2026%2Fa.html', '#past/reports'],
-    ['#sea/year', '#year'],
-    ['#sea/year/2026-03', '#year/2026'],
-    ['#sea/sun', '#goal'],
-    ['#sea/sun/G-01%2Fev1', '#goal/G-01'],
-  ]
-
-  it('海開不了時落回對應舊頁，且舊頁可被 parseStage 接住、不會再次觸發 legacyOfSeaHash', () => {
-    for (const [seaHash, oldHash] of fallbacks) {
-      expect(legacyOfSeaHash(seaHash), seaHash).toBe(oldHash)
-      expect(legacyOfSeaHash(oldHash), `no loop on ${oldHash}`).toBeNull()
-      expect(parseStage(oldHash), `parseStage(${oldHash})`).not.toBeNull()
-    }
+  it('真的不認得的不收，由入口帶回今天', () => {
+    for (const h of ['#year/1999', '#nope', '#repository']) { expect(canonicalSeaPlaceHash(h), h).toBeNull(); expect(isSeaHash(h), h).toBe(false) }
   })
 })
