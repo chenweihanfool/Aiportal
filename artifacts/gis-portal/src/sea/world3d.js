@@ -385,16 +385,21 @@ export class World3D {
   }
   /** 從頭排一次：first 先排，再來是眼前這一處的，其餘放得下才放 */
   _packText(first) {
-    this._cantFit = null;
-    this._atlasCtx.clearRect(0, 0, ATLAS, ATLAS); this._atlasSeen = new Map(); this._atlasX = this._atlasY = 0; this._atlasFull = false;
+    const c = this._atlasCtx; c.fillStyle = '#000'; c.fillRect(0, 0, ATLAS, ATLAS); c.fillStyle = '#fff'; // 底要塗黑不能清成透明：透明底上的字邊緣會變粗
+    this._atlasSeen = new Map(); this._atlasX = this._atlasY = 0; this._atlasFull = false;
     this._drawAtlasItems([...new Set([...first, ...this.things.filter((t) => t.place === this.place), ...this.things])]); this._atlasFull = false;
   }
-  /** 該出現卻沒有字的（貼圖放不下、被別批擠掉了）：讓它們先排，擠掉眼前用不到的 */
+  /** 字多寬：貼圖裡還沒有它也要能排位置 */
+  _aspOf(t) {
+    if (t._aspText !== t.text) { t._aspText = t.text; t._asp = (Math.ceil(this._atlasCtx.measureText(t.text).width) + this._atlasPad * 2) / this._atlasRow; }
+    return t._asp;
+  }
+  /** 排完位置，真的要站在畫面上卻不在貼圖裡的（被別批擠掉了）：連同眼前這些先排，擠掉用不到的。一個畫面最多幾十個字，一定放得下 */
   _refillText() {
-    const now = performance.now(); if (!this._noText?.length || now < (this._refillNext || 0)) return;
-    const L = this._noText; this._noText = null;
-    this._packText([...L, ...(this.list || []).filter((t) => t.uv && t.want > 0)]); this._uploadAtlas(); this.s.lastInputTime = now;
-    this._cantFit = new Set(L.filter((t) => !t.uv)); this._refillNext = now + 600; // 眼前的連整張都放不下：近的先，剩下的不再反覆重排
+    const now = performance.now(), miss = this.list.some((t) => t.want > .02 && t.text && !t.uv);
+    if (!miss || now < (this._refillNext || 0)) return miss;
+    this._packText(this.list.filter((t) => t.want > .02 || (t.a > .02 && t.uv))); this._uploadAtlas(); this._refillNext = now + 300;
+    return true;
   }
   /** 增補新文字進現有圖集，不重建整個場景、不閃 */
   appendAtlas(items) {
@@ -529,7 +534,6 @@ export class World3D {
   }
   /** 每幀：算螢幕位置、挑哪些字站得出來（近的先、不互相蓋、不蓋介面） */
   layout(dt) {
-    this._refillText(); const noText = [];
     const s = this.s, W = s.width, H = s.height, k0 = (H * 0.5) / Math.tan(s.fov * 0.5), e = s.eye, list = [];
     const wkBusy = this.wake?.tick(this, s.reducedMotion), trBusy = (this.timeRiver ? this.timeRiver.tick(s.reducedMotion) : false) || wkBusy || this.flow.tick(s.reducedMotion);
     const mobile = W <= 768, minPx = mobile ? 21 : 23, maxPx = mobile ? 34 : 42;
@@ -599,7 +603,7 @@ export class World3D {
       if (D2 > maxD * maxD) continue;
       const p = s.project(px, py, pz); if (!p || p.depth < 1.2) continue;
       const D = Math.sqrt(D2), pxPer = k0 / p.depth;
-      if (!t.uv) {
+      if (!t.text) {
         if (t.isPeriod && t.missing && this.place === 'days' && !this.timeRiver?.activePeriod && p.x > 10 && p.x < W - 10 && p.y > 10 && p.y < H - 10) {
           const rr = clamp(2.4 * pxPer, 14, 34);
           t.D = D; t.sx = p.x; t.sy = p.y;
@@ -608,7 +612,6 @@ export class World3D {
           t.pri = 400 + D;
           list.push(t);
         }
-        if (t.text && !this._cantFit?.has(t) && t.h * pxPer > 6.5 && (sel || hit || (t.place === this.place && !t.reef) || (t.reef && this.reefOf === t.raw.h)) && p.x > -W * .2 && p.x < W * 1.2 && p.y > -H * .2 && p.y < H * 1.2) { t.D = D; noText.push(t); }
         continue;
       }
       const twNamed = t.twPlace && this.taiwan && (this.taiwan.filter === 'want' || this.taiwan.filter === 'nearby'); // 只剩幾個地點時，遠看也要讀得到名字
@@ -622,6 +625,7 @@ export class World3D {
         else if (t.yearSub) { loPx = mobile ? 22 : 28; hiPx = mobile ? 27 : 34; }
         else if (t.isPeriod || t.isStop) { loPx = mobile ? 24 : 30; hiPx = mobile ? 31 : 40; }
       }
+      if (!t.uv) t.asp = this._aspOf(t);
       t.hs = clamp(nat, loPx, hiPx) / pxPer; t.ws = t.hs * t.asp;
       const fit = (W - 30) / (t.ws * pxPer); if (fit < 1 && fit > .35) { t.hs *= fit; t.ws *= fit; }
       const dPh = t.photo ? (t._drawH || t.ph) : 0;
@@ -698,15 +702,14 @@ export class World3D {
       if (photoBoxes.some((pb) => pb.t !== t && hit(t.box, pb.box, 6))) continue;
       placed.push(t.box);
       const dimMul = (aheadActive && t.place === 'ahead' && !t.sign && t !== aheadActive) ? 0.36 : 1;
-      t.want = t.vis * dimMul;
+      t.want = (t.vis || 0) * dimMul; // 沒有字的（那天沒日報）沒算過 vis，不可變成 NaN：動畫會永遠停不下來
     }
     const step = 1 - Math.exp(-dt * 11); let busy = false;
     for (const t of this.things) {
       t.a += (t.want - t.a) * step; if (Math.abs(t.want - t.a) < .01) t.a = t.want; else busy = true;
       const g = this.hot === t ? 1 : 0; t.hw += (g - t.hw) * (1 - Math.exp(-dt * 16)); if (Math.abs(g - t.hw) < .01) t.hw = g; else busy = true;
     }
-    this._noText = noText.sort((a, b) => (b === this.sel) - (a === this.sel) || a.D - b.D);
-    this.list = list; this.busy = busy || trBusy || noText.length > 0;
+    this.list = list; const refill = this._refillText(); this.busy = busy || trBusy || refill;
   }
   draw(gl, t) {
     const s = this.s; const D = this.data;
