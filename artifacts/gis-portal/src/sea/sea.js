@@ -3490,7 +3490,7 @@ function syncMindBars() {
   const tw = k === 'tower' && WORLD?.tower, R = k === 'find' && state.thing?.raw.res, V = tw ? TOWER_TABS : R ? [['all', `全部 ${R.hits.length}`], ...R.kinds] : state.mode === 'place' && state.thing ? viewsOf(state.thing, LIFE) : [], cur = tw ? (state.thing?.tw && state.thing.tw !== 'self' ? tabOf(state.thing) : state.view || 'all') : R ? state.view || 'all' : state.view || '';
   if (V.length > 1) {
     nav.hidden = false; nav.dataset.k = ''; nav.innerHTML = '';
-    for (const [id, label] of V) { const b = document.createElement('button'); b.type = 'button'; b.dataset.view = id; b.textContent = label; if (cur === id) b.setAttribute('aria-current', 'true'); b.addEventListener('click', () => goView(tw ? tw.M.self : state.thing, tw && id === 'all' ? null : id || null)); nav.appendChild(b); } if (state.mobile) { const b = nav.querySelector('[aria-current]'); if (b) nav.scrollLeft = b.offsetLeft - (nav.clientWidth - b.offsetWidth) / 2; } return;
+    for (const [id, label] of V) { const b = document.createElement('button'); b.type = 'button'; b.dataset.view = id; b.textContent = label; if (cur === id) b.setAttribute('aria-current', 'true'); b.addEventListener('click', () => goView(tw ? WORLD.tower.M.self : state.thing, tw && id === 'all' ? null : id || null)); nav.appendChild(b); } if (state.mobile) { const b = nav.querySelector('[aria-current]'); if (b) nav.scrollLeft = b.offsetLeft - (nav.clientWidth - b.offsetWidth) / 2; } return;
   }
   nav.hidden = !list || !!(state.mobile && state.thing); if (!list) { nav.dataset.k = ''; return; }
   const wk = k === 'cases' || k === 'reports', key = wk ? 'wakeFilter' : k === 'heart' ? 'mindFilter' : 'ideaFilter';
@@ -3672,7 +3672,7 @@ function renderTowerNote(el) {
     put(`${tab === 'all' ? `<div class="tn-when">${esc(D.now)}</div>` : ''}<h2>${esc(tab === 'all' ? towerSay(D, tab) : TOWER_TABS.find((x) => x[0] === tab)[1])}</h2>${tab === 'all' ? '<p>塔身是知識怎麼一層層變成光，水面是一天的班表，浮標是送來的資料，外海的蚵棚是倉庫。</p>' : `<p>${esc(towerSay(D, tab))}</p>`}`);
     const bad = WORLD.tower.M.things.filter((x) => x.raw.level === 'warn' || x.raw.level === 'crit' || x.raw.ok === false); for (const x of (tab === 'all' ? bad : bad.filter((q) => tabOf(q) === tab)).slice(0, 4)) mk('.tn-links', `${x.full}：${x.raw.reason || '要看一下'} ›`, () => goThing(x), true, 'is-warn');
     if (state.view === 'talk') { // 還沒說過話：從這裡開口
-      put('<h2>跟 HERMES 說</h2><p>還沒有說過話。想問什麼、要它做什麼，直接說。</p><div class="tn-cap">它能直接刪檔、改設定、重啟服務，不會每一步都問你。重要的事先講清楚範圍</div>'); mk('.tn-act', '說一句', speakHere);
+      put(`<h2>跟 HERMES 說</h2><p>${D.partial ? '正在拿之前的對話…' : '還沒有說過話。想問什麼、要它做什麼，直接說。'}</p><div class="tn-cap">它能直接刪檔、改設定、重啟服務，不會每一步都問你。重要的事先講清楚範圍</div>`); mk('.tn-act', '說一句', speakHere);
     } else if (tab === 'all' && D.stale) el.querySelector('h2').insertAdjacentHTML('afterend', `<p>${esc(D.stale)}</p>`);
     if (tab === 'all' && state.view !== 'talk' && env.backup) mk('.tn-act', '匯出一份備份', async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = '正在準備…'; const err = await env.backup(); b.disabled = false; b.textContent = err ? '再試一次' : '備份存好了'; if (err) seaSays(`沒有存成：${err}`); });
   }
@@ -4866,10 +4866,12 @@ const api = {
   },
   /** 燈塔的資料到了，或過一會兒更新。正在跟 HERMES 說話時，手上這段對話留著 */
   patchTower(tower) {
-    if (!LIFE) return; const was = LIFE.tower, live = was?.talk.some((x) => x.busy || /^[aq]\d/.test(x.id)); if (live) tower.talk = was.talk;
+    if (!LIFE) return; const was = LIFE.tower, live = was?.talk.some((x) => x.busy || /^[aq]\d/.test(x.id)); if (live) { if (was.partial) was.talk.unshift(...tower.talk); tower.talk = was.talk; } // 說話那頭還握著這個陣列，舊的對話補在前面
     LIFE.tower = tower; if (!WORLD) return;
-    const keep = state.thing?.tw ? state.thing.key : null, first = !was; THINGS = WORLD.updateTower(LIFE);
+    const keep = state.thing?.tw ? state.thing.key : null, half = !!was?.partial, first = !was || half; THINGS = WORLD.updateTower(LIFE);
     if (keep) { state.thing = WORLD.byKey.get(keep) || WORLD.tower?.M.self || null; WORLD.sel = state.thing; }
+    // 先端出來的只有版本歷程：其餘到齊了，照現在的網址重新走一次
+    if (half && !live && state.mode === 'place' && state.place === 'tower' && state.view !== 'ver') waitForHash(window.location.hash);
     if (first) { rebuildPlacesNav(); if (resolvePending()) return; }
     if (state.mode !== 'place' || state.place !== 'tower') return;
     if (state.view === 'ver' && WORLD.flow.on) renderThingNote(); /* 版本寫在程式裡，不會變，不重排 */ else if (state.view && WORLD.flow.on && !live) reopenFlow(); else renderThingNote(); refreshCachedMetrics(); scene3d?.renderNow();

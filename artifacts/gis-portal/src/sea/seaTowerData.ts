@@ -31,6 +31,7 @@ export interface SeaTower {
   feeds: TowerFeed[]; gauges: TowerGauge[]; boxes: TowerBox[]; oil: TowerOil[]
   repos: { domains: Array<{ id: string; t: string; subs: Array<{ id: string; t: string }>; loose: boolean }>; list: TowerRepo[]; deps: Array<[string, string, string]> }
   log: TowerLog[]; /** 版本歷程，新的在前 */ ver: TowerLog[]; talk: TowerTalk[]
+  /** 只有版本歷程，其餘還在路上 */ partial?: boolean
   /** 主機太久沒回報時的那句話 */
   stale: string
 }

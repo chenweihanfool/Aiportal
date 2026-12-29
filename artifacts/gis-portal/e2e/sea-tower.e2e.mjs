@@ -32,7 +32,7 @@ const testVersion = async () => {
   const press = async (p) => { await p.getByTestId('m-btn-ver').click(); await p.waitForFunction((v) => decodeURIComponent(location.hash).endsWith(`/~ver/v${v}`), V[0], { timeout: 6000 }).catch(() => {}); await p.waitForTimeout(900) }
   for (const [name, hash, over] of [['今天有主機紀錄', '', { 'GET /api/hermes-activity': act }], ['從日子點', `#time/day/${at(1)}`, {}], ['燈塔資料一直沒回來', '', { slow: /github|hermes-status|hermes-activity/ }]]) {
     const p = await open(hash, { over, hang: over.slow }); await ready(p); await press(p)
-    check(`版本號・${name}：打開版本歷程、停在最新一版`, hashOf(p) === `#sea/tower/~ver/v${V[0]}` && (await note(p)).includes(`共 ${V.length} 則`), `${hashOf(p)} ${await note(p).catch(() => '沒有說明')}`)
+    check(`版本號・${name}：打開版本歷程、停在最新一版`, hashOf(p) === `#sea/tower/~ver/v${V[0]}` && (await note(p)).includes(`共 ${V.length} 版`), `${hashOf(p)} ${await note(p).catch(() => '沒有說明')}`)
     if (name === '今天有主機紀錄') {
       await p.keyboard.press('ArrowLeft'); await p.waitForTimeout(900); check('版本歷程往前是上一版', hashOf(p) === `#sea/tower/~ver/v${V[1]}`, hashOf(p))
       await press(p); check('讀到一半再點版本號，回到最新一版', hashOf(p) === `#sea/tower/~ver/v${V[0]}`, hashOf(p)); await shot(p, 'version')
@@ -40,6 +40,11 @@ const testVersion = async () => {
     }
     await clean(p, `版本號・${name}`)
   }
+  // 資料還沒到就點了版本號、又走去燈塔別處：到齊之後要接得上
+  await Promise.all([['跟 HERMES 說', '#sea/tower/~talk', /第 \d+ 句/], ['一艘船', '#sea/tower/b-graph', /自我檢查沒過/], ['機器', '#sea/tower/~box', /1 艘船有狀況/]].map(async ([name, to, re]) => {
+    const p = await open('', { over: { 'GET /api/github/repos': 404 }, slow: 1 }); await ready(p); await p.getByTestId('m-btn-ver').click(); await p.waitForTimeout(700); const early = await p.evaluate(() => location.hash); await go(p, to, 600); const before = await note(p); p.release(); await p.waitForTimeout(3000)
+    check(`資料晚到・${name}：先開得了版本歷程，到齊後接上`, /~ver/.test(early) && !re.test(before) && re.test(await note(p)), `${early} 之前：${before} 之後：${await note(p)}`); await clean(p, `資料晚到・${name}`)
+  }))
   const m = await open('#sea/tower', { view: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 } }); await ready(m); await bar(m, '版本歷程'); check('手機從燈塔進版本歷程', /~ver/.test(hashOf(m)), hashOf(m)); await shot(m, 'version-m'); await clean(m, '手機版本歷程')
 }
 const testTower = async () => {
