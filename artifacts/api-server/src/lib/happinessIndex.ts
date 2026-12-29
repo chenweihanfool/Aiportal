@@ -83,7 +83,9 @@ export interface HappinessConfig {
 //
 // 2026-12-23（6.2.0）：關係的好時光多一個來源（親近登記，一筆 9 點）。權重與舊來源的算法都沒動，
 //   沒有登記的日子新舊算出來一樣，所以前一版的列仍可直接比較（compatibleConfigVersions）。
-const SCORING_MODE_BEFORE_NEAR = "v4-40/60-pools(play,relation,mind-insights)";
+//
+// 2026-12-30（7.7.0）：心智改成「新想法＋已實現想法＋心得＋完成任務」，每件 1、慢慢消退（mindCombined.ts）。
+//   權重沒動，但心智換了尺，之前的列要重算過（POST /api/admin/happiness/recompute）才能比較，所以沒有相容的舊版本。
 
 export const HAPPINESS_CONFIG: HappinessConfig = {
   lifeFreedomWeight: 0.172,
@@ -95,7 +97,7 @@ export const HAPPINESS_CONFIG: HappinessConfig = {
   weakestLinkWeight: 0.15,
   smoothingTodayWeight: 1,
   smoothingYesterdayWeight: 0,
-  scoringMode: "v4-40/60-pools(play,relation+near,mind-insights)",
+  scoringMode: "v4-40/60-pools(play,relation+near,mind-count)",
 };
 
 if (
@@ -125,9 +127,9 @@ export function getHappinessConfigVersion(config: HappinessConfig = HAPPINESS_CO
   return createHash("sha256").update(serialized).digest("hex").slice(0, 12);
 }
 
-/** 跟現在同一把尺的舊版本：升版那天的「今天 ▲」仍能跟前一天比 */
-export function compatibleConfigVersions(retired = false): string[] {
-  return [getHappinessConfigVersion({ ...HAPPINESS_CONFIG, scoringMode: SCORING_MODE_BEFORE_NEAR }, retired)];
+/** 跟現在同一把尺的舊版本。心智換算法後沒有；舊列靠重算值（v4_score）比較 */
+export function compatibleConfigVersions(_retired = false): string[] {
+  return [];
 }
 
 // JavaScript's Math.round() already rounds half-up for non-negative inputs
@@ -148,7 +150,7 @@ export interface HappinessInputs {
   lifeFreedomScore: number | null;
   fitnessHabitScore: number | null;
   busynessScore: number | null; // lower is better; converted to calmScore below
-  mindScore: number | null; // 合成版心智分數（0.8×想法＋0.2×日報，2026-10-10 起），0-100，higher is better
+  mindScore: number | null; // 心智分數（mindCombined.ts），0-100，higher is better
   travelScore: number | null; // 玩樂（v4：旅行＋新店＋作品的體驗池，見 playScore.ts），0-100，higher is better
   socialScore: number | null; // 關係（v4：核心圈照顧率＋好時光，見 relationScore.ts），0-100，higher is better
 }

@@ -2,7 +2,7 @@
 import type { SeaTower } from './seaTowerData'
 import type { SeaThings } from './seaThingData'
 import { DIMENSIONS } from '../dimensions'
-import { factsOf } from '../dimFacts'
+import { factsOf, mindItems } from '../dimFacts'
 import type { FoodPlace } from '../foodMap'
 import type { DashboardSummary, HappinessHistoryPoint } from '../portalApi'
 import { isSelf } from '../selfModel'
@@ -99,7 +99,7 @@ export interface SeaPlan {
   calendarNote?: string
   loadError?: string
 }
-export interface SeaDim { id: string; t: string; color: string; score: number; figs: Array<[string, string]>; series: Array<[string, number | null]> }
+export interface SeaDim { id: string; t: string; color: string; score: number; figs: Array<[string, string]>; series: Array<[string, number | null]>; /** 今天是哪幾件：[種類, 內容]（只有心智有） */ items?: Array<[string, string]> }
 export interface SeaTaiwanPlace {
   id: string
   name: string
@@ -522,7 +522,7 @@ export function tripsOf(trips: readonly Trip[], places: readonly FoodPlace[] = [
   }).filter((t) => t.stops.length > 0)
 }
 
-/** 六維：分數、三個關鍵數字、90 天走勢；任何一個面向缺分數或走勢太短就不立那座山 */
+/** 六維：分數、關鍵數字（心智是今天幾件與四項）、90 天走勢；任何一個面向缺分數或走勢太短就不立那座山 */
 export function dimsOf(summaries: readonly DashboardSummary[], history: readonly HappinessHistoryPoint[]): SeaLife['dims'] {
   const of = (id: string): Rec | null => { const d = summaries.find((s) => s.subsystemId === id)?.data; return isRec(d) ? d : null }
   const hhi = of('hhi')
@@ -532,8 +532,9 @@ export function dimsOf(summaries: readonly DashboardSummary[], history: readonly
     const score = hhi[d.scoreKey]
     const series = days.map((p): [string, number | null] => { const v = p.components?.[d.key]; return [p.date, typeof v === 'number' ? v : null] })
     if (typeof score !== 'number' || series.filter((x) => x[1] !== null).length < 8) return []
-    const figs = (factsOf(d.key, d.subsystemId ? of(d.subsystemId) : null, hhi)?.figs ?? []).filter((f) => f.value !== '—').slice(0, 3).map((f): [string, string] => [f.label, f.value])
-    return [{ id: d.key, t: d.label, color: d.color, score, figs, series }]
+    const figs = (factsOf(d.key, d.subsystemId ? of(d.subsystemId) : null, hhi)?.figs ?? []).filter((f) => f.value !== '—').slice(0, d.key === 'mind' ? 5 : 3).map((f): [string, string] => [f.label, f.value])
+    const items = d.key === 'mind' ? mindItems(hhi) : []
+    return [{ id: d.key, t: d.label, color: d.color, score, figs, series, ...(items.length ? { items } : {}) }]
   })
   const total = hhi.displayedScore
   return list.length ? { total: Math.round(num(total)), list } : null

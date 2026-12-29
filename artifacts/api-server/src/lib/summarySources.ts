@@ -1,7 +1,7 @@
 import { db, pool, busynessIndexHistoryTable, happinessIndexHistoryTable } from "@workspace/db";
 import { TASK_ACTIONS_SQL, parseTaskActionsRow } from "./taskActions";
 import { loadCombinedMind } from "./mindCombinedSource";
-import type { CombinedMind } from "./mindCombined";
+import { emptyMind, type CombinedMind } from "./mindCombined";
 import { DIMENSION_KEYS, rawsOfRow, scoresOfRaws, type DimensionKey, type DimensionRaws, type DimensionScores } from "./happinessDimensionHistory";
 import { todayItemsOf, type DimensionToday, type TodayItem } from "./todayItems";
 import { loadRetired } from "./portalSettings";
@@ -262,9 +262,9 @@ async function extractHappinessResult(
   const lifeFreedomRaw = pf?.status === "ok" ? (pf.data)?.lifeFreedomIndex as number | null : null;
   const fitnessHabitRaw = ff?.status === "ok" ? (ff.data)?.habitIndex as number | null : null;
   const busynessScore = vk?.status === "ok" ? (vk.data)?.busyIndex as number | null : null;
-  // 2026-10-10 起心智維度＝合成版：0.8 × 想法分數 ＋ 0.2 × 最新一份日報分數（見 lib/mindCombined.ts）。
-  // 取代「近 3 天日記篇數」（dailyEngagementScore）。讀失敗或沒有想法分數＝null，跟其他缺資料的維度一樣走重新正規化。
-  const mindCombined = await loadCombinedMind(today).catch((): CombinedMind => ({ score: null, ideas: null, report: null }));
+  // 心智＝新想法＋已實現想法＋心得＋完成任務，每件 1、慢慢消退（見 lib/mindCombined.ts）。
+  // 讀失敗＝null，跟其他缺資料的維度一樣走重新正規化。
+  const mindCombined = await loadCombinedMind(today).catch((): CombinedMind => emptyMind());
   const mindRaw = mindCombined.score;
   const travelRaw = tv?.status === "ok" ? (tv.data)?.travelScore as number | null : null;
   const socialRaw = si?.status === "ok" ? (si.data)?.socialScore as number | null : null;
@@ -344,7 +344,7 @@ export function comparableOf(
 ): { date: string; score: number; dims: DimensionScores } | null {
   if (!row) return null;
   if (row.configVersion === configVersion || compatible.includes(row.configVersion)) return { date: String(row.date), score: row.displayedScore, dims: scoresOfRaws(rawsOfRow({ ...row, date: String(row.date) })) };
-  if (row.v4Score === null || row.v4Dims === null) return null;
+  if (row.v4Score === null || row.v4Dims === null) return null; // 還沒重算
   const dims = scoresOfRaws(Object.fromEntries(DIMENSION_KEYS.map((k) => [k, row.v4Dims![k] ?? null])) as DimensionRaws);
   return { date: String(row.date), score: row.v4Score, dims };
 }
@@ -460,7 +460,7 @@ async function buildHappinessDisplayData(
     usingStaleData,
     configVersion,
     weights: HAPPINESS_WEIGHTS,
-    mindCombined,   // 心智維度的原始分數與組成（想法分數、心得分數、採用的日報分數與日期），給心智卡片顯示
+    mindCombined,   // 心智的分數、今天四項各幾件與是哪幾件
     today: todayDeltaOf(displayedScore, result, comparableOf(priorRow ?? null, configVersion, compatibleConfigVersions(retired)), parts), // 幸福值今天的變化與事件明細；沒有可比的前一筆＝null
     retired,
     day,            // 今天的每日評分與日分修正（total／achievement／ai／baseline／adjust）；讀不到＝null
@@ -504,7 +504,7 @@ export async function computeAndPersistDailySnapshot(keepDims: readonly string[]
   // holds the raw (uninverted) busyness score for display purposes.
   const calmRaw = rawComponents.busynessScore === null ? null : clamp(100 - rawComponents.busynessScore, 0, 100);
 
-  // 💡 想法分數（合成版的 80%）另外存一份，方便日後檢視兩者差異
+  // 💡 想法分數另外存一份，方便日後檢視兩者差異
   const mindIdeasRaw = mindCombined.ideas;
 
   const historyRow = {
@@ -517,6 +517,8 @@ export async function computeAndPersistDailySnapshot(keepDims: readonly string[]
     availableComponents: result.components.availableComponents,
     configVersion: getHappinessConfigVersion(HAPPINESS_CONFIG, await retiredOn()),
     formula: "v4",
+    v4Score: null, // 重寫當天那列時，清掉可能留下的舊重算值
+    v4Dims: null,
     lifeFreedomRaw: rawComponents.lifeFreedomScore,
     fitnessHabitRaw: rawComponents.fitnessHabitScore,
     calmRaw,

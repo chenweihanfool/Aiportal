@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { compatibleConfigVersions, computeHappinessComponents, getHappinessConfigVersion } from "./happinessIndex";
-import { mindAt } from "./mindCombinedSource";
 import { retiredOf, toggleRetired } from "./portalSettings";
 import { comparableOf, todayDeltaOf } from "./summarySources";
 import { todayItemsOf } from "./todayItems";
@@ -19,11 +18,11 @@ describe("comparableOf", () => {
     });
     expect(comparableOf(null, "v")).toBeNull();
   });
-  it("升版那天仍能跟同一把尺的前一版比（6.1.1 的版本雜湊寫死；退休模式各自一組）", () => {
-    expect(compatibleConfigVersions()).toEqual(["6075d7056e33"]);
-    expect(compatibleConfigVersions()).not.toContain(getHappinessConfigVersion());
-    expect(compatibleConfigVersions(true)).not.toEqual(compatibleConfigVersions());
-    expect(comparableOf({ ...row, configVersion: "6075d7056e33" }, "new", compatibleConfigVersions())?.score).toBe(70);
+  it("心智換算法之前的列：沒重算＝不比，重算過就用重算的", () => {
+    expect(compatibleConfigVersions()).toEqual([]);
+    const old = { ...row, configVersion: "6075d7056e33" };
+    expect(comparableOf(old, getHappinessConfigVersion(), compatibleConfigVersions())).toBeNull();
+    expect(comparableOf({ ...old, v4Score: 68, v4Dims: { ...dims, mind: 55 } }, getHappinessConfigVersion(), compatibleConfigVersions())).toMatchObject({ score: 68, dims: { mind: 55, travel: 60 } });
   });
 });
 
@@ -58,21 +57,6 @@ describe("todayItemsOf", () => {
   });
   it("完全沒有可比的面向：整個差額在其他", () => {
     expect(todayItemsOf({ delta: 2, now: { ...all(1), ...dims, travel: null } as never, previous: { lifeFreedom: null, fitness: null, calm: null, mind: null, social: null, travel: null }, weights: w, weakestLinkWeight: 0.15 })).toEqual([{ dim: null, label: "其他（四捨五入、資料增減）", value: 2 }]);
-  });
-});
-
-describe("mindAt", () => {
-  const idea = (id: number, bornAt: string, doneAt?: string) => ({ id: `IDEA-${id}`, title: `想法${id}`, bornAt, history: doneAt ? [{ status: "done", at: doneAt }] : [] });
-  it("今天的想法、實行、心得列成事件，拿掉之後分數較低；不看未來", () => {
-    const data = {
-      ideas: [idea(1, "2026-11-20T10:00:00+08:00", "2026-11-28T09:00:00+08:00"), idea(2, "2026-11-28T10:00:00+08:00"), idea(3, "2026-12-05T10:00:00+08:00")] as never,
-      insights: [{ date: "2026-11-28", relation: "refine", text: "改觀" }, { date: "2026-12-01", relation: "new", text: "未來" }],
-      reports: new Map(),
-    };
-    const m = mindAt(data, "2026-11-28");
-    expect(m.today!.events).toEqual([{ label: "實行：想法1", points: 2 }, { label: "新想法：想法2", points: 1 }, { label: "心得：改觀", points: 2 }]);
-    expect(m.today!.without!).toBeLessThan(m.score!);
-    expect(m.insights).toMatchObject({ count: 1, points: 2 });
   });
 });
 

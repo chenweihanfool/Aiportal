@@ -4287,7 +4287,7 @@ function renderThingNote() {
     out.push(`<div class="tn-when">${esc(longDate(r.id))}</div><h2>${r.left === 0 ? '就是今天' : `還有 ${r.left} 天`}</h2>`);
   } else if (t.place === 'dims') {
     const S = r.series.filter((s) => s[1] !== null), hi = S.reduce((a, b) => (b[1] > a[1] ? b : a)), lo = S.reduce((a, b) => (b[1] < a[1] ? b : a)), wk = S.length > 7 ? Math.round(r.score - S[S.length - 8][1]) : 0;
-    out.push(`<div class="tn-when">${wk ? `比一週前${wk > 0 ? '高' : '低'} ${Math.abs(wk)}` : '跟一週前差不多'}</div><dl class="tn-figs">${r.figs.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl><p>這 90 天最高 ${Math.round(hi[1])}（${hi[0].slice(5)}），最低 ${Math.round(lo[1])}（${lo[0].slice(5)}）</p>`);
+    out.push(`<div class="tn-when">${wk ? `比一週前${wk > 0 ? '高' : '低'} ${Math.abs(wk)}` : '跟一週前差不多'}</div><dl class="tn-figs">${r.figs.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>${(r.items || []).slice(0, state.mobile ? 4 : 8).map(([k, x]) => `<p><span class="tn-d">${esc(k)}</span>${esc(x)}</p>`).join('')}${(r.items || []).length > (state.mobile ? 4 : 8) ? `<p>另外還有 ${r.items.length - (state.mobile ? 4 : 8)} 件</p>` : ''}<p>這 90 天最高 ${Math.round(hi[1])}（${hi[0].slice(5)}），最低 ${Math.round(lo[1])}（${lo[0].slice(5)}）</p>`);
   } else {
     const b = t.bond;
     const bondHead = b

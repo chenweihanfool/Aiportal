@@ -33,7 +33,7 @@ export function textFull(tv, route, { LIFE, env, longDate, redraw, search }) {
     const to = { lifeFreedom: ['水庫', '#sea/money'], fitness: ['珊瑚園', '#sea/body'], travel: ['台灣', '#sea/trips'], social: ['人', '#sea/people'], calm: ['往前', '#sea/ahead'], mind: ['想法', '#sea/ideas'] };
     for (const d of L) {
       const K = d.series.filter((x) => typeof x[1] === 'number'), hi = K.length && K.reduce((a, b) => (b[1] > a[1] ? b : a)), lo = K.length && K.reduce((a, b) => (b[1] < a[1] ? b : a));
-      const s = sec(), r = row(s, d.t, `${Math.round(d.score)} 分`, [d.figs.map(([a, b]) => `${a} ${b}`).join('・'), hi && `最高 ${Math.round(hi[1])}（${hi[0]}），最低 ${Math.round(lo[1])}（${lo[0]}）`], one ? '' : `#sea/dims/${enc(d.id)}`); if (to[d.id]) r.appendChild(link(`到${to[d.id][0]} ›`, to[d.id][1]));
+      const s = sec(), r = row(s, d.t, `${Math.round(d.score)} 分`, [d.figs.map(([a, b]) => `${a} ${b}`).join('・'), ...(one ? (d.items || []).map(([k, x]) => `${k}：${x}`) : []), hi && `最高 ${Math.round(hi[1])}（${hi[0]}），最低 ${Math.round(lo[1])}（${lo[0]}）`], one ? '' : `#sea/dims/${enc(d.id)}`); if (to[d.id]) r.appendChild(link(`到${to[d.id][0]} ›`, to[d.id][1]));
     }
     return true;
   }

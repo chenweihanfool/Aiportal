@@ -96,6 +96,16 @@ const run = async (view, tag) => {
 }
 const misc = async () => {
   const p = await open(''); await ready(p)
+  // 心智：今天幾件、四項與是哪幾件；桌機全列、手機列四件
+  for (const [tag, view, n] of [['桌機', DESK, 7], ['手機', MOB, 4]]) {
+    const p = await open('#sea/dims/mind', { view }); await p.waitForSelector('.tn-figs', { timeout: 20000 }); await p.waitForTimeout(1200)
+    const r = await p.evaluate(() => { const L = [...document.querySelectorAll('.tn-figs')].find((x) => x.offsetParent !== null || x.getClientRects().length), b = L.closest('.tn-body'), q = b.getBoundingClientRect(); return { figs: [...L.children].map((x) => x.textContent).join('|'), items: b.querySelectorAll('p .tn-d').length, text: b.textContent, in: q.left >= 0 && q.right <= innerWidth && q.top >= 0 && q.bottom <= innerHeight } })
+    check(`${tag} 心智顯示今天幾件與四項`, r.figs === '今天7 件|新想法2|已實現想法1|心得1|完成任務3', r.figs)
+    check(`${tag} 心智列出是哪幾件`, r.items === n && r.text.includes('新想法把舊窗簾改成桌布') && r.text.includes('另外還有') === (n < 7), JSON.stringify(r))
+    check(`${tag} 心智說明沒有超出畫面、沒有錯誤`, r.in && p.errors.length === 0, JSON.stringify([r.in, p.errors]))
+    if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/mind-${tag}.png` })
+    await p.context().close()
+  }
   for (const [from, to] of [['#food', '#sea/trips'], ['#food/nearby', '#sea/trips'], ['#trips', '#sea/trips'], ['#dim/calm', '#sea/dims/calm'], ['#dim/travel?map=&chip=want', '#sea/trips/want'], ['#present/food', '#sea/trips'], ['#isle/aa/pier', '#isle/aa']]) {
     await p.evaluate((h) => { location.hash = h }, from); await p.waitForTimeout(1500)
     check(`${from} → ${to}`, decodeURIComponent(new URL(p.url()).hash) === to && await p.locator('.sea-root').isVisible(), `${p.url()} ${await st(p)}`)
