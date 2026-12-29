@@ -45,6 +45,16 @@ const testVersion = async () => {
     const p = await open('', { over: { 'GET /api/github/repos': 404 }, slow: 1 }); await ready(p); await p.getByTestId('m-btn-ver').click(); await p.waitForTimeout(700); const early = await p.evaluate(() => location.hash); await go(p, to, 600); const before = await note(p); p.release(); await p.waitForTimeout(3000)
     check(`資料晚到・${name}：先開得了版本歷程，到齊後接上`, /~ver/.test(early) && !re.test(before) && re.test(await note(p)), `${early} 之前：${before} 之後：${await note(p)}`); await clean(p, `資料晚到・${name}`)
   }))
+  // 資料還沒到就先說了一句：到齊後舊的對話要補在前面；人已經走去別處的，也接得上
+  await Promise.all([['留在這裡', null, /共 4 句/], ['走去一艘船', '#sea/tower/b-graph', /自我檢查沒過/], ['剛說的已經存進去', null, /共 4 句/]].map(async ([name, to, re], i) => {
+    const old = data['/api/hermes-chat/messages'].messages, saved = i === 2 ? { 'GET /api/hermes-chat/messages': { messages: [...old, { id: 3, role: 'user', content: '在嗎', at: Date.now() / 1000 }, { id: 4, role: 'assistant', content: '在', at: Date.now() / 1000 }] } } : {}
+    const p = await open('', { slow: 1, over: talkOver([{ event: 'run.completed', output: '在' }], saved) }); await ready(p); await p.getByTestId('m-btn-ver').click(); await p.waitForTimeout(700); await go(p, '#sea/tower/~talk', 700)
+    await speak(p, '在嗎'); await p.waitForTimeout(800); const before = await note(p); if (to) await go(p, to, 600); p.release(); await p.waitForTimeout(3000)
+    check(`先說了一句・${name}：到齊後接上`, /共 2 句/.test(before) && re.test(await note(p)), `之前：${before} 之後：${await note(p)}`); await clean(p, `先說了一句・${name}`)
+  }))
+  const w = await open('', { slow: 1, over: talkOver([{ event: 'run.completed', output: '在' }]) }); await ready(w); await w.getByTestId('m-btn-ver').click(); await w.waitForTimeout(700); await go(w, '#sea/tower/~talk', 700)
+  await w.locator('#thing-note button', { hasText: '說一句' }).click(); await w.locator('#ink textarea').fill('打到一半'); w.release(); await w.waitForTimeout(2500)
+  check('正在打字時資料到了：字還在', await w.locator('#ink textarea').isVisible() && await w.locator('#ink textarea').inputValue() === '打到一半'); await clean(w, '打字中')
   const m = await open('#sea/tower', { view: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 } }); await ready(m); await bar(m, '版本歷程'); check('手機從燈塔進版本歷程', /~ver/.test(hashOf(m)), hashOf(m)); await shot(m, 'version-m'); await clean(m, '手機版本歷程')
 }
 const testTower = async () => {

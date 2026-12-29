@@ -37,8 +37,9 @@ async function open(hash, { size = { width: 1440, height: 900 }, sea = SEA, unlo
   await page.route('**/api/**', async (r) => {
     const u = new URL(r.request().url())
     const b = broken[u.pathname]
+    if (b instanceof Promise) await b // 等測試放行才回
     if (b === 500) return r.fulfill({ status: 500, json: {} })
-    if (b) await new Promise((ok) => setTimeout(ok, b))
+    if (typeof b === 'number') await new Promise((ok) => setTimeout(ok, b))
     if (u.pathname === '/api/feed/sea-world') return sea ? r.fulfill({ json: { available: true, payload: sea } }) : r.fulfill({ status: 404, json: {} })
     if (/^\/api\/templates\/.+\/file$/.test(u.pathname)) return u.pathname.includes('/in-aa/') ? r.fulfill({ body: 'x', headers: { 'content-disposition': "attachment; filename*=UTF-8''" + encodeURIComponent('申請書.docx') } }) : r.fulfill({ status: 404, json: {} })
     const body = responses[u.pathname + u.search] ?? responses[u.pathname]
@@ -58,7 +59,7 @@ await Promise.all([
       const p = await open('#sea/dims', { broken }); await ready(p)
       check(`${name}抓不到：海還在、不列六維、回今天`, (await st(p)) === 'place/today/' && !(await nav(p)).includes('dims') && p.errors.length === 0, `${await st(p)} ${p.errors.join('|')}`); await p.close()
     }
-    const s = await open('', { broken: { '/api/dashboard': 6000 } }); await ready(s); const early = await nav(s); await s.waitForFunction(() => document.querySelector('#places button[data-place=dims]'), null, { timeout: 12000 }).catch(() => {})
+    let release; const s = await open('', { broken: { '/api/dashboard': new Promise((ok) => { release = ok }) } }); await ready(s); const early = await nav(s); release(); await s.waitForFunction(() => document.querySelector('#places button[data-place=dims]'), null, { timeout: 12000 }).catch(() => {})
     check('六維晚到會補上', !early.includes('dims') && (await nav(s)).includes('dims') && s.errors.length === 0 && (await s.evaluate(() => window.__mounts)) === 2, `${early}｜${await nav(s)} ${s.errors.join('|')}`); await s.close()
   })(),
   (async () => {

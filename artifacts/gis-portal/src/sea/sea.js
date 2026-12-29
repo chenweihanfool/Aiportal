@@ -3673,7 +3673,7 @@ function renderTowerNote(el) {
     const bad = WORLD.tower.M.things.filter((x) => x.raw.level === 'warn' || x.raw.level === 'crit' || x.raw.ok === false); for (const x of (tab === 'all' ? bad : bad.filter((q) => tabOf(q) === tab)).slice(0, 4)) mk('.tn-links', `${x.full}：${x.raw.reason || '要看一下'} ›`, () => goThing(x), true, 'is-warn');
     if (state.view === 'talk') { // 還沒說過話：從這裡開口
       put(`<h2>跟 HERMES 說</h2><p>${D.partial ? '正在拿之前的對話…' : '還沒有說過話。想問什麼、要它做什麼，直接說。'}</p><div class="tn-cap">它能直接刪檔、改設定、重啟服務，不會每一步都問你。重要的事先講清楚範圍</div>`); mk('.tn-act', '說一句', speakHere);
-    } else if (tab === 'all' && D.stale) el.querySelector('h2').insertAdjacentHTML('afterend', `<p>${esc(D.stale)}</p>`);
+    } else if (tab === 'all' && D.stale && !D.partial) el.querySelector('h2').insertAdjacentHTML('afterend', `<p>${esc(D.stale)}</p>`);
     if (tab === 'all' && state.view !== 'talk' && env.backup) mk('.tn-act', '匯出一份備份', async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = '正在準備…'; const err = await env.backup(); b.disabled = false; b.textContent = err ? '再試一次' : '備份存好了'; if (err) seaSays(`沒有存成：${err}`); });
   }
   for (const c of ['.tn-act', '.tn-links', '.tn-nav']) { const b = el.querySelector(c); if (b && !b.childElementCount) b.remove(); }
@@ -4866,15 +4866,17 @@ const api = {
   },
   /** 燈塔的資料到了，或過一會兒更新。正在跟 HERMES 說話時，手上這段對話留著 */
   patchTower(tower) {
-    if (!LIFE) return; const was = LIFE.tower, live = was?.talk.some((x) => x.busy || /^[aq]\d/.test(x.id)); if (live) { if (was.partial) was.talk.unshift(...tower.talk); tower.talk = was.talk; } // 說話那頭還握著這個陣列，舊的對話補在前面
+    if (!LIFE) return; const was = LIFE.tower, live = was?.talk.some((x) => x.busy || /^[aq]\d/.test(x.id)); if (live) { // 說話那頭還握著這個陣列：舊的對話補在前面；剛說的已經存進去的不重複
+      if (was.partial) { const n = tower.talk.length - was.talk.length; was.talk.unshift(...tower.talk.filter((m, i) => i < n || !was.talk.some((x) => x.who === m.who && x.t === m.t))); } tower.talk = was.talk;
+    }
     LIFE.tower = tower; if (!WORLD) return;
-    const keep = state.thing?.tw ? state.thing.key : null, half = !!was?.partial, first = !was || half; THINGS = WORLD.updateTower(LIFE);
+    const keep = state.thing?.tw ? state.thing.key : null, half = !!was?.partial, talking = live && state.view === 'talk', first = !was || half; THINGS = WORLD.updateTower(LIFE);
     if (keep) { state.thing = WORLD.byKey.get(keep) || WORLD.tower?.M.self || null; WORLD.sel = state.thing; }
     // 先端出來的只有版本歷程：其餘到齊了，照現在的網址重新走一次
-    if (half && !live && state.mode === 'place' && state.place === 'tower' && state.view !== 'ver') waitForHash(window.location.hash);
+    if (half && !talking && state.mode === 'place' && state.place === 'tower' && state.view !== 'ver') waitForHash(window.location.hash);
     if (first) { rebuildPlacesNav(); if (resolvePending()) return; }
     if (state.mode !== 'place' || state.place !== 'tower') return;
-    if (state.view === 'ver' && WORLD.flow.on) renderThingNote(); /* 版本寫在程式裡，不會變，不重排 */ else if (state.view && WORLD.flow.on && !live) reopenFlow(); else renderThingNote(); refreshCachedMetrics(); scene3d?.renderNow();
+    if (state.view === 'ver' && WORLD.flow.on) renderThingNote(); /* 版本寫在程式裡，不會變，不重排 */ else if (state.view && WORLD.flow.on && (half || !talking)) reopenFlow(); else renderThingNote(); refreshCachedMetrics(); scene3d?.renderNow();
   },
   patchPeriodDetail(level, periodId, item) {
     if (!LIFE || !WORLD) return;
