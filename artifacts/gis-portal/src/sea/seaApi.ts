@@ -37,6 +37,7 @@ import { dimsOf, ideasOf, parseSeaWorld, tripsOf, type SeaFile, type SeaHeartFac
 import { bodyOf, bondsOf, moneyOf, parseFeedWorks, parseManualWorks, taiwanOf, type RawFeedWork, type RawManualWork } from './seaLifeData'
 import { heartOf, ideaExtrasOf, ideaRelsOf, maybesOf, movesOf, nudgesOf, reportOf, returnsOf, thoughtMovesOf } from './seaMindData'
 import { parseReportCatalog } from '../statusAsideModel'
+import { parseUses } from './seaUseData'
 import { casesOf, knowOf, meetOf, pastGoalsOf, reportsOf, seaSay, wayOf, yearsOf, type SeaThings } from './seaThingData'
 import { towerOf, type Correction, type SeaTower } from './seaTowerData'
 import { buildDayStops, buildPeriodStops, buildSeaPlan, buildSeaPeriodsFromLists, cleanPeriodSummary, initialPeriodsFromSeaWorld, periodHeadline, taipeiToday } from './seaTimeData'
@@ -228,10 +229,14 @@ export async function loadSeaThings(pw: string, life: Pick<SeaLife, 'people' | '
     const r = await fetch(`${API_BASE}api/reports/catalog?all=1`, { headers: { 'x-admin-password': pw }, signal })
     return r.ok ? parseReportCatalog(await r.json()) : null
   }
-  const [graph, topicsData, status, dims, reports, history, trips, food, goals, goalAi, verdicts] = await Promise.all([
+  const judged = async () => {
+    const r = await fetch(`${API_BASE}api/feed/case-judgments`, { headers: { 'x-admin-password': pw }, signal })
+    return r.ok ? parseUses(((await r.json()) as { payload?: unknown } | null)?.payload) : null
+  }
+  const [graph, topicsData, status, dims, reports, history, trips, food, goals, goalAi, verdicts, uses] = await Promise.all([
     soft(apiFetchHermesGraph(pw)), soft(apiFetchTopicsData(pw)), soft(apiFetchCaseStatus(pw)), soft(apiFetchThingDims(pw, signal)), soft(catalog()),
     soft(apiFetchHappinessHistory(pw, HISTORY_DAYS)), soft(apiFetchTrips(pw)), soft(fetchFoodOrEmpty(pw)),
-    soft(apiFetchGoals(pw, signal)), soft(apiFetchGoalAi(pw, signal)), soft(apiFetchGoalVerdicts(pw, signal)),
+    soft(apiFetchGoals(pw, signal)), soft(apiFetchGoalAi(pw, signal)), soft(apiFetchGoalVerdicts(pw, signal)), soft(judged()),
   ])
   const today = life.now || taipeiToday(), topics = topicsData?.value?.topics ?? [], pending = loadPending(localStore())
   const index = graph?.available && graph.graph ? buildIndex(graph.graph) : null
@@ -241,6 +246,7 @@ export async function loadSeaThings(pw: string, life: Pick<SeaLife, 'people' | '
   // 讀不到＝沒有 way；讀到了但沒有進行中的目標＝空陣列（那時才請人寫下一個）
   const way = goals && verdicts ? wayOf(goals, goalAi, verdicts, today) : null
   return {
+    ...(uses?.length ? { uses } : {}),
     ...(cases.length ? { cases } : {}),
     ...(topics.length ? { know: Object.fromEntries(topics.flatMap((t) => { const k = knowOf(t, pending); return k ? [[t.id, k]] : [] })) } : {}),
     ...(index ? { meet: meetOf(index, life.people.map((p) => p.id), today) } : {}),

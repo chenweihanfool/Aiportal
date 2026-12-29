@@ -1,18 +1,22 @@
 // 沿水讀的時候，右上角只說：讀到哪、還有誰、影響到哪、從這裡可以去哪。內容本身在水面上。
 const SRC = { pdf: 'PDF', word: 'Word', excel: 'Excel', image: '圖片', text: '文字檔', diary: '日記', note: '筆記', event: '事件' };
+import { usesOfCase } from './uses.js';
 /** 回傳 { html, links:[[字, 做什麼]], acts:[[字, 做什麼]] } */
 export function flowNote({ thing, view, item, n, esc, longDate, WORLD, api, act }) {
   const o = thing.owner || thing, H = [], links = [], acts = [], cap = (x) => H.push(`<div class="tn-cap">${esc(x)}</div>`), cut = (s) => (s.length > 14 ? s.slice(0, 13) + '…' : s);
   const go = (key, pre = '') => { const q = WORLD?.peek(key); if (q) links.push([`${pre}${cut(q.full)} ›`, () => api.goThing(q)]); return q; };
   if (item?.stop) { H.push(`<div class="tn-when">${esc(api.when(item.stop.parentPeriod))}</div><h2>第 ${item.i + 1} 段<span class="tn-of">共 ${n} 段</span></h2>`); for (const x of api.phrase(item)) H.push(`<div class="tn-cap"${x.miss ? ' data-phrase-miss="true"' : ''}>${esc(x.t)}</div>`); for (const l of item.stop.raw.links || []) if (l.t && l.to) links.push([l.t, () => api.goSea(l.to)]); return { html: H.join(''), links, acts }; }
-  H.push(`<div class="tn-when">${esc(o.full)}</div>`);
+  H.push(`<div class="tn-when">${esc(o.wk === 'use' ? o.raw.t : o.full)}</div>`);
   const i = item ? item.i + 1 : 0, unit = { walk: o.wk === 'case' ? '件' : '次', talk: '句', src: '份', grow: '次', text: '句', read: '段', log: '則' }[view] || '則';
   if (item) H.push(`<h2>第 ${i} ${unit}<span class="tn-of">共 ${n} ${unit}</span></h2>`);
-  if (view === 'walk' && item) {
+  if (view === 'walk' && item?.use) {
+    const u = item.use; if (item.d) cap(longDate(item.d)); if (u.guess) cap('這一筆是照紀錄推的，還沒發生'); const c = u.case && WORLD.peek(`cases/${u.case}`); if (c) links.push([`那件案子：${cut(c.full)} ›`, () => (u.ev ? api.goView(c, 'walk', u.ev) : api.goThing(c))]); const day = api.findDay(item.d); if (day) links.push([`看 ${item.d.slice(5)} 那天 ›`, () => api.goThing(day)]);
+  } else if (view === 'walk' && item) {
     if (item.d) cap(longDate(item.d)); if (item.gap > 1) cap(o.wk === 'case' ? `隔了 ${Math.round(item.gap)} 天` : `中間 ${Math.round(item.gap)} 天沒見`);
     if (item.who?.length) H.push(`<p>一起：${item.who.map(esc).join('、')}</p>`);
     const D = (item.dims || []).map((d) => WORLD?.byKey.get(`dims/${d}`)?.full).filter(Boolean); if (D.length) H.push(`<p>影響到：${D.map(esc).join('、')}</p>`);
     for (const w of (item.who || []).slice(0, 4)) if (w !== o.id) go(`people/${w}`, '看');
+    if (o.wk === 'case') for (const { u, s } of usesOfCase({ uses: WORLD.wake?.meta.uses.map((q) => q.raw) }, o.id).by.get(item.id) || []) links.unshift([`這一步靠的是：${u.s || u.t} ›`, () => api.goThing(WORLD.find(`uses/${u.id}/${s.id}`))]);
     if (o.place === 'people' && item.ev.case) links.push([`那趟船：${cut(item.ev.case)} ›`, () => api.goView(WORLD.peek(`cases/${item.ev.case}`), 'walk', item.ev.evId || String(item.ev.id).split('.').pop())]);
     const day = api.findDay(item.d); if (day) links.push([`看 ${item.d.slice(5)} 那天 ›`, () => api.goThing(day)]);
   } else if (view === 'text') {

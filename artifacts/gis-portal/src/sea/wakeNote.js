@@ -1,3 +1,4 @@
+import { useNote, usesOfCase } from './uses.js';
 // 東西與地方的浮字：一次只講一件，其餘的留在海上看得到。
 const md = (d) => `${+d.slice(5, 7)}/${+d.slice(8)}`;
 const KIND = { step: '怎麼做', judge: '碰到這種情況', pit: '踩過的坑', law: '規定', ask: '還不知道' };
@@ -5,7 +6,9 @@ const STATE = { moving: '這陣子在動', again: '結案後又有動靜', cold:
 
 /** 說明裡最多列幾筆；再多就說還有幾件 */
 const ALL = 40;
-export function wakeNote(t, { esc, longDate, state, WORLD, LIFE, act, said }) {
+export function wakeNote(t, ctx) {
+  if (t.place === 'uses') return useNote(t, ctx);
+  const { esc, longDate, state, WORLD, LIFE, act, said } = ctx;
   const r = t.raw, P = [], para = (x) => (x ? `<p>${esc(x)}</p>` : ''), row = (d, x, c = '') => `<p class="${c}"><span class="tn-d">${esc(d)}</span>${esc(x)}</p>`, few = state.mobile ? 3 : 5;
   let when = '', title = t.full;
   const name = (d) => WORLD?.byKey.get(`dims/${d}`)?.full || '', ago = (d) => Math.round((Date.parse(LIFE.now) - Date.parse(d)) / 864e5);
@@ -16,6 +19,7 @@ export function wakeNote(t, { esc, longDate, state, WORLD, LIFE, act, said }) {
     if (r.who.length) P.push(['跟誰', r.who.slice(0, few).map((w) => row(`${w.n} 次`, w.id)).join('')]);
     const D = {}; for (const e of r.ev) for (const d of e.dims || []) (D[d] ||= []).push(e);
     if (Object.keys(D).some(name)) P.push(['影響到', Object.entries(D).filter(([d]) => name(d)).sort((x, y) => y[1].length - x[1].length).slice(0, few).map(([d, L]) => row(name(d), L[0].t)).join('')]);
+    const U = usesOfCase(LIFE, r.id); if (U.list.length) P.push(['靠什麼判斷', U.list.map((u) => `<p>${esc(u.t)}</p>` + u.steps.filter((s) => s.case === r.id).slice(-3).map((s) => row(md(s.d), s.t)).join('')).join('') + (U.next.length ? '<div class="tn-cap">接下來還會用到</div>' + U.next.map(({ s }) => row(s.d ? md(s.d) : '', s.t)).join('') : '')]);
     P.push([`全部 ${r.n} 件`, r.ev.slice(0, ALL).map((e) => row(e.d.slice(0, 4) === LIFE.now.slice(0, 4) ? md(e.d) : e.d.slice(2).replace(/-0?/g, '/'), e.t)).join('') + (r.n > ALL || r.undated ? `<div class="tn-cap">${[r.n > ALL ? `更早還有 ${r.n - ALL} 件` : '', r.undated ? `另有 ${r.undated} 件沒寫日期` : ''].filter(Boolean).join('、')}</div>` : '')]);
   } else if (t.wk === 'ev' || t.wk === 'meet') {
     when = [longDate(r.d), t.wk === 'ev' ? t.owner.full : r.case].filter(Boolean).join('・');
@@ -57,11 +61,13 @@ export function wakeNote(t, { esc, longDate, state, WORLD, LIFE, act, said }) {
 }
 
 /** 沿著水流走：每一條都通到海上另一樣東西 */
-export function wakeLinks(t, { link, links, WORLD, ARCH, goThing, goView, goCase, goSea, findDayThing }) {
+export function wakeLinks(t, { link, links, WORLD, ARCH, goThing, goView, goCase, goSea, findDayThing, LIFE }) {
   const r = t.raw, cutN = (s) => (s.length > 13 ? s.slice(0, 12) + '…' : s), go = (key, pre = '') => { const q = WORLD?.peek(key); if (q) link(`${pre}${cutN(q.full)} ›`, () => goThing(q), 'is-case'); };
   const day = (d) => { const q = findDayThing(d); if (q) link(`看 ${d.slice(5)} 那天 ›`, () => goThing(q), 'is-case'); };
   if (t.wk === 'case') { if (ARCH.shipByName.has(r.name)) link('走一遍它停過的島 ›', () => goCase(r.name, 0), 'is-case'); for (const s of r.stars) go(`stars/${s}`, '做法：'); }
-  if (t.wk === 'ev') { for (const w of r.who.slice(0, 5)) go(`people/${w}`, '人：'); day(r.d); }
+  if (t.place === 'uses') { const c = r.case && WORLD?.peek(`cases/${r.case}`); if (c) link(`那件案子：${cutN(c.full)} ›`, () => (r.ev ? goView(c, 'walk', r.ev) : goThing(c)), 'is-case'); if (r.d) day(r.d); if (r.star) go(`stars/${r.star}`, '寫在做法裡：'); }
+  if (t.wk === 'case') for (const u of usesOfCase(LIFE, r.id).list.slice(0, 4)) link(`判斷：${u.s || u.t} ›`, () => goThing(WORLD.peek(`uses/${u.id}`)), 'is-case');
+  if (t.wk === 'ev') { for (const { u, s } of usesOfCase(LIFE, t.owner.raw.id).by.get(r.id) || []) link(`這一步靠的是：${u.s || u.t} ›`, () => goThing(WORLD.find(`uses/${u.id}/${s.id}`)), 'is-case'); for (const w of r.who.slice(0, 5)) go(`people/${w}`, '人：'); day(r.d); }
   if (t.wk === 'who') go(`people/${r.id}`, '看你們的來往：');
   if (t.wk === 'used') go(`stars/${r.star}`, '打開這份做法：');
   if (t.wk === 'mate') go(`people/${r.who}`, '人：');

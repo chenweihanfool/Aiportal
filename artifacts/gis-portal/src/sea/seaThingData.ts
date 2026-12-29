@@ -35,7 +35,12 @@ export interface SeaYear {
 export interface SeaWayEvent { id: string; d: string; t: string; way: 'to' | 'away'; dim: string | null; from?: string }
 export interface SeaWay { code: string; t: string; detail: string; say: string; sayD: string; ev: SeaWayEvent[]; ask: Array<{ id: string; t: string; why: string; ref?: string }>; since: string; past: Array<{ d: string; t: string }>; /** link＝後端的編號，拿掉時要用 */ ties: Array<{ ref: string; link: number }> }
 export interface SeaPastGoal { code: string; t: string; status: 'done' | 'paused' | 'dropped'; d: string; days: number; detail: string }
+/** 一個判斷用過的一次；quote 一定是原文 */
+export interface SeaUseStep { id: string; d: string; case: string; ev: string; role: string; t: string; met: string; chose: string; got: string; gotS: string; off: string; quote: string; from: string; guess: boolean }
+export interface SeaUse { id: string; t: string; s: string; rule: string; why: string; star: string; steps: SeaUseStep[]; next: SeaUseStep[] }
 export interface SeaThings {
+  /** 判斷：從哪來、用在哪、接下來 */
+  uses?: SeaUse[]
   cases?: SeaCase[]
   /** 做法星的內容，照題目編號 */
   know?: Record<string, SeaKnow>
