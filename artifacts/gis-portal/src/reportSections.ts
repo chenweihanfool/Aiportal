@@ -77,7 +77,7 @@ export function parseReportSections(md: string): ParsedReport {
   }
 }
 
-/** 日報條列模組（- 📝 當日總結：…）→ 段落；少於 3 個模組不當作這種格式 */
+/** 日報條列模組（- 📝 當日總結：…）→ 段落；少於 3 個模組不當作這種格式（日記新結構例外） */
 function parseDailyModules(lines: string[]): { intro: string; sections: ReportSection[] } | null {
   const mods: Array<{ raw: string; icon: string; head: string; body: string[] }> = []
   const intro: string[] = []
@@ -93,7 +93,7 @@ function parseDailyModules(lines: string[]): { intro: string; sections: ReportSe
     if (mods.length === 0) intro.push(line)
     else if (!/^#{1,6}\s/.test(line) && line.trim() !== '') mods[mods.length - 1]!.body.push(line.trim())
   }
-  if (mods.length < 3) return null
+  if (mods.length < 3 && !mods.some((m) => /^(這一天|史家評|時刻)$/.test(m.head))) return null // 日記新結構的段落可省，只剩一兩段也算
   return {
     intro: intro.filter((l) => !/^#{1,3}\s/.test(l)).join('\n').trim(),
     sections: mods.map((m) => ({ icon: m.icon, title: m.head, kind: kindOf(m.head), body: m.body.join('\n').trim() })),

@@ -22,7 +22,7 @@ export interface DiaryDay {
 
 export function parseDiaryDay(md: string): DiaryDay | null {
   const { sections } = parseReportSections(String(md ?? ''))
-  if (!sections.some((s) => s.title === '時刻')) return null
+  if (!sections.some((s) => /^(這一天|史家評|時刻)$/.test(s.title))) return null
   const D: DiaryDay = { name: '', kept: '', lead: '', moments: [], verdicts: [], echo: null, spark: null, hangs: [], joke: '', rest: [] }
   const keep = (title: string, lines: string[]) => { const L = lines.map(plain).filter(Boolean); if (L.length) D.rest.push({ title, lines: L }) }
   for (const s of sections) {
@@ -62,7 +62,7 @@ export function parseDiaryDay(md: string): DiaryDay | null {
     else if (s.kind === 'score') continue // 使用者 2026-12-29：「今日評分沒啥用 拿掉吧」，舊日報裡有的也不放上水面
     else keep(s.title, s.body.split('\n').map((l) => l.replace(/^\s*[-*•]\s+/, '')))
   }
-  return D.moments.length ? D : null
+  return D.moments.length || D.name || D.verdicts.length ? D : null
 }
 
 /** 浪用的：每個時刻的時段、份量、小標 */
@@ -74,7 +74,7 @@ const ago = (a: string, b: string) => { const n = Math.round((Date.parse(a) - Da
 /** 一天在水面上的順序：題名與那句話 → 史評 → 一個時刻一段 → 想起的那天 → 靈光 → 還掛著 → 小插曲 */
 export function diaryStops(D: DiaryDay, date: string, links: (text: string) => SeaPeriodStop['links'], known?: ReadonlySet<string>): SeaPeriodStop[] {
   const out: SeaPeriodStop[] = [], add = (id: string, chapter: string, title: string, say: string[], x: Partial<SeaPeriodStop> = {}) => out.push({ id, chapter, title, d: date, say: say.filter(Boolean), ...x })
-  add('name', '這一天', D.name || D.moments.reduce((a, b) => (b.weight > a.weight ? b : a)).title, [D.kept, D.lead])
+  add('name', '這一天', D.name || [...D.moments].sort((a, b) => b.weight - a.weight)[0]?.title || D.verdicts[0]?.title || '這一天', [D.kept, D.lead])
   D.verdicts.forEach((v, i) => add(`verdict-${i}`, v.who, v.title || v.who, v.text, v.src.length ? { links: v.src.map((x) => ({ t: `查：${x.t} ↗`, href: x.href })) } : {}))
   D.moments.forEach((m, i) => { const l = links(`${m.title} ${m.text}`); add(`mo-${i}`, m.slot, m.title, [m.text], { cap: `${m.slot}・${m.tag}`, ...(l?.length ? { links: l } : {}) }) })
   if (D.echo && (D.echo.lead || D.echo.days.length)) { const d = D.echo.days[0]?.date; add('echo-0', '倒影', d ? `想起 ${ago(date, d)}` : '想起以前', [D.echo.lead, ...D.echo.days.map((x) => x.text)], d ? { ...(known?.has(d) ? { links: [{ t: `去 ${md(d)}那天 ›`, to: `#time/day/${d}` }] } : {}) } : {}) }

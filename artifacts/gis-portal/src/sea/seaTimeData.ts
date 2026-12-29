@@ -458,6 +458,7 @@ export function buildRawSectionStops(bodyMd: string, dateHint: string): SeaPerio
   const stops: SeaPeriodStop[] = []
   if (sections.length > 0) {
     sections.forEach((sec, idx) => {
+      if (/今日評分/.test(sec.title)) return // 使用者 2026-12-29：「今日評分沒啥用 拿掉吧」
       const lines = formatRawSectionLines(sec.body)
       if (!lines.length) return
       const cleanTitle = stripMarkdownAndEmoji(sec.title) || '原文'

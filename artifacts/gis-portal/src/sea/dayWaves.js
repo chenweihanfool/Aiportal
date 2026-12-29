@@ -82,7 +82,7 @@ export function buildTimeRiverThings(life, riverAt) {
     if (t.periodLevel === 'day') return t.mo.map((m) => [name(`mo${m.i}`), m.u, m.t, m.s]); // 五個名字輪流用，站到最前面才換字
     if (t.periodLevel === 'week') return [...'一二三四五六日'].map((c, i) => [name(`週${c}`), (i + .5) / 7]).filter((_, i) => typeof t.vals[i] === 'number');
     if (t.periodLevel === 'month') return [1, 8, 15, 22, 29].filter((d) => d <= n && typeof t.vals[d - 1] === 'number').map((d) => [name(`${d} 日`), (d - .5) / n]);
-    const a = dnum(p.start), out = []; for (let k = 0, y = +p.start.slice(0, 4), m0 = +p.start.slice(5, 7) - 1; k < (t.periodLevel === 'quarter' ? 3 : 12); k++) { const s = Date.UTC(y, m0 + k, 1) / DAY - a, e = Date.UTC(y, m0 + k + 1, 1) / DAY - a, m = (m0 + k) % 12 + 1; if (t.vals.slice(s, e).some((v) => typeof v === 'number')) out.push([name(`${m} 月`), (s + e) / 2 / n]); } return out;
+    const a = dnum(p.start), out = []; for (let k = 0, y = +p.start.slice(0, 4), m0 = +p.start.slice(5, 7) - 1; k < (t.periodLevel === 'quarter' ? 3 : 12); k++) { const s = Math.max(0, Date.UTC(y, m0 + k, 1) / DAY - a), e = Date.UTC(y, m0 + k + 1, 1) / DAY - a, m = (m0 + k) % 12 + 1; if (t.vals.slice(s, e).some((v) => typeof v === 'number')) out.push([name(`${m} 月`), (s + e) / 2 / n]); } return out;
   };
   for (const lv of LEVELS) for (const t of byLevel[lv]) t.peaks = peaks(t);
   return { things, byLevel, periodMap, names: [...names.values()] };

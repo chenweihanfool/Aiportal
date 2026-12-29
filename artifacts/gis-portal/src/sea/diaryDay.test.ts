@@ -52,6 +52,16 @@ describe('日記新結構', () => {
     expect(S[1]).toMatchObject({ chapter: '史家評', title: '番茄不是等來的', say: ['他說等是種菜的一部分，我只同意一半。', '真正做事的是每天那一壺水。'], links: [{ t: '查：某農業手冊 ↗', href: 'https://example.com/a' }] })
     expect(S.find((s) => s.title === '史家評')?.say.join('')).toContain('壞的')
   })
+  it('沒有時刻、只剩一兩段也照新結構讀，不編造時段', () => {
+    const S = buildDayStops({ ...(detail as object), bodyMd: '- 🏷️ 這一天：下雨\n- 🖋️ 史家評：雨天也算一天\n  - 評｜我的判斷：記下來。\n  - 據｜某氣象史｜https://example.com/r\n' } as never, { today: '2026-01-10' })
+    expect(S.map((s) => s.id)).toEqual(['name', 'verdict-0'])
+    expect(S[1]!.links?.[0]).toMatchObject({ href: 'https://example.com/r' })
+  })
+  it('舊格式日報的原文裡也不放今日評分', () => {
+    const S = buildDayStops({ ...(detail as object), bodyMd: '- 📝 當日總結：他把流程重新走了一遍。\n- ⚡ 狀態與決策：先做難的。\n- 😄 當日段子：茶涼了。\n\n📊 今日評分：72\n- 推進 3：有進度\n- 決策 3：有選擇' } as never, { today: '2026-01-10' })
+    expect(JSON.stringify(S)).not.toMatch(/今日評分|推進 3/)
+    expect(JSON.stringify(S)).toContain('重新走了一遍')
+  })
   it('峰照時段由左到右，擠在一起會讓開，份量重的比較高', () => {
     const L = momentsAt([{ s: '下午', w: 1, t: 'a' }, { s: '下午', w: 5, t: 'b' }, { s: '下午', w: 3, t: 'c' }, { s: '晚上', w: 2, t: 'd' }, { s: '深夜', w: 2, t: 'e' }])
     for (let i = 1; i < L.length; i++) expect(L[i].u - L[i - 1].u).toBeGreaterThan(.15)

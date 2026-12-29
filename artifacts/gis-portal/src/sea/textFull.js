@@ -45,7 +45,7 @@ export function textFull(tv, route, { LIFE, env, longDate, redraw, search }) {
       if (p.summary) s0.appendChild(el('p', 'flt-stat', p.summary));
       if (p.loadError) { const b = el('button', 'file-link', '暫時讀不到，再試一次'); b.type = 'button'; b.addEventListener('click', () => env.loadPeriodDetail?.(lv, p.id, true)); s0.appendChild(b); }
       else if (p.missing) none('這一期沒有報告。'); else if (!p.detailLoaded) { none('讀取中…'); if (!p.loading) queueMicrotask(() => env.loadPeriodDetail?.(lv, p.id, false)); }
-      let ch = '', box = null; for (const x of p.stops || []) { if (x.chapter !== ch || !box) { ch = x.chapter; box = sec(ch); } const r = row(box, x.title, x.d || '', x.say); for (const l of x.links || []) r.appendChild(link(l.t, l.to)); }
+      let ch = '', box = null; for (const x of p.stops || []) { if (x.chapter !== ch || !box) { ch = x.chapter; box = sec(ch); } const r = row(box, x.title, x.d || '', x.say); for (const l of x.links || []) r.appendChild(link(l.t, l.href || l.to)); }
       return true;
     }
     head('日子', '日、週、月、季、年的紀錄'); const s = sec(); for (const k of Object.keys(name)) if (LIFE.periods[k]?.length) s.appendChild(link(`${name[k]}報`, `#time/${k}`, k === lv ? '現在看的' : ''));

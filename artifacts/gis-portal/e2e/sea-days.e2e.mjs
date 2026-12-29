@@ -36,7 +36,7 @@ const day = (label, view) => async () => {
   check(`${label}：出處連到站外、不帶來源`, l.length === 1 && l[0].startsWith('https://example.com/tomato') && /noopener/.test(l[0]), l.join()); await shot(p, `verdict-${label}`)
   await p.getByRole('button', { name: /前一天/ }).click(); await p.waitForTimeout(2600)
   check(`${label}：前一天`, hashOf(p).includes(PREV), hashOf(p)); const old = await chapters(p)
-  check(`${label}：舊日報不顯示評分`, !/評分/.test(old), old)
+  check(`${label}：舊日報不顯示評分`, !/評分/.test(old) && !/推進|今日評分/.test(await text(p)), old)
   await p.getByRole('button', { name: /後一天/ }).click(); await p.waitForTimeout(2600)
   check(`${label}：後一天回來`, hashOf(p).includes(D), hashOf(p))
   await clean(p, `日子（${label}）`)
@@ -46,6 +46,8 @@ const textDay = async () => {
   const p = await open(`#time/day/${D}/verdict-0`, { over, nogl: true }); await p.waitForTimeout(2500)
   const t = await text(p)
   check('文字版：題名、評論、時刻都讀得到', ['陽台第一次收成番茄', '候熟', '番茄紅了'].every((x) => t.includes(x)), t.slice(0, 300))
+  const l = await p.locator('a', { hasText: '虛構農書' }).evaluateAll((a) => a.map((x) => `${x.href} ${x.target}`))
+  check('文字版：出處連到站外', l.length === 1 && l[0] === 'https://example.com/tomato _blank', l.join())
   check('文字版：沒有評分', !/今日評分/.test(t)); await clean(p, '日子（文字版）')
 }
 
