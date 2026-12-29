@@ -32,10 +32,15 @@ export interface SeaPeriodStop {
   links?: Array<{ t: string; to: string }>
   /** say 就是該段原文全文：卡片要整段顯示，不可只摘兩句 */
   full?: boolean
+  /** 標題上面那一小行（時段・類別）；沒有就用 chapter */
+  cap?: string
   /** 併進這一站的舊站 id，讓舊網址仍停得到 */
   aliases?: string[]
 }
+/** 一天裡的一個時刻：時段、份量 1–5、小標。海上的浪從這裡長出來 */
+export interface SeaDayMoment { s: string; w: number; t: string }
 export interface SeaPeriodItem {
+  moments?: SeaDayMoment[]
   id: string
   level: TimeLevel
   label: string
@@ -330,7 +335,7 @@ export interface SeaLife {
   now: string
   src: Record<string, string>
   ideas: SeaIdea[]
-  days: Array<{ id: string; t: string; full: string; ph: string[] }>
+  days: Array<{ id: string; t: string; full: string; ph: string[]; mo?: SeaDayMoment[] }>
   weeks: Period[]
   months: Period[]
   periods?: SeaPeriods
@@ -419,7 +424,7 @@ export function parseSeaWorld(raw: unknown): { world: SeaWorldData; life: Omit<S
     world: { today, harbours, links: (Array.isArray(raw.links) ? raw.links : []).map(strs).filter((l) => ids.has(l[0] ?? '') && ids.has(l[1] ?? '')), voyages, visits },
     life: {
       now: today,
-      days: recs(raw.days).map((d) => ({ id: str(d.id), t: str(d.t), full: str(d.full), ph: words(strs(d.ph), str(d.t)) })),
+      days: recs(raw.days).map((d) => ({ id: str(d.id), t: str(d.t), full: str(d.full), ph: words(strs(d.ph), str(d.t)), ...(Array.isArray(d.mo) && d.mo.length ? { mo: recs(d.mo).map((m) => ({ s: str(m.s), w: Math.max(1, Math.min(5, num(m.w))), t: str(m.t) })).filter((m) => m.t) } : {}) })),
       weeks: periods(raw.weeks), months: periods(raw.months),
       people: recs(raw.people)
         .map((p) => ({ id: str(p.id), t: str(p.t), n: num(p.n), last: str(p.last), ev: recs(p.ev).map((e) => ({ d: str(e.d), t: str(e.t) })) }))

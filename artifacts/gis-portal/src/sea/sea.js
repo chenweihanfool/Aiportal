@@ -3888,6 +3888,7 @@ function goThing(t, replace = false) {
   if (state.tie && !t.flow && (t.place === 'heart' || t.place === 'ideas')) return endTie(t);
   if (t.wk === 'moon' && t.raw.code === 'new') return writeGoal(null);
   if (t.flow) return tapLine(t);
+  const peak = t.isPeriod && WORLD?.timeRiver?.over; if (peak?.t === t) { WORLD.timeRiver.over = null; window.location.hash = `#time/day/${t.periodId}/mo-${peak.i}`; return; } // 點哪個峰，就從那個時刻讀起
   if (state.view && !(state.view === 'chart' && t.wk === 'node')) state.view = null;
   if (t.wk === 'mate') { const q = WORLD?.peek(`people/${t.raw.who}`); if (q) return goThing(q, replace); }
   if (t.twTripSign && t.firstStop) return goThing(t.firstStop, replace);

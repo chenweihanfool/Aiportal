@@ -865,6 +865,7 @@ export class World3D {
       ].filter(Boolean);
       for (const b of boxes) { const g = prev === t ? 9 : 5; if (x > b.left - g && x < b.right + g && y > b.top - g && y < b.bottom + g && t.D < bs) { best = t; bs = t.D; } }
     }
+    if (best && this.timeRiver) this.timeRiver.over = null;
     return best || (this.place === 'days' && this.timeRiver?.hit(x, y, this.s)) || null;
   }
 }

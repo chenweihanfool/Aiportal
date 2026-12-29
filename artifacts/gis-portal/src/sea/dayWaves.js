@@ -1,4 +1,4 @@
-// 日子：一天一道浪。浪形由那段時間的真實分數長成——一天是六個面向，一週是七天，一月、一季、一年是每一天。
+// 日子：一天一道浪。一天的浪長自日記的「時刻」——從早到晚，一個時刻一個峰，份量多重就多高；一週是七天、一月、一季、一年是每一天的分數。
 // 最近的在眼前，越遠越久以前；滾輪把時間往前推，一道一道從身邊過去。
 import { hashStr } from './chart.js';
 import { shortSeaHeadline } from './seaTimeData';
@@ -15,9 +15,21 @@ export const waveTop = (v) => (typeof v === 'number' ? .08 + .92 * Math.pow(clam
 /** 分數的顏色：低的像餘燼，高的像日光 */
 export const scoreTint = (v) => (typeof v !== 'number' ? SOFT : v < 62 ? [.96, .58, .44] : v < 76 ? [.98, .80, .54] : [1, .92, .66]);
 
+const SLOT = { 清晨: .10, 早上: .22, 上午: .32, 中午: .43, 下午: .57, 傍晚: .70, 晚上: .82, 深夜: .92, 全天: .5 }, TALL = [0, .15, .27, .44, .67, .96];
+/** 時刻排在一天裡的位置：左邊是早上、右邊是晚上；同一時段有好幾件就照順序讓開 */
+export function momentsAt(M) {
+  const L = (M || []).map((m, i) => ({ ...m, i, u: SLOT[m.s] ?? .5 })), n = L.length, gap = n > 1 ? Math.min(.21, .77 / (n - 1)) : 0;
+  for (let k = 0; k < 24; k++) { for (let i = 1; i < n; i++) { const d = gap - (L[i].u - L[i - 1].u); if (d > 0) { L[i].u += d / 2; L[i - 1].u -= d / 2; } } for (const m of L) m.u = clamp(m.u, .10, .87); }
+  return L;
+}
+/** 幾個時刻 → 一道浪的稜線 */
+export function dayProfile(L, out = new Float32Array(NU)) {
+  for (let i = 0; i < NU; i++) { const u = i / (NU - 1); let h = 0; for (const m of L) { const x = (u - m.u) / (.040 + .009 * m.w); h += Math.pow(TALL[m.w] * Math.exp(-x * x * .5), 3); } out[i] = (Math.cbrt(h) + (L.length ? .035 : 0)) * smooth(0, .05, u) * smooth(0, .05, 1 - u); }
+  return out;
+}
 /** 這一期由哪些分數組成（沒有紀錄的留 null，不補） */
-export function valuesOf(p, level, daily, dims) {
-  if (level === 'day') { const L = dims.map((d) => d.by.get(p.start || p.id) ?? null); return L.some((v) => v !== null) ? L : typeof p.score === 'number' ? [p.score] : []; }
+export function valuesOf(p, level, daily) {
+  if (level === 'day') return (p.moments || []).map((m) => m.w);
   const a = dnum(p.start), b = dnum(p.end), out = []; for (let n = a; n <= b; n++) out.push(daily.get(dstr(n)) ?? null); return out;
 }
 /** 一串分數 → 一道浪的稜線 */
@@ -53,12 +65,11 @@ export function refreshPeriodThing(t, raw) {
 export function buildTimeRiverThings(life, riverAt) {
   const P = life.periods; if (!P) return null;
   const things = [], byLevel = {}, periodMap = new Map(), now = dnum(life.now), daily = new Map((P.dailyScores?.length ? P.dailyScores : (P.day || []).map((d) => ({ d: d.id, score: d.missing ? null : d.score }))).filter((x) => typeof x.score === 'number').map((x) => [x.d, x.score]));
-  const dims = (life.dims?.list || []).map((d) => ({ id: d.id, t: d.t, by: new Map((d.series || []).filter((s) => s[1] !== null)) }));
   for (const lv of LEVELS) {
     byLevel[lv] = [...(P[lv] || [])].sort((a, b) => (b.end || b.start || '').localeCompare(a.end || a.start || '')).map((p, i) => {
       const [rx, rz] = riverAt(Math.max(0, now - dnum(p.end || p.start)) * 5.4), t = { place: 'days', id: `${lv}:${p.id}`, periodLevel: lv, periodId: p.id, isPeriod: true, row: i, home: [rx, rz], x: rx, z: rz, y: .1, h: 1, left: true, col: INK, lamp: 0, timeAlpha: 0, d: p.end || p.start, stops: [] };
       t.head = { place: 'days', id: `hd-${lv}-${p.id}`, sign: true, isMarker: true, isFront: true, left: true, text: '', x: rx, z: rz, y: .1, h: 1, col: GOLD, lamp: 0, timeAlpha: 0, raw: { id: `hd-${lv}-${p.id}` } }; things.push(t.head);
-      refreshPeriodThing(t, p); t.vals = valuesOf(p, lv, daily, dims); things.push(t); periodMap.set(`${lv}/${p.id}`, t);
+      refreshPeriodThing(t, p); t.vals = valuesOf(p, lv, daily); if (lv === 'day') t.mo = momentsAt(p.moments); things.push(t); periodMap.set(`${lv}/${p.id}`, t);
       if (typeof p.score === 'number') { t.mark = { place: 'days', id: `sc-${lv}-${p.id}`, sign: true, isMarker: true, right: true, text: String(Math.round(p.score)), full: String(Math.round(p.score)), x: rx, z: rz, y: .1, h: .9, col: scoreTint(p.score), lamp: 0, timeAlpha: 0, raw: { id: `sc-${lv}-${p.id}` } }; things.push(t.mark); }
       for (const s of makeStopThings(t, p.stops)) { things.push(s); t.stops.push(s); }
       return t;
@@ -68,7 +79,7 @@ export function buildTimeRiverThings(life, riverAt) {
   const names = new Map(), name = (s) => { let t = names.get(s); if (!t) { t = { place: 'days', id: `pk-${s}`, sign: true, isMarker: true, text: s, full: s, x: 0, z: 0, y: 0, h: .8, col: [.80, .87, .94], lamp: 0, timeAlpha: 0, raw: { id: `pk-${s}` } }; names.set(s, t); things.push(t); } return t; };
   const peaks = (t) => {
     const n = t.vals.length, p = t.raw; if (!n) return [];
-    if (t.periodLevel === 'day') return n === dims.length && n > 1 ? dims.map((d, i) => [name(d.t), (i + .5) / n]).filter((_, i) => t.vals[i] !== null) : [];
+    if (t.periodLevel === 'day') return t.mo.map((m) => [name(`mo${m.i}`), m.u, m.t, m.s]); // 五個名字輪流用，站到最前面才換字
     if (t.periodLevel === 'week') return [...'一二三四五六日'].map((c, i) => [name(`週${c}`), (i + .5) / 7]).filter((_, i) => typeof t.vals[i] === 'number');
     if (t.periodLevel === 'month') return [1, 8, 15, 22, 29].filter((d) => d <= n && typeof t.vals[d - 1] === 'number').map((d) => [name(`${d} 日`), (d - .5) / n]);
     const a = dnum(p.start), out = []; for (let m = +p.start.slice(5, 7), y = +p.start.slice(0, 4), k = 0; k < (t.periodLevel === 'quarter' ? 3 : 12); k++, m++) { const s = dnum(`${y}-${String(m).padStart(2, '0')}-01`) - a, e = dnum(dstr(dnum(`${y}-${String(m).padStart(2, '0')}-28`) + 4).slice(0, 8) + '01') - a; if (t.vals.slice(s, e).some((v) => typeof v === 'number')) out.push([name(`${m} 月`), (s + e) / 2 / n]); } return out;
@@ -88,7 +99,7 @@ export class TimeRiverController {
   get list() { return this.meta.byLevel[this.level] || []; }
   _bake() {
     const L = this.list, D = new Float32Array(NU * ROWS), gl = this.gl; this.win = Math.max(0, Math.min(Math.max(0, L.length - ROWS), Math.round(this.goal) - 40));
-    L.slice(this.win, this.win + ROWS).forEach((t, i) => { t.prof = profileOf(t.vals, D.subarray(i * NU, (i + 1) * NU)); });
+    L.slice(this.win, this.win + ROWS).forEach((t, i) => { t.prof = (t.mo ? dayProfile : profileOf)(t.mo || t.vals, D.subarray(i * NU, (i + 1) * NU)); });
     gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, NU, ROWS, gl.RED, gl.FLOAT, D); gl.activeTexture(gl.TEXTURE0);
   }
   /** 後補資料：層級、停在哪一道、打開哪一天都留著 */
@@ -103,7 +114,7 @@ export class TimeRiverController {
   setBranch(t, stop = 0) { this.activePeriod = t || null; this.activeStopIdx = stop || 0; if (t) this.setLevel(t.periodLevel, true, t); }
   /** 把時間往前推；停手後對齊最近的一道 */
   scroll(d) { this.goal = clamp(this.goal + d, 0, Math.max(0, this.list.length - 1)); this.snapAt = performance.now() + 170; }
-  step(n) { this.goal = clamp(Math.round(this.goal) + n, 0, Math.max(0, this.list.length - 1)); this.snapAt = 0; }
+  step(n) { this.over = null; this.goal = clamp(Math.round(this.goal) + n, 0, Math.max(0, this.list.length - 1)); this.snapAt = 0; }
   front() { return this.list[Math.round(this.goal)] || null; }
   findClosestPeriod() { return this.front(); }
   findContainingPeriod(level, d) { const L = this.meta.byLevel[level] || []; return (d && L.find((p) => (p.raw.start || p.raw.end) <= d && d <= (p.raw.end || p.raw.start))) || L[0] || null; }
@@ -126,7 +137,7 @@ export class TimeRiverController {
       const main = i === F, low = clamp(1 - Math.abs(k) * 1.6, 0, 1); t.isMainTime = main; t.col = t.tint; t.x = X(wide ? .035 : .03); t.z = z - (wide ? .2 : .5); t.y = wide ? .12 : -.02; t.timeAlpha = hide || main ? 0 : a * up * (t.missing ? .75 : 1);
       if (main) { t.head.x = X(wide ? .05 : .055); t.head.z = z - (wide ? 2.3 : 2.1); t.head.y = .06; t.head.timeAlpha = hide ? 0 : a * up * low; }
       if (t.mark) { t.mark.x = X(wide ? .972 : .97); t.mark.z = main ? t.head.z : t.z; t.mark.y = t.y; if (main) { t.mark.x = X(wide ? .935 : .945); } t.mark.left = main && !wide; t.mark.right = !t.mark.left; if (t.mark.left) { t.mark.x = t.head.x - .02; t.mark.z = z - 4.5; } t.mark.timeAlpha = hide || !wide && !main && k > 5 ? 0 : a * up; t.mark.isMainTime = false; t.mark.isFront = main; }
-      if (main && !hide) for (const [q, u] of t.peaks) { q.x = mix(r.x0, r.x1, u); q.z = z; q.y = (t.prof?.[Math.round(u * (NU - 1))] || 0) * r.H * up + .22; q.timeAlpha = up * clamp(1 - Math.abs(k) * 2.2, 0, 1); }
+      if (main && !hide) for (const [q, u, s, slot] of t.peaks) { const nm = wide ? s : slot; if (nm && q.text !== nm) { q.text = q.full = nm; q.uv = null; } q.x = mix(r.x0, r.x1, u); q.z = z; q.y = (t.prof?.[Math.round(u * (NU - 1))] || 0) * r.H * up + .22; q.timeAlpha = up * clamp(1 - Math.abs(k) * 2.2, 0, 1); }
     }
     return busy;
   }
@@ -134,8 +145,8 @@ export class TimeRiverController {
   _backdrop(flow, s) { const t = this.activePeriod; if (!t?.prof || !flow.f) return null; const p = flow.P(this.wide ? 1 : 0, 54), w = this.wide ? 30 : 13; return { t, i: this.list.indexOf(t), k: 0, z: p[2], w, x0: p[0] + w, x1: p[0] - w, H: 5.2, up: 1, a: flow.k * .7, big: 1 }; }
   /** 游標在哪一道浪上：近的先 */
   hit(x, y, s) {
-    if (!this.on || this.hideAll) return null;
-    for (const r of this.see || []) { if (r.a < .3) continue; const b0 = s.project(r.x0, 0, r.z), b1 = s.project(r.x1, 0, r.z); if (!b0 || !b1) continue; const u = (x - b0.x) / (b1.x - b0.x); if (u < 0 || u > 1) continue; const h = (r.t.prof?.[Math.round(u * (NU - 1))] || 0) * r.H, p = s.project(mix(r.x0, r.x1, u), h, r.z), b = mix(b0.y, b1.y, u) + (r.t.isMainTime ? 70 : 0); if (p && y > p.y - 6 && y < b + 6) return r.t; }
+    this.over = null; if (!this.on || this.hideAll) return null;
+    for (const r of this.see || []) { if (r.a < .3) continue; const b0 = s.project(r.x0, 0, r.z), b1 = s.project(r.x1, 0, r.z); if (!b0 || !b1) continue; const u = (x - b0.x) / (b1.x - b0.x); if (u < 0 || u > 1) continue; const h = (r.t.prof?.[Math.round(u * (NU - 1))] || 0) * r.H, p = s.project(mix(r.x0, r.x1, u), h, r.z), b = mix(b0.y, b1.y, u) + (r.t.isMainTime ? 70 : 0); if (p && y > p.y - 6 && y < b + 6) { if (r.t.isMainTime && r.t.mo?.length && y < b - 58) { const m = r.t.mo.reduce((a, q) => (Math.abs(q.u - u) < Math.abs(a.u - u) ? q : a), r.t.mo[0]); if (m && Math.abs(m.u - u) < .10) this.over = { t: r.t, i: m.i }; } return r.t; } }
     return null;
   }
   draw(s, t, w) {

@@ -12,6 +12,7 @@ import { normalizeTaskDates, taskUrl, type GanttData } from '../taskGanttModel'
 import type { TimelineDetail, TimelineItem } from '../timelineApi'
 import type { SeaDoneToday, SeaLife, SeaPeriodItem, SeaPeriodStop, SeaPeriods, SeaPlan, SeaPlanEvent, SeaPlanTask, SeaVoyage, TimeLevel } from './seaData'
 import { normalizePeriodKey } from './seaRoute'
+import { diaryStops, parseDiaryDay } from './diaryDay'
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
 const DAY_MS = 86_400_000
@@ -587,6 +588,7 @@ export function initialPeriodsFromSeaWorld(
     start: d.id,
     end: d.id,
     title: periodHeadline('day', { id: d.id, title: d.t, summary: d.full }),
+    ...(d.mo?.length ? { moments: d.mo } : {}),
     summary: cleanVerbatim(d.full || ''),
     score: scoreByDate.get(d.id) ?? null,
     missing: false,
@@ -828,6 +830,7 @@ export function buildSeaPeriodsFromLists(
         loading: prev?.loading,
         loadError: prev?.loadError,
         stops: missing ? [] : prev?.stops,
+        ...(prev?.moments?.length ? { moments: prev.moments, title: prev.title || title } : {}), // 題名與時刻跟著海圖來
       }
     })
     // 海圖有、列表還沒有的期別（例如剛寫好的最新一天）留著，不讓它在使用者眼前消失
@@ -887,6 +890,8 @@ export function buildDayStops(
     bodyMd: stripHtmlComments(detail.bodyMd),
   }
   const date = cleanDetail.periodKey
+  const diary = parseDiaryDay(cleanDetail.bodyMd)
+  if (diary) return diaryStops(diary, date, (t) => matchRealVoyages(t, opts.voyages, date).slice(0, 2).map((v) => ({ t: `看 ${v.name} ›`, to: `#case/${encodeURIComponent(v.name)}/${v.legIdx}` })), opts.knownDays)
   const parsed = parseDay({ date, today: opts.today, detail: cleanDetail, diaryBody: null })
   const stops: SeaPeriodStop[] = []
 
