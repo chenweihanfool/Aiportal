@@ -89,7 +89,7 @@ async function fetchWholeList(
   const first = await apiFetchTimelineList(pw, level, null, 100)
   const items = [...first.items]
   const seen = new Set(items.map((x) => x.periodKey))
-  let cursor = first.nextCursor ?? null
+  let cursor = first.nextCursor ?? null, tries = 0
   if (cursor) onFirst?.([...items])
   while (cursor) {
     if (!alive()) return { items, whole: false }
@@ -97,9 +97,11 @@ async function fetchWholeList(
       const page: Awaited<ReturnType<typeof apiFetchTimelineList>> = await apiFetchTimelineList(pw, level, cursor, 100)
       const fresh = page.items.filter((x) => !seen.has(x.periodKey))
       for (const x of fresh) { seen.add(x.periodKey); items.push(x) }
+      tries = 0
       cursor = fresh.length && page.nextCursor !== cursor ? page.nextCursor : null // 沒有往前就停，不要繞圈
     } catch {
-      return { items, whole: false }
+      if (++tries > 2) return { items, whole: false } // 一時斷線先再試兩次
+      await new Promise((ok) => setTimeout(ok, 400 * tries))
     }
   }
   return { items, whole: true }

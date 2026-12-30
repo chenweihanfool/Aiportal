@@ -665,7 +665,7 @@ function ensureCurrentPeriods(
   const monthDays = days.filter((d) => d.id.startsWith(curMonthId))
   const monthScores = dailyScores.filter((s) => s.d.startsWith(curMonthId) && typeof s.score === 'number')
   if (!hasCurMonth && (monthDays.length > 0 || monthScores.length > 0)) {
-    const reportedDays = monthDays.filter((d) => !d.missing).sort((a, b) => a.start.localeCompare(b.start))
+    const reportedDays = monthDays.filter((d) => !d.missing && !d.noted).sort((a, b) => a.start.localeCompare(b.start))
     const monthWeeks = weeks
       .filter((w) => !w.missing && w.end >= `${curMonthId}-01` && w.start <= today)
       .sort((a, b) => a.start.localeCompare(b.start))

@@ -179,6 +179,8 @@ describe('時間光河資料組裝（不造假、無段落不造站、排除本�
     expect(res.day?.[0]).toMatchObject({ missing: true })
     expect(res.day?.[2]).toMatchObject({ id: '2011-12-15', label: '2011-12-15', missing: false, noted: true, title: '領到證書 等 2 件', summary: '這天沒有日報，記下了 2 件事。' })
     expect(timeRiverSummary(res, 'day')).toContain('走得到 2011 年 12 月，1 天有日報')
+    const jan = buildSeaPeriodsFromLists({ day: [day('2027-01-02', { events: [ev('d', '記事')] }), day('2027-01-01', { events: [ev('e', '記事')] })] }, null, [], '2027-01-03')
+    expect(JSON.stringify(jan.month?.[0])).not.toContain('天日報紀錄') // 只有記事的日子不算日報
     const stops = buildNotedStops({ ...old, bodyMd: '', children: [] })
     expect(stops.map((x) => [x.title, x.say[0], x.links?.[0]?.to])).toEqual([['報名考試', '報名考試', `#sea/find/${encodeURIComponent('**報名**考試')}/~event/event-a`], ['領到證書', '領到證書', `#sea/find/${encodeURIComponent('領到證書')}/~event/event-b`]])
   })
