@@ -48,7 +48,7 @@ export function buildBoard(life, things, arch, tall) {
     (tie.to || []).filter((x) => arch?.islandByKey.has(x.stop)).forEach((x, n) => { const s = arch.islandByKey.get(x.stop); row({ sec: n ? '' : '會用在', text: `${s.harbourName.split('、')[0]}・${s.name}`, sub: x.why, col: CYAN, k: 'to', isle: x.stop }); });
     (tie.ins || []).forEach((x, n) => row({ sec: n ? '' : '有關的心得', text: cut(x.t, tall ? 17 : 22), sub: x.why, col: VIOLET, k: 'ins', go: `heart/${x.id}` }));
     (i.rel || []).filter((x) => by.has(x.id)).slice(0, N.length > 5 ? 1 : 2).forEach((x, n) => row({ sec: n ? '' : '相近的想法', text: cut(by.get(x.id).full, tall ? 17 : 22), sub: `${x.k}${x.text ? `：${x.text}` : ''}`, col: by.get(x.id).raw.b === 'land' ? GOLD : [.78, .86, .94], k: 'rel', go: `ideas/${x.id}` }));
-    const tight = tall && N.length > 5, y0 = tall ? .275 : .285, y1 = Math.min(tall ? (tight ? .53 : .59) : .87, y0 + (N.length - 1) * (tall ? .078 : .115)); const L = [];
+    const tight = tall && N.length > 4, y0 = tall ? .275 : .285, y1 = Math.min(tall ? (tight ? .5 : .59) : .87, y0 + (N.length - 1) * (tall ? .078 : .115)); const L = [];
     N.forEach((o, n) => {
       const sy = y0 + (y1 - y0) * n / Math.max(1, N.length - 1), sx = X + (n > 1 ? .045 : 0), z1 = tall ? 1 : 1.06 - .36 * (sy - .285) / .585, [x, z] = onWater(O, sx, sy), d = onWater(O, sx - (tall ? .035 : .018), sy + .008);
       const q = { place: 'ideas', id: `${t.id}~${n}`, branch: t, hub: !!(o.isle || o.go), isle: o.isle || null, go: o.go || null, sign: !(o.isle || o.go), text: o.text, full: o.text, x, z, y: .05, h: (o.big ? 1.35 : 1.1) * z1, left: true, first: 2, col: o.col, lamp: 0, raw: { o: 'hub' }, dot: [d[0], .08, d[1]], k: o.k };
