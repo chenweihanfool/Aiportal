@@ -104,12 +104,21 @@ export function clockTimes(schedule: string | null | undefined, weekday: number)
   return at.length ? { at: [...new Set(at)].sort(), today: !week || week[1]!.includes(WEEKDAY[weekday]!) } : null
 }
 
+const PUSH_NAMED = 3
+/** 「送到海上」出狀況時直接說是哪幾種、為什麼；失敗的排前面，其餘到「送來的資料」看 */
+function pushReason(rows: NonNullable<BoardStatus['pushers']>): string {
+  const bad = rows.filter((r) => r.level === 'warn' || r.level === 'crit').sort((a, b) => Number(b.level === 'crit') - Number(a.level === 'crit')), label = feedLabelOf(rows)
+  if (!bad.length) return ''
+  return `${bad.length} 種要看一下：${bad.slice(0, PUSH_NAMED).map((r) => `${label(r.feed)}（${translateReason(r.reason, r.lastError).text}）`).join('、')}${bad.length > PUSH_NAMED ? '…' : ''}`
+}
+
 function nodesOf(i: TowerInput): TowerNode[] {
   return NODES.map((n) => {
     const layer = n.layer ? i.pipeline?.layers?.[n.layer] : undefined, s = i.arch?.nodes[n.id], [t, say] = PLAIN[n.id] ?? [n.title, n.what]
     const hot = s?.metrics.find((m) => m.tone === 'crit') ?? s?.metrics.find((m) => m.tone === 'warn')
     const level: Level = layer?.health === 'crit' ? 'crit' : s?.error ? 'warn' : hot?.tone ?? ''
-    const reason = layer?.health === 'crit' ? layer.errorSummary?.trim() || '超過該跑的時間還沒跑完' : s?.error ? '這一段的數字暫時算不出來' : hot ? `${hot.label} ${formatValue(hot.value)}${hot.hint ? `：${hot.hint}` : ''}` : ''
+    const which = n.id === 'pushers' && hot ? pushReason(i.status?.pushers ?? []) : ''
+    const reason = layer?.health === 'crit' ? layer.errorSummary?.trim() || '超過該跑的時間還沒跑完' : s?.error ? '這一段的數字暫時算不出來' : which ? which : hot ? `${hot.label} ${formatValue(hot.value)}${hot.hint ? `：${hot.hint}` : ''}` : ''
     return {
       id: n.id, t, band: BAND_AT[n.band], say, level, reason, days: null,
       to: [...new Set(EDGES.filter((e) => e.from === n.id && e.to !== n.id && !(n.id === 'vault' && e.to === 'L5')).map((e) => e.to))],

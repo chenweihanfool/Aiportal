@@ -95,3 +95,16 @@ it('版本歷程只有版本、全部都在、新的在前；其他資料都沒�
   expect(T.ver[0]).toEqual({ id: 'v2.90.0', d: '2026-12-01', kind: '2.90.0', t: '第 90 版', say: '一\n二' })
   expect(T.log.some((x) => x.id === 'a1')).toBe(true)
 })
+
+describe('送到海上出狀況', () => {
+  const arch = { nodes: { pushers: { metrics: [{ label: '異常', value: 2, hint: '說明', tone: 'warn' }] } } } as unknown as TowerInput['arch']
+  const say = (pushers: object[]) => towerOf({ ...NONE, arch, status: status({ pushers }) }).nodes.find((n) => n.id === 'pushers')!.reason
+  const row = (feed: string, level: string, reason: string | null) => ({ feed, label: `${feed}名`, level, reason, lastOk: null, ageMin: null })
+  it('說出是哪幾種、為什麼，失敗的排前面', () => {
+    expect(say([row('a', 'ok', null), row('b', 'warn', '還沒推過'), row('c', 'crit', 'HTTP 500 /api')])).toBe('2 種要看一下：c名（入口網伺服器發生錯誤）、b名（還沒推過）')
+  })
+  it('超過三種只列三種；名單讀不到就照原本的數字說', () => {
+    expect(say(['a', 'b', 'c', 'd'].map((f) => row(f, 'warn', '還沒推過')))).toBe('4 種要看一下：a名（還沒推過）、b名（還沒推過）、c名（還沒推過）…')
+    expect(say([])).toBe('異常 2：說明')
+  })
+})
