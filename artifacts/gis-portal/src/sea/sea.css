@@ -1400,6 +1400,10 @@ button, a, .cr-name, .ac-name, .s-title { transition: color 0.16s, text-shadow 0
 .idea-say button[aria-pressed="true"] { color: #fff; border-bottom-color: var(--gold); }
 .idea-say-out { font-size: 14px; line-height: 1.5; color: var(--ink-soft); white-space: pre-line; user-select: text; }
 .idea-say-out:empty { display: none; }
+.idea-say-to { font-size: 14px; color: var(--ink-soft); }
+.idea-say textarea { display: block; box-sizing: border-box; width: min(560px, 100%); min-width: min(400px, calc(100vw - 134px)); padding: 2px 0 4px; margin: 0; border: 0; border-bottom: 1px solid var(--gold); border-radius: 0; outline: 0; resize: none; background: transparent; color: #fff; caret-color: var(--gold); font: inherit; font-size: 16px; line-height: 1.45; text-shadow: inherit; }
+.idea-say button.is-send { color: #fff; font-weight: 700; border-bottom: 2px solid var(--gold); }
+#idea-quick:has(textarea) .iq-sub { display: none; }
 @media (pointer: coarse) { .idea-say button { min-height: 44px; } }
 .tn-act-done { font-size: 15px; color: var(--gold); }
 .tn-act-err { font-size: 14px; color: #ffb29a; width: 100%; }

@@ -3,7 +3,7 @@ import { ideaPending, ideaSays } from './ideaSay.js'
 
 const says = (st: string | undefined, b = 'open') => ideaSays({ id: 'IDEA-0001', t: '把陽台改成小菜園', st, b })
 
-describe('想法狀態：點了複製給 HERMES 的話', () => {
+describe('想法狀態：點了填進 HERMES 輸入框的話', () => {
   it('還沒做的：做完了排最前，句子是知識庫認得的那種', () => {
     expect(says('new').map((x) => x.label)).toEqual(['做完了', '開始做', '先擱著'])
     expect(says('new')[0]!.text).toBe('💡✅ IDEA-0001「把陽台改成小菜園」已完成\n（請照想法庫格式寫進今天的日記）')

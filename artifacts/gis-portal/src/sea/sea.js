@@ -92,7 +92,7 @@ const state = {
   wakeFilter: 'all',         // 案件、報告的篩選
   goalCode: null,            // 目標：正在看哪一個
   mindFilter: 'all',         // 心得篩選（存在 state，換資料重建 WORLD 不會丟）
-  ideaSaid: new Map(),       // 這次點過的想法狀態（只是複製過，還沒寫進日記）
+  ideaSaid: new Map(),       // 這次跟 HERMES 說過的想法狀態（還沒寫進日記）
   ideaFilter: 'all',         // 想法篩選（存在 state，換資料重建 WORLD 不會丟）
   mindActed: env.mindActed || new Map(),      // 提案／可能想法／橋與拉扯的操作狀態
 };
@@ -2528,7 +2528,7 @@ function renderPlaceTextView(tv, place) {
         const meta = [it.d, LIFE.src?.[it.o], stLabel, typeof it.score === 'number' ? `優先分 ${Math.round(it.score * 10) / 10}` : ''].filter(Boolean).join('・');
         row.appendChild(jumpBtn(it.t, `ideas/${it.id}`, meta));
         const desc = it.why || it.w;
-        if (ideaPending(it)) row.appendChild(ideaSayRow(it, state.ideaSaid));
+        if (ideaPending(it)) row.appendChild(ideaSayRow(it, state.ideaSaid, ideaTalk));
         if (desc) { const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = desc; row.appendChild(p); }
         if (it.learned) { const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = `做完學到什麼：${it.learned}`; row.appendChild(p); }
         for (const x of tieLines(it)) { const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = x; row.appendChild(p); }
@@ -3766,11 +3766,13 @@ function renderTowerNote(el) {
 }
 /** 說一句給 HERMES，回話來了就叫 redraw。第一次帶著正在等的那一句 */
 async function sendTalk(text, redraw) {
-  const L = LIFE.tower.talk, id = Date.now(), wait = { id: `a${id}`, d: LIFE.now, who: 'hermes', t: '正在送出…', say: '' }; L.push({ id: `q${id}`, d: LIFE.now, who: 'me', t: text, say: '' }, wait); redraw(wait);
+  const L = LIFE.tower?.talk || [], id = Date.now(), [head, ...rest] = text.split('\n'), wait = { id: `a${id}`, d: LIFE.now, who: 'hermes', t: '正在送出…', say: '', busy: true }; L.push({ id: `q${id}`, d: LIFE.now, who: 'me', t: head, say: rest.join('\n') }, wait); redraw(wait);
   // 回話一段一段來：最多每 0.6 秒重排一次，讀到別句去了就不拉回來
-  let timer = 0; const show = () => { timer = 0; if (!ctl.signal.aborted) redraw(); }, on = (r) => { Object.assign(wait, { t: r.t, say: [r.doing && `正在做：${r.doing}`, r.approval && `它想執行：${r.approval.command}`, r.approval?.description, r.say].filter(Boolean).join('\n'), ask: !!r.approval, busy: !r.done }); if (r.done || r.approval) { clearTimeout(timer); show(); } else if (!timer) timer = setTimeout(show, 600); };
-  try { wait.busy = true; wait.run = await env.hermes(text, on); } catch (e) { wait.busy = false; wait.t = '這句沒有送出去'; wait.say = e?.message || '等一下再說一次'; show(); }
+  let timer = 0; const show = () => { timer = 0; if (!ctl.signal.aborted) redraw(); }, on = (r) => { Object.assign(wait, { t: r.t, say: [r.doing && `正在做：${r.doing}`, r.approval && `它想執行：${r.approval.command}`, r.approval?.description, r.say].filter(Boolean).join('\n'), ask: !!r.approval, busy: !r.done, fail: !!r.failed }); if (r.done || r.approval) { clearTimeout(timer); show(); } else if (!timer) timer = setTimeout(show, 600); };
+  try { wait.busy = true; wait.run = await env.hermes(text, on); } catch (e) { wait.busy = false; wait.fail = true; wait.t = '這句沒有送出去'; wait.say = e?.message || '等一下再說一次'; show(); }
 }
+/** 想法的狀態也走同一串對話：在想法旁邊送，回話寫在同一個地方 */
+const ideaTalk = { openTalk: () => navigateSeaHash('#sea/tower/~talk'), send: (text, on) => { let w = null; return sendTalk(text, (wait) => { w ||= wait; on(w); if (state.view === 'talk' && WORLD?.flow.on) reopenFlow(); }); } };
 /** 對著海說一句，回話從遠處漂過來 */
 function speakHere() {
   const W = innerWidth, w = Math.min(620, W - 40); inkAt({ x: state.mobile ? 20 : W * .5 - w / 2, y: innerHeight - (state.mobile ? 170 : 150), w, size: 22, text: '', hint: '想問什麼、要它做什麼，按 Enter' }, (text) => sendTalk(text, (wait) => { if (wait) state.viewAt = wait.id; if (state.view === 'talk') reopenFlow(); }));
@@ -4392,7 +4394,7 @@ function renderThingNote() {
     out.push(`<div class="tn-when">${esc(bondHead)}</div>${recentLine}${evs.slice(0, state.mobile ? 3 : 8).map((e) => `<p><span class="tn-d">${esc(e.d.slice(5))}</span>${esc(e.t)}</p>`).join('')}`);
   }
   el.innerHTML = `<div class="tn-body">${out.join('')}</div>`;
-  if (t.place === 'ideas' && r.id && r.t && !t.maybe && !t.back && !t.how && !t.hub) el.appendChild(ideaSayRow(r, state.ideaSaid)); // 在捲動區外，哪一面都點得到
+  if (t.place === 'ideas' && r.id && r.t && !t.maybe && !t.back && !t.how && !t.hub) el.appendChild(ideaSayRow(r, state.ideaSaid, ideaTalk)); // 在捲動區外，哪一面都點得到
   const links = document.createElement('div'); links.className = 'tn-links';
   const link = (text, fn, cls = '') => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.className = cls; b.addEventListener('click', fn); links.appendChild(b); };
   if (t.isPeriod && r.loadError) {
@@ -4689,7 +4691,7 @@ let ideaQuick = null;
 const ideaLine = (i) => { const n = Math.max(0, Math.round((Date.parse(LIFE.now) - Date.parse(i.d)) / 864e5)), s = i.tie?.to?.map((x) => ARCH.islandByKey.get(x.stop)).find(Boolean); return [i.b === 'land' ? `${longDate(i.d)}想到，做成了` : `${i.st === 'shelved' ? '先擱著・' : i.st === 'doing' ? '正在做・' : i.st === 'evaluating' ? '還在評估・' : ''}${n < 1 ? '今天想到的' : n < 60 ? `${n} 天前想到` : `${Math.round(n / 30)} 個月前想到`}`, s ? `會用在${s.harbourName.split('、')[0]}・${s.name}` : '', i.v ? `價值 ${i.v}・難度 ${i.e || '—'}` : ''].filter(Boolean).join('　'); };
 function updateIdeaQuick() {
   const B = WORLD?.board?.lamps; if (!B) return; B.said = state.ideaSaid;
-  ideaQuick ||= mountIdeaQuick($('stage'), state.ideaSaid, ideaLine);
+  ideaQuick ||= mountIdeaQuick($('stage'), state.ideaSaid, ideaLine, ideaTalk);
   if (state.thing?.place === 'ideas') B.show(state.thing); // 打開過的，回來時還在最前面
   const h = WORLD.hot, q = h?.of || h, sky = q && B.rects.get(q)?.sky ? q : null, keep = ideaQuick.tick(sky, B, B.on && !scene3d.fly && !state.textView, scene3d.width, scene3d.height, state.mobile); if (keep && keep !== B.front()) WORLD.hot = keep;
 }
