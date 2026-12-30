@@ -593,6 +593,7 @@ export class World3D {
       const nat = t.h * pxPer, vis = sel || hit || twNamed ? 1 : clamp((nat - (t.sign ? 5 : 6.5)) / 3, 0, 1);
       let loPx = minPx * (t.sign ? 1.15 : 1), hiPx = maxPx * (t.sign ? 1.25 : 1);
       if (t.branch) loPx = minPx * (t.sub ? 1 : 1.18); // 打開一個想法：說明一定比它的標題小
+      if (t.px) loPx = hiPx = t.px * 1.52; // 水燈的名字：遠近只差一點，都讀得到
       if (twNamed) { loPx = Math.max(loPx, mobile ? 21 : 24); hiPx = Math.max(hiPx, loPx); }
       if (t.coralPart || t.coralCardio) { loPx = mobile ? 22 : 26; hiPx = mobile ? 30 : 36; }
       if (t.place === 'days' && this.timeRiver) {
@@ -846,6 +847,7 @@ export class World3D {
       const boxes = [
         t.a > .35 && t.box,
         this.wake?.hit(t, this),
+        t.lampAt && t.a > .35 && t.box && { left: t.box.left - 34, right: t.box.right, top: t.box.top - 12, bottom: t.box.bottom + 6 },
         this.tower?.hit(t, this),
         t.photo && t.ready && !t.away && t.D < 120 && t.pbox,
         t.ridge && this.place === 'dims' && t.pbox,

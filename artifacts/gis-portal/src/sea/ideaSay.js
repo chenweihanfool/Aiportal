@@ -32,8 +32,25 @@ export function ideaSayRow(i, said) {
   };
   for (const x of ideaSays(i)) {
     const b = document.createElement('button'); b.type = 'button'; b.dataset.say = x.k; b.textContent = x.label; b.title = '複製要跟 HERMES 說的話';
-    b.addEventListener('click', async () => { const ok = await copyText(x.text); said.set(i.id, { ...x, ok }); draw(); });
+    b.addEventListener('click', async () => { const ok = await copyText(x.text); said.set(i.id, { ...x, ok, at: ok ? performance.now() : 0 }); draw(); });
     row.appendChild(b);
   }
   draw(); return box;
+}
+
+/** 滑過一盞燈：旁邊直接浮出狀態字，點一下就複製，不用先打開 */
+export function mountIdeaQuick(stage, said, line) {
+  const el = document.createElement('div'); el.id = 'idea-quick'; el.hidden = true; stage.appendChild(el);
+  let at = null, seen = 0;
+  const show = (t) => { at = t; el.replaceChildren(); el.hidden = !t; if (!t) return; const p = document.createElement('div'); p.className = 'iq-sub'; p.textContent = line(t.raw); const s = t.board?.sign; if (s && s.text !== t.full) { const h = document.createElement('div'); h.className = 'iq-full'; h.textContent = t.full; el.append(h); } el.append(p, ideaSayRow(t.raw, said)); };
+  return {
+    /** 每一格：hot＝現在指著的想法；回傳還要亮著的那一盞 */
+    tick(hot, on, W, H) {
+      const now = performance.now(), over = el.matches(':hover'); if (!on) { if (at) show(null); return null; }
+      if (hot && hot !== at && !over) show(hot); if (hot || over) seen = now; else if (at && now - seen > 420) show(null);
+      const b = at?.board?.sign?.box; if (at && !b) show(null); if (!at) return null;
+      const w = el.offsetWidth, h = el.offsetHeight, y = b.bottom + 2; el.style.transform = `translate3d(${Math.max(16, Math.min(W - w - 16, b.left - 12)).toFixed(0)}px,${(y + h > H - 56 ? b.top - h - 2 : y).toFixed(0)}px,0)`; return at;
+    },
+    el,
+  };
 }

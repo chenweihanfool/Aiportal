@@ -1451,3 +1451,11 @@ a.tv-stop-name { display: block; text-decoration: none; min-height: 28px; } a.tv
 #isle-float .judge-lbl .step-sub { white-space: normal; }
 .way-lbl .step-sub { color: var(--gold) !important; }
 button.flt-from { background: none; border: 0; text-align: left; cursor: pointer; font: inherit; font-size: 14px; min-height: 28px; } button.flt-from:hover { color: var(--gold); }
+
+/* 想法水燈旁邊的狀態字 */
+#idea-quick { position: absolute; left: 0; top: 0; z-index: 13; padding: 4px 12px 10px; text-shadow: 0 1px 3px #02060c, 0 0 12px #02060c, 0 0 20px #02060c; }
+#idea-quick[hidden] { display: none; }
+#idea-quick .iq-sub { font-size: 14px; color: var(--ink-soft); white-space: nowrap; }
+#idea-quick .tn-act { margin-top: 2px; flex-wrap: nowrap; }
+#idea-quick button { white-space: nowrap; }
+#idea-quick .iq-full { max-width: 420px; font-size: 16px; line-height: 1.45; color: #fff; }

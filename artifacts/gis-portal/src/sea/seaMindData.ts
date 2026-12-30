@@ -439,7 +439,7 @@ function stageOfStatus(status: string): string {
   return (STAGE_ZH as Record<string, string>)[status] ?? status
 }
 
-function extrasFromBoardItem(b: IdeaItem): Pick<SeaIdea, 'stage' | 'log' | 'why' | 'score' | 'learned' | 'merged' | 'absorbed' | 'mentions' | 'last' | 'scoreWhy' | 'st'> {
+function extrasFromBoardItem(b: IdeaItem): Pick<SeaIdea, 'stage' | 'log' | 'why' | 'score' | 'learned' | 'merged' | 'absorbed' | 'mentions' | 'last' | 'scoreWhy' | 'st' | 'v' | 'e'> {
   const stage = stageOfStatus(b.status)
   const log = (b.history ?? [])
     .map((h, i) => ({ d: typeof h.at === 'string' ? h.at.slice(0, 10) : '', s: stageOfStatus(h.status), i }))
@@ -452,6 +452,7 @@ function extrasFromBoardItem(b: IdeaItem): Pick<SeaIdea, 'stage' | 'log' | 'why'
   const learned = typeof rawLearned === 'string' && rawLearned.trim() !== '' ? rawLearned.trim() : undefined
   return {
     stage, st: b.status,
+    ...(b.value ? { v: b.value } : {}), ...(b.effort ? { e: b.effort } : {}),
     ...(log.length > 0 ? { log } : {}),
     ...(why !== undefined ? { why } : {}),
     ...(score !== undefined ? { score } : {}),

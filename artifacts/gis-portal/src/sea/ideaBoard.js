@@ -1,44 +1,48 @@
-// 想法：一眼看懂還有哪些沒實現。左邊是怎麼來的、中間是一個個想法、右邊是跟哪個業務或心得有關，水流把三邊接起來。
+// 想法：一個沒實現的想法是一盞浮在海上的水燈。越好做的離你越近、價值越高的越亮、正在做的在最前面；做成了就升上天。
 // 點開一個：最上面是它從哪件事冒出來，往下流到會用在業務的哪一步、跟哪句心得有關、跟哪些想法相近。對不到紀錄的就不畫。
-import { onWater, waterView } from './uses.js';
+import { hashStr } from './chart.js';
+import { onWater, waterEye, waterView } from './uses.js';
 const GOLD = [1, .86, .58], WHITE = [1, .95, .86], CYAN = [.60, .88, 1], VIOLET = [.80, .76, 1], PALE = [.62, .70, .82];
 const DAY = 864e5, cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s), md = (d) => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
 export const ideaAge = (i, now) => Math.max(0, Math.round((Date.parse(now) - Date.parse(i.d)) / DAY));
-const ageZh = (n) => (n < 1 ? '今天' : n < 60 ? `${n} 天` : `${Math.round(n / 30)} 個月`);
+/** 照字寬截：中日文一格、英數半格多 */
+const fitW = (s, n) => { let w = 0, o = ''; for (const c of s) { w += c.charCodeAt(0) < 256 ? .56 : 1; if (w > n - .6) return `${o.trimEnd()}…`; o += c; } return s; };
 /** 還沒實現的、先擱著的；做成與放下的不在這裡 */
 export const ideaKind = (i) => (i.st === 'shelved' ? 'shelf' : i.b === 'open' ? 'todo' : '');
 export const isDoing = (i) => i.st === 'doing' || i.st === 'evaluating';
-export const boardCam = (tall) => waterView(tall ? 'tallBoard' : 'board');
+export const boardCam = (tall) => waterView(tall ? 'tallLamps' : 'lamps');
+const FAR_ZH = { 1: '順手就好', 2: '好做', 3: '要花工夫', 4: '大工程' }; // 照想法庫的難度，不是要花多久
+/** 天上的位置：u 由左到右 0～1，h 決定高低 */
+const skyAt = (u, h, tall) => { const [x, z, fx, fz, rx, rz] = waterEye(tall ? 'tallLamps' : 'lamps'), D = 150, w = (u - .5) * (tall ? 52 : 200); return [x + fx * D + rx * w, (tall ? 6 : 5) + h * (tall ? 24 : u < .3 ? 5 : 19), z + fz * D + rz * w]; };
 export const ideaOpenCam = (tall) => waterView(tall ? 'tallOpen' : 'open');
 export const boardSum = (life) => { const n = (f) => life.ideas.filter(f).length, t = n((i) => ideaKind(i) === 'todo'), d = n((i) => ideaKind(i) === 'todo' && isDoing(i)); return { t, d, shelf: n((i) => ideaKind(i) === 'shelf'), done: n((i) => i.b === 'land') }; };
 
 /** things＝已經放在海上的想法；add 進來的是兩邊的名字與點開後的分支 */
 export function buildBoard(life, things, arch, tall) {
-  const T = [], put = (o) => { T.push(o); return o; }, B = { things: T, lists: {}, open: new Map(), was: '', tall };
+  const T = [], put = (o) => { T.push(o); return o; }, B = { things: T, lists: {}, open: new Map(), was: '', tall, said: null, sky: [] };
   const main = (t) => { const s = t.raw.tie?.to?.[0]?.stop; return s && arch?.islandByKey.has(s) ? s.split('/')[0] : ''; };
+  void main;
+  // 一個想法一盞水燈：越好做的離你越近，價值越高的越亮；正在做的在最前面
   for (const kind of ['todo', 'shelf']) {
-    const L = things.filter((t) => ideaKind(t.raw) === kind), G = new Map(); for (const t of L) { const k = main(t); G.set(k, [...(G.get(k) || []), t]); }
-    const keys = [...G.keys()].sort((a, b) => !a - !b || G.get(b).length - G.get(a).length), rows = keys.flatMap((k) => G.get(k).sort((a, b) => isDoing(b.raw) - isDoing(a.raw) || b.d.localeCompare(a.d)));
-    const V = tall ? 'tallBoard' : 'board', y0 = tall ? .245 : .225, y1 = Math.min(tall ? .868 : .905, y0 + rows.length * .042), at = (n) => y0 + (y1 - y0) * (rows.length < 2 ? 0 : n / (rows.length - 1)), X = tall ? .075 : .295;
-    const board = { rows, left: [], right: [], ins: null }; B.lists[kind] = board;
-    rows.forEach((t, n) => {
-      const sy = at(n), i = t.raw, doing = isDoing(i), age = ideaAge(i, life.now), old = age > 60 && !doing, [x, z] = onWater(V, X, sy), [dx, dz] = onWater(V, X - (tall ? .028 : .011), sy - .0155);
-      t.wide = [t.x, t.z, t.h, t.col, t.y, t.text, t.lamp]; t.board = { kind, x, z, dot: [dx, .08, dz], end: null, sy }; void old;
-      t.board.sign = put({ place: 'ideas', id: `row-${i.id}`, sign: true, bk: kind, of: t, text: `${doing ? '正在做　' : ''}${cut(t.full, tall ? 16 : 22)}　${ageZh(age)}`, x, z, y: .05, h: tall ? .92 : .86, left: true, first: 2, col: doing ? GOLD : old ? PALE : WHITE, lamp: 0 });
-    });
-    if (tall) continue;
-    // 左：怎麼來的
-    const O = {}; rows.forEach((t, n) => (O[t.raw.o] ||= []).push(n)); const mid = (a) => a.reduce((s, n) => s + n, 0) / a.length, src = Object.keys(O).sort((a, b) => mid(O[a]) - mid(O[b]));
-    src.forEach((k, n) => { const sy = src.length < 2 ? (y0 + y1) / 2 : y0 + .02 + (y1 - y0 - .04) * n / (src.length - 1), [x, z] = onWater(V, .045, sy), p = onWater(V, .155, sy - .0155), s = put({ place: 'ideas', id: `from-${kind}-${k}`, hub: true, raw: { o: 'hub' }, full: life.src[k] || '還沒分類', bk: kind, text: `${k === 'Z' ? '還沒分類' : life.src[k] || '還沒分類'}　${O[k].length}`, x, z, y: .05, h: .95, left: true, first: 3, col: [1, .84, .60], lamp: 0 }); board.left.push({ s, p: [p[0], .08, p[1]], rows: O[k].map((q) => rows[q]) }); });
-    // 右：跟哪個業務有關；最後一個是心得
-    const R = keys.map((k) => ({ k, rows: G.get(k) })), I = rows.filter((t) => t.raw.tie?.ins?.length); if (I.length) R.push({ k: '~ins', rows: I });
-    const want = R.map((r) => (r.k === '~ins' ? 1e3 : mid(r.rows.map((t) => rows.indexOf(t))))), gap = Math.min(.075, (y1 - y0) / Math.max(1, R.length - 1)); let last = -1;
-    R.forEach((r, n) => {
-      const sy = Math.max(last + gap * .8, Math.min(y1 - (R.length - 1 - n) * gap * .8, r.k === '~ins' ? y1 : at(want[n]))); last = sy; const [x, z] = onWater(V, .765, sy), p = onWater(V, .753, sy - .0165), ins = r.k === '~ins', m = r.k && !ins && arch.islandByKey.get(r.k);
-      const s = put({ place: 'ideas', id: `to-${kind}-${r.k || 'none'}`, hub: true, bk: kind, isle: m ? r.k : null, goHeart: ins, text: ins ? `跟心得有關　${r.rows.length}` : `${m ? m.name : '還沒接到業務'}　${r.rows.length}`, full: m ? m.name : ins ? '心得' : '還沒接到業務', x, z, y: .05, h: 1.0, left: true, first: 3, col: ins ? VIOLET : m ? CYAN : PALE, lamp: 0, raw: { o: 'hub' } });
-      board.right.push({ s, p: [p[0], .08, p[1]], rows: r.rows, col: s.col });
+    const V = tall ? 'tallLamps' : 'lamps', rank = (t) => (isDoing(t.raw) ? 0 : Math.min(4, t.raw.e || 3)), rows = things.filter((t) => ideaKind(t.raw) === kind).sort((a, b) => rank(a) - rank(b) || (b.raw.v || 3) - (a.raw.v || 3) || b.d.localeCompare(a.d));
+    B.lists[kind] = { rows };
+    // 一排放幾盞：同一種難度排在一起，排不下就往後一排；再多就每排多放一盞
+    const max = tall ? 11 : 6; let per = tall ? 2 : 4, bands = [];
+    for (; ; per++) { bands = []; for (const t of rows) { const k = rank(t), l = bands[bands.length - 1]; if (l && l.k === k && l.L.length < per) l.L.push(t); else bands.push({ k, L: [t] }); } if (bands.length <= max || per >= 7) break; }
+    const y0 = tall ? .80 : .845, y1 = tall ? .30 : .385, n = bands.length, seen = new Set();
+    bands.forEach((b, r) => {
+      const u = n < 2 ? 0 : r / (n - 1), W = typeof innerWidth === 'number' ? innerWidth : 1600, px = tall ? 15 : Math.round(20 - 3.5 * u), sy = y0 + (y1 - y0) * Math.pow(u, tall ? .92 : .80), a = tall ? .07 : .135, w = (tall ? .97 : .985) - a, step = w / Math.max(per, b.L.length);
+      b.L.forEach((t, c) => {
+        const i = t.raw, doing = isDoing(i), v = i.v || 3, old = ideaAge(i, life.now) > 60 && !doing, sx = a + step * c + (r % 2 ? 0 : b.L.length < per ? step * .34 : 0), jy = (hashStr(i.id) - .5) * (tall ? .008 : .02) * (1 - u * .6), [x, z] = onWater(V, sx, sy + jy), [tx, tz] = onWater(V, sx + (tall ? .035 : .014), sy + jy + .004);
+        t.board = { kind, x, z, lamp: [x, .42, z], v, doing, old, sy };
+        t.board.sign = put({ place: 'ideas', id: `row-${i.id}`, sign: true, bk: kind, of: t, lampAt: [x, z], text: fitW(t.full, (step * W - (tall ? 26 : 62)) / px), px, x: tx, z: tz, y: .12, h: doing ? 1.0 : .86, left: true, first: 2, col: kind === 'shelf' ? PALE : doing ? GOLD : old ? [.74, .80, .88] : WHITE, lamp: 0 });
+      });
+      if (!tall && !seen.has(b.k)) { seen.add(b.k); const [x, z] = onWater(V, .018, sy + .004); put({ place: 'ideas', id: `far-${kind}-${b.k}`, sign: true, bk: kind, text: b.k === 0 ? '正在做' : FAR_ZH[b.k] || '', x, z, y: .12, px: Math.round(16 - 1.5 * u), h: .8, left: true, first: 1, col: [.70, .82, .94], lamp: 0 }); }
     });
   }
+  // 做成的：升上天的燈，左邊最早、右邊最近
+  const done = things.filter((t) => t.raw.b === 'land').sort((a, b) => a.d.localeCompare(b.d));
+  B.sky = done.map((t, n) => skyAt((n + .5) / done.length, hashStr(t.id), tall));
   // 點開：由上往下，來處 → 這個想法 → 三種關係
   const by = new Map(things.map((t) => [t.id, t])), O = tall ? 'tallOpen' : 'open', X = tall ? .19 : .235;
   for (const t of things) {
@@ -78,16 +82,19 @@ export function drawBoard(B, seg, w, t, still) {
     line(L[0].dot, self.dot, GOLD, 3); for (const q of L.slice(2)) { const a = self.dot, b = q.dot, P = Array.from({ length: 17 }, (_, i) => { const u = i / 16; return [a[0] + (b[0] - a[0]) * u * u, .06, a[2] + (b[2] - a[2]) * u]; }); for (let i = 1; i < P.length; i++) seg(P[i - 1], P[i], q.col, w.hot === q ? 1 : .7, w.hot === q ? 3.4 : 2.4); }
     return;
   }
-  const Q = B.lists[k]; if (!Q) return; const hot = w.hot?.place === 'ideas' ? w.hot : null;
-  for (const side of [Q.left, Q.right]) for (const g of side) for (const r of g.rows) {
-    const on = hot && (hot === r || hot === g.s), a = hot ? (on ? .95 : .05) : .34, c = side === Q.left ? [1, .80, .54] : g.col;
-    const rowEnd = endOf(r, w.s.basis[0]); const P = side === Q.left ? curve(g.p, r.board.dot) : curve(rowEnd, g.p); for (let i = 1; i < P.length; i++) seg(P[i - 1], P[i], c, a, on ? 2.6 : 1.5);
-  }
 }
-/** 右邊的水流從字的尾巴出發，不壓在字上 */
-function endOf(r, R) { const s = r.board.sign, wd = (s.asp || 12) * (s.hs || s.h) + .75; return [r.board.dot[0] + R[0] * wd, .08, r.board.dot[2] + R[2] * wd]; }
 export function boardLights(B, pts, w, t, still) {
   const sel = w.sel?.place === 'ideas' ? w.sel : null, k = boardMode(w.ideaFilter);
   if (sel) { for (const q of B.open.get(sel) || []) if (q.dot) pts.push(...q.dot, q.k === 'self' ? 46 : 30, q.col[0], q.col[1], q.col[2], .95); return; }
-  for (const r of B.lists[k]?.rows || []) { const d = isDoing(r.raw), c = d ? GOLD : r.board.sign.col, b = d && !still ? .75 + .25 * Math.sin(t * 2) : .9; pts.push(...r.board.dot, d ? 30 : 17, c[0], c[1], c[2], b); }
+  if (!k) return;
+  for (const [n, q] of B.sky.entries()) { const f = still ? .8 : .62 + .38 * Math.sin(t * .7 + n * 2.1); pts.push(...q, 96, 1, .80, .50, .62 * f); }
+  const now = performance.now();
+  for (const r of B.lists[k]?.rows || []) {
+    const b = r.board, s = B.said?.get(r.id), up = s?.k === 'done' && s.at ? Math.min(1, (now - s.at) / 4200) : 0, hot = r.hw || b.sign.hw || 0, [x0, y0, z0] = b.lamp;
+    let x = x0, y = y0 + (still ? 0 : Math.sin(t * .9 + x0 * 2) * .05), z = z0;
+    if (up) { const e = up * up * (3 - 2 * up), g = r._sky ||= skyAt(.94 + hashStr(r.id) * .05, .3 + hashStr(r.id) * .6, B.tall); x += (g[0] - x) * e * e; z += (g[2] - z) * e * e; y += (g[1] - y) * e; }
+    const lit = k === 'shelf' ? .20 : b.old ? .42 : .45 + (b.v - 2) * .17, fl = still ? 1 : .9 + .1 * Math.sin(t * 3.1 + x0 * 5), a = Math.min(1, lit * fl + hot * .5), c = k === 'shelf' ? [.62, .74, .92] : [1, .76 + (b.v - 3) * .03, .42];
+    pts.push(x, y, z, (30 + b.v * 3) * (1 + hot * .3), 1, .93, .74, a); pts.push(x, y, z, 78 + b.v * 12 + hot * 30, c[0], c[1] * .82, c[2] * .7, a * .42);
+    if (!up) { pts.push(x, .03, z, 46 + b.v * 5, c[0], c[1] * .8, c[2] * .6, a * .30); if (b.doing) pts.push(x, y, z, 150, 1, .62, .28, .22 * fl); }
+  }
 }

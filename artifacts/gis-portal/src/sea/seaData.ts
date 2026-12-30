@@ -211,6 +211,9 @@ export interface SeaIdea {
   d: string
   f?: string[]
   stage?: string
+  /** 價值、難度（1～5） */
+  v?: number
+  e?: number
   log?: Array<{ d: string; s: string }>
   why?: string
   score?: number

@@ -11,7 +11,7 @@ import { HEART_FILTERS, IDEA_FILTERS, originLine } from './mind.js';
 import { EYE, lookCam } from './sky.js';
 import { judgesAt, useHome, useSummary } from './uses.js';
 import { boardCam, boardMode, boardSum, ideaKind, ideaOpenCam } from './ideaBoard.js';
-import { ideaPending, ideaSayRow } from './ideaSay.js';
+import { ideaPending, ideaSayRow, mountIdeaQuick } from './ideaSay.js';
 import { WAY_KIND, WAY_ORDER, wayCamera, waySummary, waysAt, waysOf } from './ways.js';
 import { CASE_FILTERS, caseSummary, joinThings, reportFilters, wakeCamera } from './wake.js';
 import { viewsOf, flowOf, dayFlow, paras } from './views.js';
@@ -4679,7 +4679,17 @@ function endTie(t) {
   const T = state.tie, g = LIFE.way?.find((x) => x.code === T.code); state.tie = null; root.classList.remove('is-tying'); $('tie-hint').textContent = '';
   if (t && g) { const was = g.ties || []; g.ties = [{ ref: t.key }, ...was.filter((x) => x.ref !== t.key)]; if (was.some((x) => x.ref === t.key)) g.ties = was; else void keepGoal(g.code, 'tie', t.key, () => { g.ties = was; }); } state.goalCode = T.code; state.notePage = { key: `goal/${T.code}`, n: T.page }; goPlace('sun');
 }
+let ideaQuick = null;
+/** 滑過時的一行：放了多久、會用在哪 */
+const ideaLine = (i) => { const n = Math.max(0, Math.round((Date.parse(LIFE.now) - Date.parse(i.d)) / 864e5)), s = i.tie?.to?.map((x) => ARCH.islandByKey.get(x.stop)).find(Boolean); return [n < 1 ? '今天想到的' : n < 60 ? `放了 ${n} 天` : `放了 ${Math.round(n / 30)} 個月`, s ? `會用在${s.harbourName.split('、')[0]}・${s.name}` : '', i.v ? `價值 ${i.v}・難度 ${i.e || '—'}` : ''].filter(Boolean).join('　'); };
+function updateIdeaQuick() {
+  if (!WORLD?.board || state.mobile) return; WORLD.board.said = state.ideaSaid;
+  ideaQuick ||= mountIdeaQuick($('stage'), state.ideaSaid, ideaLine);
+  const on = state.mode === 'place' && state.place === 'ideas' && !state.thing && !!boardMode(state.ideaFilter) && !scene3d.fly && !state.textView, h = WORLD.hot, q = h?.of || h;
+  const keep = ideaQuick.tick(q?.place === 'ideas' && q.board ? q : null, on, scene3d.width, scene3d.height); if (keep) WORLD.hot = keep;
+}
 function updateThingNote() {
+  updateIdeaQuick();
   const el = $('thing-note'), W = scene3d.width, H = scene3d.height, home = state.mode === 'place' && state.place === 'today' && !state.thing && !state.query;
   // 今天：日蝕與群島自己就是入口
   const sun = $('sun-spot'), isl = $('isles-spot'), sp = home && scene3d.sunAt();
