@@ -2111,6 +2111,46 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
       }),
     },
   },
+  // 做法的每一句走到業務哪一步會用到；推送端 kb-pipeline scripts/kbcore/sea_ties.py（每晚一次）。句子只給編號，字以 topics 的 claims 為準。
+  "way-steps": {
+    version: 1,
+    label: "做法對到業務步驟",
+    page: "一片海",
+    description: "主題知識頁的每一句落在業務的哪個步驟；沒對到的句子不列（kb-pipeline 每晚）",
+    maxBytes: 1024 * 1024,
+    schema: {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      title: "way-steps v1：做法對到業務步驟",
+      ...seaObj(["generatedAt", "ways"], {
+        generatedAt: seaText(40, 10),
+        ways: seaList(seaObj(["id", "h", "on"], {
+          id: seaText(40, 1), h: SEA_ID,
+          on: { type: "object", maxProperties: 400, propertyNames: { pattern: "^c\\d{1,6}$" }, additionalProperties: SEA_ID },
+        }), 400),
+      }),
+    },
+  },
+  // 還沒做的想法：被什麼事引起、會用在業務哪一步、跟哪句心得有關；推送端同上。
+  "idea-ties": {
+    version: 1,
+    label: "想法的來處與關聯",
+    page: "一片海",
+    description: "還沒做的想法是怎麼來的（附日記原文）、做成後哪個業務步驟會不一樣、跟哪句心得有關（kb-pipeline 每晚）",
+    maxBytes: 1024 * 1024,
+    schema: {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      title: "idea-ties v1：想法的來處與關聯",
+      ...seaObj(["generatedAt", "ideas"], {
+        generatedAt: seaText(40, 10),
+        ideas: seaList(seaObj(["id", "at", "from", "quote", "said", "to", "ins"], {
+          id: { type: "string", pattern: "^IDEA-\\d{4,}$", maxLength: 40 }, at: { type: "string", pattern: "^(\\d{2}:\\d{2})?$" },
+          from: seaText(80), quote: seaText(160), said: seaText(240),
+          to: seaList(seaObj(["stop", "why"], { stop: SEA_STOP, why: seaText(60, 1) }), 2),
+          ins: seaList(seaObj(["id", "why", "t", "d"], { id: seaText(80, 1), why: seaText(60, 1), t: seaText(320, 1), d: SEA_DATE }), 2),
+        }), 600),
+      }),
+    },
+  },
   "gemini-usage": {
     version: 1,
     label: "付費模型額度",

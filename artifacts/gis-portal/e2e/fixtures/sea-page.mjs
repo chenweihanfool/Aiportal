@@ -25,6 +25,10 @@ if (!T0.claims?.length) { // 有帳本的句子才有「這句不對」
   T0.claims = [{ id: 'c1', section: '步驟', status: 'active', origin: 'model', pinned: false, firstSeen: TODAY, lastChanged: TODAY, text: '- 繞一圈看地面' }]
 }
 SEA.stars[0].id = T0.id
+// 每晚判好的：做法的句子落在哪一步、想法怎麼來的與關聯
+const WAYS = { generatedAt: `${TODAY}T00:00:00Z`, ways: [{ id: T0.id, h: 'aa', on: Object.fromEntries(T0.claims.map((c, i) => [c.id, i % 3 === 2 ? '' : i % 3 ? 'out' : 'in']).filter((x) => x[1])) }] }
+const TIES = { generatedAt: `${TODAY}T00:00:00Z`, ideas: [{ id: 'IDEA-0001', at: '09:10', from: '整理照片時一直重複改檔名', quote: '又把同一批檔名改了三次', said: '這種事應該自動', to: [{ stop: 'aa/in', why: '收件時不用再改檔名' }], ins: [{ id: data['/api/insights'].insights[0].id, why: '都在說重複的事交給機器', t: data['/api/insights'].insights[0].text, d: at(9) }] }] }
+data['/api/feed/way-steps'] = { available: true, payload: WAYS }; data['/api/feed/idea-ties'] = { available: true, payload: TIES }
 const CASE = '圖資系統更新', COLD = '停了很久的虛構案', enc = encodeURIComponent
 const g0 = data['/api/hermes-graph'].graph
 g0.cases.push({ name: COLD, eventCount: 1, status: 'active', taskState: '進行中' }); g0.events.push({ id: 'COLD1', date: at(100), title: '最後一次聯絡', status: null, tags: [], case: COLD, domain: 'work' }); g0.caseEdges.push({ eventId: 'COLD1', case: COLD })

@@ -1843,7 +1843,7 @@ function stepToLeg(nextIdx, opts = {}) {
 
 function applyMode({ immediate = false, preserveCamera = false } = {}) {
   state.mobile = window.innerWidth <= 768;
-  if (state.mode === 'place' && (state.place === 'uses' || state.place === 'stars') && !state.thing) { state.mode = 'explore'; state.place = null; history.replaceState(history.state, '', ISLES); } // 判斷沒有自己的總覽，都在業務的島上
+  if (state.mode === 'place' && (state.place === 'uses' || state.place === 'stars') && !state.thing && !state.textView) { state.mode = 'explore'; state.place = null; history.replaceState(history.state, '', ISLES); } // 判斷沒有自己的總覽，都在業務的島上
 
   $('hud-explore').hidden = state.mode === 'voyage';
   $('hud-voyage').hidden = state.mode !== 'voyage';
@@ -2059,6 +2059,7 @@ function parseSeaHash(rawInput) {
   const canonicalTime = canonicalSeaTimeHash(inputStr);
   const canonicalPlace = canonicalTime ? null : canonicalSeaPlaceHash(inputStr);
   const canonical = canonicalTime ?? canonicalPlace;
+  if (canonicalPlace === ISLES) return { ...parseSeaHash(ISLES), canonicalTime: ISLES };
   const raw = (canonical ?? inputStr).replace(/^#/, '').trim();
   if (!raw) return { mode: 'place', place: 'today', thing: null, canonicalTime: canonical ? '#' : undefined };
   const qIdx = raw.indexOf('?');
@@ -2526,6 +2527,7 @@ function renderPlaceTextView(tv, place) {
         const desc = it.why || it.w;
         if (desc) { const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = desc; row.appendChild(p); }
         if (it.learned) { const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = `做完學到什麼：${it.learned}`; row.appendChild(p); }
+        for (const x of tieLines(it)) { const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = x; row.appendChild(p); }
         sec.appendChild(row);
       }
       tv.appendChild(sec);
@@ -2761,6 +2763,13 @@ function renderPlaceTextView(tv, place) {
   return false;
 }
 
+/** 想法怎麼來的、會用在哪、跟哪句心得有關：文字版一行一件 */
+function tieLines(i) {
+  const t = i.tie; if (!t) return [];
+  return [t.from && `從哪來：${t.from}`, t.quote && `那天的日記：「${t.quote}」`, t.said && `當時的原話：「${t.said}」`,
+    ...t.to.filter((x) => ARCH.islandByKey.has(x.stop)).map((x) => `會用在：${stopDisplayName(x.stop)}（${x.why}）`), ...t.ins.map((x) => `有關的心得：${x.t}（${x.why}）`)].filter(Boolean);
+}
+
 /** 文字版站在哪：只看網址與資料，沒有立體場景也對得到 */
 function textRoute() {
   const full = window.location.hash, m = VIEW_TAIL.exec(full), h0 = m ? full.slice(0, m.index) : full, dec = (x) => { try { return decodeURIComponent(x); } catch (_) { return x; } };
@@ -2784,7 +2793,7 @@ function renderTextView() {
   tv.appendChild(textNav(textPlaces(), route.place, (q) => { window.location.hash = `#sea/find/${encodeURIComponent(q)}`; }));
   const settle = () => { tv.scrollTop = again ? top : 0; if (again || !route.id) return; const at = [...tv.querySelectorAll('[data-key]')].find((x) => x.dataset.key === `${route.place}/${route.id}`); at?.scrollIntoView({ block: 'start' }); };
   if (route.place) {
-    if (!textFull(tv, route, { LIFE, env, longDate, redraw: renderTextView, search: (q) => findThing(q).raw }) && !renderPlaceTextView(tv, route.place)) {
+    if (!textFull(tv, route, { LIFE, ARCH, env, longDate, redraw: renderTextView, search: (q) => findThing(q).raw }) && !renderPlaceTextView(tv, route.place)) {
       const p = document.createElement('p'), wait = route.place === 'tower' ? !LIFE.tower : route.place === 'days' ? !LIFE.periods : route.place === 'ahead' ? !LIFE.plan : !state._thingsReady;
       p.className = 'flt-stat'; p.textContent = wait ? '這裡的資料還在路上…' : '這裡沒有這一件。上面可以換個地方，或找找看。'; tv.appendChild(p);
     }
@@ -2834,6 +2843,8 @@ function renderTextView() {
         st.appendChild(sBtn);
 
         for (const j of judgesAt(LIFE.uses, `${h.id}/${s.id}`)) { const b = document.createElement('button'), m = document.createElement('div'); b.type = 'button'; b.className = 'tv-stop-name'; b.textContent = `判斷：${j.u.t} ›`; b.addEventListener('click', () => { if (state.use3D) { setTextView(false); goThing(WORLD.find(`uses/${j.u.id}`)); } else window.location.hash = `#sea/uses/${encodeURIComponent(j.u.id)}`; }); m.className = 'flt-stat'; m.textContent = `${j.u.rule}　${useSummary(j.u)}`; st.append(b, m); }
+        const said = waysAt(LIFE, h.id, s);
+        for (const k of WAY_ORDER) for (const x of said[k] || []) { const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = `${WAY_KIND[k]}：${x.t}${x.from ? `（${x.from}）` : ''}`; st.appendChild(p); }
         if ((s.files || []).length) {
           const fl = document.createElement('div');
           fl.className = 'tv-stop-files';

@@ -349,7 +349,7 @@ export interface SeaLife {
   trips: SeaTrip[]
   people: Array<{ id: string; t: string; n: number; last: string; ev: Array<{ d: string; t: string }> }>
   goal: Array<{ d: string; g: string; t: string }>
-  stars: Array<{ id: string; t: string; n: number; u: string; w: string; one: string; judge: string[]; h: string | null; /** 每一句落在哪個步驟：句子 → 步驟 */ on?: Record<string, string> }>
+  stars: Array<{ id: string; t: string; n: number; u: string; w: string; one: string; judge: string[]; h: string | null; /** 每一句落在哪個步驟：句子編號 → 步驟 */ on?: Record<string, string> }>
   reefs: Array<{ id: string; t: string; h: string; pits: string[] }>
   birds: Array<{ id: string; t: string; src: string }>
   dims: { total: number; list: SeaDim[] } | null
@@ -436,7 +436,7 @@ export function parseSeaWorld(raw: unknown): { world: SeaWorldData; life: Omit<S
         .map((p) => ({ id: str(p.id), t: str(p.t), n: num(p.n), last: str(p.last), ev: recs(p.ev).map((e) => ({ d: str(e.d), t: str(e.t) })) }))
         .filter((p) => !isSelf(p.id) && !isSelf(p.t)),
       goal: recs(raw.goals).map((g) => ({ d: str(g.d), g: str(g.g), t: str(g.t) })),
-      stars: recs(raw.stars).map((s) => ({ id: str(s.id), t: str(s.t), n: num(s.n), u: str(s.u), w: str(s.w), one: str(s.one), judge: strs(s.judge), h: ids.has(str(s.h)) ? str(s.h) : null, ...(s.on && typeof s.on === 'object' && !Array.isArray(s.on) ? { on: Object.fromEntries(Object.entries(s.on as Record<string, unknown>).map(([k, v]) => [k, str(v)])) } : {}) })),
+      stars: recs(raw.stars).map((s) => ({ id: str(s.id), t: str(s.t), n: num(s.n), u: str(s.u), w: str(s.w), one: str(s.one), judge: strs(s.judge), h: ids.has(str(s.h)) ? str(s.h) : null })),
       reefs: recs(raw.reefs).filter((r) => ids.has(str(r.h)) && strs(r.pits).length > 0).map((r) => ({ id: str(r.id), t: str(r.t), h: str(r.h), pits: strs(r.pits) })),
       birds: recs(raw.birds).map((b) => ({ id: str(b.id), t: str(b.t), src: str(b.src) })),
     },

@@ -38,7 +38,7 @@ describe('canonicalSeaPlaceHash（念頭與舊頁轉址）', () => {
   it('東西與地方（第四批）', () => {
     for (const [from, to] of [
       ['#dossier', '#sea/cases'], ['#past/dossier', '#sea/cases'], ['#dossier/case/%E7%94%B2%E6%A1%88', '#sea/cases/%E7%94%B2%E6%A1%88'], ['#crew/person/阿明', `#sea/people/${encodeURIComponent('阿明')}`],
-      ['#thing/case/a%20b', '#sea/cases/a%20b'], ['#knowledge', '#sea/stars'], ['#knowledge/t1', '#sea/stars/t1'], ['#reports', '#sea/reports'], ['#past/reports', '#sea/reports'],
+      ['#thing/case/a%20b', '#sea/cases/a%20b'], ['#knowledge', '#isles'], ['#knowledge/t1', '#sea/stars/t1'], ['#reports', '#sea/reports'], ['#past/reports', '#sea/reports'],
       ['#year', '#sea/year'], ['#year/2026', '#sea/year/2026'], ['#future', '#sea/sun'], ['#goal/G-01', '#sea/sun/G-01'],
     ] as const) {
       expect(canonicalSeaPlaceHash(from), from).toBe(to)

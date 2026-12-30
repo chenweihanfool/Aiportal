@@ -5,7 +5,7 @@ export const WAY_KIND = { step: '怎麼做', judge: '碰到這種情況', pit: '
 export const WAY_ORDER = ['step', 'judge', 'pit', 'law', 'ask'];
 
 /** 這一句落在哪一步；對不到任何一步的回空字串（整個業務都適用） */
-export const stopOf = (s, p) => s.on?.[p.t] || '';
+export const stopOf = (s, p) => s.on?.[p.id || p.by] || '';
 /** 一份做法照步驟的先後分段：[{ stop, name, parts }]，最後一段是整個業務都適用的 */
 export function wayStops(s, arch) {
   const h = arch?.harbourById.get(s.h), P = s.know?.parts || [], out = []; if (!h) return P.length ? [{ stop: '', name: '還沒歸到業務', parts: P }] : [];

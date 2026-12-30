@@ -1,0 +1,52 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "way-steps v1：做法對到業務步驟",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "generatedAt",
+    "ways"
+  ],
+  "properties": {
+    "generatedAt": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 40
+    },
+    "ways": {
+      "type": "array",
+      "maxItems": 400,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "h",
+          "on"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "h": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9]{0,15}$"
+          },
+          "on": {
+            "type": "object",
+            "maxProperties": 400,
+            "propertyNames": {
+              "pattern": "^c\\d{1,6}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9]{0,15}$"
+            }
+          }
+        }
+      }
+    }
+  }
+}

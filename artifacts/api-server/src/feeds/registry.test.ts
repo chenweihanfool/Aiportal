@@ -52,6 +52,15 @@ describe("feed registry", () => {
     for (const p of [{ ...ok, usedUsd: -1 }, { ...ok, capUsd: 0 }, { ...ok, month: "12" }, { ...ok, key: "x" }]) expect(validateFeedRequest("gemini-usage", body(p)).ok).toBe(false);
   });
 
+  it("way-steps、idea-ties：推送端的形狀通過；多餘欄位、壞編號、太多條被擋", () => {
+    const body = (payload: unknown) => ({ schemaVersion: 1, generatedAt: "2026-12-30", payload }), g = "2026-12-30T23:00:00+08:00";
+    const way = { id: "T20261223-01", h: "re", on: { c001: "n1", c12: "out" } }, tie = { id: "IDEA-0001", at: "09:10", from: "整理時想到", quote: "又改了三次", said: "", to: [{ stop: "re/n1", why: "不用再改" }], ins: [{ id: "INS-2026-12-01-0123abcd", why: "同一件事", t: "麻煩的事做一次", d: "2026-12-01" }] };
+    for (const w of [way, { ...way, on: {} }]) expect(validateFeedRequest("way-steps", body({ generatedAt: g, ways: [w] })).ok).toBe(true);
+    for (const w of [{ ...way, h: "" }, { ...way, on: { k1: "n1" } }, { ...way, on: { c1: "" } }, { ...way, t: "字" }]) expect(validateFeedRequest("way-steps", body({ generatedAt: g, ways: [w] })).ok, JSON.stringify(w)).toBe(false);
+    for (const i of [tie, { ...tie, at: "", to: [], ins: [] }]) expect(validateFeedRequest("idea-ties", body({ generatedAt: g, ideas: [i] })).ok).toBe(true);
+    for (const i of [{ ...tie, id: "X-1" }, { ...tie, at: "9點" }, { ...tie, to: [{ stop: "re", why: "x" }] }, { ...tie, to: Array(3).fill(tie.to[0]) }, { ...tie, ins: [{ ...tie.ins[0], d: "" }] }]) expect(validateFeedRequest("idea-ties", body({ generatedAt: g, ideas: [i] })).ok, JSON.stringify(i)).toBe(false);
+  });
+
   it("thing-dims：推送端的形狀通過；空面向、重複、未知種類、理由過長被擋", () => {
     const body = (things: unknown) => ({ schemaVersion: 1, generatedAt: "2026-12-23", payload: { generatedAt: "2026-12-23T23:00:00+08:00", things } });
     const t = { kind: "event", id: "L1-2026-12-22-001", dims: ["calm"], why: "趕了三天" };
