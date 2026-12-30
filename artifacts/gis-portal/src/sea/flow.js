@@ -29,7 +29,7 @@ export class Flow {
   /** 版面：全部用螢幕上的點數算，所以哪一行都一樣大、一樣清楚 */
   _page() {
     const s = this.w.s, W = this.vw = s.width, H = this.vh = s.height, w = this.wide, f = w ? (H < 720 ? 19 : 21) : 18; this.dpr = Math.min(2.5, Math.max(1, s.dpr || 1)); this.foot = (this.on.foot || 62) + (w ? 24 : 12);
-    const edge = w ? W - 500 : W - 20; this.x0 = w ? Math.round(clamp(W * .2, 64, Math.max(64, edge - f * 28))) : 36; this.W = Math.round(Math.min(f * 31, edge - this.x0)); // 右邊 470 點留給說明 this.top = (w ? Math.round(Math.max(150, H * .2)) : 204) + (this.on.drop || 0); this.D = w ? 96 : 30; this.room = H - this.foot - this.top;
+    const edge = w ? W - 500 : W - 20; this.x0 = w ? Math.round(clamp(W * .2, 64, Math.max(64, edge - f * 28))) : 36; this.W = Math.round(Math.min(f * 31, edge - this.x0)); /* 右邊 470 點留給說明 */ this.top = (w ? Math.round(Math.max(150, H * .2)) : 204) + (this.on.drop || 0); this.D = w ? 96 : 30; this.room = H - this.foot - this.top;
     this.F = { cap: [w ? 16 : 14, 1.7], big: [w ? 32 : 25, 1.42], p: [f, 1.78], li: [f, 1.62], sub: [w ? 17 : 15, 1.65] };
     const row = Math.ceil(this.F.big[0] * this.dpr * 1.5), sw = Math.ceil((this.W + PAD * 2) * this.dpr); if (row !== this.row || sw !== this.sw) { this.row = row; this.sw = sw; const c = Math.max(1, Math.floor(TW / sw)); this.slots = Array.from({ length: c * Math.floor(TH / row) }, (_, i) => ({ x: (i % c) * sw, y: Math.floor(i / c) * row, line: null, used: 0 })); this.cv.width = sw; this.cv.height = row; }
   }
@@ -82,7 +82,7 @@ export class Flow {
     for (const l of this.lines) {
       const [y, k] = this.place(l.y); if (l !== this.big && (y > this.vh || k < .1)) { l.a = 0; l.box = null; continue; }
       l.x = this.x0 + (1 - k) ** 2 * (this.wide ? 70 : 8); l.sy = rest ? Math.round(y * px) / px : y; l.z = k; const on = l.item === cur ? 1 : 0; l.on = l.on === undefined || still ? on : l.on + (on - l.on) * .14; if (Math.abs(l.on - on) > .01) busy = true;
-      l.a = l === this.big ? this.k : this.k * clamp((k - .3) * 1.7, 0, 1) * clamp((bot + 26 - y - (l.pic ? 40 : l.h)) / 60, 0, 1) * (this.big ? .07 : 1) * (.40 + .60 * l.on); this.see.push(l);
+      l.a = l === this.big ? this.k : this.k * clamp((k - .3) * 1.7, 0, 1) * (this.wide ? clamp((y - this.top + 18) / 16, 0, 1) : 1) * clamp((bot + 26 - y - (l.pic ? 40 : l.h)) / 60, 0, 1) * (this.big ? .07 : 1) * (.40 + .60 * l.on); this.see.push(l);
     }
     for (const l of this.see) {
       if (l.pic) { busy = this._pic(l, s, still) || busy; continue; }
