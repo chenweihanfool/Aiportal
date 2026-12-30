@@ -662,10 +662,10 @@ export class World3D {
       }
       if (t.tw) twVis = sel || hit ? 1 : towerShows(t, this);
       else if (t.place === 'heart' || t.place === 'ideas') twVis = sel || hit ? 1 : mindShows(t, this);
-      else if (this.wake && (t.wk || t.place === 'stars' || t.place === 'people')) twVis = sel && (t.wk === 'case' || (t.star && this.view === 'chart')) ? 0 : sel || (hit && !t.owner) ? 1 : wakeShows(t, this); // 選中的船：名字在旁邊的說明裡，海上讓給每一站
+      else if (this.wake && (t.wk || t.place === 'stars' || t.place === 'people')) twVis = sel && (t.wk === 'case' || t.wk === 'use' || (t.star && this.view === 'chart')) ? 0 : sel || (hit && !t.owner) ? 1 : wakeShows(t, this); // 選中的船：名字在旁邊的說明裡，海上讓給每一站
       t.away = this.place === 'dims' || this.place === 'stars' || hidePhoto || (this.taiwan && t.place === 'trips' && !this.taiwan.matchesFilter(t));
       t.vis = off ? 0 : (mine || hit || sel ? vis * tAlpha * twVis : 0) * (this.match && !hit && !sel ? 0 : 1);
-      t.pri = (sel ? -1e6 : hit ? -1e5 : t.hw > .05 ? -1e4 : t.isMainTime ? -6000 : t.isFront ? -6000 : t.isPeriod ? -1800 + t.row : t.isMarker ? -1500 : t.isToday ? -2000 : t.aheadKind === 'event' ? -800 : t.twTripSign ? -700 : t.twAbroad ? -650 : t.twPlace ? 120 - (t.visits || 0) * 14 : t.onLine ? -350 : t.sign ? -500 : t.nudge || t.aheadKind === 'report' ? -900 : t.mind === 'face' ? -800 : t.mind === 'rule' ? -700 : t.wk === 'case' || (t.wk === 'part' && t.kind === 'step') || t.wk === 'node' ? -400 : t.wk === 'mate' ? -1000 : t.wk === 'who' || t.wk === 'used' ? -450 : t.wk === 'ev' || t.wk === 'meet' ? -300 + t.i * 4 : t.back ? -400 : t.maybe || t.how ? -300 : 0) + D * (t.a > .4 ? 0.86 : 1);
+      t.pri = (t.first ? -5e5 * t.first : sel ? -1e6 : hit ? -1e5 : t.hw > .05 ? -1e4 : t.isMainTime ? -6000 : t.isFront ? -6000 : t.isPeriod ? -1800 + t.row : t.isMarker ? -1500 : t.isToday ? -2000 : t.aheadKind === 'event' ? -800 : t.twTripSign ? -700 : t.twAbroad ? -650 : t.twPlace ? 120 - (t.visits || 0) * 14 : t.onLine ? -350 : t.sign ? -500 : t.nudge || t.aheadKind === 'report' ? -900 : t.mind === 'face' ? -800 : t.mind === 'rule' ? -700 : t.wk === 'case' || (t.wk === 'part' && t.kind === 'step') || t.wk === 'node' ? -400 : t.wk === 'mate' ? -1000 : t.wk === 'who' || t.wk === 'used' ? -450 : t.wk === 'ev' || t.wk === 'meet' ? -300 + t.i * 4 : t.back ? -400 : t.maybe || t.how ? -300 : 0) + D * (t.a > .4 ? 0.86 : 1);
       list.push(t);
     }
     list.sort((a, b) => a.pri - b.pri);

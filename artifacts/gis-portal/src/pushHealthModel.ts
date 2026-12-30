@@ -8,7 +8,7 @@ export const PAGE_ORDER = ['一片海', '知識', '想法', '心得', '時間', 
 
 /** 每種資料真正看得到的地方：[按鈕上的頁名, 網址]。依資料、不依群組；沒有單一頁面看得到的不列，畫面只寫影響哪一頁。 */
 export const FEED_DEST: Readonly<Record<string, readonly [string, string]>> = {
-  'feed-sea-world': ['一片海', '#'],
+  'feed-sea-world': ['一片海', '#'], 'feed-case-judgments': ['業務', '#isles'],
   'hermes-trips': ['台灣', '#sea/trips'], 'hermes-places': ['台灣', '#sea/trips'],
   'feed-topics': ['做法', '#sea/stars'], 'feed-kb-arch-stats': ['知識怎麼流', '#sea/tower/~flow'],
   'hermes-ideas': ['想法', '#sea/ideas'], 'feed-idea-map': ['想法', '#sea/ideas'],

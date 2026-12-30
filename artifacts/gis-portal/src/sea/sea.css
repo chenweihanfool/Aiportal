@@ -1297,6 +1297,7 @@ button, a, .cr-name, .ac-name, .s-title { transition: color 0.16s, text-shadow 0
 .tn-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .tn-body.has-more { -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 34px), transparent 100%); mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 34px), transparent 100%); }
 #thing-note h2 { margin: 2px 0 8px; font-size: 21px; line-height: 1.4; font-weight: 700; color: #fff; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+#thing-note h2.tn-rule { font-size: 18px; line-height: 1.5; -webkit-line-clamp: 5; }  /* 判斷的完整規則最長 80 字，要讀得完 */
 #thing-note p { margin: 0 0 8px; font-size: 16px; line-height: 1.62; color: var(--ink); }
 .tn-when { font-size: 14px; color: var(--gold); margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tn-d { color: var(--gold); margin-right: 10px; font-variant-numeric: tabular-nums; }
@@ -1431,3 +1432,11 @@ a.tv-stop-name { display: block; text-decoration: none; min-height: 28px; } a.tv
 /* 還沒出海：登入、海圖打不開 */
 .sea-gate { position: fixed; inset: 0; display: grid; align-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; color: #e6eff6; background: radial-gradient(120% 80% at 50% 0%, #12263a 0%, #07111c 55%, #02060b 100%); }
 .sea-gate h1 { margin: 0; font-size: 30px; font-weight: 700; } .sea-gate p { margin: 0; font-size: 17px; color: #a9bccb; } .sea-gate :is(a, button) { font: inherit; font-size: 17px; min-height: 44px; padding: 8px 4px; color: #ffd9a0; background: none; border: 0; border-bottom: 1px solid rgba(255, 217, 160, .45); text-decoration: none; cursor: pointer; }
+
+/* 判斷寫在步驟島前面的水上：沒有底框 */
+.flt-judges[hidden], .flt-judges .judge-lbl[hidden] { display: none; }
+.judge-lbl button { font-size: 18px; font-weight: 600; color: var(--ink); text-align: left; line-height: 1.35; padding: 2px 0; text-shadow: var(--shadow-strong); }
+.judge-lbl button:hover, .judge-lbl button:focus-visible { color: var(--gold); }
+.judge-lbl .step-sub { color: var(--cyan); font-size: 14px; }
+#isle-float .judge-lbl { margin: 4px 0 8px; } #isle-float .judge-lbl button { font-size: 16px; min-height: 32px; }
+#isle-float .judge-lbl .step-sub { white-space: normal; }

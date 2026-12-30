@@ -204,6 +204,14 @@ const SEA_ROUTE_STOP = seaObj(["id", "name", "kind"], {
   id: SEA_ID, name: seaText(40, 1), kind: { enum: ["step", "fork", "end", "pier"] }, x: { type: "number" }, y: { type: "number" },
   how: seaList(SEA_NOTE, 40), watch: seaList(SEA_NOTE, 40), law: seaList(SEA_NOTE, 20), files: seaList(SEA_FILE, 60), heads: seaList(seaText(200), 40),
 });
+// ── case-judgments（案件裡的判斷）：用過的一次與接下來的一處 ──
+const JUDGE_WORDS = { t: seaText(40, 1), case: seaText(200), stop: SEA_STOP, got: seaText(100), gotS: seaText(40), quote: seaText(200, 1), from: seaText(80, 1) };
+const JUDGE_STEP = seaObj(["id", "d", "case", "ev", "stop", "role", "t", "met", "chose", "got", "gotS", "off", "quote", "from"], {
+  ...JUDGE_WORDS, id: { type: "string", pattern: "^s\\d{1,4}$" }, d: SEA_DATE, ev: seaText(300, 1), role: { enum: ["born", "used", "changed", "kept", "other", "doubt"] }, met: seaText(100), chose: seaText(100, 1), off: seaText(40),
+});
+const JUDGE_NEXT = seaObj(["id", "d", "case", "stop", "role", "t", "got", "gotS", "quote", "from", "guess"], {
+  ...JUDGE_WORDS, id: { type: "string", pattern: "^n\\d$" }, d: { type: "string", pattern: "^(\\d{4}-\\d{2}-\\d{2})?$" }, role: { enum: ["next", "owe"] }, guess: { type: "boolean" },
+});
 const SEA_PERIOD = seaObj(["id", "end", "t", "full"], { id: seaText(20, 1), end: SEA_DATE, t: seaText(400), full: seaText(2000) });
 
 export const FEED_REGISTRY: Record<string, FeedDef> = {
@@ -2081,6 +2089,25 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
         months: seaList(SEA_PERIOD, 20),
         people: seaList(seaObj(["id", "t", "n", "last", "ev"], { id: seaText(80, 1), t: seaText(80, 1), n: { type: "integer", minimum: 1 }, last: SEA_DATE, ev: seaList(seaObj(["d", "t"], { d: SEA_DATE, t: seaText(80) }), 10) }), 80),
         goals: seaList(seaObj(["d", "g", "t"], { d: SEA_DATE, g: seaText(20), t: seaText(400) }), 20),
+      }),
+    },
+  },
+  // 業務步驟島上的「判斷」：一條判斷從哪件案子來、用在哪、接下來哪裡會用到；推送端 kb-pipeline scripts/kbcore/case_judgments.py（每晚一次）。
+  "case-judgments": {
+    version: 1,
+    label: "案件裡的判斷",
+    page: "一片海",
+    description: "案件裡反覆用到的判斷：每一次都有事件原文，附接下來會用到的地方（kb-pipeline 每晚）",
+    maxBytes: 2 * 1024 * 1024,
+    schema: {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      title: "case-judgments v1：案件裡的判斷",
+      ...seaObj(["generatedAt", "uses"], {
+        generatedAt: seaText(40, 10),
+        uses: seaList(seaObj(["id", "t", "s", "rule", "star", "steps", "next"], {
+          id: { type: "string", pattern: "^[a-z][a-z0-9]{0,15}-\\d{1,5}$" }, t: seaText(40, 1), s: seaText(30), rule: seaText(120, 1), star: seaText(200),
+          steps: { ...seaList(JUDGE_STEP, 40), minItems: 1 }, next: seaList(JUDGE_NEXT, 2),
+        }), 300),
       }),
     },
   },
