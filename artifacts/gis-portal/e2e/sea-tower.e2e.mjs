@@ -14,6 +14,9 @@ data['/api/hermes-status'] = {
 }
 data['/api/hermes-chat/status'] = { configured: true, gateway: true, sessionId: 's', lastMessageAt: null, idleMinutes: 5, restart: null }
 data['/api/hermes-chat/messages'] = { messages: [{ id: 1, role: 'user', content: '幫我看昨天的日報有沒有寫好', at: Date.now() / 1000 - 86400 }, { id: 2, role: 'assistant', content: '寫好了\n\n昨天的日報在早上七點十分寫好，一共九段。', at: Date.now() / 1000 - 86300 }] }
+data['/api/hermes-usage'] = { days: [], entries: [], balance: { enteredAt: ago(5), balanceUsd: 41, capUsd: 60, refillAt: null, monthUsedUsd: 19, note: 'auto' }, forecast: { daysUntilEmpty: 40, level: 'ok' }, scope: '' }
+data['/api/paid-services'] = { fetchedAt: ago(1), tavily: { status: 'ok', data: { plan: null, used: 200, limit: 1000, accountUsed: null, accountLimit: null } }, deepseek: { status: 'ok', data: { available: true, balances: [{ currency: 'USD', total: 9.5, granted: 0, toppedUp: 9.5 }] } } }
+data['/api/feed/gemini-usage'] = { available: true, receivedAt: ago(3), payload: { month: new Date().toISOString().slice(0, 7), usedUsd: 2, capUsd: 8, calls: 14, model: 'gemini-4-neon', last: { at: ago(600), error: '' } } }
 const h = (kind, id, title, date = null, snippet = '') => ({ kind, id, title, snippet, date, score: 1 })
 const FOUND = { q: '圖資', total: 9, tookMs: 5, best: h('topic', T0.id, SEA.stars[0].t), facets: { months: [{ ym: TODAY.slice(0, 7), count: 4 }] }, groups: [
   { kind: 'topic', count: 1, items: [h('topic', T0.id, SEA.stars[0].t)] }, { kind: 'case', count: 1, items: [h('case', CASE, CASE)] },
@@ -62,6 +65,8 @@ const testTower = async () => {
   await p.getByTestId('m-btn-sys').click(); await p.waitForTimeout(2200)
   check('頂欄的燈帶到燈塔', hashOf(p) === '#sea/tower' && /要看一下/.test(await note(p)), `${hashOf(p)} ${await note(p)}`); await shot(p, 'tower')
   for (const [t, re] of [['知識怎麼流', /一層一層往上/], ['送來的資料', /4 種資料，1 種晚到/], ['班表', /另外 1 件一直在跑/], ['機器', /1 艘船有狀況/], ['燈油', /油面多高/], ['倉庫', /15 個倉庫/]]) { await bar(p, t); check(`燈塔・${t}`, re.test(await note(p)), await note(p)); await shot(p, `tower-${t}`) }
+  await go(p, '#sea/tower/o-gemini'); check('Gemini 付費：剩幾成、用掉多少、去哪看餘額', /還剩 75%/.test(await note(p)) && /2\.00 美元/.test(await note(p)) && await p.locator('#thing-note a[href="https://aistudio.google.com/billing"]').isVisible(), await note(p)); await shot(p, 'tower-gemini')
+  await p.locator('#thing-note button', { hasText: '現在再看一次' }).click(); await p.waitForTimeout(900); check('Gemini 付費：再看一次還是它', /還剩 75%/.test(await note(p)), await note(p))
   await go(p, '#sea/tower/b-graph'); check('點一艘船：說出哪裡不對', /自我檢查沒過/.test(await note(p)), await note(p))
   await go(p, '#sea/tower/f-feed-sea-world'); await p.locator('#thing-note button', { hasText: '去看' }).click(); await p.waitForTimeout(1500); check('浮標去的地方在海上', ['', '#'].includes(hashOf(p)) && await p.locator('.sea-root').isVisible(), hashOf(p))
   await go(p, '#sea/tower/~log', 2200); check('航海日誌讀得到', /第 \d+ 則/.test(await note(p)), await note(p)); await shot(p, 'log')
@@ -133,7 +138,7 @@ const testText = async () => {
 
 const testPhone = async () => {
   const p = await open('#sea/tower', { view: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 1.5 } }); await ready(p); await shot(p, 'm-tower')
-  for (const x of ['#sea/tower/~flow', '#sea/tower/~jobs', '#sea/tower/~repos', '#sea/tower/~oil', '#sea/tower/~talk', '#sea/find/圖資', `#sea/stars/${T0.id}/~chart`, `#sea/reports/${enc(REP.path)}/~read`]) { await go(p, x, 2000); check(`手機 ${x}：不會左右捲`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await shot(p, `m-${x.split('/').pop().replace(/\W/g, '')}`) }
+  for (const x of ['#sea/tower/~flow', '#sea/tower/~jobs', '#sea/tower/~repos', '#sea/tower/~oil', '#sea/tower/~talk', '#sea/find/圖資', `#sea/stars/${T0.id}/~chart`, `#sea/reports/${enc(REP.path)}/~read`]) { await go(p, x, 2000); if (x.endsWith('~oil')) await shot(p, 'm-oil'); check(`手機 ${x}：不會左右捲`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await shot(p, `m-${x.split('/').pop().replace(/\W/g, '')}`) }
   await clean(p, '手機')
 }
 

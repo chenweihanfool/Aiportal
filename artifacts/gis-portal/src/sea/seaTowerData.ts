@@ -2,7 +2,7 @@
 // 純函式，不發請求。手上沒有的就不畫，不補數字、不猜。
 import { EDGES, NODES, type BandId } from '../architectureData'
 import { formatValue, type ArchStats } from '../archStats'
-import type { BoardStatus, UsageData } from '../boardApi'
+import type { BoardStatus, GeminiUsage, UsageData } from '../boardApi'
 import type { StoredMessage } from '../chatApi'
 import { describeForecast, formatBytes } from '../diskView'
 import type { Topic } from '../knowledgeViewModel'
@@ -44,6 +44,8 @@ export interface TowerInput {
   arch: ArchStats | null
   usage: UsageData | null
   paid: PaidServicesData | null
+  /** 知識庫記的 Gemini 付費用量 */
+  gemini: GeminiUsage | null
   repos: readonly RepoItem[]
   tree: RepoTreeData | null
   weeks: Record<string, number[]> | null
@@ -165,8 +167,24 @@ const boxesOf = (i: TowerInput): TowerBox[] => (i.status?.available ? i.status.c
 })
 
 const usd = (v: number): string => `${v.toFixed(2)} 美元`
+const GEMINI_BILL = 'https://aistudio.google.com/billing'
+/** 上一次沒用成的原因，講白話 */
+const geminiWhy = (e: string): string => (e === '本月額度用完' ? '這個月的上限用完了' : /^HTTP (402|429)$/.test(e) ? 'Google 說額度不夠或太頻繁' : /^HTTP (400|401|403)$/.test(e) ? 'Google 不收這把金鑰或這次的要求' : /Timeout|URLError/i.test(e) ? '連不上或等太久' : '回答不完整')
+/** Gemini：Google 不給程式讀預付餘額，這裡是知識庫自己記的帳，油面＝這個月的上限還剩多少 */
+function geminiOil(g: GeminiUsage | null, nowMs: number): Omit<TowerOil, 'series'> {
+  const base = { id: 'gemini', t: 'Gemini 付費', refresh: true, href: GEMINI_BILL }, bill = '預付餘額和每月抵免 Google 不給程式讀，要到帳務頁看。'
+  if (!g || !(g.capUsd > 0)) return { ...base, v: null, word: '還沒有用量紀錄', figs: [], say: bill, level: '', reason: '' }
+  // 換月後到推送端送來新的一份之前，手上還是上個月的帳：新的一月從零算起（帳本用 UTC 月）
+  const now = new Date(nowMs).toISOString().slice(0, 7), used = g.month === now ? g.usedUsd : 0, calls = g.month === now ? g.calls : 0
+  const v = pct(100 - used / g.capUsd * 100), err = g.last?.error ?? '', at = whenText(ms(g.last?.at), nowMs)
+  return {
+    ...base, v, word: '', figs: [['本月用掉', usd(used)], ['本月上限', usd(g.capUsd)], ['用了', `${calls} 次`]],
+    say: `給知識庫的判準與人生觀用，用完就換回原本的模型，下個月再開始。這是知識庫自己記的帳${at ? `，上一次用是${at}` : ''}；HERMES 自己用掉的不在裡面。${bill}`,
+    level: err || v <= 5 ? 'warn' : '', reason: err ? `上一次沒用成，先換回原本的模型：${geminiWhy(err)}` : v <= 5 ? '這個月的上限快用完了' : '',
+  }
+}
 /** 每一種付費服務剩多少；沒有額度可讀的只留帳務頁 */
-export function oilOf(usage: UsageData | null, paid: PaidServicesData | null, nowMs: number): TowerOil[] {
+export function oilOf(usage: UsageData | null, paid: PaidServicesData | null, gemini: GeminiUsage | null, nowMs: number): TowerOil[] {
   const base = { refresh: false, figs: [] as Fig[], say: '', series: null, level: '' as Level, reason: '', v: null }, out: TowerOil[] = [], b = usage?.balance
   if (b && b.capUsd > 0) {
     const f = usage!.forecast, L = [...usage!.entries].sort((x, y) => x.enteredAt.localeCompare(y.enteredAt)).slice(-14).map((e) => pct(e.balanceUsd / b.capUsd * 100)), bad = f.level === 'warn' || f.level === 'crit'
@@ -181,6 +199,7 @@ export function oilOf(usage: UsageData | null, paid: PaidServicesData | null, no
     const L = d.data.balances.map((x) => `${{ CNY: '¥', USD: '$' }[x.currency] ?? `${x.currency} `}${x.total.toFixed(2)}`).join('、'), bad = !d.data.available || d.data.balances.every((x) => x.total <= 0)
     out.push({ ...base, id: 'deepseek', t: 'DeepSeek', word: `餘額 ${L}`, refresh: true, figs: [['餘額', L]], href: 'https://platform.deepseek.com/usage', level: bad ? 'crit' : '', reason: bad ? '沒有餘額可以用' : '' })
   } else out.push({ ...base, id: 'deepseek', t: 'DeepSeek', word: d?.status === 'ok' ? '沒有餘額資料' : dead(d), refresh: true, href: 'https://platform.deepseek.com/usage' })
+  out.push({ ...base, ...geminiOil(gemini, nowMs) })
   out.push({ ...base, id: 'claude', t: 'Claude', word: '看帳務頁', say: '這一種沒有地方可以自動讀剩多少，要到它的頁面看。', href: 'https://claude.ai/settings/usage' })
   out.push({ ...base, id: 'jev', t: 'JEV', word: '看帳務頁', say: '這一種沒有地方可以自動讀剩多少，要到它的頁面看。', href: 'https://typesafe.ai' })
   return out
@@ -223,7 +242,7 @@ export const talkOf = (messages: readonly StoredMessage[]): TowerTalk[] => messa
 export function towerOf(i: TowerInput): SeaTower {
   const at = ms(i.status?.computedAt)
   return {
-    now: clockOf(i.nowMs), bands: BANDS, nodes: nodesOf(i), ...jobsOf(i), feeds: feedsOf(i), gauges: gaugesOf(i), boxes: boxesOf(i), oil: oilOf(i.usage, i.paid, i.nowMs),
+    now: clockOf(i.nowMs), bands: BANDS, nodes: nodesOf(i), ...jobsOf(i), feeds: feedsOf(i), gauges: gaugesOf(i), boxes: boxesOf(i), oil: oilOf(i.usage, i.paid, i.gemini, i.nowMs),
     repos: reposOf(i.repos, i.tree, i.weeks), log: logOf(i), ver: versOf(i.versions), talk: talkOf(i.messages),
     stale: !i.status?.available ? '主機的狀況暫時讀不到' : i.status.stale ? `主機${at === null ? '一直' : `從${whenText(at, i.nowMs)}起就`}沒有回報，下面是當時的樣子` : '',
   }
