@@ -60,10 +60,14 @@ export function apiFetchTimelineList(
   return getJson<TimelineListResponse>(`hermes-timeline?${q.toString()}`, password)
 }
 
+/** 後端的週報編號是檔名那種「2026-第52週」；畫面與網址用 2026-W52，要內容時換回去 */
+export const serverPeriodKey = (level: TimelineLevel, periodKey: string): string =>
+  level === 'week' ? periodKey.replace(/^(\d{4})-W(\d{1,2})$/i, (_, y: string, w: string) => `${y}-第${w.padStart(2, '0')}週`) : periodKey
+
 export function apiFetchTimelineDetail(
   password: string, level: TimelineLevel, periodKey: string,
 ): Promise<TimelineDetail> {
   return getJson<TimelineDetail>(
-    `hermes-timeline/${encodeURIComponent(level)}/${encodeURIComponent(periodKey)}`, password,
+    `hermes-timeline/${encodeURIComponent(level)}/${encodeURIComponent(serverPeriodKey(level, periodKey))}`, password,
   )
 }

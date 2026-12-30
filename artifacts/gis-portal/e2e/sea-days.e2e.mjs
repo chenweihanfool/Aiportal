@@ -51,6 +51,13 @@ const textDay = async () => {
   check('文字版：沒有評分', !/今日評分/.test(t)); await clean(p, '日子（文字版）')
 }
 
+const week = async () => {
+  const R = data['/api/hermes-timeline?level=week&limit=100'].items.find((x) => x.hasReport), id = R.periodKey.replace('第', 'W').replace('週', '')
+  const p = await open(`#time/week/${id}`, {}); await ready(p); await p.waitForTimeout(1800); const n = +(/共 (\d+) 段/.exec(await note(p))?.[1] ?? 0)
+  check('週報：點進去讀得到內容', /^\d{4}-第\d\d週$/.test(R.periodKey) && n >= 3 && (await chapters(p)).length > 4, `${R.periodKey} ${await note(p)}`); await shot(p, 'week'); await clean(p, '週報')
+  const q = await open(`#time/week/${id}`, { nogl: true }); await q.waitForTimeout(2500); const t = await text(q); check('文字版：週報讀得到內容', !/這一期沒有報告|暫時讀不到/.test(t) && t.length > 200, t.slice(0, 200)); await clean(q, '週報（文字版）')
+}
+
 const PHONE = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 1.5, hasTouch: true, isMobile: true }
-await Promise.all([run('桌機', day('桌機')), run('手機', day('手機', PHONE)), run('文字版', textDay)])
+await Promise.all([run('桌機', day('桌機')), run('手機', day('手機', PHONE)), run('文字版', textDay), run('週報', week)])
 await finish()
