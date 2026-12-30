@@ -30,7 +30,11 @@ const testOne = async () => {
 const testMany = async () => {
   const p = await open('#isle/aa/in', { over: MANY }); await ready(p); await p.waitForTimeout(1500); await shot(p, 'judge-many')
   const L = await boxes(p); check('判斷很多時水面上三條、不疊字、都在畫面內', L.length === 3 && !clash(L) && L.every((b) => b[0] >= 0 && b[1] >= 0 && b[2] <= 1440 && b[3] <= 900), JSON.stringify(L))
-  check('排不下的寫在旁邊，一條都不少', (await p.locator('.flt-sec .judge-lbl').count()) === 27, String(await p.locator('.flt-sec .judge-lbl').count()))
+  check('排不下的寫在旁邊，一條都不少', (await p.locator('.flt-sec .judge-lbl:visible').count()) === 27, String(await p.locator('.flt-sec .judge-lbl:visible').count()))
+  for (const [w, h] of [[1440, 900], [900, 900], [1000, 420], [1440, 900]]) { // 畫面矮，水面放不下三條：放不下的回到旁邊
+    await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(2200); const sea = (await boxes(p)).length, side = await p.locator('.flt-sec .judge-lbl:visible').count()
+    check(`${w}×${h} 水面 ${sea} 條、旁邊 ${side} 條，加起來一條都不少`, sea + side === 30)
+  }
   await p.locator('.flt-sec .judge-lbl button').last().click(); await p.waitForTimeout(2200); check('旁邊的也點得開', /^#sea\/uses\/aa-\d+$/.test(hashOf(p)), hashOf(p)); await shot(p, 'judge-many-open')
   await go(p, '#isles', 2500); await shot(p, 'judge-isles'); await go(p, '#sea/uses', 2500); await shot(p, 'judge-list')
   await clean(p, '很多判斷')

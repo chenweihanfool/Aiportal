@@ -722,7 +722,7 @@ function update3DLabels() {
 
   for (const j of WORLD?.judgeAt?.L || []) { // 走到這一步靠什麼決定：寫在島前面的水上，先佔位置
     const p = j.node && scene3d.project(j.p[0], .14, j.p[1]), w = j.w || 200, h = j.h || 48, r = p && { left: p.x + 18, top: p.y - 17, right: p.x + 18 + w, bottom: p.y - 17 + h };
-    const on = p && p.inView && r.left > pad && r.right < W - pad && r.bottom < H - pad && !cachedHudObstacles.some((o) => rectsOverlap(r, o, 4)); if (j.node) { j.node.style.opacity = on ? '1' : '0'; j.node.style.pointerEvents = on ? 'auto' : 'none'; if (on) { j.node.style.transform = `translate3d(${r.left.toFixed(1)}px, ${r.top.toFixed(1)}px, 0)`; placed.push(r); } }
+    const on = p && p.inView && r.left > pad && r.right < W - pad && r.bottom < H - pad && !cachedHudObstacles.some((o) => rectsOverlap(r, o, 4)); if (j.node && j.on !== !!on) { j.on = !!on; clearTimeout(WORLD.judgeAt.tm); WORLD.judgeAt.tm = setTimeout(sideJudges, 400); } if (j.node) { j.node.style.opacity = on ? '1' : '0'; j.node.style.pointerEvents = on ? 'auto' : 'none'; if (on) { j.node.style.transform = `translate3d(${r.left.toFixed(1)}px, ${r.top.toFixed(1)}px, 0)`; placed.push(r); } }
   }
   const candidates = [];
   const curVoyageStop = state.mode === 'voyage' ? scene3d.activeVoyage?.legs?.[scene3d.activeLegIdx]?.stop : null;
@@ -1639,10 +1639,9 @@ function renderIsleFloat(harbourId, stopId) {
   };
 
   const judges = judgesAt(LIFE.uses, key);
-  const inBox = state.mobile || !scene3d ? judges : judges.slice(JUDGE_SEA); // 手機的水面放不下，全寫在這裡；電腦只寫水面上排不下的
-  if (inBox.length) {
-    const sec = document.createElement('div'); sec.className = 'flt-sec'; sec.innerHTML = `<h3 class="flt-sec-title">${inBox.length < judges.length ? `還靠這 ${inBox.length} 條判斷` : '走到這一步，靠什麼決定'}</h3>`;
-    for (const j of inBox) sec.appendChild(judgeNode(j)); box.appendChild(sec);
+  if (judges.length) { // 全部寫在這裡；電腦上水面真的寫得出來的那幾條，由 sideJudges 從這裡收起來
+    const sec = document.createElement('div'); sec.className = 'flt-sec flt-judges'; sec.innerHTML = '<h3 class="flt-sec-title">走到這一步，靠什麼決定</h3>';
+    for (const j of judges) { const n = judgeNode(j); n.dataset.use = j.u.id; sec.appendChild(n); } box.appendChild(sec);
   }
   const howItems = (stop.how && stop.how.length) ? stop.how : (stop.heads || []);
   addSection('怎麼做', howItems);
@@ -1724,6 +1723,11 @@ function judgeNode({ u, n, nx, home, from }) {
   const d = document.createElement('div'), b = document.createElement('button'), s = document.createElement('div'); d.className = 'judge-lbl'; b.type = 'button'; b.textContent = state.mobile ? u.s || u.t : u.t; s.className = 'step-sub';
   s.textContent = home ? useSummary(u) : `從「${ARCH.islandByKey.get(from)?.name || '別的步驟'}」流過來・${n ? `在這裡用了 ${n} 次` : `接下來會用到${nx > 1 ? ` ${nx} 處` : ''}`}`;
   b.addEventListener('click', () => goThing(WORLD.find(`uses/${u.id}`))); d.append(b, s); return d;
+}
+/** 水面上看得到的，旁邊就不重複；被擠出畫面的留在旁邊，一條都不會漏 */
+function sideJudges() {
+  const sec = document.querySelector('#isle-float .flt-judges'), at = WORLD?.judgeAt; if (!sec || !at) return; const sea = new Set(at.L.filter((j) => j.on).map((j) => j.u.id)), all = [...sec.querySelectorAll('.judge-lbl')];
+  for (const n of all) n.hidden = sea.has(n.dataset.use); const left = all.filter((n) => !n.hidden).length; sec.hidden = !left; sec.querySelector('h3').textContent = left < all.length ? `還靠這 ${left} 條判斷` : '走到這一步，靠什麼決定';
 }
 /** 停在一座步驟島：把它靠的判斷排在島前面的水上 */
 function layJudges() {
