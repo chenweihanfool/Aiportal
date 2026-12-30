@@ -1,5 +1,5 @@
 // 一片海要的資料：海圖、想法、遊記、六維先開海；時間列表、甘特圖、行程平行背景補入，單期內容點進才抓。
-import { apiFetchBoardStatus, apiFetchIdeas, apiFetchPaidServices, apiFetchUsage, type BoardStatus } from '../boardApi'
+import { apiFetchBoardStatus, apiFetchIdeas, apiFetchGeminiUsage, apiFetchPaidServices, apiFetchUsage, type BoardStatus } from '../boardApi'
 import { apiFetchArchStats } from '../archStats'
 import { fetchMessages } from '../chatApi'
 import { apiFetchReports } from '../briefView'
@@ -272,20 +272,20 @@ async function fetchCorrections(pw: string, signal: AbortSignal): Promise<Correc
 /** 燈塔：主機、班表、推送、用量、倉庫、紀錄、對話。哪一塊讀不到就少那一塊；連主機狀況都沒有的舊後端不畫燈塔 */
 export async function loadSeaTower(pw: string, signal: AbortSignal): Promise<SeaTower> {
   const soft = <T,>(p: Promise<T>): Promise<T | null> => p.catch(() => null)
-  const [status, history, pipeline, arch, usage, paid, repos, tree, weeks, topics, corrections, search, activity, messages] = await Promise.all([
+  const [status, history, pipeline, arch, usage, paid, gemini, repos, tree, weeks, topics, corrections, search, activity, messages] = await Promise.all([
     soft(apiFetchBoardStatus(pw) as Promise<BoardStatus & Pick<HermesStatusData, 'scheduledTasks'>>), soft(apiFetchHermesStatusHistory(pw, 30)), soft(apiFetchHermesPipeline(pw)), soft(apiFetchArchStats(pw)),
-    soft(apiFetchUsage(pw)), soft(apiFetchPaidServices(pw)), soft(apiFetchRepos(pw)), soft(apiFetchRepoTree(pw)), soft(apiFetchRepoActivity(pw)),
+    soft(apiFetchUsage(pw)), soft(apiFetchPaidServices(pw)), soft(apiFetchGeminiUsage(pw)), soft(apiFetchRepos(pw)), soft(apiFetchRepoTree(pw)), soft(apiFetchRepoActivity(pw)),
     soft(apiFetchTopicsData(pw)), soft(fetchCorrections(pw, signal)), soft(fetchSearchStats14(pw)), soft(apiFetchHermesActivity(pw, 60)), soft(fetchMessages(pw)),
   ])
   return towerOf({
-    nowMs: Date.now(), status, history: history ?? [], pipeline, arch, usage, paid, repos: repos?.repos ?? [], tree, weeks: weeks?.weeks ?? null,
+    nowMs: Date.now(), status, history: history ?? [], pipeline, arch, usage, paid, gemini, repos: repos?.repos ?? [], tree, weeks: weeks?.weeks ?? null,
     topics: topics?.value?.topics ?? [], corrections: corrections ?? [], search: search?.value ?? null, activity: activity ?? [], versions: VERSION_HISTORY, messages: messages ?? [],
   })
 }
 
 /** 只有版本歷程的燈塔：版本就在程式裡，點版本號不必等主機、倉庫那些資料回來 */
 export const versionTower = (): SeaTower => ({ partial: true, ...towerOf({
-  nowMs: Date.now(), status: null, history: [], pipeline: null, arch: null, usage: null, paid: null, repos: [], tree: null, weeks: null,
+  nowMs: Date.now(), status: null, history: [], pipeline: null, arch: null, usage: null, paid: null, gemini: null, repos: [], tree: null, weeks: null,
   topics: [], corrections: [], search: null, activity: [], versions: VERSION_HISTORY, messages: [],
 }) })
 

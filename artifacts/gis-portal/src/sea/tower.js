@@ -43,7 +43,8 @@ export function buildTowerThings(D, tall) {
   M.gauges = D.gauges.map((g, i) => put(-12.2 - i * 3.9, -5.2, { id: 'g-' + g.id, tw: 'gauge', text: `${g.t}　${Math.round(g.v)}%`, full: g.t, y: 5.3, h: .8, raw: g, col: g.v > 85 ? EMBER : WHITE }));
   M.boats = D.boxes.map((b, i) => put(-10.6 - (i % 5) * 2.9 - Math.floor(i / 5) * 1.4, -9.4 - Math.floor(i / 5) * 3.4, { id: 'b-' + b.id, tw: 'boat', text: b.t, full: b.t, y: 1.2, h: .62, raw: b, col: bad(b) ? EMBER : WHITE }));
   // 燈油：一盞一種付費服務，油面多高就剩多少
-  M.oil = D.oil.map((o, i) => put(8.4 + i * 3.2, -8.6, { id: 'o-' + o.id, tw: 'oil', text: oilText(o), full: o.t, y: 3.5 + (i % 2) * .85, h: .72, raw: o, col: o.v !== null && o.v < 20 ? EMBER : WHITE }));
+  const gap = Math.min(3.2, 12.8 / Math.max(1, D.oil.length - 1));   // 總寬固定：多一盞就排密一點，不壓到右邊的說明、手機也不出畫面
+  M.oil = D.oil.map((o, i) => put(8.4 + i * gap, -8.6, { id: 'o-' + o.id, tw: 'oil', text: oilText(o), full: o.t, y: 3.5 + (i % (D.oil.length > 5 ? 3 : 2)) * .85, h: .72, raw: o, col: o.v !== null && o.v < 20 ? EMBER : WHITE }));
   // 蚵棚：一座一個倉庫，十二串是最近十二週，越亮那週動得越多
   M.racks = []; let col = 0; D.repos.domains.forEach((d, i) => {
     const L = D.repos.list.filter((r) => r.domain === d.id), w = 2, nc = tall ? 2 : 3, u0 = RACK[0] + (i % nc) * 17 - 6, v0 = RACK[1] + Math.floor(i / nc) * 21; put(u0 + 3.4, v0 - 4.2, { id: 'd-' + d.id, tw: 'domain', sign: true, text: d.t, full: d.t, y: .1, h: 1.35, raw: d, col: GOLD });

@@ -66,6 +66,7 @@
 | `calendar-today` | 1 | 今天的行程：只有標題、開始／結束時間、地點文字；不含與會者、描述、會議連結（台北日期，私領域） |
 | `templates` | 1 | 公文範本索引：檔名、家族、類別、文件類型、版本、別名與檔案位置（`root`＋`rel`）；下載走 `GET /api/templates/:id/file`（3.9.0） |
 | `insight-weave` | 1 | 心得 AI 編織層：燈塔／橋／張力／知識庫交織（kb-pipeline 每週）；使用者確認／否決走 `GET`／`POST /api/insights/weave/verdicts`（見 `docs/insight-weave-api.md`） |
+| `gemini-usage` | 1 | Gemini 付費額度：知識庫自己記的當月用量、上限、上一次用成了沒（kb-pipeline `feed-pusher.py gemini-usage`，內容有變才推） |
 | `idea-map` | 1 | 想法地圖：脈絡、想法歸屬與關聯（kb-pipeline `idea-map-pusher.py`，內容有變才推）；✓／✕ 走同一組 verdicts 端點（項目 id `R-…`） |
 | `idea-collisions` | 1 | 可能的想法：想法×心得×知識撞出來的卡片（kb-pipeline `idea-collisions-pusher.py`，內容有變才推）；收下走同一組 verdicts 端點（項目 id `X-…`，沒有否決） |
 

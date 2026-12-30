@@ -1,6 +1,6 @@
 // 海上做得到的事（7.6.0）：改一句、改目標、搬倉庫、看燈油、跟 HERMES 說話。
 // 寫入類一律回 Promise<string | null>：null＝存好了，字串＝沒存成的原因，由海上說出來並還原。
-import { apiFetchPaidServices, apiFetchUsage } from '../boardApi'
+import { apiFetchGeminiUsage, apiFetchPaidServices, apiFetchUsage } from '../boardApi'
 import { answerApproval, fetchChatStatus, fetchMessages, fetchRun, newChat, readEvents, requestRestart, sendMessage, stopRun } from '../chatApi'
 import { applyEvent, applyStatus, emptyRun, parseSse, restartText, type Approval, type RunView } from '../chatView'
 import { apiAddGoalLink, apiCreateGoal, apiDeleteGoalLink, apiFetchGoals, apiUpdateGoal } from '../goalsApi'
@@ -61,8 +61,9 @@ export const setRepoDomain = (pw: string, tower: SeaTower | null, repo: string, 
   return sub ? saved(() => apiSaveRepoOverride(pw, repo, { domain, sub, confirmed: true })) : Promise.resolve('這一區還沒有細項，搬不過去')
 }
 export async function refreshOil(pw: string, id: string): Promise<TowerOil | null> {
-  const [usage, paid] = await Promise.all([id === 'ollama' ? apiFetchUsage(pw) : null, id === 'ollama' ? null : apiFetchPaidServices(pw)])
-  return oilOf(usage, paid, Date.now()).find((o) => o.id === id) ?? null
+  const own = id === 'ollama' || id === 'gemini'
+  const [usage, paid, gemini] = await Promise.all([id === 'ollama' ? apiFetchUsage(pw) : null, own ? null : apiFetchPaidServices(pw), id === 'gemini' ? apiFetchGeminiUsage(pw) : null])
+  return oilOf(usage, paid, gemini, Date.now()).find((o) => o.id === id) ?? null
 }
 export const backup = (pw: string, today: string): Saved => saved(async () => saveBlob(await apiExportData(pw), `aiportal-backup-${today}.json`))
 
