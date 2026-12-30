@@ -5,7 +5,7 @@ import { towerSay } from './tower.js'
 import { clockTimes, logOf, NOT_YET, oilOf, reposOf, RUNNING, talkOf, towerOf, upText, whenText, type TowerInput } from './seaTowerData'
 
 const NOW = Date.parse('2026-12-23T01:00:00Z') // 台灣週三 09:00
-const NONE: TowerInput = { nowMs: NOW, status: null, history: [], pipeline: null, arch: null, usage: null, paid: null, repos: [], tree: null, weeks: null, topics: [], corrections: [], search: null, activity: [], versions: [], messages: [] }
+const NONE: TowerInput = { nowMs: NOW, status: null, history: [], pipeline: null, arch: null, usage: null, paid: null, gemini: null, repos: [], tree: null, weeks: null, topics: [], corrections: [], search: null, activity: [], versions: [], messages: [] }
 const status = (o: object): TowerInput['status'] => ({ available: true, cpuPercent: null, memPercent: null, disks: [], containers: [], scheduledTasks: [], computedAt: '2026-12-23T00:58:00Z', stale: false, pushers: [], ...o }) as unknown as TowerInput['status']
 const job = (name: string, schedule: string, lastRunTime: string | null, lastTaskResult: number | null): HermesScheduledTaskInfo => ({ name, schedule, lastRunTime, lastTaskResult }) as unknown as HermesScheduledTaskInfo
 
@@ -42,9 +42,19 @@ describe('讀不到就說讀不到', () => {
     expect(T.stale).toContain('昨天 03:00'); expect(T.gauges.map((g) => g.id)).toEqual(['mem'])
   })
   it('付費服務：沒接上、讀不到、沒有百分比，寫的字不一樣', () => {
-    const O = oilOf(null, { tavily: { status: 'no-key' }, deepseek: { status: 'ok', data: { available: true, balances: [{ currency: 'CNY', total: 12.5 }] } } } as never, NOW)
-    expect(O.map((o) => [o.id, o.v, o.word])).toEqual([['ollama', null, '還沒有餘額紀錄'], ['tavily', null, '還沒接上'], ['deepseek', null, '餘額 ¥12.50'], ['claude', null, '看帳務頁'], ['jev', null, '看帳務頁']])
-    expect(oilOf(null, { tavily: { status: 'ok', data: { used: 950, limit: 1000, plan: null } }, deepseek: { status: 'error' } } as never, NOW)[1]).toMatchObject({ v: 5, level: 'crit' })
+    const O = oilOf(null, { tavily: { status: 'no-key' }, deepseek: { status: 'ok', data: { available: true, balances: [{ currency: 'CNY', total: 12.5 }] } } } as never, null, NOW)
+    expect(O.map((o) => [o.id, o.v, o.word])).toEqual([['ollama', null, '還沒有餘額紀錄'], ['tavily', null, '還沒接上'], ['deepseek', null, '餘額 ¥12.50'], ['gemini', null, '還沒有用量紀錄'], ['claude', null, '看帳務頁'], ['jev', null, '看帳務頁']])
+    expect(oilOf(null, { tavily: { status: 'ok', data: { used: 950, limit: 1000, plan: null } }, deepseek: { status: 'error' } } as never, null, NOW)[1]).toMatchObject({ v: 5, level: 'crit' })
+  })
+  it('Gemini 付費：剩多少照自己記的帳算；換月歸零、沒用成要說', () => {
+    const g = { month: '2026-12', usedUsd: 2, capUsd: 8, calls: 3, model: 'gemini-4-neon', last: { at: '2026-12-22T15:00:00Z', error: '' }, receivedAt: null }
+    const at = (x: object, now = NOW) => oilOf(null, null, { ...g, ...x }, now).find((o) => o.id === 'gemini')!
+    expect(at({})).toMatchObject({ v: 75, level: '', figs: [['本月用掉', '2.00 美元'], ['本月上限', '8.00 美元'], ['用了', '3 次']] })
+    expect(at({}).say).toContain('上一次用是昨天 23:00')
+    expect(at({}, Date.parse('2027-01-02T00:00:00Z'))).toMatchObject({ v: 100, figs: [['本月用掉', '0.00 美元'], ['本月上限', '8.00 美元'], ['用了', '0 次']] })
+    expect(at({ usedUsd: 7.8 })).toMatchObject({ level: 'warn', reason: '這個月的上限快用完了' })
+    expect(at({ last: { at: '', error: 'HTTP 402' } })).toMatchObject({ v: 75, level: 'warn' })
+    expect(at({ last: { at: '', error: 'HTTP 402' } }).reason).toContain('額度不夠')
   })
 })
 

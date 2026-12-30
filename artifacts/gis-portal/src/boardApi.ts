@@ -43,6 +43,15 @@ export async function apiFetchPaidServices(pw: string): Promise<PaidServicesData
   return r.json() as Promise<PaidServicesData>
 }
 
+/** 知識庫自己記的 Gemini 付費用量（feed gemini-usage）；還沒用過是 null */
+export interface GeminiUsage { month: string; usedUsd: number; capUsd: number; calls: number; model: string; last: { at: string; error: string } | null; receivedAt: string | null }
+export async function apiFetchGeminiUsage(pw: string): Promise<GeminiUsage | null> {
+  const r = await fetch(`${API_BASE}api/feed/gemini-usage`, { headers: authHeaders(pw) })
+  if (!r.ok) throw new Error('Failed to fetch gemini usage')
+  const d = await r.json() as { payload?: Omit<GeminiUsage, 'receivedAt'> | null; receivedAt?: string | null }
+  return d.payload ? { ...d.payload, receivedAt: d.receivedAt ?? null } : null
+}
+
 export interface BalanceInput { balanceUsd: number; capUsd?: number; refillAt?: string; monthUsedUsd?: number }
 
 /** 成功回 null；失敗回人話錯誤訊息（後端驗證訊息原樣帶出）。 */

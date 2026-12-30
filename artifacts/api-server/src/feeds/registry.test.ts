@@ -45,6 +45,13 @@ describe("feed registry", () => {
     expect(validateFeedRequest("kb-arch-stats", body({ computedAt: ok.computedAt, nodes: { L1: { metrics: [{ label: "x" }] } } })).ok).toBe(false);
   });
 
+  it("gemini-usage：推送端的形狀通過；負數、沒有上限、多餘欄位被擋", () => {
+    const body = (payload: unknown) => ({ schemaVersion: 1, generatedAt: "2026-12-30", payload });
+    const ok = { month: "2026-12", usedUsd: 0.0123, capUsd: 8, calls: 1, model: "gemini-4-neon", last: { at: "2026-12-30T15:00:00+00:00", error: "" } };
+    for (const p of [ok, { ...ok, last: null }]) expect(validateFeedRequest("gemini-usage", body(p)).ok).toBe(true);
+    for (const p of [{ ...ok, usedUsd: -1 }, { ...ok, capUsd: 0 }, { ...ok, month: "12" }, { ...ok, key: "x" }]) expect(validateFeedRequest("gemini-usage", body(p)).ok).toBe(false);
+  });
+
   it("thing-dims：推送端的形狀通過；空面向、重複、未知種類、理由過長被擋", () => {
     const body = (things: unknown) => ({ schemaVersion: 1, generatedAt: "2026-12-23", payload: { generatedAt: "2026-12-23T23:00:00+08:00", things } });
     const t = { kind: "event", id: "L1-2026-12-22-001", dims: ["calm"], why: "趕了三天" };

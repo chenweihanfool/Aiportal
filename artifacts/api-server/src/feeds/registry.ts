@@ -2093,6 +2093,23 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
     },
   },
   // 業務步驟島上的「判斷」：一條判斷從哪件案子來、用在哪、接下來哪裡會用到；推送端 kb-pipeline scripts/kbcore/case_judgments.py（每晚一次）。
+  "gemini-usage": {
+    version: 1,
+    label: "付費模型額度",
+    page: "系統",
+    description: "知識庫自己記的 Gemini 付費用量：這個月用掉多少、上限多少、上一次用成了沒（kb-pipeline 有變才推）",
+    maxBytes: 4 * 1024,
+    schema: {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      title: "gemini-usage v1：Gemini 付費額度",
+      ...seaObj(["month", "usedUsd", "capUsd", "calls", "model", "last"], {
+        month: { type: "string", pattern: "^\\d{4}-\\d{2}$" },
+        usedUsd: { type: "number", minimum: 0 }, capUsd: { type: "number", exclusiveMinimum: 0 }, calls: { type: "integer", minimum: 0 },
+        model: seaText(60, 1),
+        last: { anyOf: [{ type: "null" }, seaObj(["at", "error"], { at: seaText(40), error: seaText(80) })] },
+      }),
+    },
+  },
   "case-judgments": {
     version: 1,
     label: "案件裡的判斷",

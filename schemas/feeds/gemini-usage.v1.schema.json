@@ -1,0 +1,64 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "gemini-usage v1：Gemini 付費額度",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "month",
+    "usedUsd",
+    "capUsd",
+    "calls",
+    "model",
+    "last"
+  ],
+  "properties": {
+    "month": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}$"
+    },
+    "usedUsd": {
+      "type": "number",
+      "minimum": 0
+    },
+    "capUsd": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "calls": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 60
+    },
+    "last": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "at",
+            "error"
+          ],
+          "properties": {
+            "at": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 40
+            },
+            "error": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 80
+            }
+          }
+        }
+      ]
+    }
+  }
+}
