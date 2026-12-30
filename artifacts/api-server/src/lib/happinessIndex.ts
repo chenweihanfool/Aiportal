@@ -86,6 +86,10 @@ export interface HappinessConfig {
 //
 // 2026-12-30（7.7.0）：心智改成「新想法＋已實現想法＋心得＋完成任務」，每件 1、慢慢消退（mindCombined.ts）。
 //   權重沒動，但心智換了尺，之前的列要重算過（POST /api/admin/happiness/recompute）才能比較，所以沒有相容的舊版本。
+//
+// 2026-12-30（7.7.2）：玩樂把放假算進去（週末與國定假日，playScore.ts），放假日不退。一樣要重算過才能比較。
+// 同日（7.7.3）：個人請假也算放假。
+// 同日（7.8.1）：放假日改成退上班日的三分之一。
 
 export const HAPPINESS_CONFIG: HappinessConfig = {
   lifeFreedomWeight: 0.172,
@@ -97,8 +101,14 @@ export const HAPPINESS_CONFIG: HappinessConfig = {
   weakestLinkWeight: 0.15,
   smoothingTodayWeight: 1,
   smoothingYesterdayWeight: 0,
-  scoringMode: "v4-40/60-pools(play,relation+near,mind-count)",
+  scoringMode: "v4-40/60-pools(play+rest+leave+fade,relation+near,mind-count)",
 };
+/** 7.7.3：請假也算了，但放假日完全不退 */
+export const SCORING_MODE_BEFORE_FADE = "v4-40/60-pools(play+rest+leave,relation+near,mind-count)";
+/** 7.7.2：週末與國定假日算了，個人請假還沒算 */
+export const SCORING_MODE_BEFORE_LEAVE = "v4-40/60-pools(play+rest,relation+near,mind-count)";
+/** 7.7.0 起到放假算進玩樂之前：心智已是現在的算法，重算時沿用當天存的 */
+export const SCORING_MODE_BEFORE_REST = "v4-40/60-pools(play,relation+near,mind-count)";
 
 if (
   Math.abs(
@@ -127,7 +137,7 @@ export function getHappinessConfigVersion(config: HappinessConfig = HAPPINESS_CO
   return createHash("sha256").update(serialized).digest("hex").slice(0, 12);
 }
 
-/** 跟現在同一把尺的舊版本。心智換算法後沒有；舊列靠重算值（v4_score）比較 */
+/** 跟現在同一把尺的舊版本。心智、玩樂換算法後沒有；舊列靠重算值（v4_score）比較 */
 export function compatibleConfigVersions(_retired = false): string[] {
   return [];
 }

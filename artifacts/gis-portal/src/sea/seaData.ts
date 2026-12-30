@@ -537,7 +537,7 @@ export function dimsOf(summaries: readonly DashboardSummary[], history: readonly
     const score = hhi[d.scoreKey]
     const series = days.map((p): [string, number | null] => { const v = p.components?.[d.key]; return [p.date, typeof v === 'number' ? v : null] })
     if (typeof score !== 'number' || series.filter((x) => x[1] !== null).length < 8) return []
-    const figs = (factsOf(d.key, d.subsystemId ? of(d.subsystemId) : null, hhi)?.figs ?? []).filter((f) => f.value !== '—').slice(0, d.key === 'mind' ? 5 : 3).map((f): [string, string] => [f.label, f.value])
+    const figs = (factsOf(d.key, d.subsystemId ? of(d.subsystemId) : null, hhi)?.figs ?? []).filter((f) => f.value !== '—').slice(0, d.key === 'mind' ? 5 : d.key === 'travel' ? 4 : 3).map((f): [string, string] => [f.label, f.value])
     const items = d.key === 'mind' ? mindItems(hhi) : []
     return [{ id: d.key, t: d.label, color: d.color, score, figs, series, ...(items.length ? { items } : {}) }]
   })
