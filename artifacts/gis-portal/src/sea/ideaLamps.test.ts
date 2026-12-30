@@ -20,7 +20,7 @@ describe('想法之海', () => {
     const B = make(), a = B.seq[1], s = B.shelf[0]
     expect(B.toFront(a)).toBe(true); expect(B.toFront(a)).toBe(false); expect(B.toFront(s)).toBe(true); expect(B.front()).toBe(s); expect(B.toFront(s)).toBe(false); expect(B.toFront(B.sky[0].t)).toBe(false)
   })
-  it('說做完了升上天、說先擱著沉下去、重新拿出來回到水面；複製失敗的不動', () => {
+  it('說做完了升上天、說先擱著沉下去、重新拿出來回到水面；沒送成的不動', () => {
     const B = make(), said = new Map<string, any>(); B.said = said as any; const at = performance.now() - 5000
     said.set('b', { k: 'done', ok: false, at }); B.tick(S, true, null); expect(ids(B.seq)).toContain('b')
     said.set('b', { k: 'done', ok: true, at }); said.set('a', { k: 'archive', ok: true, at }); B.tick(S, true, null)

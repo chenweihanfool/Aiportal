@@ -37,13 +37,15 @@ let failed = 0
 const check = (name, ok, more = '') => { if (!ok) failed++; console.log(`${ok ? '✓' : '✗'} ${name}${ok ? '' : `　${more}`}`) }
 const DESK = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.5 }
 
+const SAID = [{ event: 'message.delta', delta: '記下了，' }, { event: 'run.completed', output: '記下了，會寫進今天的日記。' }].map((x) => `data: ${JSON.stringify(x)}\n\n`).join('') // HERMES 的假回話
+const talks = (p) => p.posts.filter((x) => x.startsWith('/api/hermes-chat/messages ')).map((x) => JSON.parse(x.slice(x.indexOf(' ') + 1)).message)
 // 同時最多開 4 頁：開太多畫面會慢到等不及，測試就時好時壞
 let slots = 4
 const queue = []
 const take = () => (slots > 0 ? (slots--, Promise.resolve()) : new Promise((r) => queue.push(r)))
 const give = () => { const n = queue.shift(); if (n) n(); else slots++ }
 
-async function open(hash, { view = DESK, nogl = false, sea = true, voted = true, late = 0, noReport = false } = {}) {
+async function open(hash, { view = DESK, nogl = false, sea = true, voted = true, late = 0, noReport = false, chat = true } = {}) {
   await take()
   const ctx = await browser.newContext(view)
   ctx.on('close', give)
@@ -62,6 +64,8 @@ async function open(hash, { view = DESK, nogl = false, sea = true, voted = true,
     const req = r.request()
     const u = new URL(req.url())
     if (req.method() === 'POST') page.posts.push(`${u.pathname} ${req.postData()}`)
+    if (req.method() === 'POST' && u.pathname === '/api/hermes-chat/messages') return chat ? r.fulfill({ json: { runId: 'r1', sessionId: 's', isNew: false } }) : r.fulfill({ status: 500, json: { message: '虛構的沒有回應' } })
+    if (u.pathname === '/api/hermes-chat/runs/r1/events') return r.fulfill({ contentType: 'text/event-stream', body: SAID })
     if (!voted && req.method() === 'GET' && u.pathname === '/api/insights/views/verdicts') return r.fulfill({ json: { verdicts: [] } })
     if (req.method() === 'POST' && /verdicts$/.test(u.pathname)) return r.fulfill({ status: 201, json: { ok: true } })
     if (u.pathname === '/api/feed/sea-world' && !sea) return r.fulfill({ status: 404, json: {} })
@@ -140,6 +144,24 @@ const testHeart = async () => {
   await p.context().close()
 }
 
+// 1b. 想法之海：還沒實現的在水上、擱著的在水裡、做成的在天上；舊網址都到同一片海；沒送成時燈不動
+const testIdeaSea = async () => {
+  const p = await open('#sea/ideas/shelf', { chat: false }); await ready(p)
+  check('舊的「先擱著的」網址到想法之海', p.url().endsWith('#sea/ideas'), p.url())
+  const tabs = await p.locator('#mind-bars button').allInnerTexts()
+  check('頁籤只剩四個，擱著的和做成的不另外分頁', tabs.length === 4 && !tabs.some((x) => /擱著/.test(x)), tabs.join())
+  const sub = await text(p), n = /水上 (\d+) 盞還沒實現，水裡 (\d+) 盞先擱著，天上 (\d+) 盞做成了/.exec(sub)
+  check('說得出三個地方各有幾盞', !!n && +n[1] > 0, sub.slice(0, 200))
+  const Q = p.locator('#idea-quick'), first = await Q.innerText(), btn = Q.locator('button', { hasText: '做完了' })
+  check('最前面那盞旁邊直接有狀態字', (await btn.count()) === 1, first)
+  await btn.click(); await Q.locator('button', { hasText: '送出' }).click(); await Q.locator('button', { hasText: '再送一次' }).waitFor({ timeout: 6000 }).catch(() => {}); await p.waitForTimeout(1500)
+  const after = await text(p), m = /天上 (\d+) 盞/.exec(after)
+  check('沒送成：說得出原因、內容留著、燈沒有升天', /沒有送出去/.test(await Q.innerText()) && /已完成/.test(await Q.locator('textarea').inputValue()) && m?.[1] === n?.[3], await Q.innerText()); await shot(p, 'idea-sea-fail')
+  await Q.locator('button', { hasText: '不送了' }).click(); await p.evaluate(() => { location.hash = '#sea/ideas/every' }); await p.waitForTimeout(700)
+  check('舊的「全部想法」網址到想法之海', p.url().endsWith('#sea/ideas'), p.url())
+  check('想法之海 pageerror 為 0', p.errors.length === 0, p.errors.join('|')); await p.context().close()
+}
+
 // 2. 想法海：想法→心得、篩選網址、可能的想法（含 kb）、推播與明日報告
 const testIdeasAndToday = async () => {
   const p = await open('#sea/ideas')
@@ -147,7 +169,7 @@ const testIdeasAndToday = async () => {
   await shot(p, 'ideas-all')
 
   // 篩選網址
-  for (const [label, slug] of [['先擱著的', 'shelf'], ['全部想法', 'every'], ['可能的', 'maybe'], ['反覆回來', 'back'], ['怎麼想的', 'how']]) {
+  for (const [label, slug] of [['可能的', 'maybe'], ['反覆回來', 'back'], ['怎麼想的', 'how']]) {
     await p.locator('#mind-bars button', { hasText: label }).click()
     await p.waitForTimeout(300)
     check(`想法篩選「${label}」→ #sea/ideas/${slug}`, p.url().endsWith(`#sea/ideas/${slug}`), p.url())
@@ -170,15 +192,18 @@ const testIdeasAndToday = async () => {
   await p.waitForFunction(() => ['~0', '~2s', '~3s'].every((k) => __chart.things().some((t) => t.key === 'ideas/IDEA-0001' + k)), null, { timeout: 9000 }).catch(() => {})
   const branch = await p.evaluate(() => __chart.things().filter((t) => t.key.startsWith('ideas/IDEA-0001~')).map((t) => t.text).join('｜'))
   check('想法打開：看得到從哪來、會用在業務哪一步、有關的心得', /整理照片時一直重複改檔名/.test(branch) && /甲業務・收件/.test(branch) && /收件時不用再改檔名/.test(branch) && /都在說重複的事/.test(branch), branch)
-  await p.context().grantPermissions(['clipboard-read', 'clipboard-write'])
-  const doneBtn = p.locator('#thing-note .idea-say button', { hasText: '做完了' })
+  const say = p.locator('#thing-note .idea-say'), doneBtn = say.locator('button', { hasText: '做完了' })
   check('想法打開：看得到狀態字，「做完了」點得到', (await doneBtn.count()) === 1)
   if (await doneBtn.count()) {
     await doneBtn.click(); await p.waitForTimeout(200)
-    const clip = await p.evaluate(() => navigator.clipboard.readText())
-    check('點「做完了」複製好給 HERMES 的話', /^💡✅ IDEA-0001「.+」已完成\n（請照想法庫格式寫進今天的日記）$/.test(clip), clip)
-    check('畫面說已複製，人還留在這個想法', /已複製「做完了」/.test(await p.locator('#thing-note').innerText()) && p.url().endsWith('#sea/ideas/IDEA-0001'))
+    const draft = await say.locator('textarea').inputValue()
+    check('點「做完了」：輸入框填好給 HERMES 的話，還沒送出', /^💡✅ IDEA-0001「.+」已完成\n（請照想法庫格式寫進今天的日記）$/.test(draft) && talks(p).length === 0, `${draft} ${talks(p).length}`)
     await shot(p, 'idea-say')
+    await say.locator('button', { hasText: '不送了' }).click(); await p.waitForTimeout(150)
+    check('按「不送了」回到狀態字，什麼都沒送', (await doneBtn.count()) === 1 && talks(p).length === 0)
+    await doneBtn.click(); await say.locator('textarea').fill(`${draft}\n謝謝`); await say.locator('button', { hasText: '送出' }).click()
+    await p.waitForFunction(() => /HERMES：/.test(document.querySelector('#thing-note .idea-say')?.textContent || ''), null, { timeout: 6000 }).catch(() => {})
+    check('按送出才送、照改過的內容送一次，回話寫在旁邊，人還留在這個想法', talks(p).length === 1 && talks(p)[0] === `${draft}\n謝謝` && /記下了/.test(await say.innerText()) && p.url().endsWith('#sea/ideas/IDEA-0001'), `${JSON.stringify(talks(p))} ${await say.innerText()}`)
   }
   const toInsBtn = p.locator('#thing-note .tn-links button', { hasText: '讓你想通：' })
   check('想法有「讓你想通」連到心得', (await toInsBtn.count()) >= 1)
@@ -313,9 +338,8 @@ const testTextViews = async () => {
   check('文字版・想法列得出全部想法／可能的想法／反覆回來／怎麼想的',
     /把陽台改成小菜園/.test(ideasTv) && /把菜園收成寫進相簿/.test(ideasTv) && /同一件事想了又想/.test(ideasTv) && /先問為什麼要做/.test(ideasTv),
     ideasTv.slice(0, 300))
-  await p.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await p.locator('#text-view .idea-say button', { hasText: '先擱著' }).first().click(); await p.waitForTimeout(200)
-  check('文字版也能點狀態複製', /^💡🗄️ IDEA-\d{4}「.+」封存/.test(await p.evaluate(() => navigator.clipboard.readText())))
+  check('文字版點狀態：輸入框填好、還沒送出', /^💡🗄️ IDEA-\d{4}「.+」封存/.test(await p.locator('#text-view .idea-say textarea').inputValue()) && talks(p).length === 0)
   await shot(p, 'idea-say-text')
   await p.locator('#btn-toggle-text').click()
   await p.waitForTimeout(200)
@@ -394,7 +418,7 @@ const testRedirectsAndFallbacks = async () => {
   await ng.context().close()
 }
 
-await Promise.all([testHeart(), testIdeasAndToday(), testActs(), testProposalAndTask(), testPhone(), testTextViews(), testRedirectsAndFallbacks()])
+await Promise.all([testHeart(), testIdeaSea(), testIdeasAndToday(), testActs(), testProposalAndTask(), testPhone(), testTextViews(), testRedirectsAndFallbacks()])
 await browser.close()
 server.close()
 console.log(failed ? `${failed} 項沒過` : '全部通過')
