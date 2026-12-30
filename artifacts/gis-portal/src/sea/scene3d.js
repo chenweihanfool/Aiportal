@@ -2398,7 +2398,7 @@ export class Scene3D {
     const el = this.stageEl;
     const isInteractiveUI = (target) => {
       if (!target || !target.closest) return false;
-      return !!target.closest('input, textarea, #text-view, #all-cases-panel, #voyage-float, #isle-float, #timeline-bar, #case-dock, #hud-top, #places, #thing-note, #btn-toggle-text');
+      return !!target.closest('input, textarea, #text-view, #all-cases-panel, #voyage-float, #isle-float, #timeline-bar, #case-dock, #hud-top, #places, #thing-note, .idea-say, #btn-toggle-text');
     };
     const isBareSeaEvent = (target) => {
       if (!target || !target.closest) return false;

@@ -3769,10 +3769,11 @@ async function sendTalk(text, redraw) {
   const L = LIFE.tower?.talk || [], id = Date.now(), [head, ...rest] = text.split('\n'), wait = { id: `a${id}`, d: LIFE.now, who: 'hermes', t: '正在送出…', say: '', busy: true }; L.push({ id: `q${id}`, d: LIFE.now, who: 'me', t: head, say: rest.join('\n') }, wait); redraw(wait);
   // 回話一段一段來：最多每 0.6 秒重排一次，讀到別句去了就不拉回來
   let timer = 0; const show = () => { timer = 0; if (!ctl.signal.aborted) redraw(); }, on = (r) => { Object.assign(wait, { t: r.t, say: [r.doing && `正在做：${r.doing}`, r.approval && `它想執行：${r.approval.command}`, r.approval?.description, r.say].filter(Boolean).join('\n'), ask: !!r.approval, busy: !r.done, fail: !!r.failed }); if (r.done || r.approval) { clearTimeout(timer); show(); } else if (!timer) timer = setTimeout(show, 600); };
-  try { wait.busy = true; wait.run = await env.hermes(text, on); } catch (e) { wait.busy = false; wait.fail = true; wait.t = '這句沒有送出去'; wait.say = e?.message || '等一下再說一次'; show(); }
+  try { wait.busy = true; const run = await env.hermes(text, on), { answer, stop } = run; wait.run = Object.assign(run, { answer: (ok) => { if (!ok) wait.no = true; return answer(ok); }, stop: () => { wait.no = true; return stop(); } }); } catch (e) { wait.busy = false; wait.fail = true; wait.t = '這句沒有送出去'; wait.say = e?.message || '等一下再說一次'; show(); }
 }
 /** 想法的狀態也走同一串對話：在想法旁邊送，回話寫在同一個地方 */
-const ideaTalk = { openTalk: () => navigateSeaHash('#sea/tower/~talk'), send: (text, on) => { let w = null; return sendTalk(text, (wait) => { w ||= wait; on(w); if (state.view === 'talk' && WORLD?.flow.on) reopenFlow(); }); } };
+const ideaTalk = { openTalk: () => navigateSeaHash('#sea/tower/~talk'), send: (text, on) => { let w = null; return sendTalk(text, (wait) => { w ||= wait; on(w); if (state.textView) { if (textRoute().place === 'tower') renderTextView(); } else if (state.view === 'talk' && WORLD?.flow.on) reopenFlow(); }); },
+  sized: () => { const el = $('thing-note'); if (!el.hidden && thingNote.key?.startsWith('ideas/')) { thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight; } } };
 /** 對著海說一句，回話從遠處漂過來 */
 function speakHere() {
   const W = innerWidth, w = Math.min(620, W - 40); inkAt({ x: state.mobile ? 20 : W * .5 - w / 2, y: innerHeight - (state.mobile ? 170 : 150), w, size: 22, text: '', hint: '想問什麼、要它做什麼，按 Enter' }, (text) => sendTalk(text, (wait) => { if (wait) state.viewAt = wait.id; if (state.view === 'talk') reopenFlow(); }));

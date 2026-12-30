@@ -64,7 +64,7 @@ async function open(hash, { view = DESK, nogl = false, sea = true, voted = true,
     const req = r.request()
     const u = new URL(req.url())
     if (req.method() === 'POST') page.posts.push(`${u.pathname} ${req.postData()}`)
-    if (req.method() === 'POST' && u.pathname === '/api/hermes-chat/messages') return chat ? r.fulfill({ json: { runId: 'r1', sessionId: 's', isNew: false } }) : r.fulfill({ status: 500, json: { message: '虛構的沒有回應' } })
+    if (req.method() === 'POST' && u.pathname === '/api/hermes-chat/messages') { if (chat === 'slow') await new Promise((ok) => setTimeout(ok, 2500)); return chat ? r.fulfill({ json: { runId: 'r1', sessionId: 's', isNew: false } }) : r.fulfill({ status: 500, json: { message: '虛構的沒有回應' } }) }
     if (u.pathname === '/api/hermes-chat/runs/r1/events') return r.fulfill({ contentType: 'text/event-stream', body: SAID })
     if (!voted && req.method() === 'GET' && u.pathname === '/api/insights/views/verdicts') return r.fulfill({ json: { verdicts: [] } })
     if (req.method() === 'POST' && /verdicts$/.test(u.pathname)) return r.fulfill({ status: 201, json: { ok: true } })
@@ -157,9 +157,39 @@ const testIdeaSea = async () => {
   await btn.click(); await Q.locator('button', { hasText: '送出' }).click(); await Q.locator('button', { hasText: '再送一次' }).waitFor({ timeout: 6000 }).catch(() => {}); await p.waitForTimeout(1500)
   const after = await text(p), m = /天上 (\d+) 盞/.exec(after)
   check('沒送成：說得出原因、內容留著、燈沒有升天', /沒有送出去/.test(await Q.innerText()) && /已完成/.test(await Q.locator('textarea').inputValue()) && m?.[1] === n?.[3], await Q.innerText()); await shot(p, 'idea-sea-fail')
-  await Q.locator('button', { hasText: '不送了' }).click(); await p.evaluate(() => { location.hash = '#sea/ideas/every' }); await p.waitForTimeout(700)
+  await Q.locator('button', { hasText: '不送了' }).click(); await btn.click(); await p.keyboard.press('Escape'); await p.waitForTimeout(300)
+  check('點完狀態字馬上按 Esc：只收起輸入框，不離開想法之海', p.url().endsWith('#sea/ideas') && (await Q.locator('textarea').count()) === 0 && (await btn.count()) === 1, p.url())
+  await p.evaluate(() => { location.hash = '#sea/ideas/every' }); await p.waitForTimeout(700)
   check('舊的「全部想法」網址到想法之海', p.url().endsWith('#sea/ideas'), p.url())
   check('想法之海 pageerror 為 0', p.errors.length === 0, p.errors.join('|')); await p.context().close()
+}
+
+// 1c. 等 A 回話時在 B 打字：不能被拆掉；滑過天上的燈也不換走
+const testIdeaTyping = async () => {
+  const p = await open('#sea/ideas', { chat: 'slow' }); await ready(p)
+  const Q = p.locator('#idea-quick'), sky = async () => +(/天上 (\d+) 盞/.exec(await text(p))?.[1] ?? -1), had = await sky()
+  const back = p.waitForResponse((x) => x.url().endsWith('/runs/r1/events'), { timeout: 12000 }).catch(() => {})
+  await Q.locator('button', { hasText: '做完了' }).click(); await Q.locator('button', { hasText: '送出' }).click(); await p.waitForTimeout(150)
+  await p.mouse.move(900, 420); await p.mouse.wheel(0, -140); await p.waitForTimeout(900)
+  const to = Q.locator('button', { hasText: '先擱著' }); if (!(await to.count())) { await p.mouse.wheel(0, 140); await p.waitForTimeout(900) }
+  check('A 送出後走到 B', (await to.count()) === 1, await Q.innerText()); await to.click()
+  const ta = Q.locator('textarea'); await ta.click(); await p.keyboard.press('End'); await p.keyboard.type('先寫一半'); await ta.evaluate((n) => { n.dataset.mine = '1' })
+  for (let x = 420; x < 1200; x += 60) { await p.mouse.move(x, 130); await p.waitForTimeout(40) }
+  await back; await p.waitForTimeout(1500)
+  const left = await p.evaluate(() => { const a = document.activeElement; return a?.dataset.mine === '1' && /先寫一半/.test(a.value) })
+  check('A 回話、滑過天上的燈，B 正在打的字和游標都還在', left, await p.evaluate(() => document.activeElement?.outerHTML.slice(0, 120)))
+  check('回話了但日記還沒寫：畫面上的數字不自己改', (await sky()) === had, `${had} → ${await sky()}`); check('只送了 A 那一句', talks(p).length === 1, talks(p).join())
+  check('打字中 pageerror 為 0', p.errors.length === 0, p.errors.join('|')); await p.context().close()
+}
+// 1d. 手機：想法打開後，輸入框和按鈕都在畫面裡
+const testIdeaPhone = async () => {
+  for (const [w, h] of [[390, 844], [360, 640]]) {
+    const p = await open('#sea/ideas/IDEA-0001', { chat: false, view: { viewport: { width: w, height: h }, hasTouch: true, isMobile: true } }); await ready(p)
+    const say = p.locator('#thing-note .idea-say'), fits = async () => { await p.waitForTimeout(300); const b = await say.boundingBox(), n = await p.locator('#mind-bars').boundingBox(); return [!!b && b.y > 60 && b.y + b.height <= Math.min(h, n?.y ?? h) + 1, JSON.stringify([b, n])] }
+    await say.locator('button', { hasText: '做完了' }).tap(); let [ok, why] = await fits(); check(`手機 ${w}x${h}：輸入框和「送出」都在畫面裡`, ok, why); await shot(p, `idea-say-${w}`)
+    await say.locator('button', { hasText: '送出' }).tap(); await say.locator('button', { hasText: '再送一次' }).waitFor({ timeout: 6000 }).catch(() => {}); [ok, why] = await fits(); check(`手機 ${w}x${h}：沒送成時按鈕也在畫面裡`, ok, why); await shot(p, `idea-fail-${w}`)
+    await p.context().close()
+  }
 }
 
 // 2. 想法海：想法→心得、篩選網址、可能的想法（含 kb）、推播與明日報告
@@ -418,7 +448,7 @@ const testRedirectsAndFallbacks = async () => {
   await ng.context().close()
 }
 
-await Promise.all([testHeart(), testIdeaSea(), testIdeasAndToday(), testActs(), testProposalAndTask(), testPhone(), testTextViews(), testRedirectsAndFallbacks()])
+await Promise.all([testHeart(), testIdeaSea(), testIdeaTyping(), testIdeaPhone(), testIdeasAndToday(), testActs(), testProposalAndTask(), testPhone(), testTextViews(), testRedirectsAndFallbacks()])
 await browser.close()
 server.close()
 console.log(failed ? `${failed} 項沒過` : '全部通過')

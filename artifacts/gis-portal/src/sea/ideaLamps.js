@@ -98,7 +98,7 @@ export class IdeaLamps {
     for (const t of down) { const i = this.seq.indexOf(t); this.seq.splice(i, 1); t.slot = this.shelf.length; t.lampK.shelf = 1; this.shelf.push(t); if (i < this.goal) this.goal--; if (i < this.foc) this.foc--; this.goal = clamp(this.goal, 0, Math.max(0, this.seq.length - 1)); }
     // 水裡的：點到的那盞浮到最前面，看完再沉回去
     for (const t of [...this.shelf]) {
-      const K = t.lampK, said = this.said?.get(t.id), me = this.guest === t, up = said?.ok && (said.k === 'reopen' || said.k === 'focus'); let e = 0; t.gv = (t.gv || 0) + ((me ? 1 : 0) - (t.gv || 0)) * (still ? 1 : .10); if (t.gv < .002) t.gv = 0; if (up) { K.shelf += (0 - K.shelf) * (still ? 1 : .03); busy = true; }
+      const K = t.lampK, said = this.said?.get(t.id), me = this.guest === t, up = said?.ok && (said.k === 'reopen' || said.k === 'focus'); let e = 0; t.gv = (t.gv || 0) + ((me ? 1 : 0) - (t.gv || 0)) * (still ? 1 : .10); if (t.gv < .002) t.gv = 0; if (up) { K.shelf += (0 - K.shelf) * (still ? 1 : .03); if (K.shelf > .01) busy = true; }
       if (up && K.shelf < .015 && me && t.gv > .99) { K.shelf = 0; const i = Math.round(this.goal); this.shelf.splice(this.shelf.indexOf(t), 1); this.seq.splice(i, 0, t); this.guest = null; this.g = 0; t.gv = 0; e = 1; this.goal = this.foc = i; }
       e ||= ease(t.gv); const [ax, ay] = this._slot(t), sx = mix(ax, tall ? .16 : .115, e), sy = mix(ay, s0, e), [x, z, deep] = ground(V, sx, sy), hp = H * mix(tall ? .034 : .052, tall ? .15 : .245, e), h = hp * deep / k0, bob = still ? 0 : Math.sin(now * .0006 + t.slot * 2.1) * .03 * h;
       L.push({ t, x, y: bob, z, h, lit: (1 - K.shelf) * .95 + (t.hw || 0) * .22 + .10 * e, sink: K.shelf * (1 - e * .45), a: this.k, seed: hashStr(t.id), k: 0 }); const c = s.project(x, 0, z), S = t.sign_;
