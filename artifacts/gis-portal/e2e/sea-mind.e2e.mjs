@@ -170,6 +170,16 @@ const testIdeasAndToday = async () => {
   await p.waitForFunction(() => ['~0', '~2s', '~3s'].every((k) => __chart.things().some((t) => t.key === 'ideas/IDEA-0001' + k)), null, { timeout: 9000 }).catch(() => {})
   const branch = await p.evaluate(() => __chart.things().filter((t) => t.key.startsWith('ideas/IDEA-0001~')).map((t) => t.text).join('｜'))
   check('想法打開：看得到從哪來、會用在業務哪一步、有關的心得', /整理照片時一直重複改檔名/.test(branch) && /甲業務・收件/.test(branch) && /收件時不用再改檔名/.test(branch) && /都在說重複的事/.test(branch), branch)
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  const doneBtn = p.locator('#thing-note .idea-say button', { hasText: '做完了' })
+  check('想法打開：看得到狀態字，「做完了」點得到', (await doneBtn.count()) === 1)
+  if (await doneBtn.count()) {
+    await doneBtn.click(); await p.waitForTimeout(200)
+    const clip = await p.evaluate(() => navigator.clipboard.readText())
+    check('點「做完了」複製好給 HERMES 的話', /^💡✅ IDEA-0001「.+」已完成\n（請照想法庫格式寫進今天的日記）$/.test(clip), clip)
+    check('畫面說已複製，人還留在這個想法', /已複製「做完了」/.test(await p.locator('#thing-note').innerText()) && p.url().endsWith('#sea/ideas/IDEA-0001'))
+    await shot(p, 'idea-say')
+  }
   const toInsBtn = p.locator('#thing-note .tn-links button', { hasText: '讓你想通：' })
   check('想法有「讓你想通」連到心得', (await toInsBtn.count()) >= 1)
   if (await toInsBtn.count()) {
@@ -303,6 +313,10 @@ const testTextViews = async () => {
   check('文字版・想法列得出全部想法／可能的想法／反覆回來／怎麼想的',
     /把陽台改成小菜園/.test(ideasTv) && /把菜園收成寫進相簿/.test(ideasTv) && /同一件事想了又想/.test(ideasTv) && /先問為什麼要做/.test(ideasTv),
     ideasTv.slice(0, 300))
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await p.locator('#text-view .idea-say button', { hasText: '先擱著' }).first().click(); await p.waitForTimeout(200)
+  check('文字版也能點狀態複製', /^💡🗄️ IDEA-\d{4}「.+」封存/.test(await p.evaluate(() => navigator.clipboard.readText())))
+  await shot(p, 'idea-say-text')
   await p.locator('#btn-toggle-text').click()
   await p.waitForTimeout(200)
 

@@ -1394,6 +1394,13 @@ button, a, .cr-name, .ac-name, .s-title { transition: color 0.16s, text-shadow 0
 .tn-act button:not(:disabled):hover { color: #fff; border-bottom-color: var(--gold); }
 .tn-act button:disabled { opacity: .45; cursor: default; }
 .tn-act + p { margin-top: 14px; }
+.idea-say { flex: none; }
+.idea-say .tn-act { gap: 4px 20px; }
+.idea-say button { font-size: 16px; min-height: 32px; }
+.idea-say button[aria-pressed="true"] { color: #fff; border-bottom-color: var(--gold); }
+.idea-say-out { font-size: 14px; line-height: 1.5; color: var(--ink-soft); white-space: pre-line; user-select: text; }
+.idea-say-out:empty { display: none; }
+@media (pointer: coarse) { .idea-say button { min-height: 44px; } }
 .tn-act-done { font-size: 15px; color: var(--gold); }
 .tn-act-err { font-size: 14px; color: #ffb29a; width: 100%; }
 /* 地方變多：手機導覽列左右滑，目前的地方自動捲到中間；年輪也收在時間列裡 */
