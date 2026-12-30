@@ -1400,6 +1400,10 @@ button, a, .cr-name, .ac-name, .s-title { transition: color 0.16s, text-shadow 0
 .idea-say button[aria-pressed="true"] { color: #fff; border-bottom-color: var(--gold); }
 .idea-say-out { font-size: 14px; line-height: 1.5; color: var(--ink-soft); white-space: pre-line; user-select: text; }
 .idea-say-out:empty { display: none; }
+.idea-say-to { font-size: 14px; color: var(--ink-soft); }
+.idea-say textarea { display: block; box-sizing: border-box; width: min(560px, 100%); min-width: min(400px, calc(100vw - 134px)); padding: 2px 0 4px; margin: 0; border: 0; border-bottom: 1px solid var(--gold); border-radius: 0; outline: 0; resize: none; background: transparent; color: #fff; caret-color: var(--gold); font: inherit; font-size: 16px; line-height: 1.45; text-shadow: inherit; }
+.idea-say button.is-send { color: #fff; font-weight: 700; border-bottom: 2px solid var(--gold); }
+#idea-quick:has(textarea) .iq-sub { display: none; }
 @media (pointer: coarse) { .idea-say button { min-height: 44px; } }
 .tn-act-done { font-size: 15px; color: var(--gold); }
 .tn-act-err { font-size: 14px; color: #ffb29a; width: 100%; }
@@ -1451,3 +1455,13 @@ a.tv-stop-name { display: block; text-decoration: none; min-height: 28px; } a.tv
 #isle-float .judge-lbl .step-sub { white-space: normal; }
 .way-lbl .step-sub { color: var(--gold) !important; }
 button.flt-from { background: none; border: 0; text-align: left; cursor: pointer; font: inherit; font-size: 14px; min-height: 28px; } button.flt-from:hover { color: var(--gold); }
+
+/* 想法水燈旁邊的狀態字 */
+#idea-quick { position: absolute; left: 0; top: 0; z-index: 13; padding: 4px 12px 10px; text-shadow: 0 1px 3px #02060c, 0 0 12px #02060c, 0 0 20px #02060c; }
+#idea-quick[hidden] { display: none; }
+#idea-quick .iq-sub { font-size: 14px; color: var(--ink-soft); white-space: normal; max-width: calc(100vw - 134px); }
+#idea-quick .tn-act { margin-top: 2px; flex-wrap: nowrap; }
+#idea-quick button { white-space: nowrap; }
+#idea-quick { transition: opacity .25s; }
+#idea-quick .iq-full { max-width: min(420px, calc(100vw - 134px)); font-size: 18px; line-height: 1.4; font-weight: 600; color: var(--gold); }
+#idea-quick .iq-sub { font-size: 15px; }

@@ -2398,7 +2398,7 @@ export class Scene3D {
     const el = this.stageEl;
     const isInteractiveUI = (target) => {
       if (!target || !target.closest) return false;
-      return !!target.closest('input, textarea, #text-view, #all-cases-panel, #voyage-float, #isle-float, #timeline-bar, #case-dock, #hud-top, #places, #thing-note, #btn-toggle-text');
+      return !!target.closest('input, textarea, #text-view, #all-cases-panel, #voyage-float, #isle-float, #timeline-bar, #case-dock, #hud-top, #places, #thing-note, .idea-say, #btn-toggle-text');
     };
     const isBareSeaEvent = (target) => {
       if (!target || !target.closest) return false;
@@ -2892,7 +2892,7 @@ export class Scene3D {
     gl.uniform3fv(this.pSea.u('u_cam'), this.eye);
     gl.uniform1f(this.pSea.u('u_t'), t);
     // 海面有字的地方把碎光收一點，群島那邊維持原樣；跟著鏡頭慢慢過渡
-    const wantGlint = this.world?.place ? ({ cases: 0.08, sun: 0.75 }[this.world.place] ?? 0.42) : 1; // 光路上有字的地方再收一點
+    const wantGlint = this.world?.place ? ({ cases: 0.08, ideas: 0.09, sun: 0.75 }[this.world.place] ?? 0.42) : 1; // 光路上有字的地方再收一點
     this.glint = this.glint === undefined ? wantGlint : this.glint + (wantGlint - this.glint) * 0.03;
     if (Math.abs(this.glint - wantGlint) < 0.01) this.glint = wantGlint;
     gl.uniform1f(this.pSea.u('u_glint'), this.glint);

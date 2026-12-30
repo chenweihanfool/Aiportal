@@ -12,7 +12,7 @@ import { Threads, buildHeartThings, buildIdeaExtras, heartPlaceCam, mindShows } 
 import { Flow } from './flow.js';
 import { Tower, buildTowerThings, tabOf, towerCamera, towerShows } from './tower.js';
 import { starAt } from './ways.js';
-import { boardLights, boardShows, buildBoard } from './ideaBoard.js';
+import { boardLights, boardMode, boardShows, buildBoard } from './ideaBoard.js';
 import { WAKE_PLACES, Wake, buildWakeThings, wakeShows } from './wake.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ATLAS = 4096, ROW = 64, FONT = 42, PAD = 14;
@@ -497,6 +497,7 @@ export class World3D {
     if (!this.flow.on && this.place !== 'days') this.ahead?.draw(this.s, t, this.place, this.hot, this.sel);
     this.timeRiver?.draw(this.s, t, this);
     if (!this.flow.on) this.threads?.draw(this.s, t, this);
+    this.board?.lamps.draw(this.gl, this.s, t);
     this.wake?.draw(this.s, t, this);
     this.tower?.draw(this.s, t, this);
     this.flow.trail(this.s, t);
@@ -506,7 +507,7 @@ export class World3D {
     this.taiwan?.dispose();
     this.coral?.dispose();
     this.reservoir?.dispose();
-    this.threads?.dispose(); this.timeRiver?.dispose();
+    this.threads?.dispose(); this.timeRiver?.dispose(); this.board?.lamps.dispose();
     this.wake?.dispose(); this.tower?.dispose(); this.flow?.dispose();
   }
   /** 游標所在的那一天：畫面橫向對到稜線上最近的點 */
@@ -518,7 +519,7 @@ export class World3D {
   /** 每幀：算螢幕位置、挑哪些字站得出來（近的先、不互相蓋、不蓋介面） */
   layout(dt) {
     const s = this.s, W = s.width, H = s.height, k0 = (H * 0.5) / Math.tan(s.fov * 0.5), e = s.eye, list = [];
-    const wkBusy = this.wake?.tick(this, s.reducedMotion), trBusy = (this.timeRiver ? this.timeRiver.tick(s, this.place, W > 768, !!this.flow.on) : false) || wkBusy || this.flow.tick(s.reducedMotion);
+    const lampBusy = this.board?.lamps.tick(s, this.place === 'ideas' && !!boardMode(this.ideaFilter) && !this.flow.on, this.sel?.place === 'ideas' && this.board.open.has(this.sel) ? { t: this.sel, at: this.board.selfAt(this.sel) } : null), wkBusy = this.wake?.tick(this, s.reducedMotion) || lampBusy, trBusy = (this.timeRiver ? this.timeRiver.tick(s, this.place, W > 768, !!this.flow.on) : false) || wkBusy || this.flow.tick(s.reducedMotion);
     const mobile = W <= 768, minPx = mobile ? 21 : 23, maxPx = mobile ? 34 : 42;
     const padRatio = this._padRatio ?? (PAD / ROW);
     const tourStop = (this.taiwan && this.place === 'trips' && this.sel?.twStop) ? this.sel : null;
@@ -593,6 +594,7 @@ export class World3D {
       const nat = t.h * pxPer, vis = sel || hit || twNamed ? 1 : clamp((nat - (t.sign ? 5 : 6.5)) / 3, 0, 1);
       let loPx = minPx * (t.sign ? 1.15 : 1), hiPx = maxPx * (t.sign ? 1.25 : 1);
       if (t.branch) loPx = minPx * (t.sub ? 1 : 1.18); // 打開一個想法：說明一定比它的標題小
+      if (t.px) loPx = hiPx = t.px * 1.52; // 水燈的名字：遠近只差一點，都讀得到
       if (twNamed) { loPx = Math.max(loPx, mobile ? 21 : 24); hiPx = Math.max(hiPx, loPx); }
       if (t.coralPart || t.coralCardio) { loPx = mobile ? 22 : 26; hiPx = mobile ? 30 : 36; }
       if (t.place === 'days' && this.timeRiver) {
@@ -840,6 +842,7 @@ export class World3D {
   river = [];
   pick(x, y, prev) {
     if (this.flow.on) return this.flow.hot = this.flow.pick(x, y);
+    const lamp = this.board?.lamps.pick(x, y); if (lamp) return lamp;
     let best = null, bs = 1e9;
     for (const t of this.list || []) {
       if ((t.sign && !t.of) || (t.timeAlpha !== undefined && t.timeAlpha <= 0.2)) continue;

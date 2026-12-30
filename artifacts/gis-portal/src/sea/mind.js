@@ -11,7 +11,7 @@ export const HEART_YAW = 172, HEART_EL = 16.5;
 export const heartPlaceCam = () => ({ cam: lookCam(EYE, HEART_YAW, HEART_EL), tall: lookCam(EYE, HEART_YAW, HEART_EL + 3.5) });
 
 export const HEART_FILTERS = [{ id: 'all', label: '全部' }, { id: 'new', label: '最近的' }, { id: 'bridge', label: '連得起來' }, { id: 'pull', label: '互相拉扯' }, { id: 'loose', label: '還沒歸類' }];
-export const IDEA_FILTERS = [{ id: 'all', label: '還沒實現' }, { id: 'shelf', label: '先擱著的' }, { id: 'every', label: '全部想法' }, { id: 'maybe', label: '可能的' }, { id: 'back', label: '反覆回來' }, { id: 'how', label: '怎麼想的' }];
+export const IDEA_FILTERS = [{ id: 'all', label: '全部想法' }, { id: 'maybe', label: '可能的' }, { id: 'back', label: '反覆回來' }, { id: 'how', label: '怎麼想的' }];
 export const REL_COL = { 新想法: [.72, .92, 1], 強化: [1, .90, .70], 修正: [.80, .84, 1], 推翻: [1, .66, .54] };
 
 const GOLD = [1, .86, .58], CYAN = [.60, .88, 1], EMBER = [1, .52, .34];
