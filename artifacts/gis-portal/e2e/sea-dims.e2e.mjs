@@ -106,6 +106,13 @@ const misc = async () => {
     if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/mind-${tag}.png` })
     await p.context().close()
   }
+  // 玩樂：分數、體驗池、放假、期待加分四格都在
+  for (const [tag, view] of [['桌機', DESK], ['手機', MOB]]) {
+    const p = await open('#sea/dims/travel', { view }); await p.waitForSelector('.tn-figs', { timeout: 20000 }); await p.waitForTimeout(1200)
+    const r = await p.evaluate(() => { const L = [...document.querySelectorAll('.tn-figs')].find((x) => x.getClientRects().length), q = L.getBoundingClientRect(); return { figs: [...L.children].map((x) => x.textContent).join('|'), in: q.left >= 0 && q.right <= innerWidth && q.bottom <= innerHeight } })
+    check(`${tag} 玩樂列出放假與期待加分`, r.figs === '玩樂分74|體驗池7.4|放假1.2|期待加分+5' && r.in && p.errors.length === 0, JSON.stringify([r, p.errors]))
+    await p.context().close()
+  }
   for (const [from, to] of [['#food', '#sea/trips'], ['#food/nearby', '#sea/trips'], ['#trips', '#sea/trips'], ['#dim/calm', '#sea/dims/calm'], ['#dim/travel?map=&chip=want', '#sea/trips/want'], ['#present/food', '#sea/trips'], ['#isle/aa/pier', '#isle/aa']]) {
     await p.evaluate((h) => { location.hash = h }, from); await p.waitForTimeout(1500)
     check(`${from} → ${to}`, decodeURIComponent(new URL(p.url()).hash) === to && await p.locator('.sea-root').isVisible(), `${p.url()} ${await st(p)}`)
