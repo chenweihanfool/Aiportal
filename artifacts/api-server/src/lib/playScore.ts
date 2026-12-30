@@ -6,8 +6,9 @@
 //   旅行一天 4 點，半衰期 10 天；美食新店 1 點（收藏 2 點），5 天；作品 3★ 0.5／4★ 2／5★ 4，5 天（5★ 10 天）；1–2★ 0 點。
 //   玩樂分＝100×(1−0.5^(池÷4))：池 1＝16、4＝50、6＝65、12＝88；有排定的未來行程、或想玩清單裡 30 天內上市的作品 +5（合計最多 5）。
 // 放假（2026-12-30，使用者：「只要放假啥都不做娛樂值就會上升一些」）：週六、週日、國定假日（daysOff.ts）
-//   一天加 0.5 點，而且那天池子不退（半衰期只數上班日），所以放假日的分數不會比前一天低；上班日才慢慢退。
-//   個人請假也算（使用者同日：「個人請假也算」）：整天等同放假一天，請幾小時就照比例加、照比例不退。日期來自 pf-cwh 摘要的 leaveDays。
+//   一天加 0.5 點，那天池子只退上班日的三分之一（REST_FADE）：加的多半蓋過退的，放假日會升或持平。
+//   原本放假完全不退，假一多分數就頂在 95 上下看不出起伏；使用者同日：「放假也慢慢退」「退三分之一」。
+//   個人請假也算（使用者同日：「個人請假也算」）：整天等同放假一天，請幾小時就照比例加、照比例少退。日期來自 pf-cwh 摘要的 leaveDays。
 // 好幸福來自少數很棒的體驗，所以看高峰不看次數：一款神作就能拉高好幾天，沒出門的日子也不會像舊公式那樣天天墊底。
 import { clamp, roundHalfUp } from "./happinessIndex";
 import { dayOffName } from "./daysOff";
@@ -28,8 +29,10 @@ export const WORK_TOP_HALF_LIFE = 10;
 const LIST_MIN_REMAIN = 0.05;
 const LIST_MAX = 30;
 
-/** 放假一天；半衰期和其他體驗一樣只數上班日 */
+/** 放假一天；和其他體驗一樣上班日退一天份、放假日退 REST_FADE 天份 */
 export const REST_DAY = { points: 0.5, halfLife: 5 } as const;
+/** 放假那天退多少：上班日的三分之一 */
+export const REST_FADE = 1 / 3;
 /** 太久以前的日子衰減到可忽略，只看近這麼多天 */
 const LOOKBACK_DAYS = 120;
 
@@ -132,18 +135,19 @@ export function mergeWishes<T extends WishItem>(manual: readonly T[], diary: rea
   return [...diary, ...manual.filter((w) => !fromDiary.has(titleKey(w.title)))].filter((w) => !w.closed && !played(w));
 }
 
-/** 從 today 往回，第 n 天前到今天之間有幾個上班日（不含那天、含今天）；放假日不退點數，請半天算半個上班日 */
-function workdaysSince(t: number, offOf: (day: number) => number): (day: number) => number {
+/** 從 today 往回，第 n 天前到今天之間退了幾天份（不含那天、含今天）：上班日 1、放假日 restFade，請半天各算一半 */
+function fadeDaysSince(t: number, offOf: (day: number) => number, restFade: number): (day: number) => number {
   const counts = [0];
   return (day) => {
-    for (let n = counts.length; n <= t - day; n++) counts.push(counts[n - 1]! + 1 - offOf(t - n + 1));
+    for (let n = counts.length; n <= t - day; n++) counts.push(counts[n - 1]! + 1 - offOf(t - n + 1) * (1 - restFade));
     return counts[t - day]!;
   };
 }
 
 /** 全部來源都是 null（讀不到）＝分數 null；有來源但沒事件＝只剩放假與期待加分。
- *  rest=false＝2026-12-30 之前的算法（放假不加分、每天都退），只給歷史重算比差額用；要不算請假就不要給 leave */
-export function computePlay(src: PlaySources, today: string, opts: { rest?: boolean } = {}): PlayResult {
+ *  rest=false＝2026-12-30 之前的算法（放假不加分、每天都退），只給歷史重算比差額用；要不算請假就不要給 leave。
+ *  restFade=0＝7.7.2、7.7.3 的算法（放假完全不退），也只給歷史重算用 */
+export function computePlay(src: PlaySources, today: string, opts: { rest?: boolean; restFade?: number } = {}): PlayResult {
   const t = dayNo(today);
   const raw: Array<Omit<PlayEvent, "remain">> = [];
   let hasUpcomingTrip = false;
@@ -169,8 +173,8 @@ export function computePlay(src: PlaySources, today: string, opts: { rest?: bool
   const leave = new Map((src.leave ?? []).map((l) => [l.date, clamp(l.days, 0, 1)]));
   /** 那天有多少比例在放假：1＝整天，0＝上班 */
   const offOf = (day: number) => { const d = dateOf(day); return dayOffName(d) ? 1 : leave.get(d) ?? 0; };
-  const workdays = workdaysSince(t, offOf);
-  const remainOf = (day: number, e: { points: number; halfLife: number }) => e.points * 0.5 ** ((withRest ? workdays(day) : t - day) / e.halfLife);
+  const fadeDays = fadeDaysSince(t, offOf, opts.restFade ?? REST_FADE);
+  const remainOf = (day: number, e: { points: number; halfLife: number }) => e.points * 0.5 ** ((withRest ? fadeDays(day) : t - day) / e.halfLife);
   const events: PlayEvent[] = raw.map((e) => ({ ...e, remain: remainOf(dayNo(e.date), e) }));
   let restRemain = 0;
   if (withRest) for (let d = t - LOOKBACK_DAYS; d <= t; d++) restRemain += offOf(d) * remainOf(d, REST_DAY);
