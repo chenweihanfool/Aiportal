@@ -69,5 +69,5 @@ export function apiFetchTimelineDetail(
 ): Promise<TimelineDetail> {
   return getJson<TimelineDetail>(
     `hermes-timeline/${encodeURIComponent(level)}/${encodeURIComponent(serverPeriodKey(level, periodKey))}`, password,
-  )
+  ).then((d) => ({ ...d, periodKey })) // 後端的編號不帶進畫面，標題才不會露出「2026-第52週」
 }
