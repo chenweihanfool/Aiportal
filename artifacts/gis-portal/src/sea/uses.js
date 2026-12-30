@@ -153,7 +153,7 @@ export class Uses {
 /** 旁邊那一塊：一次只講一件 */
 export function useNote(t, { esc, longDate }) {
   const r = t.raw, p = (x, c = '') => (x ? `<p class="${c}">${esc(x)}</p>` : ''), cap = (x) => (x ? `<div class="tn-cap">${esc(x)}</div>` : '');
-  if (t.wk === 'use') return `<div class="tn-when">${esc(useSummary(r))}</div><h2>${esc(r.rule)}</h2>${p(r.why)}${cap(useCount(r).n < 2 ? '只在一件事上用過，還不能當成慣例。' : '')}`;
+  if (t.wk === 'use') return `<div class="tn-when">${esc(useSummary(r))}</div><h2 class="tn-rule">${esc(r.rule)}</h2>${p(r.why)}${cap(useCount(r).n < 2 ? '只在一件事上用過，還不能當成慣例。' : '')}`;
   const row = (k, x) => (x ? `<p><span class="tn-d">${k}</span>${esc(x)}</p>` : '');
   return `<div class="tn-when">${esc([USE_ROLE[r.role], r.d && longDate(r.d)].filter(Boolean).join('・'))}</div><h2>${esc(t.full)}</h2>${row('遇到', r.met)}${row('怎麼選', r.chose)}${row(t.next ? '會用到' : '結果', r.got)}${r.quote ? `<p class="tn-old">「${esc(r.quote)}」</p>${cap(r.from)}` : ''}${cap(r.guess ? '這一筆是照紀錄推的，還沒發生。' : '')}${cap(r.hand && !t.next ? '這次沒有事件檔，歸在哪一步是看紀錄判讀的。' : '')}`;
 }
