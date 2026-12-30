@@ -89,6 +89,7 @@ export interface HappinessConfig {
 //
 // 2026-12-30（7.7.2）：玩樂把放假算進去（週末與國定假日，playScore.ts），放假日不退。一樣要重算過才能比較。
 // 同日（7.7.3）：個人請假也算放假。
+// 同日（7.8.1）：放假日改成退上班日的三分之一。
 
 export const HAPPINESS_CONFIG: HappinessConfig = {
   lifeFreedomWeight: 0.172,
@@ -100,8 +101,10 @@ export const HAPPINESS_CONFIG: HappinessConfig = {
   weakestLinkWeight: 0.15,
   smoothingTodayWeight: 1,
   smoothingYesterdayWeight: 0,
-  scoringMode: "v4-40/60-pools(play+rest+leave,relation+near,mind-count)",
+  scoringMode: "v4-40/60-pools(play+rest+leave+fade,relation+near,mind-count)",
 };
+/** 7.7.3：請假也算了，但放假日完全不退 */
+export const SCORING_MODE_BEFORE_FADE = "v4-40/60-pools(play+rest+leave,relation+near,mind-count)";
 /** 7.7.2：週末與國定假日算了，個人請假還沒算 */
 export const SCORING_MODE_BEFORE_LEAVE = "v4-40/60-pools(play+rest,relation+near,mind-count)";
 /** 7.7.0 起到放假算進玩樂之前：心智已是現在的算法，重算時沿用當天存的 */

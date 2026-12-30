@@ -74,9 +74,9 @@ export function calmFacts(d: Data): DimFacts & { todo: Fact[] | null } {
 export function playFacts(d: Data): DimFacts {
   const play = parsePlay(d)
   if (play) {
-    return facts({ label: '玩樂（來源：遊記＋美食地圖＋作品紀錄＋放假）', formula: '玩樂分 ＝ 體驗池換算分 ＋ 期待加分（排定的旅行、30 天內上市的想玩作品，合計最多 +5）。旅行日 4 點（半衰期 10 天）、新店 1／收藏 2（5 天）、作品 3★ 0.5／4★ 2／5★ 4（5 天，5★ 10 天）、放假一天 0.5（5 天）；放假日不退，上班日才照半衰期慢慢退，剩餘點數加總就是體驗池' }, [
+    return facts({ label: '玩樂（來源：遊記＋美食地圖＋作品紀錄＋放假）', formula: '玩樂分 ＝ 體驗池換算分 ＋ 期待加分（排定的旅行、30 天內上市的想玩作品，合計最多 +5）。旅行日 4 點（半衰期 10 天）、新店 1／收藏 2（5 天）、作品 3★ 0.5／4★ 2／5★ 4（5 天，5★ 10 天）、放假一天 0.5（5 天）；上班日照半衰期慢慢退，放假日只退三分之一，剩餘點數加總就是體驗池' }, [
       { label: '玩樂分', value: play.score !== null ? String(play.score) : '—', formula: '體驗池換算成 0–100 的分數，再加期待加分' },
-      { label: '體驗池', value: String(Math.round(play.pool * 10) / 10), formula: '近期體驗（旅行、新店、作品、放假）剩餘點數的總和；每筆給點數後在上班日慢慢退（餘韻），放假日不退' },
+      { label: '體驗池', value: String(Math.round(play.pool * 10) / 10), formula: '近期體驗（旅行、新店、作品、放假）剩餘點數的總和；每筆給點數後慢慢退（餘韻），放假日只退上班日的三分之一' },
       ...(play.rest ? [{ label: '放假', value: play.rest.today ? `今天${play.rest.today} +${play.rest.todayPoints}` : String(play.rest.remain), formula: `週六、週日、國定假日和個人請假，什麼都不做也算休息，一天加 0.5 點，請幾小時就照比例；近期放假還留著 ${play.rest.remain} 點，已含在體驗池裡` }] : []),
       { label: '期待加分', value: play.anticipation > 0 ? `+${play.anticipation}` : '無', formula: `有已排定但還沒發生的旅行、或 30 天內上市的想玩作品給期待加分，兩者合計最多 +5${play.upcomingWishes.length > 0 ? `（目前期待：${play.upcomingWishes.join('、')}）` : ''}` },
     ])
