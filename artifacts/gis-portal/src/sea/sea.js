@@ -11,6 +11,7 @@ import { HEART_FILTERS, IDEA_FILTERS, originLine } from './mind.js';
 import { EYE, lookCam } from './sky.js';
 import { judgesAt, useHome, useSummary } from './uses.js';
 import { boardCam, boardMode, boardSum, ideaKind, ideaOpenCam } from './ideaBoard.js';
+import { ideaPending, ideaSayRow } from './ideaSay.js';
 import { WAY_KIND, WAY_ORDER, wayCamera, waySummary, waysAt, waysOf } from './ways.js';
 import { CASE_FILTERS, caseSummary, joinThings, reportFilters, wakeCamera } from './wake.js';
 import { viewsOf, flowOf, dayFlow, paras } from './views.js';
@@ -91,6 +92,7 @@ const state = {
   wakeFilter: 'all',         // 案件、報告的篩選
   goalCode: null,            // 目標：正在看哪一個
   mindFilter: 'all',         // 心得篩選（存在 state，換資料重建 WORLD 不會丟）
+  ideaSaid: new Map(),       // 這次點過的想法狀態（只是複製過，還沒寫進日記）
   ideaFilter: 'all',         // 想法篩選（存在 state，換資料重建 WORLD 不會丟）
   mindActed: env.mindActed || new Map(),      // 提案／可能想法／橋與拉扯的操作狀態
 };
@@ -2526,6 +2528,7 @@ function renderPlaceTextView(tv, place) {
         const meta = [it.d, LIFE.src?.[it.o], stLabel, typeof it.score === 'number' ? `優先分 ${Math.round(it.score * 10) / 10}` : ''].filter(Boolean).join('・');
         row.appendChild(jumpBtn(it.t, `ideas/${it.id}`, meta));
         const desc = it.why || it.w;
+        if (ideaPending(it)) row.appendChild(ideaSayRow(it, state.ideaSaid));
         if (desc) { const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = desc; row.appendChild(p); }
         if (it.learned) { const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = `做完學到什麼：${it.learned}`; row.appendChild(p); }
         for (const x of tieLines(it)) { const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = x; row.appendChild(p); }
@@ -4384,6 +4387,7 @@ function renderThingNote() {
     out.push(`<div class="tn-when">${esc(bondHead)}</div>${recentLine}${evs.slice(0, state.mobile ? 3 : 8).map((e) => `<p><span class="tn-d">${esc(e.d.slice(5))}</span>${esc(e.t)}</p>`).join('')}`);
   }
   el.innerHTML = `<div class="tn-body">${out.join('')}</div>`;
+  if (t.place === 'ideas' && r.id && r.t && !t.maybe && !t.back && !t.how && !t.hub) el.appendChild(ideaSayRow(r, state.ideaSaid)); // 在捲動區外，哪一面都點得到
   const links = document.createElement('div'); links.className = 'tn-links';
   const link = (text, fn, cls = '') => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.className = cls; b.addEventListener('click', fn); links.appendChild(b); };
   if (t.isPeriod && r.loadError) {
