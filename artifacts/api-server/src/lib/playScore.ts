@@ -5,8 +5,12 @@
 // 體驗池：旅行、新店、作品（遊戲／電影／影集／書／展演）每一筆都是一個體驗，給點數後隨時間衰減（餘韻）：
 //   旅行一天 4 點，半衰期 10 天；美食新店 1 點（收藏 2 點），5 天；作品 3★ 0.5／4★ 2／5★ 4，5 天（5★ 10 天）；1–2★ 0 點。
 //   玩樂分＝100×(1−0.5^(池÷4))：池 1＝16、4＝50、6＝65、12＝88；有排定的未來行程、或想玩清單裡 30 天內上市的作品 +5（合計最多 5）。
+// 放假（2026-12-30，使用者：「只要放假啥都不做娛樂值就會上升一些」）：週六、週日、國定假日（daysOff.ts）
+//   一天加 0.5 點，而且那天池子不退（半衰期只數上班日），所以放假日的分數不會比前一天低；上班日才慢慢退。
+//   個人請假不算：請假常是回診、載家人，看不出是不是休息。
 // 好幸福來自少數很棒的體驗，所以看高峰不看次數：一款神作就能拉高好幾天，沒出門的日子也不會像舊公式那樣天天墊底。
 import { clamp, roundHalfUp } from "./happinessIndex";
+import { dayOffName } from "./daysOff";
 import { hasControlChar } from "./inputGuards";
 import type { DimensionToday } from "./todayItems";
 
@@ -23,6 +27,11 @@ export const WORK_TOP_HALF_LIFE = 10;
 /** 列給前端看的近期體驗：衰減後還剩這麼多點才列 */
 const LIST_MIN_REMAIN = 0.05;
 const LIST_MAX = 30;
+
+/** 放假一天；半衰期和其他體驗一樣只數上班日 */
+export const REST_DAY = { points: 0.5, halfLife: 5 } as const;
+/** 太久以前的日子衰減到可忽略，只看近這麼多天 */
+const LOOKBACK_DAYS = 120;
 
 export const WORK_KINDS = ["game", "movie", "series", "book", "show", "other"] as const;
 export type WorkKind = (typeof WORK_KINDS)[number];
@@ -63,6 +72,13 @@ export interface PlayEvent {
   remain: number;
 }
 
+export interface PlayRest {
+  /** 今天放假就是名稱（週六、元旦…），上班日 null */
+  today: string | null;
+  /** 近期放假留下來的點數（一位小數），已含在體驗池裡 */
+  remain: number;
+}
+
 export interface PlayResult {
   score: number | null;
   pool: number;
@@ -72,7 +88,8 @@ export interface PlayResult {
   upcomingWishes: string[];
   /** 今天 ▲ 的明細用 */
   today: DimensionToday;
-  /** 近期還有餘韻的體驗，新的在前 */
+  rest: PlayRest;
+  /** 近期還有餘韻的體驗，新的在前（放假不列） */
   events: PlayEvent[];
 }
 
@@ -109,8 +126,18 @@ export function mergeWishes<T extends WishItem>(manual: readonly T[], diary: rea
   return [...diary, ...manual.filter((w) => !fromDiary.has(titleKey(w.title)))].filter((w) => !w.closed && !played(w));
 }
 
-/** 全部來源都是 null（讀不到）＝分數 null；有來源但沒事件＝真的 0 分（加期待加分） */
-export function computePlay(src: PlaySources, today: string): PlayResult {
+/** 從 today 往回，第 n 天前到今天之間有幾個上班日（不含那天、含今天）；放假日不退點數 */
+function workdaysSince(t: number): (day: number) => number {
+  const counts = [0];
+  return (day) => {
+    for (let n = counts.length; n <= t - day; n++) counts.push(counts[n - 1]! + (dayOffName(dateOf(t - n + 1)) ? 0 : 1));
+    return counts[t - day]!;
+  };
+}
+
+/** 全部來源都是 null（讀不到）＝分數 null；有來源但沒事件＝只剩放假與期待加分。
+ *  rest=false＝2026-12-30 之前的算法（放假不加分、每天都退），只給歷史重算比差額用 */
+export function computePlay(src: PlaySources, today: string, opts: { rest?: boolean } = {}): PlayResult {
   const t = dayNo(today);
   const raw: Array<Omit<PlayEvent, "remain">> = [];
   let hasUpcomingTrip = false;
@@ -121,7 +148,7 @@ export function computePlay(src: PlaySources, today: string): PlayResult {
     const from = dayNo(trip.start);
     const to = Math.min(dayNo(trip.end), t);
     // 太久以前的旅行天數衰減到可忽略，只看近 120 天，免得長途行程逐日展開太多
-    for (let d = Math.max(from, t - 120); d <= to; d++) raw.push({ date: dateOf(d), kind: "trip", title: trip.title, ...TRIP_DAY });
+    for (let d = Math.max(from, t - LOOKBACK_DAYS); d <= to; d++) raw.push({ date: dateOf(d), kind: "trip", title: trip.title, ...TRIP_DAY });
   }
   for (const p of src.places ?? []) {
     if (!DATE.test(p.date) || p.date > today) continue;
@@ -132,8 +159,14 @@ export function computePlay(src: PlaySources, today: string): PlayResult {
     raw.push({ date: w.date, kind: "work", title: w.title, workKind: w.kind, stars: w.stars, ...workPoints(w.stars) });
   }
 
-  const events: PlayEvent[] = raw.map((e) => ({ ...e, remain: e.points * 0.5 ** ((t - dayNo(e.date)) / e.halfLife) }));
-  const pool = events.reduce((s, e) => s + e.remain, 0);
+  const withRest = opts.rest !== false;
+  const workdays = workdaysSince(t);
+  const remainOf = (day: number, e: { points: number; halfLife: number }) => e.points * 0.5 ** ((withRest ? workdays(day) : t - day) / e.halfLife);
+  const events: PlayEvent[] = raw.map((e) => ({ ...e, remain: remainOf(dayNo(e.date), e) }));
+  let restRemain = 0;
+  if (withRest) for (let d = t - LOOKBACK_DAYS; d <= t; d++) if (dayOffName(dateOf(d))) restRemain += remainOf(d, REST_DAY);
+  const restToday = withRest ? dayOffName(today) : null;
+  const pool = events.reduce((s, e) => s + e.remain, restRemain);
   const upcomingWishes = (src.wishes ?? [])
     .filter((w) => w.releaseDate !== null && DATE.test(w.releaseDate) && w.releaseDate > today && dayNo(w.releaseDate) - t <= WISH_WINDOW_DAYS)
     .map((w) => w.title);
@@ -143,9 +176,10 @@ export function computePlay(src: PlaySources, today: string): PlayResult {
   const scoreOf = (p: number) => clamp(roundHalfUp(100 * (1 - 0.5 ** (p / PLAY_HALF_POOL))) + anticipation, 0, 100);
   const score = allMissing ? null : scoreOf(pool);
   const todays = events.filter((e) => e.date === today && e.remain > 0);
+  const todayItems = [...todays.map((e) => ({ label: e.title, points: e.remain })), ...(restToday ? [{ label: `放假（${restToday}）`, points: REST_DAY.points }] : [])];
   const todayPart: DimensionToday = {
-    without: allMissing ? null : scoreOf(pool - todays.reduce((s, e) => s + e.remain, 0)),
-    events: todays.map((e) => ({ label: e.title, points: e.remain })),
+    without: allMissing ? null : scoreOf(pool - todayItems.reduce((s, e) => s + e.points, 0)),
+    events: todayItems,
   };
 
   const listed = events
@@ -153,7 +187,7 @@ export function computePlay(src: PlaySources, today: string): PlayResult {
     .sort((a, b) => (a.date === b.date ? b.remain - a.remain : a.date < b.date ? 1 : -1))
     .slice(0, LIST_MAX)
     .map((e) => ({ ...e, remain: round1(e.remain) }));
-  return { score, pool: round1(pool), anticipation, hasUpcomingTrip, upcomingWishes, today: todayPart, events: listed };
+  return { score, pool: round1(pool), anticipation, hasUpcomingTrip, upcomingWishes, today: todayPart, rest: { today: restToday, remain: round1(restRemain) }, events: listed };
 }
 
 const WORK_TITLE_MAX = 80;

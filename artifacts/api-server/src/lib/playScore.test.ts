@@ -1,18 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { computePlay, mergeWishes, mergeWorks, wishesOfFeed, parseWishBody, parseWorkBody, workKey, workPoints, worksOfFeed, type PlayWork } from "./playScore";
+import { dayOffName } from "./daysOff";
+import { computePlay, mergeWishes, mergeWorks, wishesOfFeed, parseWishBody, parseWorkBody, workKey, workPoints, worksOfFeed, type PlaySources, type PlayWork } from "./playScore";
 
 const T = "2026-11-28";
 const work = (date: string, stars: number, title = "作品", source: PlayWork["source"] = "manual"): PlayWork => ({ date, title, kind: "game", stars, source });
 
+// T 是週六；這兩組只驗各種體驗自己的點數，先關掉放假
+const plain = (src: PlaySources, today: string) => computePlay(src, today, { rest: false });
+
 describe("computePlay", () => {
   it("全部來源讀不到＝null；有來源沒事件＝0", () => {
-    expect(computePlay({ trips: null, places: null, works: null }, T).score).toBeNull();
-    expect(computePlay({ trips: [], places: [], works: [] }, T).score).toBe(0);
-    expect(computePlay({ trips: null, places: null, works: [] }, T).score).toBeNull(); // 空庫：還沒有資料，不是 0 分
+    expect(plain({ trips: null, places: null, works: null }, T).score).toBeNull();
+    expect(plain({ trips: [], places: [], works: [] }, T).score).toBe(0);
+    expect(plain({ trips: null, places: null, works: [] }, T).score).toBeNull(); // 空庫：還沒有資料，不是 0 分
   });
   it("今天一款 5★ 神作：池 4 → 50 分；10 天後剩一半", () => {
-    expect(computePlay({ trips: null, places: null, works: [work(T, 5)] }, T)).toMatchObject({ score: 50, pool: 4 });
-    const later = computePlay({ trips: null, places: null, works: [work("2026-11-18", 5)] }, T);
+    expect(plain({ trips: null, places: null, works: [work(T, 5)] }, T)).toMatchObject({ score: 50, pool: 4 });
+    const later = plain({ trips: null, places: null, works: [work("2026-11-18", 5)] }, T);
     expect(later.pool).toBe(2);
     expect(later.score).toBe(29);
   });
@@ -22,7 +26,7 @@ describe("computePlay", () => {
     expect(workPoints(5).halfLife).toBe(10);
   });
   it("旅行逐日 4 點、進行中的行程算到今天；未來行程只給期待加分 +5", () => {
-    const r = computePlay({ trips: [{ start: "2026-11-27", end: "2026-11-30", title: "花蓮" }, { start: "2026-12-20", end: "2026-12-22", title: "日本" }], places: [], works: [] }, T);
+    const r = plain({ trips: [{ start: "2026-11-27", end: "2026-11-30", title: "花蓮" }, { start: "2026-12-20", end: "2026-12-22", title: "日本" }], places: [], works: [] }, T);
     // 11/27 剩 4×0.5^(1/10)=3.73、11/28 4 → 7.73 → 100×(1−0.5^(7.73/4))=74，+5
     expect(r.pool).toBeCloseTo(7.7, 1);
     expect(r.score).toBe(79);
@@ -30,7 +34,7 @@ describe("computePlay", () => {
     expect(r.events.filter((e) => e.kind === "trip").map((e) => e.date)).toEqual(["2026-11-28", "2026-11-27"]);
   });
   it("新店 1 點、收藏 2 點；未來日期不算", () => {
-    const r = computePlay({ trips: [], places: [{ name: "A", date: T, favorite: false }, { name: "B", date: T, favorite: true }, { name: "C", date: "2026-12-01", favorite: true }], works: [] }, T);
+    const r = plain({ trips: [], places: [{ name: "A", date: T, favorite: false }, { name: "B", date: T, favorite: true }, { name: "C", date: "2026-12-01", favorite: true }], works: [] }, T);
     expect(r.pool).toBe(3);
     expect(r.events.map((e) => e.title)).toEqual(["B", "A"]);
   });
@@ -39,12 +43,12 @@ describe("computePlay", () => {
 describe("期待加分與今天 ▲", () => {
   const base = { trips: [], places: [], works: [] };
   it("想玩清單：30 天內上市 +5，與旅行合計最多 5；已上市、太遠、沒日期不算", () => {
-    const at = (releaseDate: string | null) => computePlay({ ...base, wishes: [{ title: "新作", releaseDate }] }, T).anticipation;
+    const at = (releaseDate: string | null) => plain({ ...base, wishes: [{ title: "新作", releaseDate }] }, T).anticipation;
     expect([at("2026-12-28"), at("2026-12-29"), at(T), at(null)]).toEqual([5, 0, 0, 0]);
-    expect(computePlay({ ...base, trips: [{ start: "2026-12-20", end: "2026-12-22", title: "日本" }], wishes: [{ title: "新作", releaseDate: "2026-12-01" }] }, T)).toMatchObject({ anticipation: 5, upcomingWishes: ["新作"] });
+    expect(plain({ ...base, trips: [{ start: "2026-12-20", end: "2026-12-22", title: "日本" }], wishes: [{ title: "新作", releaseDate: "2026-12-01" }] }, T)).toMatchObject({ anticipation: 5, upcomingWishes: ["新作"] });
   });
   it("拿掉今天的事會是幾分、今天有哪些事（0 點的不列）", () => {
-    const r = computePlay({ ...base, works: [work(T, 5, "神作"), work(T, 2, "難看"), work("2026-11-18", 5, "舊作")] }, T);
+    const r = plain({ ...base, works: [work(T, 5, "神作"), work(T, 2, "難看"), work("2026-11-18", 5, "舊作")] }, T);
     expect(r.today).toEqual({ without: 29, events: [{ label: "神作", points: 4 }] });
   });
   it("parseWishBody", () => {
@@ -98,5 +102,42 @@ describe("想玩清單由日記萃取", () => {
     expect(wishesOfFeed({ works: [] })).toEqual([]);
     expect(wishesOfFeed(null)).toEqual([]);
     expect(wishesOfFeed({ wishes: [{ date: "x", title: "a", kind: "game" }, { date: T, title: " 新作 ", kind: "game", releaseDate: "2027-01-01" }] })).toEqual([wish("新作", T, { releaseDate: "2027-01-01" })]);
+  });
+});
+
+describe("放假也算玩樂", () => {
+  const none: PlaySources = { trips: [], places: [], works: [] };
+  const score = (src: PlaySources, d: string) => computePlay(src, d).score!;
+  it("什麼都沒做：放假那天比前一天高，上班日慢慢退", () => {
+    const fri = score(none, "2026-12-11"), sat = score(none, "2026-12-12"), sun = score(none, "2026-12-13"), mon = score(none, "2026-12-14");
+    expect(sat).toBeGreaterThan(fri);
+    expect(sun).toBeGreaterThan(sat);
+    expect(mon).toBeLessThan(sun);
+  });
+  it("旅行剛結束、池子很高時放假也不會掉；連假一路往上", () => {
+    const trip = { ...none, trips: [{ start: "2026-12-08", end: "2026-12-11", title: "花蓮" }] };
+    const pools = ["2026-12-11", "2026-12-12", "2026-12-13"].map((d) => computePlay(trip, d).pool);
+    expect(pools[1]!).toBeCloseTo(pools[0]! + 0.5, 1);
+    expect(pools[2]!).toBeCloseTo(pools[0]! + 1, 1);
+    const cny = ["2027-02-03", "2027-02-04", "2027-02-05", "2027-02-06", "2027-02-07", "2027-02-08", "2027-02-09", "2027-02-10"].map((d) => computePlay(none, d).pool);
+    expect(cny.every((v, i) => i === 0 || v > cny[i - 1]!)).toBe(true);
+  });
+  it("半衰期只數上班日：週五的 5★ 隔週一才退一天", () => {
+    const at = (d: string) => computePlay({ ...none, works: [work("2026-12-11", 5)] }, d).events[0]!.remain;
+    expect([at("2026-12-13"), at("2026-12-14")]).toEqual([4, 3.7]);
+  });
+  it("今天的明細有放假；上班日沒有。放假不混進體驗清單", () => {
+    const r = computePlay(none, "2026-12-25");
+    expect(r.rest.today).toBe("行憲紀念日");
+    expect(r.today.events).toEqual([{ label: "放假（行憲紀念日）", points: 0.5 }]);
+    expect(r.today.without!).toBeLessThan(r.score!);
+    expect(r.events).toEqual([]);
+    expect(computePlay(none, "2026-12-28")).toMatchObject({ rest: { today: null }, today: { events: [] } });
+  });
+  it("來源全部讀不到仍是 null，不會只憑放假給分", () => {
+    expect(computePlay({ trips: null, places: null, works: null }, "2026-12-26").score).toBeNull();
+  });
+  it("dayOffName：週末、國定假日、補假；一般上班日 null", () => {
+    expect(["2026-12-26", "2026-12-27", "2027-01-01", "2026-10-09", "2026-12-30", "2028-01-03"].map(dayOffName)).toEqual(["週六", "週日", "元旦", "國慶日補假", null, null]);
   });
 });
