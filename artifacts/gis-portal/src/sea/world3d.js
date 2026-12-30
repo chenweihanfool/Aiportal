@@ -592,6 +592,7 @@ export class World3D {
       const twNamed = t.twPlace && this.taiwan && (this.taiwan.filter === 'want' || this.taiwan.filter === 'nearby'); // 只剩幾個地點時，遠看也要讀得到名字
       const nat = t.h * pxPer, vis = sel || hit || twNamed ? 1 : clamp((nat - (t.sign ? 5 : 6.5)) / 3, 0, 1);
       let loPx = minPx * (t.sign ? 1.15 : 1), hiPx = maxPx * (t.sign ? 1.25 : 1);
+      if (t.branch) loPx = minPx * (t.sub ? 1 : 1.18); // 打開一個想法：說明一定比它的標題小
       if (twNamed) { loPx = Math.max(loPx, mobile ? 21 : 24); hiPx = Math.max(hiPx, loPx); }
       if (t.coralPart || t.coralCardio) { loPx = mobile ? 22 : 26; hiPx = mobile ? 30 : 36; }
       if (t.place === 'days' && this.timeRiver) {

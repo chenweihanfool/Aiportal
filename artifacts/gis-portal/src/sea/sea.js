@@ -1843,7 +1843,7 @@ function stepToLeg(nextIdx, opts = {}) {
 
 function applyMode({ immediate = false, preserveCamera = false } = {}) {
   state.mobile = window.innerWidth <= 768;
-  if (state.mode === 'place' && (state.place === 'uses' || state.place === 'stars') && !state.thing && !state.textView) { state.mode = 'explore'; state.place = null; history.replaceState(history.state, '', ISLES); } // 判斷沒有自己的總覽，都在業務的島上
+  if (state.mode === 'place' && (state.place === 'uses' || state.place === 'stars') && !state.thing && !state.textView) { state.mode = 'explore'; state.place = null; if (!state._pendingTimeHash) history.replaceState(history.state, '', ISLES); } // 判斷沒有自己的總覽，都在業務的島上
 
   $('hud-explore').hidden = state.mode === 'voyage';
   $('hud-voyage').hidden = state.mode !== 'voyage';

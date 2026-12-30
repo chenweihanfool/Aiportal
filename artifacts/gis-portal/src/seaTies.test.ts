@@ -27,7 +27,7 @@ describe('做法落在業務的步驟', () => {
     const G = wayStops(s, arch) as Array<{ stop: string; parts: Array<{ t: string }> }>
     expect(G.map((g) => [g.stop, g.parts.map((p) => p.t)])).toEqual([['in', ['先收件']], ['out', ['交出去', '第 1 條　要蓋章']], ['', ['漏了章']]])
     // 海圖上被截短的同一句不重複列；真的不同的照列
-    expect(waysAt({ stars: [{ ...s, know: { parts: [{ k: 'step', t: '每月月底（逢假日提前）填進度表寄給承辦人', id: 'c1' }] } }] }, 'aa', { id: 'in', how: [{ t: '每月月底（逢假日提前）填進…', from: 'T1' }, { t: '每月月初先開會討論', from: 'T1' }] }).step.map((x: { t: string }) => x.t)).toEqual(['每月月底（逢假日提前）填進度表寄給承辦人', '每月月初先開會討論'])
+    expect(waysAt({ stars: [{ ...s, know: { parts: [{ k: 'step', t: '每月月底（逢假日提前）填進度表寄給承辦人', id: 'c1' }] } }] }, 'aa', { id: 'in', how: [{ t: '每月月底（逢假日提前）填進…', from: 'T1' }, { t: '每月月底', from: 'T1' }, { t: '每月', from: 'T1' }, { t: '每月月初先開會討論', from: 'T1' }] }).step.map((x: { t: string }) => x.t)).toEqual(['每月月底（逢假日提前）填進度表寄給承辦人', '每月', '每月月初先開會討論'])
     expect(waysAt({ stars: [s] }, 'aa', { id: 'out' })).toMatchObject({ step: [{ t: '交出去' }], law: [{ t: '第 1 條　要蓋章' }] })
   })
 })

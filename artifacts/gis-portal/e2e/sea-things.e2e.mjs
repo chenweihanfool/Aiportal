@@ -33,6 +33,7 @@ const testKnowPeople = async () => {
   check('舊的知識頁網址進到那顆星', hashOf(p) === `#sea/stars/${T0.id}`, hashOf(p))
   check('做法打開看得到分頁', (await p.locator('#thing-note .tn-tabs button').count()) >= 2, await note(p)); await shot(p, 'star')
   const stops = (await keys(p, `stars/${T0.id}/`)).map((k) => k.split('/').pop())
+  { const c = await open(`#sea/stars/${T0.id}/in`); await ready(c); await c.waitForTimeout(1500); check('直接打開做法的某一步：網址留著', hashOf(c) === `#sea/stars/${T0.id}/in` && /甲業務|收件/.test(await note(c)), `${hashOf(c)} ${await note(c)}`); await clean(c, '直接開某一步') }
   check('做法走過的步驟，名字在自己的島上', stops.includes('in') && stops.includes('out'), stops.join('、'))
   {
     await go(p, `#sea/stars/${T0.id}/~text`)
