@@ -52,7 +52,7 @@ export function buildBoard(life, things, arch, tall) {
     N.forEach((o, n) => {
       const sy = y0 + (y1 - y0) * n / Math.max(1, N.length - 1), sx = X + (n > 1 ? .045 : 0), z1 = tall ? 1 : 1.06 - .36 * (sy - .285) / .585, [x, z] = onWater(O, sx, sy), d = onWater(O, sx - (tall ? .035 : .018), sy + .008);
       const q = { place: 'ideas', id: `${t.id}~${n}`, branch: t, hub: !!(o.isle || o.go), isle: o.isle || null, go: o.go || null, sign: !(o.isle || o.go), text: o.text, full: o.text, x, z, y: .05, h: (o.big ? 1.35 : 1.1) * z1, left: true, first: 2, col: o.col, lamp: 0, raw: { o: 'hub' }, dot: [d[0], .08, d[1]], k: o.k };
-      L.push(q); if (o.sub && !tight) { const [a, b] = onWater(O, sx, sy + (tall ? .032 : .036)); L.push({ place: 'ideas', id: `${t.id}~${n}s`, branch: t, sign: true, text: cut(o.sub, tall ? 20 : 28), x: a, z: b, y: .05, h: .82 * z1, left: true, first: 1, col: [.74, .82, .90], lamp: 0 }); }
+      L.push(q); if (o.sub && !tight) { const [a, b] = onWater(O, sx, sy + (tall ? .032 : .036)); L.push({ place: 'ideas', id: `${t.id}~${n}s`, branch: t, sign: true, text: cut(o.sub, tall ? 20 : 28), x: a, z: b, y: .05, h: (tall ? .68 : .82) * z1, left: true, first: 1, col: [.74, .82, .90], lamp: 0 }); }
       if (o.sec) { const [a, b] = onWater(O, tall ? .035 : .065, sy + .012); if (!tall) L.push({ place: 'ideas', id: `${t.id}~${n}c`, branch: t, sign: true, text: o.sec, x: a, z: b, y: .05, h: .85 * z1, left: true, first: 1, col: GOLD, lamp: 0 }); }
     });
     B.open.set(t, L);

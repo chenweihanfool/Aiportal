@@ -193,11 +193,10 @@ const CLUSTER_ANCHORS = {
 };
 
 // 群與群之間再拉開（同一群的小島維持原間隔），每一群自成一片；整體往北挪，南邊留給「今天」
-const num = (k, d) => { const v = typeof location !== 'undefined' ? parseFloat(new URLSearchParams(location.search).get(k)) : NaN; return Number.isFinite(v) ? v : d; };
-export const GROUP_GAP = num('group', 1.62);
+export const GROUP_GAP = 1.62;
 /** 同一群的步驟島彼此再拉開幾倍；SHORE_GAP＝岸到岸至少隔多遠 */
-export const STEP_GAP = num('step', 1.5), SHORE_GAP = num('shore', 3.1);
-for (const a of Object.values(CLUSTER_ANCHORS)) { a.cx *= SPREAD * GROUP_GAP; a.cz = a.cz * SPREAD * GROUP_GAP - num('north', 26); }
+export const STEP_GAP = 1.5, SHORE_GAP = 3.1;
+for (const a of Object.values(CLUSTER_ANCHORS)) { a.cx *= SPREAD * GROUP_GAP; a.cz = a.cz * SPREAD * GROUP_GAP - 26; }
 
 // 為單一業務的 route.stops 依順序與 edges 排出自然蜿蜒的島鏈（非圓圈串珠，也非直尺排列）
 function layoutHarbourStops(h, anchor) {

@@ -15,9 +15,9 @@ export function wayStops(s, arch) {
 }
 export const waySummary = (s, arch) => { const L = wayStops(s, arch), n = L.filter((x) => x.stop).length, k = (s.know?.parts || []).length; return !k ? `${s.n} 份紀錄` : `${k} 句・${n ? `走過 ${n} 個步驟` : '整個業務都適用'}・${s.n} 份紀錄`; };
 export const waysOf = (life, h) => (life.stars || []).filter((s) => s.h === h).sort((a, b) => b.n - a.n);
-/** 一座步驟島上全部的做法句，分成怎麼做、碰到這種情況、坑、規定、還不知道；同一句只留一次 */
+/** 一座步驟島上全部的做法句，分成怎麼做、碰到這種情況、坑、規定、還不知道；同一句只留一次，海圖上被截短的那一句也算同一句 */
 export function waysAt(life, h, stop) {
-  const out = {}, seen = new Set(); const put = (k, t, from, star) => { const n = norm(t); if (!n || seen.has(n)) return; seen.add(n); (out[k] ||= []).push({ t, from, star }); };
+  const out = {}, seen = new Set(); const put = (k, t, from, star) => { const n = norm(t).replace(/(…|\.{3})$/, ''); if (!n || seen.has(n) || (n.length > 7 && [...seen].some((x) => x.startsWith(n)))) return; seen.add(n); (out[k] ||= []).push({ t, from, star }); };
   for (const s of waysOf(life, h)) for (const p of s.know?.parts || []) if (!p.wrong && stopOf(s, p) === stop.id) put(p.k, p.now || p.t, s.t, s.id);
   const idOf = (from) => (life.stars || []).find((s) => s.t === from)?.id;
   for (const [k, L] of [['step', stop.how], ['pit', stop.watch], ['law', stop.law]]) for (const x of L || []) put(k, x.t, x.from, idOf(x.from));

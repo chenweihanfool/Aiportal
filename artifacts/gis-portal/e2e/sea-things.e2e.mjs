@@ -42,6 +42,7 @@ const testKnowPeople = async () => {
   }
   await go(p, `#sea/stars/${T0.id}`); await tab(p, '照步驟'); await p.waitForTimeout(200)
   check('剛說不對的那句，在清單裡也劃掉', (await p.locator('#thing-note .is-wrong').count()) === 1)
+  await go(p, `#sea/stars/${T0.id}/step-0`); check('以前指到某一句的網址：到那份做法', hashOf(p) === `#sea/stars/${T0.id}`, hashOf(p))
   await go(p, `#knowledge/${T0.id}?full`)
   check('以前的完整知識頁網址也留在海上', hashOf(p) === `#sea/stars/${T0.id}` && await p.locator('.sea-root').isVisible(), hashOf(p))
   await go(p, `#dossier/person/${enc('阿明')}`, 2500)

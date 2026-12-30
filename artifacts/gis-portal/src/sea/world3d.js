@@ -854,7 +854,6 @@ export class World3D {
         t.bird && this.place === 'today' && t.sx !== undefined && { left: t.sx - 3.4 * t.size * t.pxPer, right: t.sx + 3.4 * t.size * t.pxPer, top: t.sy - 10, bottom: t.sy + 3 * t.size * t.pxPer },
         t.mind && this.place === 'heart' && t.sx !== undefined && (t.mag || t.vis > .5) && { left: t.sx - 11, right: t.sx + 11, top: t.sy - 10, bottom: t.sy + 16 },
         t.maybe && t.vis > .3 && this.place === 'ideas' && t.sx !== undefined && { left: t.sx - 14, right: t.sx + 14, top: t.sy - 9, bottom: t.sy + 9 },
-        false && { left: t.sx - 12, right: t.sx + 12, top: t.sy - 12, bottom: t.sy + 16 },
         t.reef && this.reefOf === t.raw.h && { left: t.sx - t.rad * t.pxPer, right: t.sx + t.rad * t.pxPer, top: t.sy - t.rad * t.pxPer * .5, bottom: t.sy + t.rad * t.pxPer * .6 },
       ].filter(Boolean);
       for (const b of boxes) { const g = prev === t ? 9 : 5; if (x > b.left - g && x < b.right + g && y > b.top - g && y < b.bottom + g && t.D < bs) { best = t; bs = t.D; } }

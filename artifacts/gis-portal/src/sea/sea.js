@@ -2144,6 +2144,7 @@ function parseSeaHash(rawInput) {
     if (parts[1] === 'sun' && id && LIFE.way?.some((g) => g.code === id)) return { mode: 'place', place: 'sun', thing: null, goalCode: id, canonicalTime: canonical };
     let thing = THINGS.find((t) => !t.sign && t.key === `${parts[1]}/${id}`) || null;
     if (!thing && late && WORLD) { const q = WORLD.find(`${parts[1]}/${id}`); thing = q?.sign ? null : q; THINGS = WORLD.things; }
+    if (!thing && parts[1] === 'stars' && parts[3] && state._thingsReady) { const to = `#sea/stars/${parts[2]}`; return { ...parseSeaHash(to), canonicalTime: to }; } // 以前指到某一句的網址：到那份做法
     // 海上沒有這一件（還沒寫成頁的題目、只提過一次的人）：開它原本的完整頁，不要停在空的地方
     if (!thing && late && id) return { mode: 'place', place: parts[1], thing: null, canonicalTime: canonical, pendingTimeHash: state._thingsReady ? null : here, missing: state._thingsReady ? here : null };
     // 明日報告先到、任務還沒到：記著要去的那一件，資料到了再接上
