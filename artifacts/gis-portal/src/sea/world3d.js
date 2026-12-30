@@ -674,7 +674,7 @@ export class World3D {
       if (this.sel?.coralPart && W <= 768 && t !== this.sel && t.place === 'body') continue; // 手機選中一叢時只留它的名字
       if (this.sel && t !== this.sel && !t.photo && this.dimmed) { continue; }
       if (this.sel?.star && !t.wk && t !== this.sel && t.id !== 'g-' + this.sel.raw.h && t.raw?.h !== this.sel.raw.h) continue;
-      if (placed.some((q) => hit(t.box, q, 7))) continue;
+      if (placed.some((q) => hit(t.box, q, t.bk ? 0 : 7))) continue; // 想法總覽的行距是排好的，手機一行只有 25px，留 7px 會漏掉一半
       if (photoBoxes.some((pb) => pb.t !== t && hit(t.box, pb.box, 6))) continue;
       placed.push(t.box);
       const dimMul = (aheadActive && t.place === 'ahead' && !t.sign && t !== aheadActive) ? 0.36 : 1;
