@@ -50,7 +50,7 @@ export function textFull(tv, route, { LIFE, ARCH, env, longDate, redraw, search 
       return true;
     }
     head('日子', '日、週、月、季、年的紀錄'); const s = sec(); for (const k of Object.keys(name)) if (LIFE.periods[k]?.length) s.appendChild(link(`${name[k]}報`, `#time/${k}`, k === lv ? '現在看的' : ''));
-    const list = sec(`${name[lv]}報（${P.filter((x) => !x.missing).length}）`); for (const x of P.filter((q) => !q.missing)) row(list, x.label || x.id, [x.title, typeof x.score === 'number' ? `${Math.round(x.score)} 分` : ''].filter(Boolean).join('・'), x.summary, `#time/${lv}/${enc(x.id)}`);
+    const list = sec(`${name[lv]}報（${P.filter((x) => !x.missing && !x.noted).length}）`); for (const x of P.filter((q) => !q.missing)) row(list, x.label || x.id, [x.title, typeof x.score === 'number' ? `${Math.round(x.score)} 分` : ''].filter(Boolean).join('・'), x.summary, `#time/${lv}/${enc(x.id)}`);
     return true;
   }
   if (place === 'stars' && id) {

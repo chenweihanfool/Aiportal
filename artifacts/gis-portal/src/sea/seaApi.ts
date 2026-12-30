@@ -41,7 +41,7 @@ import { parseReportCatalog } from '../statusAsideModel'
 import { parseUses } from './seaUseData'
 import { casesOf, knowOf, meetOf, pastGoalsOf, reportsOf, seaSay, wayOf, yearsOf, type SeaThings } from './seaThingData'
 import { towerOf, type Correction, type SeaTower } from './seaTowerData'
-import { buildDayStops, buildPeriodStops, buildSeaPlan, buildSeaPeriodsFromLists, cleanPeriodSummary, initialPeriodsFromSeaWorld, periodHeadline, taipeiToday } from './seaTimeData'
+import { buildDayStops, buildNotedStops, buildPeriodStops, buildSeaPlan, buildSeaPeriodsFromLists, cleanPeriodSummary, initialPeriodsFromSeaWorld, periodHeadline, taipeiToday } from './seaTimeData'
 
 const API_BASE = import.meta.env.BASE_URL ?? '/'
 
@@ -316,9 +316,21 @@ export async function loadSeaTimelineLists(
   pw: string,
   fallback?: SeaPeriods | null,
   history?: readonly HappinessHistoryPoint[] | null,
+  onRecent?: (periods: SeaPeriods) => void,
 ): Promise<{ periods: SeaPeriods; lists: Partial<Record<TimeLevel, TimelineItem[]>> }> {
   const levels: readonly TimeLevel[] = ['day', 'week', 'month', 'quarter', 'year']
-  const results = await Promise.all(levels.map((lv) => fetchTimelineListCached(pw, lv).catch(() => [] as TimelineItem[])))
+  // 各層最近的一頁到齊就先給畫面，更早的在背後接著拿
+  const recent: Partial<Record<TimeLevel, TimelineItem[]>> = {}
+  let more = false, told = false
+  const near = (lv: TimeLevel, items: TimelineItem[]) => {
+    recent[lv] ??= items
+    if (told || !more || !levels.every((x) => recent[x])) return
+    told = true
+    onRecent?.(buildSeaPeriodsFromLists(recent, fallback, history, taipeiToday()))
+  }
+  const results = await Promise.all(levels.map((lv) => fetchTimelineListCached(pw, lv, { onFirst: (items) => { more = true; near(lv, items) } })
+    .catch(() => [] as TimelineItem[])
+    .then((items) => { near(lv, items); return items })))
   const lists: Partial<Record<TimeLevel, TimelineItem[]>> = {}
   levels.forEach((lv, i) => { lists[lv] = results[i]! })
   return { periods: buildSeaPeriodsFromLists(lists, fallback, history, taipeiToday()), lists }
@@ -338,6 +350,9 @@ export function assembleSeaPeriodDetail(
   baseItem: SeaPeriodItem,
   ctx: SeaPeriodBuildCtx,
 ): SeaPeriodItem {
+  if (level === 'day' && detail && !detail.hasReport && detail.events?.length) {
+    return { ...baseItem, missing: false, noted: true, loading: false, loadError: null, detailLoaded: true, stops: buildNotedStops(detail, ctx.world.voyages) }
+  }
   if (!detail || !detail.hasReport) {
     return { ...baseItem, missing: true, title: '', summary: '', loading: false, loadError: null, detailLoaded: true, stops: [] }
   }
@@ -369,7 +384,7 @@ export function assembleSeaPeriodDetail(
         endDate: c.end,
         title: c.title,
         summary: c.summary ?? '',
-        hasReport: !c.missing,
+        hasReport: !c.missing && !c.noted,
         score: c.score ?? null,
       }))
     stops = buildPeriodStops(level as PeriodLevel, detail, {

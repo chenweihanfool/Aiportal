@@ -1,7 +1,7 @@
 // 日子：一天一道浪。一天的浪長自日記的「時刻」——從早到晚，一個時刻一個峰，份量多重就多高；一週是七天、一月、一季、一年是每一天的分數。
 // 最近的在眼前，越遠越久以前；滾輪把時間往前推，一道一道從身邊過去。
 import { hashStr } from './chart.js';
-import { shortSeaHeadline } from './seaTimeData';
+import { shortSeaHeadline, taipeiToday } from './seaTimeData';
 
 const DAY = 86400000, NU = 384, ROWS = 128, SHOW = 22, HMAX = 3.1;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, t) => a + (b - a) * t, dnum = (d) => Date.parse(d + 'T00:00:00Z') / DAY, dstr = (n) => new Date(n * DAY).toISOString().slice(0, 10);
@@ -51,7 +51,7 @@ export function makeStopThings(pThing, rawStops) {
 }
 /** 浪前面那一行：什麼時候、一句話 */
 export function rowText(p, level) {
-  const when = level === 'day' && /^\d{4}-\d\d-\d\d$/.test(p.start || p.id) ? `${+p.start.slice(5, 7)}/${+p.start.slice(8)} ${WD[new Date(p.start + 'T00:00:00Z').getUTCDay()]}` : p.label;
+  const when = level === 'day' && /^\d{4}-\d\d-\d\d$/.test(p.start || p.id) ? `${p.start.slice(0, 4) === taipeiToday().slice(0, 4) ? '' : `${p.start.slice(0, 4)}/`}${+p.start.slice(5, 7)}/${+p.start.slice(8)} ${WD[new Date(p.start + 'T00:00:00Z').getUTCDay()]}` : p.label;
   if (p.missing) return `${when}　沒有日報`; if (p.noReportYet) return when;
   const s = shortSeaHeadline(p.title, 14); return !s || s === p.label ? when : `${when}　${s}`;
 }
@@ -115,6 +115,10 @@ export class TimeRiverController {
   /** 把時間往前推；停手後對齊最近的一道 */
   scroll(d) { this.goal = clamp(this.goal + d, 0, Math.max(0, this.list.length - 1)); this.snapAt = performance.now() + 170; }
   step(n) { this.over = null; this.goal = clamp(Math.round(this.goal) + n, 0, Math.max(0, this.list.length - 1)); this.snapAt = 0; }
+  /** 這一層跨了哪幾年，近的在前 */
+  years() { return [...new Set(this.list.map((t) => (t.raw.start || t.raw.id || '').slice(0, 4)).filter(Boolean))]; }
+  /** 直接到那一年最近的一道：很遠就先跳到附近再滑過去 */
+  toYear(y, still) { const i = this.list.findIndex((t) => (t.raw.start || t.raw.id || '').startsWith(y)); if (i < 0) return; this.over = null; this.goal = i; this.snapAt = 0; if (still) this.foc = i; else if (Math.abs(i - this.foc) > 9) this.foc = i - Math.sign(i - this.foc) * 9; }
   front() { return this.list[Math.round(this.goal)] || null; }
   findClosestPeriod() { return this.front(); }
   findContainingPeriod(level, d) { const L = this.meta.byLevel[level] || []; return (d && L.find((p) => (p.raw.start || p.raw.end) <= d && d <= (p.raw.end || p.raw.start))) || L[0] || null; }

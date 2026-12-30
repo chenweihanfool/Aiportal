@@ -3355,9 +3355,9 @@ const longDate = (d) => { const [y, m, k] = d.split('-').map(Number); return `${
 const WEEKDAY_ZH = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
 const formatDayHeading = (d) => {
   if (!d || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return d || '';
-  const [, m, k] = d.split('-').map(Number);
+  const [y, m, k] = d.split('-').map(Number);
   const wd = WEEKDAY_ZH[new Date(d + 'T00:00:00Z').getUTCDay()];
-  return `${m} 月 ${k} 日 ${wd}`;
+  return `${LIFE?.now && !LIFE.now.startsWith(`${y}-`) ? `${y} 年 ` : ''}${m} 月 ${k} 日 ${wd}`;
 };
 
 function indexThingHay(list) {
@@ -3635,9 +3635,19 @@ function syncTimeBars() {
     }
     chNav.hidden = false;
   } else {
-    chNav.hidden = true;
-    chNav.innerHTML = '';
+    const R = ring || state.thing ? null : WORLD?.timeRiver, Y = R ? R.years() : [];
+    chNav.hidden = Y.length < 2; chNav.innerHTML = '';
+    if (Y.length > 1) for (const y of Y) { // 跨了好幾年：點年份直接到那一年
+      const b = document.createElement('button'); b.type = 'button'; b.dataset.year = y; b.textContent = y; b.setAttribute('aria-label', `到 ${y} 年`);
+      b.addEventListener('click', () => { WORLD?.timeRiver?.toYear(y, scene3d.reducedMotion); scene3d.lastInputTime = performance.now(); markYear(); }); chNav.appendChild(b);
+    }
+    state._yearAt = null; markYear();
   }
+}
+/** 走到哪一年，那一年就亮 */
+function markYear() {
+  const y = WORLD?.timeRiver?.front()?.raw.start?.slice(0, 4) || null; if (y === state._yearAt) return; state._yearAt = y;
+  for (const b of $('time-chapters').querySelectorAll('[data-year]')) if (b.dataset.year === y) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
 }
 
 // ── 走進去讀 ──
@@ -4697,7 +4707,7 @@ function updateIdeaQuick() {
   const h = WORLD.hot, q = h?.of || h, sky = q && B.rects.get(q)?.sky ? q : null, keep = ideaQuick.tick(sky, B, B.on && !scene3d.fly && !state.textView, scene3d.width, scene3d.height, state.mobile); if (keep && keep !== B.front()) WORLD.hot = keep;
 }
 function updateThingNote() {
-  updateIdeaQuick();
+  updateIdeaQuick(); if (state.place === 'days' && !state.thing) markYear();
   const el = $('thing-note'), W = scene3d.width, H = scene3d.height, home = state.mode === 'place' && state.place === 'today' && !state.thing && !state.query;
   // 今天：日蝕與群島自己就是入口
   const sun = $('sun-spot'), isl = $('isles-spot'), sp = home && scene3d.sunAt();

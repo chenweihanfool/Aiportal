@@ -95,6 +95,20 @@ describe('timelineCache', () => {
     expect(r404).toEqual({ detail: null, err: false })
   })
 
+  it('清單一頁一頁拿到最早；第一頁先交出去；中途斷線留著已拿到的、下次再抓', async () => {
+    clearTimelineCache()
+    const item = (d: string) => ({ ...mkDetail('day', d, d, d, ''), bodyMd: undefined }), pages: Record<string, unknown> = { '': { items: [item('2026-12-31'), item('2026-12-30')], nextCursor: 'a' }, a: { items: [item('2026-12-30'), item('2020-01-02')], nextCursor: 'b' }, b: { items: [item('2011-12-15')], nextCursor: null } }
+    let broken = true
+    const fetchMock = vi.fn(async (u: string) => { const c = new URL(u, 'http://x').searchParams.get('cursor') ?? ''; if (c === 'b' && broken) return { ok: false, status: 500, json: async () => ({}) }; return { ok: true, json: async () => pages[c] } })
+    vi.stubGlobal('fetch', fetchMock)
+    const first: string[][] = [], keys = (L: Array<{ periodKey: string }>) => L.map((x) => x.periodKey)
+    expect(keys(await fetchTimelineListCached('pw', 'day', { onFirst: (L) => first.push(keys(L)) }))).toEqual(['2026-12-31', '2026-12-30', '2020-01-02'])
+    expect(first).toEqual([['2026-12-31', '2026-12-30']])
+    broken = false
+    expect(keys(await fetchTimelineListCached('pw', 'day'))).toEqual(['2026-12-31', '2026-12-30', '2020-01-02', '2011-12-15'])
+    const n = fetchMock.mock.calls.length; await fetchTimelineListCached('pw', 'day'); expect(fetchMock.mock.calls.length).toBe(n)
+  })
+
   it('要週報內容時換回後端的編號「第52週」，其他期別照舊', async () => {
     const urls: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (u: string) => { urls.push(decodeURIComponent(u)); return { ok: true, json: async () => mkDetail('week', '2026-第52週', '2026-12-15', '2026-12-21', '週報全文') } }))

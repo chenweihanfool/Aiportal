@@ -79,10 +79,36 @@ export function peekTimelineList(pw: string, level: TimelineLevel): TimelineItem
   return listCache.get(level)?.value ?? null
 }
 
+/** 後端一頁最多 100 期：第一頁先交出去，再一頁一頁拿到最早那一期 */
+async function fetchWholeList(
+  pw: string,
+  level: TimelineLevel,
+  alive: () => boolean,
+  onFirst?: (items: TimelineItem[]) => void,
+): Promise<{ items: TimelineItem[]; whole: boolean }> {
+  const first = await apiFetchTimelineList(pw, level, null, 100)
+  const items = [...first.items]
+  const seen = new Set(items.map((x) => x.periodKey))
+  let cursor = first.nextCursor ?? null
+  if (cursor) onFirst?.([...items])
+  while (cursor) {
+    if (!alive()) return { items, whole: false }
+    try {
+      const page: Awaited<ReturnType<typeof apiFetchTimelineList>> = await apiFetchTimelineList(pw, level, cursor, 100)
+      const fresh = page.items.filter((x) => !seen.has(x.periodKey))
+      for (const x of fresh) { seen.add(x.periodKey); items.push(x) }
+      cursor = fresh.length && page.nextCursor !== cursor ? page.nextCursor : null // 沒有往前就停，不要繞圈
+    } catch {
+      return { items, whole: false }
+    }
+  }
+  return { items, whole: true }
+}
+
 export function fetchTimelineListCached(
   pw: string,
   level: TimelineLevel,
-  opts?: { force?: boolean },
+  opts?: { force?: boolean; onFirst?: (items: TimelineItem[]) => void },
 ): Promise<TimelineItem[]> {
   if (!ensureCacheOwner(pw)) return Promise.resolve([])
   const existing = listCache.get(level)
@@ -91,12 +117,13 @@ export function fetchTimelineListCached(
   const inflight = listInflight.get(level)
   if (inflight) return inflight
   const capturedPw = pw
-  const p = apiFetchTimelineList(pw, level, null, 100)
-    .then((r) => {
-      if (ownerPw === capturedPw) {
-        listCache.set(level, { value: r.items, fetchedAt: Date.now() })
+  const p = fetchWholeList(pw, level, () => ownerPw === capturedPw, opts?.onFirst)
+    .then(({ items, whole }) => {
+      // 中途斷掉的先用著，不存成最新的，下次會再抓
+      if (whole && ownerPw === capturedPw) {
+        listCache.set(level, { value: items, fetchedAt: Date.now() })
       }
-      return r.items
+      return items
     })
     .catch(() => existing?.value ?? [])
     .finally(() => {

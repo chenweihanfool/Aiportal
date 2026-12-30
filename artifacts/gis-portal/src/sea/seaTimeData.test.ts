@@ -15,6 +15,7 @@ import {
   buildDayStops,
   buildPeriodStops,
   buildRawSectionStops,
+  buildNotedStops,
   buildSeaPeriodsFromLists,
   buildSeaPlan,
   cleanPeriodSummary,
@@ -168,6 +169,18 @@ describe('時間光河資料組裝（不造假、無段落不造站、排除本�
     expect(daySub).toContain('幸福指數平均 77')
     expect(daySub).toContain('1 天沒有報告')
     expect(daySub).not.toContain('2 天沒有報告')
+  })
+
+  it('沒有日報但有記事的日子讀得到那幾件；今天還沒寫日報不算', () => {
+    const ev = (id: string, title: string) => ({ id, title, createdAt: null })
+    const day = (d: string, o: Partial<TimelineItem> = {}): TimelineItem => ({ level: 'day', periodKey: d, startDate: d, endDate: d, title: d, summary: '', hasReport: false, rangeInferred: false, periodNote: null, generation: null, eventCount: o.events?.length ?? 0, events: [], reportScore: null, ...o })
+    const old = day('2011-12-15', { events: [ev('b', '領到證書'), ev('a', '**報名**考試')], eventCount: 2 })
+    const res = buildSeaPeriodsFromLists({ day: [day('2026-12-25', { events: [ev('c', '開會')] }), day('2026-12-24', { hasReport: true, title: '有報告日' }), old] }, null, [], '2026-12-25')
+    expect(res.day?.[0]).toMatchObject({ missing: true })
+    expect(res.day?.[2]).toMatchObject({ id: '2011-12-15', label: '2011-12-15', missing: false, noted: true, title: '領到證書 等 2 件', summary: '這天沒有日報，記下了 2 件事。' })
+    expect(timeRiverSummary(res, 'day')).toContain('走得到 2011 年 12 月，1 天有日報')
+    const stops = buildNotedStops({ ...old, bodyMd: '', children: [] })
+    expect(stops.map((x) => [x.title, x.say[0], x.links?.[0]?.to])).toEqual([['報名考試', '報名考試', `#sea/find/${encodeURIComponent('**報名**考試')}/~event/event-a`], ['領到證書', '領到證書', `#sea/find/${encodeURIComponent('領到證書')}/~event/event-b`]])
   })
 
   it('缺目前月份與第 4 季時自動用現有日子合成，並於副標誠實說明', () => {
