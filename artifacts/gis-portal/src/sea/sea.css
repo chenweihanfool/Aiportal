@@ -1417,7 +1417,7 @@ button, a, .cr-name, .ac-name, .s-title { transition: color 0.16s, text-shadow 0
 #tie-hint { position: fixed; z-index: 15; left: 50%; bottom: 64px; transform: translateX(-50%); margin: 0; font-size: 17px; color: var(--gold); text-shadow: var(--shadow-strong); } #tie-hint:empty { display: none; }
 #thing-note .tn-tie { display: flex; gap: 12px; align-items: baseline; } .tn-tie button { font-size: 16px; text-align: left; text-shadow: inherit; } .tn-tie button:first-child { color: var(--ink); } .tn-tie button:last-child { font-size: 14px; color: var(--ink-muted); flex-shrink: 0; } .tn-tie button:hover { color: #fff; }
 .tn-spark { display: block; max-width: 100%; margin: 10px 0 2px; overflow: visible; }
-#thing-note .tn-links .is-warn { color: #ffa88c; }
+#thing-note .tn-links .is-warn { color: #ffa88c; text-align: left; }
 @media (max-width: 768px) { #mind-bars#mind-bars { max-width: 100vw; overflow-x: auto; scrollbar-width: none; flex-wrap: nowrap; justify-content: flex-start; } #mind-bars button:first-child { margin-left: auto; } #mind-bars button:last-child { margin-right: auto; } #mind-bars button { flex-shrink: 0; } }
 
 /* 圖靠到眼前時，旁邊的字先讓開 */
