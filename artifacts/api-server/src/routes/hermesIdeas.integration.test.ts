@@ -45,6 +45,7 @@ describe.skipIf(!enabled)("hermes-ideas API／loadCombinedMind（真實 Postgres
     await db.db.delete(db.happinessIndexHistoryTable);
     await db.db.delete(db.hermesIdeasSnapshotTable);
     await db.db.insert(db.hermesIdeasSnapshotTable).values({ id: "latest", ideas: [], weeks: [], generatedAt: "2026-10-10" });
+    await db.db.delete(db.subsystemSummariesTable);
   });
 
   const idea = (n: number, bornAt: string) => ({
@@ -91,6 +92,7 @@ describe.skipIf(!enabled)("hermes-ideas API／loadCombinedMind（真實 Postgres
     await db.db.insert(db.happinessIndexHistoryTable).values([v4("2026-12-20", "6075d7056e33"), v4("2026-12-21", getHappinessConfigVersion())]);
     await expect(recomputeHistory()).rejects.toThrow("不重算"); // 完成任務讀不到：歷史不動
     await db.db.insert(db.feedSnapshotTable).values(tasksDone([{ date: "2026-12-19", count: 4 }]) as never);
+    await db.db.insert(db.subsystemSummariesTable).values({ subsystemId: "pf-cwh", data: { leaveDays: [] }, status: "ok" });
     for (let k = 0; k < 2; k++) expect(await recomputeHistory()).toMatchObject({ recomputed: 1, skipped: 1, from: "2026-12-20" });
     const rows = await db.db.select().from(db.happinessIndexHistoryTable).orderBy(db.happinessIndexHistoryTable.date);
     const mind = mindAt(await loadMindData(), "2026-12-20").score;
@@ -113,5 +115,37 @@ describe.skipIf(!enabled)("hermes-ideas API／loadCombinedMind（真實 Postgres
   it("loadCombinedMind is null-scored without any ideas", async () => {
     const { loadCombinedMind } = await import("../lib/mindCombinedSource");
     expect(await loadCombinedMind("2026-10-10")).toMatchObject({ score: null, ideas: null, counts: null });
+  });
+
+  it("recomputeHistory: days off are added to the stored play score; mind-count rows keep their stored mind", async () => {
+    const { recomputeHistory } = await import("../lib/happinessRecompute");
+    const { getHappinessConfigVersion, HAPPINESS_CONFIG, SCORING_MODE_BEFORE_LEAVE, SCORING_MODE_BEFORE_REST } = await import("../lib/happinessIndex");
+    const { computePlay } = await import("../lib/playScore");
+    await db.db.delete(db.feedSnapshotTable);
+    await db.db.update(db.hermesIdeasSnapshotTable).set({ ideas: [idea(1, "2026-12-20T10:00:00+08:00")] as never });
+    await db.db.insert(db.feedSnapshotTable).values([
+      { name: "companion", version: 1, payload: {}, contentHash: "c" },
+      tasksDone([{ date: "2026-12-19", count: 4 }]),
+      { name: "works", version: 1, payload: { works: [{ date: "2026-12-18", title: "虛構片", kind: "movie", stars: 4 }] }, contentHash: "w" },
+    ] as never);
+    const before = getHappinessConfigVersion({ ...HAPPINESS_CONFIG, scoringMode: SCORING_MODE_BEFORE_REST });
+    await db.db.insert(db.happinessIndexHistoryTable).values({ ...hhiRow("2026-12-20", 50, 71), configVersion: before, formula: "v4", lifeFreedomRaw: 60, fitnessHabitRaw: 60, calmRaw: 60, travelRaw: 40, socialRaw: null } as never);
+    // 12-17（四）請假；12-19 那列是 7.7.2 的版本，只補請假的差額
+    const v772 = getHappinessConfigVersion({ ...HAPPINESS_CONFIG, scoringMode: SCORING_MODE_BEFORE_LEAVE });
+    await db.db.insert(db.happinessIndexHistoryTable).values({ ...hhiRow("2026-12-19", 50, 71), configVersion: v772, formula: "v4", lifeFreedomRaw: 60, fitnessHabitRaw: 60, calmRaw: 60, travelRaw: 40, socialRaw: null } as never);
+    // pf-cwh 還沒給請假日期就不動歷史
+    await expect(recomputeHistory()).rejects.toThrow("請假");
+    const leave = [{ date: "2026-12-17", days: 1 }];
+    await db.db.insert(db.subsystemSummariesTable).values({ subsystemId: "pf-cwh", data: { leaveDays: leave }, status: "ok" });
+    expect(await recomputeHistory()).toMatchObject({ recomputed: 2 });
+    const rows = await db.db.select().from(db.happinessIndexHistoryTable);
+    const r = rows.find((x) => String(x.date) === "2026-12-20"), r772 = rows.find((x) => String(x.date) === "2026-12-19");
+    const src = { trips: null, places: null, works: [{ date: "2026-12-18", title: "虛構片", kind: "movie" as const, stars: 4, source: "diary" as const }] };
+    const gain = computePlay({ ...src, leave }, "2026-12-20").score! - computePlay(src, "2026-12-20", { rest: false }).score!;
+    expect(gain).toBeGreaterThan(0);
+    expect(r).toMatchObject({ travelRaw: 40, mindRaw: 71, v4Dims: { mind: 71, travel: 40 + gain } });
+    const gain772 = computePlay({ ...src, leave }, "2026-12-19").score! - computePlay(src, "2026-12-19").score!;
+    expect(gain772).toBeGreaterThan(0);
+    expect(r772).toMatchObject({ travelRaw: 40, v4Dims: { mind: 71, travel: 40 + gain772 } });
   });
 });
