@@ -31,7 +31,7 @@ const back = (l, n) => {
   if (l === 'month' || l === 'quarter') { d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - n * (l === 'month' ? 1 : 3)) } else d.setUTCDate(d.getUTCDate() - n * (l === 'week' ? 7 : 1))
   return d
 }
-const isoWeek = (x) => { const d = new Date(x); d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7)); return `${d.getUTCFullYear()}-W${String(Math.ceil(((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7)).padStart(2, '0')}` }
+const isoWeek = (x) => { const d = new Date(x); d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7)); return `${d.getUTCFullYear()}-第${String(Math.ceil(((d - Date.UTC(d.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7)).padStart(2, '0')}週` }
 const KEY = { day: (d) => d.toISOString().slice(0, 10), week: isoWeek, month: (d) => d.toISOString().slice(0, 7), quarter: (d) => `${d.getUTCFullYear()}-Q${Math.floor(d.getUTCMonth() / 3) + 1}` }
 for (const [l, key] of Object.entries(KEY)) {
   const R = data[`/api/hermes-timeline?level=${l}&limit=100`], have = new Set(R.items.map((x) => x.periodKey)), base = R.items.find((x) => x.title) ?? R.items[0]
