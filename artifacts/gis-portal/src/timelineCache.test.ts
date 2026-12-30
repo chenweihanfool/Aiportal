@@ -95,6 +95,14 @@ describe('timelineCache', () => {
     expect(r404).toEqual({ detail: null, err: false })
   })
 
+  it('要週報內容時換回後端的編號「第52週」，其他期別照舊', async () => {
+    const urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (u: string) => { urls.push(decodeURIComponent(u)); return { ok: true, json: async () => mkDetail('week', '2026-第52週', '2026-12-15', '2026-12-21', '週報全文') } }))
+    expect((await fetchTimelineDetailCached('pw', 'week', '2026-W52')).detail).toMatchObject({ bodyMd: '週報全文', periodKey: '2026-W52' })
+    for (const [lv, k] of [['week', '2026-W03'], ['week', '2026-第40週'], ['month', '2026-12'], ['quarter', '2026-Q4'], ['day', '2026-12-23']] as const) await fetchTimelineDetailCached('pw', lv, k)
+    expect(urls.map((u) => u.split('hermes-timeline/')[1])).toEqual(['week/2026-第52週', 'week/2026-第03週', 'week/2026-第40週', 'month/2026-12', 'quarter/2026-Q4', 'day/2026-12-23'])
+  })
+
   it('里程碑來源有一支沒抓到時不存成最新的，下次會再抓', async () => {
     clearTimelineCache()
     const spy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('斷線'))

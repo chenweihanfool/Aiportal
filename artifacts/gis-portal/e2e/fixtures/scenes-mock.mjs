@@ -435,12 +435,13 @@ const PERIOD_MOCK = (level, it, n) => {
   ].join('\n')
 }
 for (const [l, items] of Object.entries(TLI)) {
+  if (l === 'week') for (const it of items) it.periodKey = it.periodKey.replace('-W', '-第') + (/-W/.test(it.periodKey) ? '週' : '') // 跟正式站一樣：週報編號是檔名那種
   responses[`/api/hermes-timeline?level=${l}&limit=100`] = { level: l, items, nextCursor: null }
   items.forEach((it, n) => {
     const bodyMd = l === 'day'
       ? (it.hasReport ? DAY_MOCK(it.periodKey, n).bodyMd : '')
       : PERIOD_MOCK(l, it, n)
-    responses[`/api/hermes-timeline/${l}/${it.periodKey}`] = { ...it, children: [], bodyMd }
+    responses[`/api/hermes-timeline/${l}/${encodeURIComponent(it.periodKey)}`] = { ...it, children: [], bodyMd }
   })
 }
 
