@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dayOffName } from "./daysOff";
-import { computePlay, mergeWishes, mergeWorks, wishesOfFeed, parseWishBody, parseWorkBody, workKey, workPoints, worksOfFeed, type PlaySources, type PlayWork } from "./playScore";
+import { computePlay, leaveOfSummary, mergeWishes, mergeWorks, wishesOfFeed, parseWishBody, parseWorkBody, workKey, workPoints, worksOfFeed, type PlaySources, type PlayWork } from "./playScore";
 
 const T = "2026-11-28";
 const work = (date: string, stars: number, title = "作品", source: PlayWork["source"] = "manual"): PlayWork => ({ date, title, kind: "game", stars, source });
@@ -133,6 +133,23 @@ describe("放假也算玩樂", () => {
     expect(r.today.without!).toBeLessThan(r.score!);
     expect(r.events).toEqual([]);
     expect(computePlay(none, "2026-12-28")).toMatchObject({ rest: { today: null }, today: { events: [] } });
+  });
+  it("請假一天等同放假；請半天加一半、退一半；請假遇到假日不重複算", () => {
+    const at = (d: string, leave: PlaySources["leave"]) => computePlay({ ...none, works: [work("2026-12-08", 5)], leave }, d);
+    const [before, full, half, none0] = [at("2026-12-08", null), at("2026-12-09", [{ date: "2026-12-09", days: 1 }]), at("2026-12-09", [{ date: "2026-12-09", days: 0.5 }]), at("2026-12-09", null)];
+    expect(full.pool).toBeCloseTo(before.pool + 0.5, 1);
+    expect(full.score!).toBeGreaterThan(before.score!);
+    expect(half.score!).toBeGreaterThan(none0.score!);
+    expect(half.score!).toBeLessThan(full.score!);
+    expect(full.today.events).toEqual([{ label: "請假", points: 0.5 }]);
+    expect(half.rest).toMatchObject({ today: "請假", todayPoints: 0.25 });
+    expect(at("2026-12-12", [{ date: "2026-12-12", days: 1 }])).toEqual(at("2026-12-12", null));
+    // 還沒到的請假不影響今天
+    expect(at("2026-12-09", [{ date: "2026-12-10", days: 1 }])).toEqual(none0);
+  });
+  it("leaveOfSummary：沒有欄位＝null；壞列略過", () => {
+    expect([leaveOfSummary({}), leaveOfSummary(null), leaveOfSummary({ leaveDays: null }), leaveOfSummary({ leaveDays: [] })]).toEqual([null, null, null, []]);
+    expect(leaveOfSummary({ leaveDays: [{ date: "2026-12-04", days: 1 }, { date: "x", days: 1 }, { date: "2026-12-05", days: 0 }, null] })).toEqual([{ date: "2026-12-04", days: 1 }]);
   });
   it("來源全部讀不到仍是 null，不會只憑放假給分", () => {
     expect(computePlay({ trips: null, places: null, works: null }, "2026-12-26").score).toBeNull();

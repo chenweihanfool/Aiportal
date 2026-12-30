@@ -14,7 +14,8 @@ describe('想玩清單', () => {
     expect(upcomingWishDays({ releaseDate: null }, '2026-11-29')).toBeNull()
   })
   it('parsePlay 帶出放假；舊後端沒有＝null', () => {
-    expect(parsePlay({ play: { score: 1, events: [], rest: { today: '週六', remain: 1.5 } } })!.rest).toEqual({ today: '週六', remain: 1.5 })
+    expect(parsePlay({ play: { score: 1, events: [], rest: { today: '請假', todayPoints: 0.25, remain: 1.5 } } })!.rest).toEqual({ today: '請假', todayPoints: 0.25, remain: 1.5 })
+    expect(parsePlay({ play: { score: 1, events: [], rest: { today: '週六', remain: 1.5 } } })!.rest).toEqual({ today: '週六', todayPoints: 0.5, remain: 1.5 })
     expect(parsePlay({ play: { score: 1, events: [] } })!.rest).toBeNull()
   })
   it('parsePlay 帶出 upcomingWishes，舊後端沒有＝空', () => {
