@@ -21,7 +21,7 @@ export interface PlayData {
   /** 30 天內上市、算期待加分的想玩作品名稱（舊後端沒有＝空） */
   upcomingWishes: string[]
   /** 放假：今天放什麼假（上班日 null）、放假留下的點數；舊後端沒有＝null */
-  rest: { today: string | null; remain: number } | null
+  rest: { today: string | null; todayPoints: number; remain: number } | null
   events: PlayEvent[]
 }
 
@@ -62,7 +62,7 @@ export function parsePlay(data: Record<string, unknown> | null | undefined): Pla
     }
   }
   const r = p['rest'] as Record<string, unknown> | null | undefined, restRemain = r && typeof r === 'object' ? num(r['remain']) : null
-  const rest = r && restRemain !== null ? { today: typeof r['today'] === 'string' ? r['today'] : null, remain: restRemain } : null
+  const rest = r && restRemain !== null ? { today: typeof r['today'] === 'string' ? r['today'] : null, todayPoints: num(r['todayPoints']) ?? 0.5, remain: restRemain } : null
   return { score: num(p['score']), pool: num(p['pool']) ?? 0, anticipation: num(p['anticipation']) ?? 0, hasUpcomingTrip: p['hasUpcomingTrip'] === true, upcomingWishes: Array.isArray(p['upcomingWishes']) ? (p['upcomingWishes'] as unknown[]).filter((x): x is string => typeof x === 'string') : [], rest, events }
 }
 

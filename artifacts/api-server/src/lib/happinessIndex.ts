@@ -88,6 +88,7 @@ export interface HappinessConfig {
 //   權重沒動，但心智換了尺，之前的列要重算過（POST /api/admin/happiness/recompute）才能比較，所以沒有相容的舊版本。
 //
 // 2026-12-30（7.7.2）：玩樂把放假算進去（週末與國定假日，playScore.ts），放假日不退。一樣要重算過才能比較。
+// 同日（7.7.3）：個人請假也算放假。
 
 export const HAPPINESS_CONFIG: HappinessConfig = {
   lifeFreedomWeight: 0.172,
@@ -99,8 +100,10 @@ export const HAPPINESS_CONFIG: HappinessConfig = {
   weakestLinkWeight: 0.15,
   smoothingTodayWeight: 1,
   smoothingYesterdayWeight: 0,
-  scoringMode: "v4-40/60-pools(play+rest,relation+near,mind-count)",
+  scoringMode: "v4-40/60-pools(play+rest+leave,relation+near,mind-count)",
 };
+/** 7.7.2：週末與國定假日算了，個人請假還沒算 */
+export const SCORING_MODE_BEFORE_LEAVE = "v4-40/60-pools(play+rest,relation+near,mind-count)";
 /** 7.7.0 起到放假算進玩樂之前：心智已是現在的算法，重算時沿用當天存的 */
 export const SCORING_MODE_BEFORE_REST = "v4-40/60-pools(play,relation+near,mind-count)";
 

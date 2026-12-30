@@ -1,9 +1,9 @@
 // 🎮 玩樂面向的資料讀取（純計算在 playScore.ts）。summarySources 的 "travel" 來源改呼叫這裡：
 // 舊旅遊欄位（距上次旅行、180 天行程天數…）照舊附上給前端卡片，travelScore 換成玩樂分。
-import { db, feedSnapshotTable, hermesPlacesSnapshotTable, hermesTripsSnapshotTable, playWishesTable, playWorksTable } from "@workspace/db";
+import { db, feedSnapshotTable, hermesPlacesSnapshotTable, hermesTripsSnapshotTable, playWishesTable, playWorksTable, subsystemSummariesTable } from "@workspace/db";
 import type { HermesPlace, HermesTrip } from "@workspace/db";
 import { desc, eq, isNull } from "drizzle-orm";
-import { computePlay, mergeWishes, mergeWorks, wishesOfFeed, worksOfFeed, type WishItem, type PlayPlace, type PlayResult, type PlaySources, type PlayTrip, type PlayWork, type WorkKind } from "./playScore";
+import { computePlay, leaveOfSummary, mergeWishes, mergeWorks, wishesOfFeed, worksOfFeed, type WishItem, type PlayPlace, type PlayResult, type PlaySources, type PlayTrip, type PlayWork, type WorkKind } from "./playScore";
 import { computeTripsTravelIndex, type TripsTravelData } from "./travelTrips";
 import { taipeiToday } from "./hermesTrips";
 
@@ -43,6 +43,12 @@ async function loadWorksFeed(): Promise<unknown> {
   return rows[0]?.payload ?? null;
 }
 
+/** 請假：讀排程每 20 分鐘存下的 pf-cwh 摘要，pf-cwh 一時連不上也不會讓分數跳動 */
+async function loadLeave() {
+  const rows = await db.select({ data: subsystemSummariesTable.data }).from(subsystemSummariesTable).where(eq(subsystemSummariesTable.subsystemId, "pf-cwh")).limit(1);
+  return leaveOfSummary(rows[0]?.data);
+}
+
 export interface PlayData {
   trips: HermesTrip[] | null;
   places: HermesPlace[] | null;
@@ -51,12 +57,13 @@ export interface PlayData {
 
 /** 任何一個查詢失敗就整個丟出去（面向當缺資料、權重重新分配），不拿殘缺的資料算出偏低的分數 */
 export async function loadPlayData(): Promise<PlayData> {
-  const [tripsRows, placesRows, manual, feed, wishes] = await Promise.all([
+  const [tripsRows, placesRows, manual, feed, wishes, leave] = await Promise.all([
     db.select().from(hermesTripsSnapshotTable).where(eq(hermesTripsSnapshotTable.id, "latest")).limit(1),
     db.select().from(hermesPlacesSnapshotTable).where(eq(hermesPlacesSnapshotTable.id, "latest")).limit(1),
     loadManualWorks(),
     loadWorksFeed(),
     loadWishes(),
+    loadLeave(),
   ]);
   const trips = tripsRows[0]?.trips ?? null;
   const places = placesRows[0]?.places ?? null;
@@ -70,6 +77,7 @@ export async function loadPlayData(): Promise<PlayData> {
       places: places ? playPlacesOf(places) : null,
       works: mergeWorks(manual, diary),
       wishes: wishes.map((w) => ({ title: w.title, releaseDate: w.releaseDate })),
+      leave,
     },
   };
 }
