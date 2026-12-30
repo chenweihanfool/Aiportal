@@ -3237,7 +3237,7 @@ function bindEvents() {
         stepThing(e.key === 'ArrowRight' ? 1 : -1);
         return;
       }
-      if (WORLD?.flow.on) { WORLD.flow.scroll({ ArrowDown: 2.4, ArrowUp: -2.4, PageDown: 9, PageUp: -9 }[e.key]); scene3d.lastInputTime = performance.now(); return; }
+      if (WORLD?.flow.on) { WORLD.flow.scroll({ ArrowDown: 90, ArrowUp: -90, PageDown: innerHeight * .6, PageUp: -innerHeight * .6 }[e.key]); scene3d.lastInputTime = performance.now(); return; }
       const bd = $('thing-note')?.querySelector('.tn-body');
       if (bd && bd.scrollHeight > bd.clientHeight + 2) {
         const down = e.key === 'ArrowDown' || e.key === 'PageDown';
@@ -4120,7 +4120,7 @@ function stepPeriod(n) {
 }
 function wheelThing(dy) {
   if (state.mode !== 'place') return false;
-  if (WORLD?.flow.on) { WORLD.flow.scroll(clamp(dy, -160, 160) * .024); scene3d.lastInputTime = performance.now(); return true; }
+  if (WORLD?.flow.on) { WORLD.flow.scroll(clamp(dy, -240, 240)); scene3d.lastInputTime = performance.now(); return true; }
   if (!state.thing) {
     if (state.place === 'days' && WORLD?.timeRiver) { WORLD.timeRiver.scroll(clamp(dy, -160, 160) * .0085); scene3d.lastInputTime = performance.now(); return true; }
     if (state.place === 'ahead') {
@@ -4713,7 +4713,7 @@ function updateThingNote() {
   el.style.transform = `translate3d(${x.toFixed(0)}px,${y.toFixed(0)}px,0)`;
   const rect = { left: x, top: y, right: x + w, bottom: y + h };
   thingNote.rect = ready ? rect : null;
-  scene3d.scrimRect = ready ? rect : null;
+  scene3d.scrimRect = ready && !(state.mobile && WORLD?.flow.on) ? rect : null; // 手機讀字時，說明底下就是內文，不能壓暗
 }
 
 // ── 啟動 ──
@@ -4752,7 +4752,7 @@ function init() {
       onPickIsland: (isl) => navigateToIsle(isl.harbourId, isl.stopId || null),
       onPickThing: (t) => goThing(t),
       onWheelThing: (dy) => wheelThing(dy),
-      onDragThing: (dx, dy, touch) => { if (touch && state.mode === 'place' && state.place === 'days' && !state.thing && WORLD?.timeRiver) { WORLD.timeRiver.scroll(dy * .022); return true; } if (!WORLD?.flow.on) return false; WORLD.flow.scroll(-dy * .045); return true; },
+      onDragThing: (dx, dy, touch) => { if (touch && state.mode === 'place' && state.place === 'days' && !state.thing && WORLD?.timeRiver) { WORLD.timeRiver.scroll(dy * .022); return true; } if (!WORLD?.flow.on) return false; WORLD.flow.scroll(-dy); return true; },
       onWheelVoyage: (deltaY) => {
         const now = performance.now();
         if (now < wheelLockUntil) return;

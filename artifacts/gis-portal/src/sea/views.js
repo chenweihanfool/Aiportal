@@ -48,7 +48,7 @@ export function dayFlow(p, O, mobile, { when, hit, same }) {
     const mark = hit && hit.i === i ? norm(hit.t) : ''; let done = false; const lit = say.map((y) => { const n = norm(y), on = !done && mark && (n.includes(mark) || mark.includes(n)); if (on) done = true; return on ? { t: y, tone: 'gold', hit: true } : y; });
     return { id: `s${i}`, stop: s, cap: i ? r.cap || (r.chapter !== prev ? r.chapter : '') : when, t: t === (i ? r.chapter : null) ? '' : t, say: lit, hitT: mark && !done };
   });
-  return { yaw: 180, at: [O[0] + (mobile ? .2 : 0), O[1] - 6], look: 'wake', foot: mobile ? 132 : 88, key: `days/${p.id}`, items };
+  return { yaw: 180, at: [O[0] + (mobile ? .2 : 0), O[1] - 6], look: 'wake', foot: mobile ? 132 : 88, drop: mobile ? 0 : 30, key: `days/${p.id}`, items };
 }
 /** 一段一段；太長的段落在句號斷開，讀起來一口氣一句 */
 export function paras(s) {
