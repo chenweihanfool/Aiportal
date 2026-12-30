@@ -6,13 +6,15 @@ const YAW = -14, C0 = [14, 118], y0 = YAW * G, F = [-Math.sin(y0), -Math.cos(y0)
 const at = (u, v) => [C0[0] + R[0] * u + F[0] * v, C0[1] + R[1] * u + F[1] * v];
 const cam = (u, v, y, o) => { const [x, z] = at(u, v); return { yaw: YAW, target: [x, y, z], ...o }; };
 /** 鏡頭看著這片水；字要排在畫面的哪裡，就反推水面上的哪裡 */
-const EYES = { list: { u: 0, v: 14, y: 0, pitch: 24, dist: 40 }, tallList: { u: 0, v: 17, y: 0, pitch: 30, dist: 56 }, open: { u: 0, v: 14, y: 0, pitch: 25, dist: 36 }, tallOpen: { u: 0, v: 17, y: 0, pitch: 31, dist: 52 } };
+const EYES = { board: { u: 0, v: 14, y: 0, pitch: 60, dist: 42 }, tallBoard: { u: 0, v: 14, y: 0, pitch: 62, dist: 46 }, list: { u: 0, v: 14, y: 0, pitch: 24, dist: 40 }, tallList: { u: 0, v: 17, y: 0, pitch: 30, dist: 56 }, open: { u: 0, v: 14, y: 0, pitch: 25, dist: 36 }, tallOpen: { u: 0, v: 17, y: 0, pitch: 31, dist: 52 } };
 const viewOf = (k) => { const c = EYES[k]; return cam(c.u, c.v, c.y, { pitch: c.pitch, dist: c.dist }); };
 /** 畫面上的 (sx, sy)（0～1）→ 水面座標 */
 const spot = (k, sx, sy) => {
   const c = EYES[k], asp = typeof innerWidth === 'number' ? innerWidth / innerHeight : 1.6, T = Math.tan((asp < .75 ? 25 : 21) * G), p = c.pitch * G, ang = p + Math.atan((sy - .5) * 2 * T), h = c.dist * Math.sin(p), g = h / Math.tan(Math.max(.05, ang)), deep = g * Math.cos(p) + h * Math.sin(p);
   return [c.u + (sx - .5) * 2 * T * asp * deep, c.v - c.dist * Math.cos(p) + g];
 };
+/** 借這片空的水攤開流程圖 */
+export const onWater = (k, sx, sy) => at(...spot(k, sx, sy)), waterView = viewOf;
 export const USE_PLACE = { name: '判斷', sub: '一道海流是一個判斷：從哪件事來、用在哪些案件、接下來哪裡會用到', cam: viewOf('list'), tall: viewOf('tallList') };
 export const USE_ROLE = { born: '從這裡來', used: '又用了一次', changed: '規則改了', kept: '再驗一次，還是成立', other: '反過來的情況', unknown: '結論讀不到', doubt: '有疑慮', next: '接下來', owe: '還欠著' };
 const md = (d, now) => (!d ? '' : d.slice(0, 4) === now.slice(0, 4) ? `${+d.slice(5, 7)}/${+d.slice(8)}` : `${d.slice(0, 4)}/${+d.slice(5, 7)}/${+d.slice(8)}`);

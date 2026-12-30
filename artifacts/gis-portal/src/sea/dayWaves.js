@@ -142,7 +142,7 @@ export class TimeRiverController {
     return busy;
   }
   /** 正在讀的那一天：它的浪留在遠處當背景 */
-  _backdrop(flow, s) { const t = this.activePeriod; if (!t?.prof || !flow.f) return null; const p = flow.P(this.wide ? 1 : 0, 54), w = this.wide ? 30 : 13; return { t, i: this.list.indexOf(t), k: 0, z: p[2], w, x0: p[0] + w, x1: p[0] - w, H: 5.2, up: 1, a: flow.k * .7, big: 1 }; }
+  _backdrop(flow, s) { const t = this.activePeriod; if (!t?.prof || !flow.f) return null; const p = flow.P(this.wide ? 1 : 0, this.wide ? 118 : 104), w = this.wide ? 66 : 25; return { t, i: this.list.indexOf(t), k: 0, z: p[2], w, x0: p[0] + w, x1: p[0] - w, H: this.wide ? 11.4 : 10, up: 1, a: flow.k * .7, big: 1 }; }
   /** 游標在哪一道浪上：近的先 */
   hit(x, y, s) {
     this.over = null; if (!this.on || this.hideAll) return null;

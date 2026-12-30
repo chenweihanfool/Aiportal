@@ -10,7 +10,7 @@ export const PAGE_ORDER = ['一片海', '知識', '想法', '心得', '時間', 
 export const FEED_DEST: Readonly<Record<string, readonly [string, string]>> = {
   'feed-sea-world': ['一片海', '#'], 'feed-case-judgments': ['業務', '#isles'],
   'hermes-trips': ['台灣', '#sea/trips'], 'hermes-places': ['台灣', '#sea/trips'],
-  'feed-topics': ['做法', '#sea/stars'], 'feed-kb-arch-stats': ['知識怎麼流', '#sea/tower/~flow'],
+  'feed-topics': ['做法', '#isles'], 'feed-way-steps': ['業務', '#isles'], 'feed-idea-ties': ['想法', '#sea/ideas'], 'feed-kb-arch-stats': ['知識怎麼流', '#sea/tower/~flow'],
   'hermes-ideas': ['想法', '#sea/ideas'], 'feed-idea-map': ['想法', '#sea/ideas'],
   'feed-idea-collisions': ['想法', '#sea/ideas'], 'feed-thought-context': ['想法', '#sea/ideas'],
   'feed-insight-principles': ['心得', '#sea/heart'], 'feed-insight-views': ['心得', '#sea/heart'], 'feed-insight-weave': ['心得', '#sea/heart'],

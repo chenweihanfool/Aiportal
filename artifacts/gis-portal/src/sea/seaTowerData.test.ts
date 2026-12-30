@@ -62,7 +62,7 @@ it('出狀況的環節會浮上來，連去的地方都在海上', () => {
   const push = (feed: string, level: string): PusherHealth => ({ feed, label: feed, page: '海', path: '', lastOk: '2026-12-23T00:30:00Z', lastFail: null, lastError: null, ageMin: 30, expectedEveryMin: 10, level, reason: level === 'ok' ? null : '還有 3 則沒判讀' }) as unknown as PusherHealth
   const T = towerOf({ ...NONE, status: status({ pushers: [push('feed-topics', 'ok'), push('feed-repo-tree', 'warn')], containers: [{ name: 'a', status: 'Up 12 days (healthy)', health: 'healthy' }, { name: 'b', status: 'Exited (1) 2 hours ago', health: null }] }), pipeline: { available: true, layers: { L4: { health: 'crit', errorSummary: '有兩份打不開', lastRun: null, lastRunTs: null } } } as unknown as HermesPipelineData })
   expect(T.nodes.find((n) => n.id === 'L4')).toMatchObject({ level: 'crit', reason: '有兩份打不開' })
-  expect(T.feeds.map((f) => [f.age, f.level, f.to])).toEqual([[30, '', '#sea/stars'], [30, 'warn', '#sea/tower/~repos']])
+  expect(T.feeds.map((f) => [f.age, f.level, f.to])).toEqual([[30, '', '#isles'], [30, 'warn', '#sea/tower/~repos']])
   expect(T.boxes.map((b) => [b.up, b.level])).toEqual([['連續跑了 12 天', ''], ['停下來了', 'crit']])
   expect(towerSay(T, 'all')).toMatch(/3 處要看一下/)
 })

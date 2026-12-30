@@ -22,6 +22,7 @@ const SEA = {
 
 const data = structuredClone(responses)
 const firstInsId = data['/api/insights'].insights[0].id
+data['/api/feed/idea-ties'] = { available: true, payload: { generatedAt: `${TODAY}T00:00:00Z`, ideas: [{ id: 'IDEA-0001', at: '09:10', from: '整理照片時一直重複改檔名', quote: '又把同一批檔名改了三次', said: '', to: [{ stop: 'aa/in', why: '收件時不用再改檔名' }], ins: [{ id: firstInsId, why: '都在說重複的事交給機器', t: data['/api/insights'].insights[0].text, d: at(9) }] }] } }
 data['/api/insights'].insights.forEach((x, i) => { x.evidence = `虛構原文第 ${i + 1} 段` })
 
 const V2 = data['/api/feed/insight-views'].payload.faces.find((f) => f.id === 'V2')
@@ -146,7 +147,7 @@ const testIdeasAndToday = async () => {
   await shot(p, 'ideas-all')
 
   // 篩選網址
-  for (const [label, slug] of [['還沒定案', 'open'], ['可能的', 'maybe'], ['反覆回來', 'back'], ['怎麼想的', 'how']]) {
+  for (const [label, slug] of [['先擱著的', 'shelf'], ['全部想法', 'every'], ['可能的', 'maybe'], ['反覆回來', 'back'], ['怎麼想的', 'how']]) {
     await p.locator('#mind-bars button', { hasText: label }).click()
     await p.waitForTimeout(300)
     check(`想法篩選「${label}」→ #sea/ideas/${slug}`, p.url().endsWith(`#sea/ideas/${slug}`), p.url())
@@ -166,6 +167,9 @@ const testIdeasAndToday = async () => {
   // 想法 → 心得
   await p.evaluate(() => { location.hash = '#sea/ideas/IDEA-0001' })
   await p.waitForTimeout(1000)
+  await p.waitForFunction(() => ['~0', '~2s', '~3s'].every((k) => __chart.things().some((t) => t.key === 'ideas/IDEA-0001' + k)), null, { timeout: 9000 }).catch(() => {})
+  const branch = await p.evaluate(() => __chart.things().filter((t) => t.key.startsWith('ideas/IDEA-0001~')).map((t) => t.text).join('｜'))
+  check('想法打開：看得到從哪來、會用在業務哪一步、有關的心得', /整理照片時一直重複改檔名/.test(branch) && /甲業務・收件/.test(branch) && /收件時不用再改檔名/.test(branch) && /都在說重複的事/.test(branch), branch)
   const toInsBtn = p.locator('#thing-note .tn-links button', { hasText: '讓你想通：' })
   check('想法有「讓你想通」連到心得', (await toInsBtn.count()) >= 1)
   if (await toInsBtn.count()) {
@@ -207,8 +211,8 @@ const testActs = async () => {
   await p.waitForTimeout(200)
   check('可能的想法：收回送出 undo，按鈕回來', /"verdict":"undo"/.test(p.posts.at(-1) ?? '') && (await note.locator('.tn-act button', { hasText: '可以做' }).count()) === 1, p.posts.join('|'))
   await go('#sea/ideas/IDEA-0001')
-  await note.locator('.tn-tabs button', { hasText: '跟誰有關' }).click()
-  check('想法看得到跟誰有關', /少看手機，早上就起得來/.test(await note.innerText()), await note.innerText())
+  await note.locator('.tn-tabs button', { hasText: '相近的想法' }).click()
+  check('想法看得到相近的想法', /少看手機，早上就起得來/.test(await note.innerText()), await note.innerText())
   await go('#sea/ideas/how')
   await shot(p, 'ideas-how')
   await p.waitForFunction(() => __chart.things().some((t) => t.text === '想傳遞的'), null, { timeout: 10000 }).catch(() => {})

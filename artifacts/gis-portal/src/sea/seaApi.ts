@@ -36,6 +36,7 @@ import { apiFetchTrips } from '../tripsApi'
 import { dimsOf, ideasOf, parseSeaWorld, tripsOf, type SeaFile, type SeaHeartFace, type SeaLife, type SeaPeriodItem, type SeaPeriods, type SeaPlan, type SeaWorldData, type TimeLevel } from './seaData'
 import { bodyOf, bondsOf, moneyOf, parseFeedWorks, parseManualWorks, taiwanOf, type RawFeedWork, type RawManualWork } from './seaLifeData'
 import { heartOf, ideaExtrasOf, ideaRelsOf, maybesOf, movesOf, nudgesOf, reportOf, returnsOf, thoughtMovesOf } from './seaMindData'
+import { parseIdeaTies, parseWaySteps, withWaySteps } from './seaTies'
 import { parseReportCatalog } from '../statusAsideModel'
 import { parseUses } from './seaUseData'
 import { casesOf, knowOf, meetOf, pastGoalsOf, reportsOf, seaSay, wayOf, yearsOf, type SeaThings } from './seaThingData'
@@ -80,6 +81,15 @@ async function fetchFoodOrEmpty(pw: string) {
 /** 舊後端沒有這支（404）＝沒有資料，不能讓整片海的背景更新一直失敗 */
 const none404 = <T,>(p: Promise<T>): Promise<T | null> => p.catch((e: unknown) => { if (e instanceof Error && /\(404\)/.test(e.message)) return null; throw e })
 
+/** 泛用 feed 的內容；還沒有這份資料（舊後端 404、知識庫還沒推過）回 null */
+async function fetchFeed(name: string, pw: string, signal: AbortSignal): Promise<unknown> {
+  const r = await fetch(`${API_BASE}api/feed/${name}`, { headers: { 'x-admin-password': pw }, signal })
+  if (r.status === 404) return null
+  if (!r.ok) throw new Error(`Failed to fetch ${name} (${r.status})`)
+  const j = (await r.json()) as { available?: unknown; payload?: unknown } | null
+  return !j || j.available === false ? null : j.payload
+}
+
 /** 還沒有海圖（舊後端、管線還沒推過）回 null。whole：有一塊抓不到就整個失敗，不要拿缺一塊的去換掉手上完整的 */
 export async function loadSea(pw: string, signal: AbortSignal, whole = false): Promise<SeaBase | null> {
   const soft = <T,>(p: Promise<T>): Promise<T | null> => whole ? p : p.catch(() => null)
@@ -113,6 +123,8 @@ export async function loadSea(pw: string, signal: AbortSignal, whole = false): P
     ideaMap,
     claimVotes,
     viewVotes,
+    waySteps,
+    ideaTies,
   ] = await Promise.all([
     chart(),
     soft(apiFetchThought(pw, signal)),
@@ -136,6 +148,8 @@ export async function loadSea(pw: string, signal: AbortSignal, whole = false): P
     soft(apiFetchIdeaMap(pw, signal)),
     soft(none404(apiFetchClaimVerdicts(pw))),
     soft(apiFetchViewVerdicts(pw, signal)),
+    soft(fetchFeed('way-steps', pw, signal)),
+    soft(fetchFeed('idea-ties', pw, signal)),
   ])
   if (!sea) return null
   const today = sea.life.now || taipeiToday()
@@ -153,6 +167,8 @@ export async function loadSea(pw: string, signal: AbortSignal, whole = false): P
   const bonds = bondsOf(sea.life.people, companion, personActions ?? [], today)
   const baseIdeas = ideasOf(thought)
   const ideas = ideaRelsOf(ideaExtrasOf(baseIdeas.ideas, boardIdeas), ideaMap, verdicts)
+  const ties = parseIdeaTies(ideaTies); for (const i of ideas) { const t = ties.get(i.id); if (t) i.tie = t }
+  const stars = withWaySteps(sea.life.stars, parseWaySteps(waySteps), new Set(sea.world.harbours.map((h) => h.id)))
   const ideaIds = new Set(ideas.map((i) => i.id))
   const starIds = new Set(sea.life.stars.map((s) => s.id))
   const heart = heartOf({ insights, principles, views: lifeViews, weave, verdicts, viewVotes })
@@ -165,6 +181,7 @@ export async function loadSea(pw: string, signal: AbortSignal, whole = false): P
     world: sea.world,
     life: {
       ...sea.life,
+      stars,
       periods,
       src: baseIdeas.src,
       ideas,

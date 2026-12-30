@@ -20,7 +20,7 @@ export interface SeaCaseEvent { id: string; d: string; t: string; who: string[];
 export interface SeaCase { id: string; name: string; state: SeaCaseState; now: string; stars: string[]; ev: SeaCaseEvent[]; n: number; undated: number; first: string; last: string; who: Array<{ id: string; n: number }> }
 export type SeaPartKind = 'step' | 'judge' | 'pit' | 'law' | 'ask'
 /** id＝句子帳本的編號；沒有帳本的句子不能回報 */
-export interface SeaPart { k: SeaPartKind; t: string; id?: string; wrong?: boolean; /** 憑哪幾份來源（從 1 起算） */ src?: number[]; /** 剛改寫、還沒收進知識庫的字 */ now?: string; /** 自己剛補的一句 */ mine?: boolean; /** 這一步用到的範本 */ file?: string; tpl?: string }
+export interface SeaPart { k: SeaPartKind; t: string; id?: string; wrong?: boolean; /** 憑哪幾份來源（從 1 起算） */ src?: number[]; /** 規定跟著哪一句走 */ by?: string; /** 剛改寫、還沒收進知識庫的字 */ now?: string; /** 自己剛補的一句 */ mine?: boolean; /** 這一步用到的範本 */ file?: string; tpl?: string }
 export interface SeaSource { id: string; type: string; title: string; date?: string; month?: string; case?: string }
 export interface SeaChartNode { id: string; label: string; phase: number; lane: number; shape: 'step' | 'decision'; pitfall: boolean; unknown: boolean; sub: string; src: number[] }
 export interface SeaChart { name: string; lanes: string[]; phases: string[]; nodes: SeaChartNode[]; edges: Array<{ from: string; to: string; label: string; back: boolean }> }
@@ -112,7 +112,7 @@ export function knowOf(topic: Topic, pending: readonly PendingItem[] = []): SeaK
   put('pit', 'pitfalls', p.pitfalls, (b) => (b.trap && b.avoid ? `${b.trap}：${b.avoid}` : '')); put('pit', 'caution', p.caution)
   put('ask', 'unknown', p.unknown)
   const laws = new Set<string>()
-  for (const s of topic.steps ?? []) for (const r of s.why.rules) { const t = [r.article, r.text].filter(Boolean).join('　').trim(); if (t && !laws.has(t)) { laws.add(t); parts.push({ k: 'law', t }) } }
+  for (const s of topic.steps ?? []) for (const r of s.why.rules) { const t = [r.article, r.text].filter(Boolean).join('　').trim(); if (t && !laws.has(t)) { laws.add(t); parts.push({ k: 'law', t, ...(s.claim ? { by: s.claim } : {}) }) } }
   const more = ([['為什麼', p.why], ['在做什麼', p.what], ['先準備', p.prep], ['實例', p.examples], ...(p.steps.length ? [['怎麼做的補充', p.how] as const] : [])] as ReadonlyArray<readonly [string, readonly Bullet[]]>)
     .filter(([, L]) => L.length).map(([t, L]) => ({ t, say: L.map((b) => b.text.replace(/~~/g, '')) }))
   if (!parts.length && !more.length) return null

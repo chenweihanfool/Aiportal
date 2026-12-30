@@ -1,6 +1,7 @@
 // 念頭：身後光河上方的心得星空（人生觀＝星座、判準＝大星、心得＝小星），
 // 以及想法海上還沒點亮的圈（可能的想法）、反覆回來的光弧、怎麼想的。每一條線都對應一筆真的關聯，對不到就不畫。
 import { hashStr } from './chart.js';
+import { boardShows, drawBoard } from './ideaBoard.js';
 import { EYE, dirOf, lookCam } from './sky.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -10,7 +11,7 @@ export const HEART_YAW = 172, HEART_EL = 16.5;
 export const heartPlaceCam = () => ({ cam: lookCam(EYE, HEART_YAW, HEART_EL), tall: lookCam(EYE, HEART_YAW, HEART_EL + 3.5) });
 
 export const HEART_FILTERS = [{ id: 'all', label: '全部' }, { id: 'new', label: '最近的' }, { id: 'bridge', label: '連得起來' }, { id: 'pull', label: '互相拉扯' }, { id: 'loose', label: '還沒歸類' }];
-export const IDEA_FILTERS = [{ id: 'all', label: '全部' }, { id: 'open', label: '還沒定案' }, { id: 'maybe', label: '可能的' }, { id: 'back', label: '反覆回來' }, { id: 'how', label: '怎麼想的' }];
+export const IDEA_FILTERS = [{ id: 'all', label: '還沒實現' }, { id: 'shelf', label: '先擱著的' }, { id: 'every', label: '全部想法' }, { id: 'maybe', label: '可能的' }, { id: 'back', label: '反覆回來' }, { id: 'how', label: '怎麼想的' }];
 export const REL_COL = { 新想法: [.72, .92, 1], 強化: [1, .90, .70], 修正: [.80, .84, 1], 推翻: [1, .66, .54] };
 
 const GOLD = [1, .86, .58], CYAN = [.60, .88, 1], EMBER = [1, .52, .34];
@@ -112,16 +113,16 @@ export function mindShows(t, w) {
     if (f === 'bridge' || f === 'pull') return t.mind === f ? 1 : 0;
     return t.mind === 'face' || t.mind === 'rule' ? 1 : 0;
   }
+  const bs = w.board ? boardShows(t, w) : null; if (bs !== null) return bs;
   const f = w.ideaFilter || 'all';
   if (w.hot === t) return 1;
   if (w.sel && w.sel.place === 'ideas') return w.sel === t || w.threads?.nearIdea(w.sel).has(t) ? 1 : 0;
   if (t.how) return f === 'how' ? 1 : 0;
-  if (t.maybe) return f === 'maybe' ? 1 : f === 'all' && t.lead ? 1 : 0;
-  if (t.back) return f === 'back' || f === 'all' ? 1 : 0;
-  if (t.sign) return f === 'maybe' || f === 'how' ? 0 : 1;
-  if (f === 'open') return t.raw.b === 'open' ? 1 : 0;
+  if (t.maybe) return f === 'maybe' ? 1 : f === 'every' && t.lead ? 1 : 0;
+  if (t.back) return f === 'back' || f === 'every' ? 1 : 0;
+  if (t.sign) return f === 'every' || f === 'back' ? 1 : 0;
   if (f === 'back') return w.threads?.inBack.has(t) ? 1 : 0;
-  return f === 'all' ? 1 : 0;
+  return f === 'every' ? 1 : 0;
 }
 
 /** 光線：一條一個 instance，寬度用畫面像素算 */
@@ -177,14 +178,15 @@ export class Threads {
       if (sel?.mind === 'ins') { const q = this.riverPoint(sel.d); if (q) { const A = P(sel), B = [q[0], .1, q[1]]; for (let i = 0; i < 24; i++) { const g = (u) => A.map((v, c) => v + (B[c] - v) * u), u = i / 24; seg(g(u), g((i + 1) / 24), [1, .80, .50], (.12 + .5 * u) * base, 1.8); } } }
     }
     if (this.ideas && w.place === 'ideas') {
-      const f = w.ideaFilter || 'all', sel = w.sel?.place === 'ideas' ? w.sel : null;
-      for (const a of this.ideas.arcs) {
+      if (w.board) drawBoard(w.board, seg, w, t, s.reducedMotion);
+      const f = w.ideaFilter || 'all', sel = w.board?.open.has(w.sel) ? null : w.sel?.place === 'ideas' ? w.sel : null;
+      if (!w.board?.open.has(w.sel)) for (const a of this.ideas.arcs) {
         const on = sel ? sel === a.a || sel === a.b || (a.id && sel.id === a.id) : (w.hot && (w.hot === a.a || w.hot === a.b || (a.id && w.hot.id === a.id)));
-        const al = on ? .8 : sel ? .05 : a.kind === 'back' ? (f === 'back' ? .7 : f === 'all' ? .34 : 0) : 0; if (al <= .008) continue;
+        const al = on ? .8 : sel ? .05 : a.kind === 'back' ? (f === 'back' ? .7 : f === 'every' ? .34 : 0) : 0; if (al <= .008) continue;
         const N = 22; let q = null; for (let i = 0; i <= N; i++) { const u = i / N, r = [a.a.x + (a.b.x - a.a.x) * u, .2 + a.h * 4 * u * (1 - u), a.a.z + (a.b.z - a.a.z) * u]; if (q) seg(q, r, a.kind === 'back' ? GOLD : CYAN, al * (.45 + .55 * u), on ? 2.2 : 1.6); q = r; }
       }
-      for (const m of this.ideas.things) if (m.maybe && !m.raw.accepted) { // 還沒點亮：水面上一圈光
-        const on = sel === m || w.hot === m, al = on ? .95 : sel ? .10 : f === 'maybe' ? .62 : f === 'all' ? .40 : .08, R = .78 + (s.reducedMotion ? 0 : Math.sin(t * .9 + m.x) * .05);
+      if (!w.board?.open.has(w.sel)) for (const m of this.ideas.things) if (m.maybe && !m.raw.accepted) { // 還沒點亮：水面上一圈光
+        const on = sel === m || w.hot === m, al = on ? .95 : sel ? .10 : f === 'maybe' ? .62 : f === 'every' ? .40 : 0, R = .78 + (s.reducedMotion ? 0 : Math.sin(t * .9 + m.x) * .05);
         let q = null; for (let i = 0; i <= 18; i++) { const g = i / 18 * 6.2832, r = [m.x + Math.cos(g) * R, .07, m.z + Math.sin(g) * R]; if (q) seg(q, r, [.72, .80, 1], al, on ? 2.2 : 1.5); q = r; }
         if (m.raw.again) { q = null; for (let i = 0; i <= 18; i++) { const g = i / 18 * 6.2832, r = [m.x + Math.cos(g) * R * 1.55, .07, m.z + Math.sin(g) * R * 1.55]; if (q) seg(q, r, GOLD, al * .6, 1.3); q = r; } }
       }

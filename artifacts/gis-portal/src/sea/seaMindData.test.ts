@@ -499,6 +499,7 @@ describe('returnsOf / movesOf / ideaExtrasOf', () => {
       d: '2026-11-01',
       f: ['IDEA-0000'],
       stage: '聚焦',
+      st: 'doing',
       log: [{ d: '2026-11-01', s: '候選' }, { d: '2026-12-01', s: '聚焦' }],
       why: '先驗證再擴大',
       score: 82.5,

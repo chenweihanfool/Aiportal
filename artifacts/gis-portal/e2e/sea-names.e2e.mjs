@@ -64,6 +64,9 @@ const run = async (label, view, want, ideas = 400) => {
   })
   await p.goto(`${BASE}/`)
   await p.waitForSelector('[data-testid=sea-world][data-ready]', { timeout: 20000 }); await p.waitForTimeout(4500)
+  await p.evaluate(() => { location.hash = '#sea/stars' }); await p.waitForTimeout(400); await p.waitForFunction(() => !__chart.flying()); await p.waitForTimeout(1300)
+  const isles = await p.evaluate(() => [...document.querySelectorAll('.map-label.harbour-lbl')].filter((n) => +getComputedStyle(n).opacity > .5).length)
+  check(`${label}：舊的做法網址到業務群島，島名看得到`, p.url().endsWith('#isles') && isles >= 1, `${p.url()} ${isles} 個島名`)
   for (const [place, least] of Object.entries(want)) {
     await p.evaluate((h) => { location.hash = h }, `#sea/${place}`); await p.waitForTimeout(400)
     await p.waitForFunction(() => !__chart.flying()); await p.waitForTimeout(1300)
@@ -89,8 +92,8 @@ const run = async (label, view, want, ideas = 400) => {
 }
 const go = (label, ...a) => run(label, ...a).catch((e) => check(`${label} 跑完`, false, e.message.slice(0, 300)))
 await Promise.all([
-  go('桌機', { viewport: { width: 1920, height: 867 }, deviceScaleFactor: 1 }, { stars: 5, people: 6, ideas: 8, heart: 2, reports: 5, days: 3, cases: 12 }),
-  go('手機', { viewport: { width: 412, height: 915 }, deviceScaleFactor: 1.5 }, { cases: 6, stars: 2, people: 4, ideas: 4, reports: 3 }),
+  go('桌機', { viewport: { width: 1920, height: 867 }, deviceScaleFactor: 1 }, { people: 6, ideas: 8, heart: 2, reports: 5, days: 3, cases: 12 }),
+  go('手機', { viewport: { width: 412, height: 915 }, deviceScaleFactor: 1.5 }, { cases: 6, people: 4, ideas: 4, reports: 3 }),
   go('塞不下', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, { days: 3, cases: 12, ideas: 8 }, 1534),
 ])
 await browser.close(); server.close()

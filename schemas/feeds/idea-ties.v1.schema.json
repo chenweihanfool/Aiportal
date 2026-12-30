@@ -1,0 +1,118 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "idea-ties v1：想法的來處與關聯",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "generatedAt",
+    "ideas"
+  ],
+  "properties": {
+    "generatedAt": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 40
+    },
+    "ideas": {
+      "type": "array",
+      "maxItems": 600,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "at",
+          "from",
+          "quote",
+          "said",
+          "to",
+          "ins"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^IDEA-\\d{4,}$",
+            "maxLength": 40
+          },
+          "at": {
+            "type": "string",
+            "pattern": "^(\\d{2}:\\d{2})?$"
+          },
+          "from": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 80
+          },
+          "quote": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 160
+          },
+          "said": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 240
+          },
+          "to": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "stop",
+                "why"
+              ],
+              "properties": {
+                "stop": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9]{0,15}/[a-z][a-z0-9]{0,15}$"
+                },
+                "why": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                }
+              }
+            }
+          },
+          "ins": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "why",
+                "t",
+                "d"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "why": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                },
+                "t": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 320
+                },
+                "d": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

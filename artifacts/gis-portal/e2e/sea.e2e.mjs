@@ -78,7 +78,8 @@ await Promise.all([
     const p = await open(''); await ready(p)
     check('場景只掛一次', (await p.evaluate(() => window.__mounts)) === 1, String(await p.evaluate(() => window.__mounts)))
     check('首頁就是海', (await st(p)) === 'place/today/', await st(p))
-    for (const k of ['ideas', 'days', 'people', 'stars']) { await place(p, k); await p.waitForTimeout(1900); check(`到${k}`, (await st(p)).startsWith(`place/${k}`) && p.url().endsWith(k === 'days' ? '#time/day' : `#sea/${k}`), `${await st(p)} ${p.url()}`) }
+    for (const k of ['ideas', 'days', 'people']) { await place(p, k); await p.waitForTimeout(1900); check(`到${k}`, (await st(p)).startsWith(`place/${k}`) && p.url().endsWith(k === 'days' ? '#time/day' : `#sea/${k}`), `${await st(p)} ${p.url()}`) }
+    await place(p, 'isles'); await p.waitForTimeout(1900); check('到業務；做法住在這裡，上面沒有另一個入口', p.url().endsWith('#isles') && !(await nav(p)).includes('stars'), `${p.url()} ${await nav(p)}`)
     await p.goBack(); await p.waitForTimeout(400); check('上一頁回到人', p.url().endsWith('#sea/people'), p.url())
     await p.keyboard.press('Control+k'); check('快捷鍵到搜尋', (await p.evaluate(() => document.activeElement?.id)) === 'search-input')
     await p.keyboard.type('乙業務'); await p.waitForTimeout(500); check('搜得到', (await p.locator('.search-item').count()) > 2)

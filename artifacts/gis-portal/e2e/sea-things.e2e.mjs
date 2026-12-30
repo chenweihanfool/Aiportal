@@ -32,15 +32,18 @@ const testKnowPeople = async () => {
   const p = await open(`#knowledge/${T0.id}`); await ready(p)
   check('舊的知識頁網址進到那顆星', hashOf(p) === `#sea/stars/${T0.id}`, hashOf(p))
   check('做法打開看得到分頁', (await p.locator('#thing-note .tn-tabs button').count()) >= 2, await note(p)); await shot(p, 'star')
-  const part = (await keys(p, `stars/${T0.id}/step-0`))[0]
-  check('做法裡有帳本的句子放上天', !!part)
-  if (part) {
-    await go(p, `#sea/${part.split('/')[0]}/${enc(part.slice(part.indexOf('/') + 1))}`)
+  const stops = (await keys(p, `stars/${T0.id}/`)).map((k) => k.split('/').pop())
+  { const c = await open(`#sea/stars/${T0.id}/in`); await ready(c); await c.waitForTimeout(1500); check('直接打開做法的某一步：網址留著', hashOf(c) === `#sea/stars/${T0.id}/in` && /甲業務|收件/.test(await note(c)), `${hashOf(c)} ${await note(c)}`); await clean(c, '直接開某一步') }
+  check('做法走過的步驟，名字在自己的島上', stops.includes('in') && stops.includes('out'), stops.join('、'))
+  {
+    await go(p, `#sea/stars/${T0.id}/~text`)
+    for (let i = 0; i < 12 && !(await p.locator('#thing-note button', { hasText: '這句不對' }).count()); i++) { await p.keyboard.press('ArrowRight'); await p.waitForTimeout(350) }
     await p.locator('#thing-note button', { hasText: '這句不對' }).click(); await p.waitForTimeout(500)
-    check('這句不對：送出並記著', p.posts.some((x) => /knowledge|correction/.test(x) && x.includes('wrong')) && /已記下這句不對/.test(await note(p)), p.posts.join('|') + (await note(p)))
+    check('這句不對：送出並記著', p.posts.some((x) => /knowledge|correction/.test(x) && x.includes('wrong')) && /你說這句不對/.test(await note(p)), p.posts.join('|') + (await note(p)))
   }
-  await go(p, `#sea/stars/${T0.id}`); await tab(p, '步驟').catch(() => tab(p, '怎麼做')); await p.waitForTimeout(200)
+  await go(p, `#sea/stars/${T0.id}`); await tab(p, '照步驟'); await p.waitForTimeout(200)
   check('剛說不對的那句，在清單裡也劃掉', (await p.locator('#thing-note .is-wrong').count()) === 1)
+  await go(p, `#sea/stars/${T0.id}/step-0`); check('以前指到某一句的網址：到那份做法', hashOf(p) === `#sea/stars/${T0.id}`, hashOf(p))
   await go(p, `#knowledge/${T0.id}?full`)
   check('以前的完整知識頁網址也留在海上', hashOf(p) === `#sea/stars/${T0.id}` && await p.locator('.sea-root').isVisible(), hashOf(p))
   await go(p, `#dossier/person/${enc('阿明')}`, 2500)

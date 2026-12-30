@@ -2,6 +2,7 @@
 // 只看資料、不碰場景，所以沒有立體繪圖也走得通；連結一律是海上的網址。
 import { agoText, oilText, towerSay } from './tower.js';
 import { SECTION, paras } from './views.js';
+import { WAY_KIND, WAY_ORDER, wayStops } from './ways.js';
 
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 const enc = encodeURIComponent;
@@ -17,7 +18,7 @@ export function textNav(places, here, onFind) {
 }
 
 /** 這個網址有自己的文字版就畫，回 true；沒有就交回去。redraw＝資料到了重畫 */
-export function textFull(tv, route, { LIFE, env, longDate, redraw, search }) {
+export function textFull(tv, route, { LIFE, ARCH, env, longDate, redraw, search }) {
   const { place, id, view } = route;
   const head = (t, meta = '') => { const h = el('div', 'tv-head'); h.append(el('h1', '', t), el('span', '', meta)); tv.appendChild(h); };
   const sec = (t) => { const s = el('section', 'tv-harbour'); if (t) s.appendChild(el('h2', 'tv-harbour-name', t)); tv.appendChild(s); return s; };
@@ -54,7 +55,10 @@ export function textFull(tv, route, { LIFE, env, longDate, redraw, search }) {
   }
   if (place === 'stars' && id) {
     const s = LIFE.stars.find((x) => x.id === id), k = s?.know; if (!s) return false; head(s.t, s.one || ''); if (!k) { none('這份做法還沒有寫成頁。'); return true; }
-    for (const [key, t] of Object.entries(SECTION)) { const L = k.parts.filter((p) => p.k === key); if (!L.length) continue; const b = sec(t); L.forEach((p, i) => { const r = row(b, '', '', [`${key === 'step' ? `${i + 1}. ` : ''}${p.now || p.t}${p.wrong ? '（你說這句不對）' : ''}`, p.src?.length ? `憑：${p.src.map((n) => k.src[n - 1]?.title).filter(Boolean).join('、')}` : '']); if (p.file) file(r, p.file, { name: p.file, tpl: p.tpl }); }); }
+    const say = (b, p, no = '') => { const r = row(b, '', '', [`${no}${p.now || p.t}${p.wrong ? '（你說這句不對）' : ''}`, p.src?.length ? `憑：${p.src.map((n) => k.src[n - 1]?.title).filter(Boolean).join('、')}` : '']); if (p.file) file(r, p.file, { name: p.file, tpl: p.tpl }); };
+    const G = s.on ? wayStops(s, ARCH) : [];
+    if (G.some((g) => g.stop)) for (const g of G) { const b = sec(g.name); for (const kind of WAY_ORDER) { const L = g.parts.filter((p) => p.k === kind); if (L.length) row(b, WAY_KIND[kind], ''); for (const p of L) say(b, p); } }
+    else for (const [key, t] of Object.entries(SECTION)) { const L = k.parts.filter((p) => p.k === key); if (!L.length) continue; const b = sec(t); L.forEach((p, i) => say(b, p, key === 'step' ? `${i + 1}. ` : '')); }
     if (k.chart) { const b = sec(k.chart.name), by = new Map(k.chart.nodes.map((n) => [n.id, n])); for (const n of k.chart.nodes) row(b, n.label, [k.chart.phases[n.phase], k.chart.lanes[n.lane]].filter(Boolean).join('・'), [n.sub, ...k.chart.edges.filter((e) => e.from === n.id).map((e) => `接著：${by.get(e.to)?.label || ''}${e.label ? `（${e.label}）` : ''}`)]); }
     for (const m of k.more || []) row(sec(m.t), '', '', m.say);
     if (k.src.length) { const b = sec(`來源（${k.src.length}）`); for (const x of k.src) { const r = row(b, x.title, [SRC[x.type] || '文件', x.date || x.month || ''].filter(Boolean).join('・')); more(r, '讀這份', () => env.loadSource(x.id)); } }

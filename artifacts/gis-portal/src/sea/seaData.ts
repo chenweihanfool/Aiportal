@@ -201,6 +201,7 @@ export interface SeaTrip {
   abroad?: string
   stops: SeaTripStop[]
 }
+export interface SeaIdeaTie { from: string; quote: string; said: string; at: string; to: Array<{ stop: string; why: string }>; ins: Array<{ id: string; t: string; d: string; why: string }> }
 export interface SeaIdea {
   id: string
   t: string
@@ -220,6 +221,10 @@ export interface SeaIdea {
   mentions?: number
   last?: string
   scoreWhy?: string[]
+  /** 想法庫的原始狀態 */
+  st?: string
+  /** 怎麼來的、會用在業務哪一步、跟哪句心得有關 */
+  tie?: SeaIdeaTie
   /** 跟別的想法的關係；ai＝推測的，不是日記寫明 */
   rel?: Array<{ link: string; k: string; id: string; text: string; ai: boolean; ok?: boolean }>
 }
@@ -344,7 +349,7 @@ export interface SeaLife {
   trips: SeaTrip[]
   people: Array<{ id: string; t: string; n: number; last: string; ev: Array<{ d: string; t: string }> }>
   goal: Array<{ d: string; g: string; t: string }>
-  stars: Array<{ id: string; t: string; n: number; u: string; w: string; one: string; judge: string[]; h: string | null }>
+  stars: Array<{ id: string; t: string; n: number; u: string; w: string; one: string; judge: string[]; h: string | null; /** 每一句落在哪個步驟：句子編號 → 步驟 */ on?: Record<string, string> }>
   reefs: Array<{ id: string; t: string; h: string; pits: string[] }>
   birds: Array<{ id: string; t: string; src: string }>
   dims: { total: number; list: SeaDim[] } | null
