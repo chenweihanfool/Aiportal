@@ -109,7 +109,7 @@ const PUSH_NAMED = 3
 function pushReason(rows: NonNullable<BoardStatus['pushers']>): string {
   const bad = rows.filter((r) => r.level === 'warn' || r.level === 'crit').sort((a, b) => Number(b.level === 'crit') - Number(a.level === 'crit')), label = feedLabelOf(rows)
   if (!bad.length) return ''
-  return `${bad.length} 種要看一下：${bad.slice(0, PUSH_NAMED).map((r) => `${label(r.feed)}（${translateReason(r.reason, r.lastError).text}）`).join('、')}${bad.length > PUSH_NAMED ? '…' : ''}`
+  return `${bad.length} 種有狀況：${bad.slice(0, PUSH_NAMED).map((r) => `${label(r.feed)}（${translateReason(r.reason, r.lastError).text}）`).join('、')}${bad.length > PUSH_NAMED ? '…' : ''}`
 }
 
 function nodesOf(i: TowerInput): TowerNode[] {
