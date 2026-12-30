@@ -605,7 +605,8 @@ export class World3D {
       const dPh = t.photo ? (t._drawH || t.ph) : 0;
       const dPw = t.photo ? (t._drawW || t.pw) : 0;
       const photoH = t.photo ? dPh * pxPer : 0;
-      const top = s.project(px, py + (t.photo ? dPh + 0.12 : t.lift || 0) + t.hs, pz), w = t.ws * pxPer, h = t.hs * pxPer;
+      // 字是順著鏡頭的上方畫的（u_up）：框也照這個方向算，俯視時才不會比字低
+      const U = s.basis[1], top = s.project(px + U[0] * t.hs, py + (t.photo ? dPh + 0.12 : t.lift || 0) + U[1] * t.hs, pz + U[2] * t.hs), w = t.ws * pxPer, h = t.hs * pxPer;
       if (!top) continue;
       t.D = D; t.pxPer = pxPer; t.sx = p.x; t.sy = p.y; t.ox = 0;
       const pad = padRatio * h * 0.7;
