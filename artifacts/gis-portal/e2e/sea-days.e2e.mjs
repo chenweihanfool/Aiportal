@@ -58,6 +58,29 @@ const week = async () => {
   const q = await open(`#time/week/${id}`, { nogl: true }); await q.waitForTimeout(2500); const t = await text(q); check('文字版：週報讀得到內容', !/這一期沒有報告|暫時讀不到/.test(t) && t.length > 200, t.slice(0, 200)); check('文字版：週報不露出後端編號', !/\d{4}-第\d+週/.test(t), /.{0,12}\d{4}-第\d+週.{0,12}/.exec(t)?.[0]); await clean(q, '週報（文字版）')
 }
 
+// 走得到最早：460 天分五頁，最早 2011-12-15；早年沒有日報、只有記下的事
+const EV = (d, n) => Array.from({ length: n }, (_, i) => ({ id: `EV-${d}-${i}`, title: `虛構往事第${i + 1}件${d.slice(0, 4)}`, createdAt: null })), D0 = data['/api/hermes-timeline?level=day&limit=100'].items.find((x) => x.hasReport)
+const ALL = Array.from({ length: 460 }, (_, i) => { const d = i < 160 ? at(i) : i === 459 ? '2011-12-15' : new Date(Date.parse(at(160)) - (i - 160) * 17 * 864e5).toISOString().slice(0, 10), rep = i < 160 && i > 0, ev = rep ? [] : EV(d, 1 + i % 3); return { ...D0, periodKey: d, startDate: d, endDate: d, title: rep ? `第${i}天的虛構標題` : d, summary: '', hasReport: rep, reportScore: null, events: ev, eventCount: ev.length } })
+const LONG = { '/api/search': { q: '虛構', total: 1, tookMs: 1, best: null, facets: { months: [] }, groups: [{ kind: 'event', count: 1, items: [{ kind: 'event', id: 'EV-2011-12-15-0', title: '虛構往事第1件2011', snippet: '當時寫下的幾句', date: '2011-12-15', score: 1 }] }] }, 'GET /api/hermes-timeline': (req) => { const q = new URL(req.url()).searchParams, lv = q.get('level'), c = +(q.get('cursor') ?? 0); return { json: lv === 'day' ? { level: lv, items: ALL.slice(c, c + 100), nextCursor: c + 100 < ALL.length ? String(c + 100) : null } : data[`/api/hermes-timeline?level=${lv}&limit=100`] } } }
+for (const x of ALL.filter((q) => !q.hasReport)) LONG[`/api/hermes-timeline/day/${x.periodKey}`] = { ...x, children: [], bodyMd: '' }
+const far = (label, view) => async () => {
+  const p = await open('#time/day', { over: LONG, ...(view ? { view } : {}) }); await ready(p); await p.waitForFunction(() => /2011 年 12 月/.test(document.querySelector('.sea-root').innerText), null, { timeout: 9000 }).catch(() => {})
+  check(`${label}：說得出走得到 2011 年 12 月`, /走得到 2011 年 12 月/.test(await text(p)) || !!view, (await text(p)).slice(0, 160))
+  const count = p.evaluate(() => new Promise((ok) => { let n = 0; const t0 = performance.now(), f = () => { n++; performance.now() - t0 < 2500 ? requestAnimationFrame(f) : ok(n / 2.5) }; requestAnimationFrame(f) }))
+  if (!view) { await p.mouse.move(800, 480); for (let i = 0; i < 40; i++) { await p.mouse.wheel(0, 160); await p.waitForTimeout(25) } } else for (let i = 0; i < 4; i++) await p.locator('#time-chapters button').nth(i * 3).tap()
+  const fps = await count; console.log(`  ${label} 460 天一路滾：每秒 ${Math.round(fps)} 格`); await p.waitForTimeout(900); await shot(p, `far-roll-${label}`)
+  await p.locator('#time-chapters button', { hasText: '2015' }).click(); await p.waitForTimeout(1500); check(`${label}：點年份就到那一年`, (await p.locator('#time-chapters button[aria-current]').innerText()) === '2015'); await shot(p, `far-2015-${label}`)
+  await p.evaluate(() => { location.hash = '#time/day/2011-12-15' }); await p.waitForTimeout(2600); const n = await note(p)
+  check(`${label}：早年的標題有寫年份`, /2011 年 12 月 15 日/.test(n), n); check(`${label}：最早那天打得開、讀得到記下的事`, hashOf(p).startsWith('#time/day/2011-12-15') && /虛構往事|記下的事|共 \d+ 段/.test(`${n}${await text(p)}`), `${hashOf(p)} ${n}`); await shot(p, `far-first-${label}`)
+  await p.getByRole('button', { name: /後一天/ }).click(); await p.waitForTimeout(2300); check(`${label}：從最早那天走到後一天`, hashOf(p).includes(ALL[458].periodKey), hashOf(p)); await clean(p, `走到最早（${label}）`)
+}
+const farLink = async () => {
+  const p = await open('#time/day/2011-12-15', { over: LONG }); await ready(p); await p.waitForTimeout(4200); check('直接開很早以前的網址：等清單到齊就打開', hashOf(p).startsWith('#time/day/2011-12-15') && !/沒有這一期/.test(await text(p)), hashOf(p))
+  await p.locator('#thing-note').getByText('看當時寫的').click(); await p.waitForTimeout(2600); check('「看當時寫的」到那件事的內容', /^#sea\/find\/.+~event\/event-EV-2011-12-15-0/.test(decodeURIComponent(hashOf(p))) && /虛構往事第1件2011/.test(await text(p)), hashOf(p)); await shot(p, 'far-event'); await clean(p, '很早的網址')
+  const q = await open('#time/day/2011-12-15', { over: LONG, nogl: true }); await q.waitForTimeout(3500); const t = await text(q); check('文字版：最早那天讀得到', /虛構往事第1件2011/.test(t) && /這天沒有日報，記下了/.test(t), t.slice(0, 200)); await clean(q, '最早那天（文字版）')
+}
+
 const PHONE = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 1.5, hasTouch: true, isMobile: true }
-await Promise.all([run('桌機', day('桌機')), run('手機', day('手機', PHONE)), run('文字版', textDay), run('週報', week)])
+await Promise.all([run('桌機', day('桌機')), run('手機', day('手機', PHONE)), run('文字版', textDay), run('週報', week)]);
+await Promise.all([run('桌機走到最早', far('桌機')), run('手機走到最早', far('手機', PHONE)), run('很早的網址', farLink)])
 await finish()

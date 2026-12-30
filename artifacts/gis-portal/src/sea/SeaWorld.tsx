@@ -219,14 +219,16 @@ export function SeaWorld({ pw, on, dashboard, onFail }: { pw: string; on: boolea
         })
       }
     })
-    void loadSeaTimelineLists(pw, periodsRef.current, happinessRef.current).then(({ periods }) => {
+    const takeLists = (periods: SeaPeriods, whole: boolean) => {
       if (!alive) return
       periodsRef.current = happinessRef.current.length > 0
         ? applyHappinessScores(periods, happinessRef.current, taipeiToday())
         : periods
       rebuildLoadedDetails()
-      api.current?.patchTimeData({ periods: periodsRef.current, listsReady: true })
-    })
+      api.current?.patchTimeData({ periods: periodsRef.current, ...(whole ? { listsReady: true } : {}) })
+    }
+    // 最近的先上，更早的到齊再補；舊日子的網址等到齊才判斷有沒有
+    void loadSeaTimelineLists(pw, periodsRef.current, happinessRef.current, (periods) => takeLists(periods, false)).then(({ periods }) => takeLists(periods, true))
     void loadSeaThings(pw, base.life, ctl.signal).then((x) => {
       const now = JSON.stringify(x)
       if (!alive || now === thingsSeen.current) return

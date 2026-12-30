@@ -665,7 +665,7 @@ function ensureCurrentPeriods(
   const monthDays = days.filter((d) => d.id.startsWith(curMonthId))
   const monthScores = dailyScores.filter((s) => s.d.startsWith(curMonthId) && typeof s.score === 'number')
   if (!hasCurMonth && (monthDays.length > 0 || monthScores.length > 0)) {
-    const reportedDays = monthDays.filter((d) => !d.missing).sort((a, b) => a.start.localeCompare(b.start))
+    const reportedDays = monthDays.filter((d) => !d.missing && !d.noted).sort((a, b) => a.start.localeCompare(b.start))
     const monthWeeks = weeks
       .filter((w) => !w.missing && w.end >= `${curMonthId}-01` && w.start <= today)
       .sort((a, b) => a.start.localeCompare(b.start))
@@ -805,17 +805,20 @@ export function buildSeaPeriodsFromLists(
     const mapped = items.map((item): SeaPeriodItem => {
       const id = normalizePeriodKey(lv, item.periodKey)
       const prev = prevByKey.get(`${lv}/${id}`)
-      const missing = !item.hasReport
+      const noted = lv === 'day' && !item.hasReport && !!item.events?.length && id < (today || taipeiToday())
+      const missing = !item.hasReport && !noted
       // 有分數但沒有報告的日子照樣保留幸福指數（點亮燈），沒有分數才為 null
       const score = lv === 'day'
         ? (effectiveScoreByDate.get(id) ?? null)
         : avgDailyScore(scoresForAvg, item.startDate, item.endDate, minAvgDays)
-      const label = lv === 'day' ? (ISO_DAY.test(id) ? id.slice(5) : id) : plainPeriodLabel(lv, id)
+      const label = lv === 'day' ? (ISO_DAY.test(id) && id.slice(0, 4) === (today || taipeiToday()).slice(0, 4) ? id.slice(5) : id) : plainPeriodLabel(lv, id)
       const title = missing
         ? ''
+        : noted ? notedTitle(item)
         : (prev?.detailLoaded && prev.title ? prev.title : periodHeadline(lv, item))
       const summary = missing
         ? ''
+        : noted ? `這天沒有日報，記下了 ${item.eventCount || item.events.length} 件事。`
         : (prev?.detailLoaded && prev.summary ? prev.summary : cleanPeriodSummary(item.summary || ''))
       return {
         id,
@@ -827,6 +830,7 @@ export function buildSeaPeriodsFromLists(
         summary,
         score,
         missing,
+        ...(noted ? { noted } : {}),
         detailLoaded: prev?.detailLoaded ?? false,
         loading: prev?.loading,
         loadError: prev?.loadError,
@@ -871,6 +875,23 @@ function matchRealVoyages(
     }
   }
   return out
+}
+
+/** 沒有日報的日子：用當天記下的第一件事當題名 */
+export function notedTitle(item: Pick<TimelineItem, 'events' | 'eventCount'>): string {
+  const first = stripMarkdownAndEmoji(item.events[0]?.title ?? '').trim(), n = Math.max(item.eventCount || 0, item.events.length)
+  return n > 1 ? `${first} 等 ${n} 件` : first
+}
+/** 沒有日報的日子：一件事一站，依記下的先後 */
+export function buildNotedStops(detail: TimelineDetail, voyages?: readonly SeaVoyage[]): SeaPeriodStop[] {
+  return [...detail.events].reverse().map((e, i) => {
+    const say = stripMarkdownAndEmoji(e.title).trim()
+    const links = (voyages ?? []).flatMap((v) => {
+      const leg = (v.legs ?? []).findIndex((lg) => (lg.items ?? []).some((it) => it.d === detail.periodKey && it.t === e.title))
+      return leg >= 0 ? [{ t: `看 ${v.name} ›`, to: `#case/${encodeURIComponent(v.name)}/${leg}` }] : []
+    }).slice(0, 2)
+    return { id: `noted-${i}`, chapter: '記下的事', title: shortSeaHeadline(say, 14) || '記下的事', d: detail.periodKey, say: [say], links: [{ t: '看當時寫的 ›', to: `#sea/find/${encodeURIComponent([...e.title].slice(0, 40).join(''))}/~event/event-${encodeURIComponent(e.id)}` }, ...links] }
+  }).filter((x) => x.say[0])
 }
 
 /** 單日報告 → 支流站點（逐字取自報告，無段落不造站） */

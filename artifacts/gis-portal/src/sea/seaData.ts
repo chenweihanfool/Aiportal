@@ -51,6 +51,8 @@ export interface SeaPeriodItem {
   summary?: string
   score?: number | null
   missing?: boolean
+  /** 沒有日報，但當天有記下事情：走得到、讀得到那幾件 */
+  noted?: boolean
   noReportYet?: boolean
   loading?: boolean
   loadError?: string | null

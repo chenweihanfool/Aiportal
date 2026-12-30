@@ -25,16 +25,16 @@ export function timeRiverSummary(periods, levelId) {
     if (!list.length) return '越遠越久以前';
     const scored = list.filter((d) => typeof d.score === 'number');
     // 只有在列表實際涵蓋的報告日期範圍內、確定沒有的才算「沒有報告」
-    const reported = list.filter((d) => !d.missing);
+    const none = (d) => d.missing || d.noted, reported = list.filter((d) => !none(d)), first = list.reduce((a, b) => ((a.start || a.id) < (b.start || b.id) ? a : b)).start;
     const earliestReport = reported.length
       ? reported.reduce((a, b) => ((a.start || a.id) < (b.start || b.id) ? a : b)).start
       : null;
     const latestDay = list.reduce((a, b) => ((a.start || a.id) > (b.start || b.id) ? a : b)).start;
     const missing = earliestReport
-      ? list.filter((d) => d.missing && d.start >= earliestReport && d.start <= latestDay).length
+      ? list.filter((d) => none(d) && d.start >= earliestReport && d.start <= latestDay).length
       : 0;
     const avg = scored.length ? Math.round(scored.reduce((a, d) => a + d.score, 0) / scored.length) : null;
-    const parts = [`近 ${list.length} 天`];
+    const parts = [`走得到 ${+first.slice(0, 4)} 年 ${+first.slice(5, 7)} 月`, `${reported.length} 天有日報`];
     if (avg !== null) parts.push(`幸福指數平均 ${avg}`);
     if (missing > 0) parts.push(`${missing} 天沒有報告`);
     return parts.join('，');
@@ -60,7 +60,7 @@ export function timeRiverSummary(periods, levelId) {
     const ds = periods.dailyScores || [];
     const yr = (periods.year?.[0]?.id) || '2026';
     const inYear = ds.filter((x) => x.d.startsWith(yr) && typeof x.score === 'number');
-    const recorded = inYear.length || (periods.day || []).filter((d) => !d.missing).length;
+    const recorded = inYear.length || (periods.day || []).filter((d) => !d.missing && !d.noted).length;
     const avg = inYear.length ? Math.round(inYear.reduce((a, x) => a + x.score, 0) / inYear.length) : null;
     const months = (periods.month || []).filter((m) => typeof m.score === 'number');
     const bestM = months.length ? months.reduce((a, b) => (b.score > a.score ? b : a)) : null;
