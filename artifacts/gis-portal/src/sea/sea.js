@@ -2122,7 +2122,7 @@ function parseSeaHash(rawInput) {
   }
   if (parts[0] === 'sea') {
     let id = parts.slice(2).join('/'); try { id = decodeURIComponent(id); } catch (_) {}
-    if (parts[1] === 'ideas' && id === 'open') return { mode: 'place', place: 'ideas', thing: null, ideaFilter: 'all', canonicalTime: '#sea/ideas' };
+    if (parts[1] === 'ideas' && (id === 'open' || id === 'shelf' || id === 'every')) return { mode: 'place', place: 'ideas', thing: null, ideaFilter: 'all', canonicalTime: '#sea/ideas' };
     if (parts[1] === 'ideas' && IDEA_FILTER_IDS.has(id)) {
       return { mode: 'place', place: 'ideas', thing: null, ideaFilter: id, canonicalTime: canonical };
     }
@@ -3241,6 +3241,10 @@ function bindEvents() {
       return;
     }
 
+    if (WORLD?.board?.lamps.on && ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'PageDown', 'PageUp', 'Enter'].includes(e.key) && !(e.key === 'Enter' && document.activeElement !== document.body)) {
+      e.preventDefault(); e.stopImmediatePropagation(); const B = WORLD.board.lamps; if (e.key === 'Enter') { const q = B.front(); if (q) goThing(q); return; }
+      B.step({ ArrowUp: 1, ArrowRight: 1, PageUp: 6, ArrowDown: -1, ArrowLeft: -1, PageDown: -6 }[e.key]); scene3d.lastInputTime = performance.now(); return;
+    }
     if (state.mode === 'place' && state.place === 'days' && !state.thing && WORLD?.timeRiver && ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'PageDown', 'PageUp', 'Enter'].includes(e.key) && !(e.key === 'Enter' && document.activeElement !== document.body)) {
       e.preventDefault(); e.stopImmediatePropagation(); const R = WORLD.timeRiver; if (e.key === 'Enter') { const p = R.front(); if (p) goThing(p); return; }
       document.activeElement?.closest?.('#time-levels')?.contains(document.activeElement) && document.activeElement.blur(); R.step({ ArrowUp: 1, ArrowRight: 1, PageUp: 7, ArrowDown: -1, ArrowLeft: -1, PageDown: -7 }[e.key]); scene3d.lastInputTime = performance.now(); return;
@@ -3585,7 +3589,7 @@ function mindSub(k) {
     return f === 'new' ? `最近三十天想通 ${THINGS.filter((t) => t.mind === 'ins' && t.fresh).length} 件` : f === 'bridge' ? '不同判準之間，其實講的是同一件事' : f === 'pull' ? '兩邊都對，但會互相拉扯；還沒有答案' : f === 'loose' ? `${THINGS.filter((t) => t.loose).length} 件剛離開水面，還沒歸進哪條判準` : `${H.insights.length} 件想通的事，撐起 ${H.rules.length} 條判準、${H.faces.length} 面人生觀`;
   }
   const f = state.ideaFilter || 'all';
-  if (f === 'all') { const n = boardSum(LIFE); return `還有 ${n.t} 個沒實現，${n.d} 個正在做・做成 ${n.done} 個・擱著 ${n.shelf} 個`; } if (f === 'shelf') return '想過、先放著的；哪天用得到再拿出來';
+  if (f === 'all') { const n = boardSum(LIFE); return state.mobile ? `水上 ${n.t} 盞、水裡 ${n.shelf} 盞、天上 ${n.done} 盞` : `水上 ${n.t} 盞還沒實現，水裡 ${n.shelf} 盞先擱著，天上 ${n.done} 盞做成了`; }
   return f === 'maybe' ? '兩件本來不相干的事碰在一起，可能會長出來的；金圈是又想起來的' : f === 'back' ? '放下過又回來的，用一道光連著' : f === 'how' ? (originLine(LIFE) || '你想事情常用的幾種方式') : PLACES.ideas.sub;
 }
 
@@ -3892,7 +3896,7 @@ function enterPlace(immediate, keep) {
   if (immediate) scene3d.setCamera(cam); else flyFar(cam, keep ? 900 : 0);
   renderThingNote();
   const hint = $('cam-hint');
-  if (hint) hint.textContent = state.place === 'days' ? (state.thing ? '滾輪往下讀・左右鍵換一段' : '滾輪往以前走・點一道浪讀那一段日子') : state.thing ? '滾輪／左右鍵換站・拖曳旋轉' : '拖曳旋轉・右鍵平移・滾輪遠近';
+  if (hint) hint.textContent = state.place === 'ideas' && !state.thing && boardMode(state.ideaFilter) ? '滾輪往前走・點一盞燈，請它到前面' : state.place === 'days' ? (state.thing ? '滾輪往下讀・左右鍵換一段' : '滾輪往以前走・點一道浪讀那一段日子') : state.thing ? '滾輪／左右鍵換站・拖曳旋轉' : '拖曳旋轉・右鍵平移・滾輪遠近';
 }
 
 function goPlace(k) {
@@ -4137,6 +4141,7 @@ function wheelThing(dy) {
   if (state.mode !== 'place') return false;
   if (WORLD?.flow.on) { WORLD.flow.scroll(clamp(dy, -240, 240)); scene3d.lastInputTime = performance.now(); return true; }
   if (!state.thing) {
+    if (WORLD?.board?.lamps.on) { WORLD.board.lamps.scroll(clamp(dy, -160, 160) * .0085); scene3d.lastInputTime = performance.now(); return true; }
     if (state.place === 'days' && WORLD?.timeRiver) { WORLD.timeRiver.scroll(clamp(dy, -160, 160) * .0085); scene3d.lastInputTime = performance.now(); return true; }
     if (state.place === 'ahead') {
       const now = performance.now();
@@ -4681,12 +4686,12 @@ function endTie(t) {
 }
 let ideaQuick = null;
 /** 滑過時的一行：放了多久、會用在哪 */
-const ideaLine = (i) => { const n = Math.max(0, Math.round((Date.parse(LIFE.now) - Date.parse(i.d)) / 864e5)), s = i.tie?.to?.map((x) => ARCH.islandByKey.get(x.stop)).find(Boolean); return [n < 1 ? '今天想到的' : n < 60 ? `放了 ${n} 天` : `放了 ${Math.round(n / 30)} 個月`, s ? `會用在${s.harbourName.split('、')[0]}・${s.name}` : '', i.v ? `價值 ${i.v}・難度 ${i.e || '—'}` : ''].filter(Boolean).join('　'); };
+const ideaLine = (i) => { const n = Math.max(0, Math.round((Date.parse(LIFE.now) - Date.parse(i.d)) / 864e5)), s = i.tie?.to?.map((x) => ARCH.islandByKey.get(x.stop)).find(Boolean); return [i.b === 'land' ? `${longDate(i.d)}想到，做成了` : `${i.st === 'shelved' ? '先擱著・' : i.st === 'doing' ? '正在做・' : i.st === 'evaluating' ? '還在評估・' : ''}${n < 1 ? '今天想到的' : n < 60 ? `${n} 天前想到` : `${Math.round(n / 30)} 個月前想到`}`, s ? `會用在${s.harbourName.split('、')[0]}・${s.name}` : '', i.v ? `價值 ${i.v}・難度 ${i.e || '—'}` : ''].filter(Boolean).join('　'); };
 function updateIdeaQuick() {
-  if (!WORLD?.board || state.mobile) return; WORLD.board.said = state.ideaSaid;
+  const B = WORLD?.board?.lamps; if (!B) return; B.said = state.ideaSaid;
   ideaQuick ||= mountIdeaQuick($('stage'), state.ideaSaid, ideaLine);
-  const on = state.mode === 'place' && state.place === 'ideas' && !state.thing && !!boardMode(state.ideaFilter) && !scene3d.fly && !state.textView, h = WORLD.hot, q = h?.of || h;
-  const keep = ideaQuick.tick(q?.place === 'ideas' && q.board ? q : null, on, scene3d.width, scene3d.height); if (keep) WORLD.hot = keep;
+  if (state.thing?.place === 'ideas') B.show(state.thing); // 打開過的，回來時還在最前面
+  const h = WORLD.hot, q = h?.of || h, sky = q && B.rects.get(q)?.sky ? q : null, keep = ideaQuick.tick(sky, B, B.on && !scene3d.fly && !state.textView, scene3d.width, scene3d.height, state.mobile); if (keep && keep !== B.front()) WORLD.hot = keep;
 }
 function updateThingNote() {
   updateIdeaQuick();
@@ -4776,9 +4781,9 @@ function init() {
       onCameraMove: syncCameraUI,
       onPickShip: (ship) => navigateToCase(ship.name, 0),
       onPickIsland: (isl) => navigateToIsle(isl.harbourId, isl.stopId || null),
-      onPickThing: (t) => goThing(t),
+      onPickThing: (t) => { if (!state.tie && WORLD?.board?.lamps.on && WORLD.board.lamps.toFront(t)) { scene3d.lastInputTime = performance.now(); return; } goThing(t); },
       onWheelThing: (dy) => wheelThing(dy),
-      onDragThing: (dx, dy, touch) => { if (touch && state.mode === 'place' && state.place === 'days' && !state.thing && WORLD?.timeRiver) { WORLD.timeRiver.scroll(dy * .022); return true; } if (!WORLD?.flow.on) return false; WORLD.flow.scroll(-dy); return true; },
+      onDragThing: (dx, dy, touch) => { if (touch && WORLD?.board?.lamps.on) { WORLD.board.lamps.scroll(dy * .02); return true; } if (touch && state.mode === 'place' && state.place === 'days' && !state.thing && WORLD?.timeRiver) { WORLD.timeRiver.scroll(dy * .022); return true; } if (!WORLD?.flow.on) return false; WORLD.flow.scroll(-dy); return true; },
       onWheelVoyage: (deltaY) => {
         const now = performance.now();
         if (now < wheelLockUntil) return;

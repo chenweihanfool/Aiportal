@@ -493,6 +493,8 @@ describe('returnsOf / movesOf / ideaExtrasOf', () => {
     expect(out[0]).toEqual({
       id: 'IDEA-0001',
       t: '樣品一頁',
+      v: 4,
+      e: 2,
       w: '先做小塊',
       o: 'A',
       b: 'open',

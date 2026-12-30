@@ -38,19 +38,20 @@ export function ideaSayRow(i, said) {
   draw(); return box;
 }
 
-/** 滑過一盞燈：旁邊直接浮出狀態字，點一下就複製，不用先打開 */
+/** 最前面那盞燈旁邊直接寫著狀態字；滑過天上的燈，換成那一盞 */
 export function mountIdeaQuick(stage, said, line) {
-  const el = document.createElement('div'); el.id = 'idea-quick'; el.hidden = true; stage.appendChild(el);
-  let at = null, seen = 0;
-  const show = (t) => { at = t; el.replaceChildren(); el.hidden = !t; if (!t) return; const p = document.createElement('div'); p.className = 'iq-sub'; p.textContent = line(t.raw); const s = t.board?.sign; if (s && s.text !== t.full) { const h = document.createElement('div'); h.className = 'iq-full'; h.textContent = t.full; el.append(h); } el.append(p, ideaSayRow(t.raw, said)); };
+  const el = document.createElement('div'); el.id = 'idea-quick'; el.hidden = true; stage.appendChild(el); let at = null, seen = 0, wide = null, asSky = false;
+  const show = (t, sky, mobile) => { at = t; el.replaceChildren(); el.hidden = !t; if (!t) return; if (sky || mobile) { const h = document.createElement('div'); h.className = 'iq-full'; h.textContent = t.full; el.append(h); } const p = document.createElement('div'); p.className = 'iq-sub'; p.textContent = line(t.raw); el.append(p, ideaSayRow(t.raw, said)); };
   return {
-    /** 每一格：hot＝現在指著的想法；回傳還要亮著的那一盞 */
-    tick(hot, on, W, H) {
-      const now = performance.now(), over = el.matches(':hover'); if (!on) { if (at) show(null); return null; }
-      if (hot && hot !== at && !over) show(hot); if (hot || over) seen = now; else if (at && now - seen > 420) show(null);
-      const b = at?.board?.sign?.box; if (at && !b) show(null); if (!at) return null;
-      const w = el.offsetWidth, h = el.offsetHeight, y = b.bottom + 2; el.style.transform = `translate3d(${Math.max(16, Math.min(W - w - 16, b.left - 12)).toFixed(0)}px,${(y + h > H - 56 ? b.top - h - 2 : y).toFixed(0)}px,0)`; return at;
+    /** 每一格：sky＝指著天上的哪一盞；B＝燈海。回傳現在寫著的那一盞 */
+    tick(sky, B, on, W, H, mobile) {
+      const now = performance.now(), over = el.matches(':hover'); if (!on) { if (at) show(null); return null; } if (sky || (over && at && asSky)) seen = now;
+      const up = at && asSky && B.rects.get(at) && now - seen < 420, t = sky && !(over && up) ? sky : up ? at : B.front(), r = t && B.rects.get(t); if (!t || !r) { if (at) show(null); return null; }
+      if (t !== at || wide !== mobile) { wide = mobile; asSky = !!r.sky; show(t, asSky, mobile); }
+      const w = el.offsetWidth, h = el.offsetHeight, ready = r.sky || (Math.abs(B.goal - B.foc) < .12 && (B.guest ? B.g > .93 : B.g < .07)); el.style.opacity = ready ? '1' : '0'; el.style.pointerEvents = ready ? 'auto' : 'none';
+      const S = t.sign_, x = r.sky ? r.right + 4 : mobile ? r.right + 4 : r.right + 10, y = r.sky ? r.top - 8 : mobile ? r.bottom - h * .74 : (S?.box?.bottom ?? r.bottom - 80) + 2;
+      if (r.fly === undefined && !(said.get(t.id)?.k === 'done' && !r.sky)) { this.x = clamp(x, 14, W - w - 14); this.y = clamp(y, 76, H - h - 58); } el.style.transform = `translate3d(${(this.x || 14).toFixed(0)}px,${(this.y || 76).toFixed(0)}px,0)`; return t;
     },
-    el,
   };
 }
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));

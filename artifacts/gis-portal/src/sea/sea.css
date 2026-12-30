@@ -1455,7 +1455,9 @@ button.flt-from { background: none; border: 0; text-align: left; cursor: pointer
 /* 想法水燈旁邊的狀態字 */
 #idea-quick { position: absolute; left: 0; top: 0; z-index: 13; padding: 4px 12px 10px; text-shadow: 0 1px 3px #02060c, 0 0 12px #02060c, 0 0 20px #02060c; }
 #idea-quick[hidden] { display: none; }
-#idea-quick .iq-sub { font-size: 14px; color: var(--ink-soft); white-space: nowrap; }
+#idea-quick .iq-sub { font-size: 14px; color: var(--ink-soft); white-space: normal; max-width: calc(100vw - 134px); }
 #idea-quick .tn-act { margin-top: 2px; flex-wrap: nowrap; }
 #idea-quick button { white-space: nowrap; }
-#idea-quick .iq-full { max-width: 420px; font-size: 16px; line-height: 1.45; color: #fff; }
+#idea-quick { transition: opacity .25s; }
+#idea-quick .iq-full { max-width: min(420px, calc(100vw - 134px)); font-size: 18px; line-height: 1.4; font-weight: 600; color: var(--gold); }
+#idea-quick .iq-sub { font-size: 15px; }
