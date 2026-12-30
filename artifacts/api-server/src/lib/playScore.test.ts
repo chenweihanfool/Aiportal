@@ -114,17 +114,19 @@ describe("放假也算玩樂", () => {
     expect(sun).toBeGreaterThan(sat);
     expect(mon).toBeLessThan(sun);
   });
-  it("旅行剛結束、池子很高時放假也不會掉；連假一路往上", () => {
+  it("旅行剛結束、池子很高時放假也不會掉分；連假一路往上", () => {
     const trip = { ...none, trips: [{ start: "2026-12-08", end: "2026-12-11", title: "花蓮" }] };
     const pools = ["2026-12-11", "2026-12-12", "2026-12-13"].map((d) => computePlay(trip, d).pool);
-    expect(pools[1]!).toBeCloseTo(pools[0]! + 0.5, 1);
-    expect(pools[2]!).toBeCloseTo(pools[0]! + 1, 1);
+    expect(pools[1]!).toBeGreaterThan(pools[0]!);
+    expect(pools[2]!).toBeGreaterThan(pools[1]!);
+    expect(pools[1]!).toBeLessThan(pools[0]! + 0.5); // 放假也慢慢退
     const cny = ["2027-02-03", "2027-02-04", "2027-02-05", "2027-02-06", "2027-02-07", "2027-02-08", "2027-02-09", "2027-02-10"].map((d) => computePlay(none, d).pool);
     expect(cny.every((v, i) => i === 0 || v > cny[i - 1]!)).toBe(true);
   });
-  it("半衰期只數上班日：週五的 5★ 隔週一才退一天", () => {
-    const at = (d: string) => computePlay({ ...none, works: [work("2026-12-11", 5)] }, d).events[0]!.remain;
-    expect([at("2026-12-13"), at("2026-12-14")]).toEqual([4, 3.7]);
+  it("放假日只退三分之一：週五的 5★ 過完週末退 2/3 天份，週一再退一天份；restFade 0 是舊算法", () => {
+    const at = (d: string, restFade?: number) => computePlay({ ...none, works: [work("2026-11-13", 5)] }, d, { restFade }).events[0]!.remain;
+    // 11-13（五）→ 11-22（日）：5 個上班日、4 個放假日
+    expect([at("2026-11-22"), at("2026-11-22", 1), at("2026-11-22", 0)]).toEqual([4 * 0.5 ** ((5 + 4 / 3) / 10), 4 * 0.5 ** 0.9, 4 * 0.5 ** 0.5].map((x) => Math.round(x * 10) / 10));
   });
   it("今天的明細有放假；上班日沒有。放假不混進體驗清單", () => {
     const r = computePlay(none, "2026-12-25");
@@ -134,10 +136,11 @@ describe("放假也算玩樂", () => {
     expect(r.events).toEqual([]);
     expect(computePlay(none, "2026-12-28")).toMatchObject({ rest: { today: null }, today: { events: [] } });
   });
-  it("請假一天等同放假；請半天加一半、退一半；請假遇到假日不重複算", () => {
+  it("請假一天等同放假；請半天加一半、退得介於中間；請假遇到假日不重複算", () => {
     const at = (d: string, leave: PlaySources["leave"]) => computePlay({ ...none, works: [work("2026-12-08", 5)], leave }, d);
     const [before, full, half, none0] = [at("2026-12-08", null), at("2026-12-09", [{ date: "2026-12-09", days: 1 }]), at("2026-12-09", [{ date: "2026-12-09", days: 0.5 }]), at("2026-12-09", null)];
-    expect(full.pool).toBeCloseTo(before.pool + 0.5, 1);
+    expect(full.pool).toBeGreaterThan(before.pool);
+    expect(full.pool).toBeLessThan(before.pool + 0.5);
     expect(full.score!).toBeGreaterThan(before.score!);
     expect(half.score!).toBeGreaterThan(none0.score!);
     expect(half.score!).toBeLessThan(full.score!);

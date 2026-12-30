@@ -119,7 +119,7 @@ describe.skipIf(!enabled)("hermes-ideas API／loadCombinedMind（真實 Postgres
 
   it("recomputeHistory: days off are added to the stored play score; mind-count rows keep their stored mind", async () => {
     const { recomputeHistory } = await import("../lib/happinessRecompute");
-    const { getHappinessConfigVersion, HAPPINESS_CONFIG, SCORING_MODE_BEFORE_LEAVE, SCORING_MODE_BEFORE_REST } = await import("../lib/happinessIndex");
+    const { getHappinessConfigVersion, HAPPINESS_CONFIG, SCORING_MODE_BEFORE_FADE, SCORING_MODE_BEFORE_LEAVE, SCORING_MODE_BEFORE_REST } = await import("../lib/happinessIndex");
     const { computePlay } = await import("../lib/playScore");
     await db.db.delete(db.feedSnapshotTable);
     await db.db.update(db.hermesIdeasSnapshotTable).set({ ideas: [idea(1, "2026-12-20T10:00:00+08:00")] as never });
@@ -133,19 +133,26 @@ describe.skipIf(!enabled)("hermes-ideas API／loadCombinedMind（真實 Postgres
     // 12-17（四）請假；12-19 那列是 7.7.2 的版本，只補請假的差額
     const v772 = getHappinessConfigVersion({ ...HAPPINESS_CONFIG, scoringMode: SCORING_MODE_BEFORE_LEAVE });
     await db.db.insert(db.happinessIndexHistoryTable).values({ ...hhiRow("2026-12-19", 50, 71), configVersion: v772, formula: "v4", lifeFreedomRaw: 60, fitnessHabitRaw: 60, calmRaw: 60, travelRaw: 40, socialRaw: null } as never);
+    // 12-21 是 7.7.3 的版本：請假算過了，但放假日當時不退
+    const v773 = getHappinessConfigVersion({ ...HAPPINESS_CONFIG, scoringMode: SCORING_MODE_BEFORE_FADE });
+    await db.db.insert(db.happinessIndexHistoryTable).values({ ...hhiRow("2026-12-21", 50, 71), configVersion: v773, formula: "v4", lifeFreedomRaw: 60, fitnessHabitRaw: 60, calmRaw: 60, travelRaw: 40, socialRaw: null } as never);
     // pf-cwh 還沒給請假日期就不動歷史
     await expect(recomputeHistory()).rejects.toThrow("請假");
     const leave = [{ date: "2026-12-17", days: 1 }];
     await db.db.insert(db.subsystemSummariesTable).values({ subsystemId: "pf-cwh", data: { leaveDays: leave }, status: "ok" });
-    expect(await recomputeHistory()).toMatchObject({ recomputed: 2 });
+    expect(await recomputeHistory()).toMatchObject({ recomputed: 3 });
     const rows = await db.db.select().from(db.happinessIndexHistoryTable);
     const r = rows.find((x) => String(x.date) === "2026-12-20"), r772 = rows.find((x) => String(x.date) === "2026-12-19");
     const src = { trips: null, places: null, works: [{ date: "2026-12-18", title: "虛構片", kind: "movie" as const, stars: 4, source: "diary" as const }] };
     const gain = computePlay({ ...src, leave }, "2026-12-20").score! - computePlay(src, "2026-12-20", { rest: false }).score!;
     expect(gain).toBeGreaterThan(0);
     expect(r).toMatchObject({ travelRaw: 40, mindRaw: 71, v4Dims: { mind: 71, travel: 40 + gain } });
-    const gain772 = computePlay({ ...src, leave }, "2026-12-19").score! - computePlay(src, "2026-12-19").score!;
+    const gain772 = computePlay({ ...src, leave }, "2026-12-19").score! - computePlay(src, "2026-12-19", { restFade: 0 }).score!;
     expect(gain772).toBeGreaterThan(0);
     expect(r772).toMatchObject({ travelRaw: 40, v4Dims: { mind: 71, travel: 40 + gain772 } });
+    const r773 = rows.find((x) => String(x.date) === "2026-12-21");
+    const gain773 = computePlay({ ...src, leave }, "2026-12-21").score! - computePlay({ ...src, leave }, "2026-12-21", { restFade: 0 }).score!;
+    expect(gain773).toBeLessThan(0);
+    expect(r773).toMatchObject({ travelRaw: 40, displayedScore: 60, v4Dims: { mind: 71, travel: 40 + gain773 } });
   });
 });
