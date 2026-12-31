@@ -2,7 +2,7 @@
 // 花得越多船沉得越深，船身那條金線碰到水面就是今年載滿了。貨櫃上的燈是換到的日子：買了以後日記寫到它一天，就點一盞；冷色的是不得不花的。
 import { Threads } from './mind.js';
 import { GLSL_COMMON } from './scene3d.js';
-import { loadWith, paidParts, spendLife } from './seaSpendData';
+import { lastPart, loadWith, paidParts, spendLife } from './seaSpendData';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), G = Math.PI / 180;
 const YAW = -31.8, C = [330, 215], R = [Math.cos(YAW * G), -Math.sin(YAW * G)], F = [-Math.sin(YAW * G), -Math.cos(YAW * G)];
@@ -103,10 +103,10 @@ export function cargoNote(t, { esc, longDate, LIFE }) {
     const S = q, R = S.rule; // 去年那艘也走這裡
     const all = [...S.items, ...S.unknown], of = (k) => all.filter((x) => spendLife(x, S.now) === k), names = (L) => L.map((x) => x.t).join('、');
     const life = cap('換到什麼') + of('lit').map((x) => row(`${x.joy.length} 天`, `${x.t}${day(x)}`)).join('') + (of('quiet').length ? row('沒再寫到', names(of('quiet'))) : '') + (of('wait').length ? row('還太早', names(of('wait'))) : '') + (of('keep').length ? row('不得不花', names(of('keep'))) : '');
-    const due = S.items.map((x) => ({ x, left: x.parts ? x.parts - paidParts(x, S.now) : 0 })).filter((o) => o.left > 0), sum = due.reduce((n, o) => n + o.x.price / o.x.parts * o.left, 0);
+    const due = S.items.map((x) => ({ x, left: x.parts ? x.parts - paidParts(x, S.now) : 0 })).filter((o) => o.left > 0), sum = due.reduce((n, o) => n + o.x.price / o.x.parts * o.left, 0), end = due.map((o) => lastPart(o.x)).sort().pop() || '';
     return head(`上限 ${nt(S.cap)} 元・單筆 ${nt(S.min)} 元以上才上船`, `載了 ${nt(S.used)} 元，${S.left >= 0 ? `${t.prev ? '剩' : '還能載'} ${nt(S.left)} 元` : `超載 ${nt(-S.left)} 元`}`)
       + [...S.items].sort((a, b) => b.own - a.own).map((x) => row(md(x.d), `${x.t}　${nt(x.own)}（${Math.round(x.own / S.cap * 100)}%）`)).join('')
-      + life + (due.length ? cap(`分期還沒繳完，約 ${nt(sum)} 元會付到 ${S.year + 1} 年`) + due.map((o) => row(`剩 ${o.left} 期`, `${o.x.t}，每期約 ${nt(o.x.price / o.x.parts)}`)).join('') : '')
+      + life + (due.length ? cap(`分期還沒繳完，約 ${nt(sum)} 元，最晚繳到 ${+end.slice(0, 4)} 年 ${+end.slice(5)} 月`) + due.map((o) => row(`剩 ${o.left} 期`, `${o.x.t}，每期約 ${nt(o.x.price / o.x.parts)}`)).join('') : '')
       + (S.unknown.length ? cap(`沒寫金額，沒算進來：${S.unknown.map((x) => x.t).join('、')}`) : '')
       + cap(ruleSay(R, longDate)) + (S.past.length ? cap('往年') + S.past.map((x) => row(String(x.year), `載了 ${Math.round(x.load * 100)}%（${nt(x.used)}／${nt(x.cap)}）`)).join('') : '');
   }
@@ -130,8 +130,9 @@ export function cargoNote(t, { esc, longDate, LIFE }) {
 
 /** 船和夢想清單點得到的幾句話：都是跟 HERMES 說，寫進日記之後清單才會變 */
 const WRITE = '\n（請把這句照原文寫進今天的日記）'; // 知識庫的程式認的是這幾句原文
+const nm = (t) => t.full.replace(/「/g, '『').replace(/」/g, '』'); // 名字裡的引號會讓句子斷在錯的地方
 export const wishSays = (t) => (t.cg === 'ship' ? [{ k: 'redo', label: '重算上限', text: '重算開銷上限' }] : t.cg === 'add' ? [{ k: 'add', label: '寫一樣', text: '夢想清單 加一樣：\n大概多少錢：\n為什麼想要：' }]
-  : [{ k: 'price', label: '補價格', text: `夢想清單「${t.full}」大概要 元` }, { k: 'bought', label: '買了', text: `夢想清單「${t.full}」買了，花了 元` }, { k: 'drop', label: '不想要了', text: `夢想清單「${t.full}」不想要了，原因：` }]).map((x) => ({ ...x, text: x.text + WRITE }));
+  : [{ k: 'price', label: '補價格', text: `夢想清單「${nm(t)}」大概要 元` }, { k: 'bought', label: '買了', text: `夢想清單「${nm(t)}」買了，花了 元` }, { k: 'drop', label: '不想要了', text: `夢想清單「${nm(t)}」不想要了，原因：` }]).map((x) => ({ ...x, text: x.text + WRITE }));
 
 // ── 立體的船 ──
 /** 一個頂點：位置、法線、材質、材質參數 */

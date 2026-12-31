@@ -125,3 +125,9 @@ export function paidParts(x: SpendItem, now: string): number {
   const m = (Number(now.slice(0, 4)) - Number(x.d.slice(0, 4))) * 12 + Number(now.slice(5, 7)) - Number(x.d.slice(5, 7))
   return Math.max(0, Math.min(x.parts, m))
 }
+
+/** 最後一期落在哪個月（下單的下個月起繳，跟 paidParts 同一個算法）："2028-01" */
+export function lastPart(x: { d: string; parts?: number }): string {
+  const m = +x.d.slice(0, 4) * 12 + +x.d.slice(5, 7) - 1 + (x.parts ?? 0)
+  return `${Math.floor(m / 12)}-${String((m % 12) + 1).padStart(2, '0')}`
+}

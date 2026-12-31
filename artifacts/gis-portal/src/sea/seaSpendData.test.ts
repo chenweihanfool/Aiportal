@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { loadWith, paidParts, parseSpend, spendLife } from './seaSpendData'
+import { lastPart, loadWith, paidParts, parseSpend, spendLife } from './seaSpendData'
 
 const item = (o: object) => ({ id: 'a', d: '2026-08-07', t: '平板', price: 20000, q: '', ...o })
 const feed = (items: object[], now = '2026-12-31') => ({ now, items, wish: [] })
@@ -50,5 +50,14 @@ describe('大宗花費', () => {
   it('今年的線還沒算好，先用最近一年的；重算過的帶著日期與原本的上限', () => {
     expect(parseSpend(feed([], '2027-01-01'), RULES)!.cap).toBe(100000)
     expect(parseSpend(feed([]), { years: [rule(2026, { redo: '2026-08-01', was: 80000 })] })!.rule).toMatchObject({ redo: '2026-08-01', was: 80000 })
+  })
+})
+
+describe('最後一期落在哪個月', () => {
+  it('下單的下個月起繳，短期不會寫到明年、長期會寫到後年', () => {
+    expect(lastPart({ d: '2027-01-10', parts: 3 })).toBe('2027-04')
+    expect(lastPart({ d: '2027-01-08', parts: 12 })).toBe('2028-01')
+    expect(lastPart({ d: '2027-02-10', parts: 24 })).toBe('2029-02')
+    expect(lastPart({ d: '2027-11-30', parts: 1 })).toBe('2027-12')
   })
 })

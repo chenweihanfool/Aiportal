@@ -29,7 +29,7 @@ const testShip = async () => {
   check('導覽上有「開銷」', /開銷/.test(s))
   check('去年的貨櫃不上今年的船', !(await seen(p, 'spend/b20260510-1')) && (await seen(p, 'spend/2026')))
   await go(p, '#sea/spend/2027', 2200); let n = await note(p)
-  check('船：換到什麼、分期、沒寫金額的、重算過、往年', /換到什麼/.test(n) && /剩 10 期/.test(n) && /虛構沙發/.test(n) && /2027 年 2 月 1 日重算過，原本 100,000/.test(n) && /往年/.test(n), n); await shot(p, 'spend-ship')
+  check('船：換到什麼、分期、沒寫金額的、重算過、往年', /換到什麼/.test(n) && /剩 10 期/.test(n) && /最晚繳到 2028 年 1 月/.test(n) && /虛構沙發/.test(n) && /2027 年 2 月 1 日重算過，原本 100,000/.test(n) && /往年/.test(n), n); await shot(p, 'spend-ship')
   await p.locator('#thing-note button', { hasText: '重算上限' }).click()
   check('重算上限：先打開輸入框，還沒送', (await p.locator('#thing-note textarea').inputValue()) === `重算開銷上限${WRITE}` && sent(p).length === 0)
   await p.locator('#thing-note button', { hasText: /^送出$/ }).click(); await p.waitForTimeout(900)
