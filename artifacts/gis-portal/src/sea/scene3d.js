@@ -1844,7 +1844,7 @@ export class Scene3D {
     const minDist = this._getMinDist();
     this.cam.dist = clamp(this.cam.dist, minDist, 185 * SPREAD);
     this.cam.pitch = clamp(this.cam.pitch, this.minPitch, 82);
-    this.cam.target[0] = clamp(this.cam.target[0], -262, 250);
+    this.cam.target[0] = clamp(this.cam.target[0], -262, 430);
     this.cam.target[2] = clamp(this.cam.target[2], -300, 470);
 
     const calcEye = () => {
@@ -2388,7 +2388,7 @@ export class Scene3D {
     const fx = -Math.sin(yawR), fz = -Math.cos(yawR);
     const moveX = (-dx * rx + dy * fx) * speed;
     const moveZ = (-dx * rz + dy * fz) * speed;
-    this.cam.target[0] = clamp(this.cam.target[0] + moveX, -262, 250);
+    this.cam.target[0] = clamp(this.cam.target[0] + moveX, -262, 430);
     this.cam.target[2] = clamp(this.cam.target[2] + moveZ, -300, 470);
     this.vel.tx = moveX * 13;
     this.vel.tz = moveZ * 13;
@@ -2610,7 +2610,7 @@ export class Scene3D {
         const pull = clamp((oldDist - newDist) / oldDist * 0.65, 0, 0.42);
         const hit = this.rayToWater(e.clientX, e.clientY);
         if (hit) {
-          this.cam.target[0] = clamp(mix(this.cam.target[0], hit[0], pull), -262, 250);
+          this.cam.target[0] = clamp(mix(this.cam.target[0], hit[0], pull), -262, 430);
           this.cam.target[2] = clamp(mix(this.cam.target[2], hit[2], pull), -300, 470);
         }
       }
@@ -2804,7 +2804,7 @@ export class Scene3D {
         this.cam.yaw += this.vel.yaw * dt;
         this.cam.pitch = clamp(this.cam.pitch + this.vel.pitch * dt, this.minPitch, 82);
         this.cam.dist = clamp(this.cam.dist + this.vel.dist * dt, this._getMinDist(), 185 * SPREAD);
-        this.cam.target[0] = clamp(this.cam.target[0] + this.vel.tx * dt, -262, 250);
+        this.cam.target[0] = clamp(this.cam.target[0] + this.vel.tx * dt, -262, 430);
         this.cam.target[2] = clamp(this.cam.target[2] + this.vel.tz * dt, -300, 470);
         this.vel.yaw *= damp;
         this.vel.pitch *= damp;

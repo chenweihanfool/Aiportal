@@ -10,6 +10,7 @@ import { CoralRenderer, buildCoralThings, coralCenterOf, coralPlaceCam } from '.
 import { ReservoirRenderer, buildReservoirThings, reservoirCenterOf, reservoirPlaceCam } from './reservoir.js';
 import { Threads, buildHeartThings, buildIdeaExtras, heartPlaceCam, mindShows } from './mind.js';
 import { Flow } from './flow.js';
+import { Cargo, SPEND_PLACE, buildCargoThings, cargoShows } from './cargo.js';
 import { Tower, buildTowerThings, tabOf, towerCamera, towerShows } from './tower.js';
 import { starAt } from './ways.js';
 import { boardLights, boardMode, boardShows, buildBoard } from './ideaBoard.js';
@@ -47,6 +48,7 @@ export const PLACES = {
   stars: { name: '做法', sub: '', cam: { yaw: 0, pitch: 47, dist: 60, target: [0, 0, 0] }, tall: { yaw: 0, pitch: 55, dist: 70, target: [0, 0, 0] } },
   reefs: { name: '暗礁', sub: '這群業務踩過的坑，出海前先看一眼', cam: { yaw: 0, pitch: 38, dist: 40, target: [0, 0, 0] }, tall: { yaw: 0, pitch: 38, dist: 40, target: [0, 0, 0] } },
   ...WAKE_PLACES,
+  spend: SPEND_PLACE,
   tower: { name: '燈塔', sub: '這片海怎麼運作的，都在這裡', cam: towerCamera('all', true), tall: towerCamera('all', false) },
   find: { name: '找到的', sub: '', cam: { yaw: 40, pitch: 9, dist: 34, target: [-60, 1, 70] }, tall: { yaw: 40, pitch: 12, dist: 38, target: [-60, 1, 70] } },
   sun: { name: '目標', sub: '', cam: lookCam(EYE, -22.6, 7.0, 60), tall: lookCam(EYE, -31.8, 7.4, 60) },
@@ -219,6 +221,7 @@ export function buildThings(life, arch) {
     }
   }
   T._wake = buildWakeThings(life, T.filter((t) => t.star), T.filter((t) => t.place === 'people'), tall, arch); for (const x of T._wake?.things || []) add(x);
+  T._cargo = buildCargoThings(life, tall); for (const x of T._cargo?.things || []) add(x);
   T._tower = buildTowerThings(life.tower, tall); for (const x of T._tower?.things || []) add(x);
   for (const t of T) { t.key = `${t.place}/${t.id}`; t.a = 0; t.hw = 0; t.lit = 1; }
   return T;
@@ -240,6 +243,7 @@ export class World3D {
     if (things._taiwan) this.taiwan = new TaiwanSeaRenderer(this.gl, things._taiwan);
     if (things._coral) this.coral = new CoralRenderer(this.gl, things._coral);
     this.flow = new Flow(this.gl, this);
+    if (things._cargo) this.cargo = new Cargo(this.gl, things._cargo);
     if (things._reservoir) this.reservoir = new ReservoirRenderer(this.gl, things._reservoir);
   }
   _build() {
@@ -500,6 +504,7 @@ export class World3D {
     this.board?.lamps.draw(this.gl, this.s, t);
     this.wake?.draw(this.s, t, this);
     this.tower?.draw(this.s, t, this);
+    this.cargo?.draw(this.s, t, this);
     this.flow.trail(this.s, t);
   }
   dispose() {
@@ -508,7 +513,7 @@ export class World3D {
     this.coral?.dispose();
     this.reservoir?.dispose();
     this.threads?.dispose(); this.timeRiver?.dispose(); this.board?.lamps.dispose();
-    this.wake?.dispose(); this.tower?.dispose(); this.flow?.dispose();
+    this.wake?.dispose(); this.tower?.dispose(); this.cargo?.dispose(); this.flow?.dispose();
   }
   /** 游標所在的那一天：畫面橫向對到稜線上最近的點 */
   dayAt(q, x) {
@@ -656,7 +661,8 @@ export class World3D {
           }
         }
       }
-      if (t.tw) twVis = sel || hit ? 1 : towerShows(t, this);
+      if (t.cg) twVis = sel || hit ? 1 : cargoShows(t, this);
+      else if (t.tw) twVis = sel || hit ? 1 : towerShows(t, this);
       else if (t.place === 'heart' || t.place === 'ideas') { const bs = this.board && t.place === 'ideas' ? boardShows(t, this) : null; twVis = bs !== null ? bs : sel || hit ? 1 : mindShows(t, this); }
       else if (this.wake && (t.wk || t.place === 'stars' || t.place === 'people')) twVis = sel && (t.wk === 'case' || t.wk === 'use' || t.star || this.board?.open.has(t)) ? 0 : sel || (hit && !t.owner) ? 1 : wakeShows(t, this); // 選中的船：名字在旁邊的說明裡，海上讓給每一站
       t.away = this.place === 'dims' || hidePhoto || (this.taiwan && t.place === 'trips' && !this.taiwan.matchesFilter(t));
@@ -810,6 +816,7 @@ export class World3D {
     if (!this.flow.on) this.threads?.lights(pts, t, this.s, this);
     if (this.board && this.place === 'ideas') boardLights(this.board, pts, this, t, still);
     this.tower?.lights(pts, t, this.s, this);
+    this.cargo?.lights(pts, t, this.s, this);
     this.wake?.lights(pts, t, this.s, this);
     this.flow.lights(pts, t, this.s.reducedMotion);
     this.taiwan?.lights(pts, t, this.s, this.place, this.hot, this.sel, this.match);
@@ -850,6 +857,7 @@ export class World3D {
         t.a > .35 && t.box,
         this.wake?.hit(t, this),
         this.tower?.hit(t, this),
+        this.cargo?.hit(t, this),
         t.photo && t.ready && !t.away && t.D < 120 && t.pbox,
         t.ridge && this.place === 'dims' && t.pbox,
         (t.twPlace || t.twWork || t.twWish || t.twAbroad) && this.place === 'trips' && (!this.taiwan || this.taiwan.matchesFilter(t)) && t.sx !== undefined && { left: t.sx - 12, right: t.sx + 12, top: t.sy - 12, bottom: t.sy + 12 },

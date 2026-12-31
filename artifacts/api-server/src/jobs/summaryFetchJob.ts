@@ -1,6 +1,7 @@
 import { db, subsystemSummariesTable } from "@workspace/db";
 import { SUMMARY_SOURCES, type SummarySource } from "../lib/summarySources";
 import { logger } from "../lib/logger";
+import { refreshSpendRule } from "../lib/spendRuleSource";
 
 const INTERVAL_MS = 20 * 60 * 1000; // 20 minutes — within the 15-30 min cache window
 
@@ -24,6 +25,8 @@ async function fetchOne(source: SummarySource): Promise<void> {
       });
 
     logger.info({ subsystem: source.id }, "Fetched subsystem summary");
+    // 開銷的門檻與上限：剛抓到的總資產就在手上，順手看要不要鎖今年的、或照使用者說的重算
+    if (source.id === "pf-cwh") await refreshSpendRule(data).catch((err: Error) => logger.warn({ err: err.message }, "Failed to refresh spend rule"));
   } catch (err) {
     const message = (err as Error).message;
     logger.warn({ subsystem: source.id, err: message }, "Failed to fetch subsystem summary; keeping last cached value");

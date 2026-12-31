@@ -16,7 +16,7 @@ export const FEED_DEST: Readonly<Record<string, readonly [string, string]>> = {
   'feed-insight-principles': ['心得', '#sea/heart'], 'feed-insight-views': ['心得', '#sea/heart'], 'feed-insight-weave': ['心得', '#sea/heart'],
   'feed-hermes-reports': ['往前', '#sea/ahead/report'], 'feed-topic-nudges': ['今天', '#'],
   'hermes-timeline': ['日子', '#time/day'],
-  'feed-works': ['台灣', '#sea/trips'], 'feed-goal-ai': ['目標', '#sea/sun'],
+  'feed-works': ['台灣', '#sea/trips'], 'feed-goal-ai': ['目標', '#sea/sun'], 'feed-big-spend': ['開銷', '#sea/spend'],
   'feed-vikunja-gantt': ['往前', '#sea/ahead'], 'feed-calendar-today': ['往前', '#sea/ahead'], 'feed-tasks-done': ['日子', '#time/week'], 'feed-companion': ['人', '#sea/people'], 'feed-repo-tree': ['倉庫', '#sea/tower/~repos'], 'feed-gemini-usage': ['燈油', '#sea/tower/~oil'],
 }
 
