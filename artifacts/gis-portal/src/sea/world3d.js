@@ -857,7 +857,6 @@ export class World3D {
         t.a > .35 && t.box,
         this.wake?.hit(t, this),
         this.tower?.hit(t, this),
-        this.cargo?.hit(t, this),
         t.photo && t.ready && !t.away && t.D < 120 && t.pbox,
         t.ridge && this.place === 'dims' && t.pbox,
         (t.twPlace || t.twWork || t.twWish || t.twAbroad) && this.place === 'trips' && (!this.taiwan || this.taiwan.matchesFilter(t)) && t.sx !== undefined && { left: t.sx - 12, right: t.sx + 12, top: t.sy - 12, bottom: t.sy + 12 },
@@ -870,6 +869,7 @@ export class World3D {
       ].filter(Boolean);
       for (const b of boxes) { const g = prev === t ? 9 : 5; if (x > b.left - g && x < b.right + g && y > b.top - g && y < b.bottom + g && t.D < bs) { best = t; bs = t.D; } }
     }
+    if (!best) best = this.cargo?.at(x, y, this) || null;
     if (best && this.timeRiver) this.timeRiver.over = null;
     return best?.of || best || (this.place === 'days' && this.timeRiver?.hit(x, y, this.s)) || null;
   }

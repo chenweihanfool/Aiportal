@@ -3070,6 +3070,7 @@ function computeOverlaps() {
 
 // ── window.__chart 驗收介面 ──
 window.__chart = {
+  cargo: () => WORLD?.cargo?.spots(WORLD) || [], cargoAt: (x, y) => WORLD?.pick(x, y)?.id || null, // 開銷：每一疊貨櫃的框、點某個位置會選到誰
   root,
   camera() {
     return scene3d ? scene3d.getCamera() : { yaw: 0, pitch: 90, dist: 100, target: [0, 0, 0] };

@@ -26,11 +26,12 @@ export const ruleSay = (R, longDate) => (R.redo ? `上限 ${longDate(R.redo)}重
 export const spendSummary = (S) => [`今年載了 ${Math.round(S.load * 100)}%`, S.left >= 0 ? `還能載 ${nt(S.left)} 元` : `超載 ${nt(-S.left)} 元`, S.keep ? `為了生活 ${nt(S.up)}、不得不花 ${nt(S.keep)}` : ''].filter(Boolean).join('・');
 
 /** 一艘船上的貨櫃：同一個月的並排 */
-function stack(S) {
+function stack(S, room) {
+  const tall = Math.min(TALL, room / Math.max(.01, ...S.items.map((q) => q.own / S.cap))); // 有一筆特別大就整艘一起縮，最高的那疊才不會長到畫面外
   const by = new Map(), out = []; for (const q of [...S.items, ...S.unknown]) { const m = +q.d.slice(5, 7) - 1; by.set(m, [...(by.get(m) || []), q]); }
   for (const [m, L] of by) L.sort((p, q) => p.d.localeCompare(q.d)).forEach((q, i) => {
-    const w = SLOT * .9 / L.length, u = X0 + (m + .5) * SLOT + (i - (L.length - 1) / 2) * w, hh = q.own === null ? 1.0 : Math.max(.5, q.own / S.cap * TALL);
-    out.push({ q, u, w: w * .94, hh, cap: S.cap, life: spendLife(q, S.now) });
+    const w = SLOT * .9 / L.length, u = X0 + (m + .5) * SLOT + (i - (L.length - 1) / 2) * w, hh = q.own === null ? 1.0 : Math.max(.5, q.own / S.cap * tall);
+    out.push({ q, tall, u, w: w * .94, hh, cap: S.cap, life: spendLife(q, S.now) });
   });
   return out;
 }
@@ -38,22 +39,24 @@ function stack(S) {
 export function buildCargoThings(life, tall) {
   const S = life.spend; if (!S) return null;
   const T = [], draft = draftOf(S.load), y = (h) => h - draft, boxes = [];
+  const H = typeof innerHeight === 'undefined' ? 900 : innerHeight, sky = tall ? 15 + (H / 2 - 226) / (.01445 * H) : 2.7 + (H / 2 - 170) / (.0347 * H), gapY = tall ? 2.9 * Math.max(1, 800 / H) : 1.6;
   const add = (o) => { const [x, z] = at(o.u, o.v ?? 0); T.push({ place: 'spend', lamp: 0, col: WHITE, h: 1, raw: {}, ...o, x, z }); return T[T.length - 1]; };
   const P = spots(tall), { next: NEXT, pier: PIER } = P, OLD = S.prev;
-  boxes.push(...stack(S));
+  const room = tall ? 17 : 9.5; boxes.push(...stack(S, room));
   // 名字往上疊，每個都有一條直直的線落在自己那疊貨櫃上，不壓別人的線、不擋別人的字；左邊的字往左伸、右邊的往右伸，一階一階往中間疊高；從哪裡分左右都試一次，留最矮的
   const per = tall ? 1.28 : .7, gap = tall ? 2.75 : 1.65, lo = tall ? -17 : -9.6, hi = tall ? 17 : 21, len = (x) => [...x].reduce((n, c) => n + (c.charCodeAt(0) < 256 ? .58 : 1), 0) * per;
 
+  const K = tall ? 8 : 6; // 最多疊幾排名字；再高就到搜尋列了
   const lay = (order, side) => {
     const put = []; let cost = 0;
     for (const b of order) {
       const half = b.len / 2 + .25; let got = null;
-      for (let k = 0; k < 12 && !got; k++) for (const o of side(b) < 0 ? [-.92] : [.92]) {
+      for (let k = 0; k < K && !got; k++) for (const o of side(b) < 0 ? [-.92] : [.92]) {
         const u = clamp(b.u + o * half, lo + half, Math.max(lo + half, hi - half)), h = DECK + 2.6 + k * gap; if (Math.abs(u - b.u) > half) continue;
         if (boxes.some((c) => Math.abs(c.u - u) < half + c.w / 2 && h < DECK + c.hh + (c.q.joy.length ? LAMP + .7 : .4))) continue;
         if (put.every((c) => (c.k === k ? Math.abs(c.u - u) > c.half + half : c.k < k ? Math.abs(c.u - b.u) > c.half + .1 : Math.abs(c.b.u - u) > half + .1))) { got = { u, h, k, half, b }; break; }
       }
-      got ||= { u: b.u, h: DECK + 2.6 + 12 * gap, k: 12, half, b }; put.push(got); cost += got.k * got.k;
+      got ||= { u: b.u, h: DECK + 2.6 + K * gap, k: 12, half, b }; put.push(got); cost += got.k * got.k;
     }
     return { put, cost };
   };
@@ -64,25 +67,29 @@ export function buildCargoThings(life, tall) {
     const b = at0.b, q = b.q, text = b.text;
     b.th = add({ id: q.id, cg: q.own === null ? 'dark' : 'box', text, full: q.t, u: at0.u, v: -HB, y: y(at0.h), col: q.own === null ? PALE : q.keep ? STEEL : WHITE, d: q.d, raw: q, b, first: 0 });
   }
-  if (!tall) for (let m = 0; m < 12; m++) add({ id: `m${m + 1}`, sign: true, cg: 'month', text: m ? String(m + 1) : '1 月', u: X0 + (m + .5) * SLOT, v: -HB - .1, y: y(DECK - 1.0), h: .7, col: [.62, .70, .80] });
-  add({ id: 'line', sign: true, cg: 'line', text: `滿載線　${nt(S.cap)} 元`, u: tall ? 0 : 21.5, v: tall ? -HB - .7 : -HB, y: y(Y1) + (tall ? .25 : -.75), h: .9, col: GOLD });
-  const top = Math.min(y(DECK), 2.75); // 船越輕浮得越高，這幾行字停在搜尋列下面
-  const ship = add({ id: String(S.year), cg: 'ship', text: `${S.year}　載了 ${Math.round(S.load * 100)}%`, full: `${S.year} 年的大宗花費`, u: tall ? -7 : -14.5, v: -HB, y: top + (tall ? 28.9 : 10), h: 1.9, col: toneOf(S.load), raw: S });
-  add({ id: 'left', sign: true, cg: 'line', text: S.left >= 0 ? `還能載 ${nt(S.left)} 元` : `超載 ${nt(-S.left)} 元`, u: tall ? -7 : -14.5, v: -HB, y: top + (tall ? 26 : 8.4), h: 1, col: WHITE });
-  if (boxes.some((b) => b.q.joy.length)) add({ id: 'lamp', sign: true, cg: 'line', text: '一盞燈＝日記寫到它的一天', u: tall ? -7 : -14.5, v: -HB, y: top + (tall ? 23.4 : 7.1), h: .75, col: [1, .80, .50] });
-  const oldBoxes = OLD ? stack(OLD) : [], oldDraft = OLD ? draftOf(OLD.load) : Y0;
-  if (OLD) add({ id: String(OLD.year), cg: 'ship', prev: true, text: `${OLD.year}　載了 ${Math.round(OLD.load * 100)}%`, full: `${OLD.year} 年的大宗花費`, u: NEXT ? NEXT[0] : 9, v: NEXT ? NEXT[1] - 5 : -HB, y: NEXT ? DECK - oldDraft + 1.6 + Math.max(4, ...oldBoxes.map((b) => b.hh)) : top + 28.9, h: NEXT ? 1.5 : 1.1, col: toneOf(OLD.load), raw: OLD });
-  else if (NEXT) add({ id: 'next-year', sign: true, cg: 'far', text: `${S.year + 1}　還是空船`, u: NEXT[0], v: NEXT[1] - 5, y: 3.6, h: 1.1, col: PALE });
+  if (!tall) for (let m = 0; m < 12; m++) add({ id: `m${m + 1}`, sign: true, cg: 'month', text: m ? String(m + 1) : '1 月', u: X0 + (m + .5) * SLOT, v: -HB - .1, y: Math.max(.2, y(DECK - 1.0)), h: .7, col: [.62, .70, .80] });
+  const wet = y(Y1) < .8; // 快滿或超載：線已經貼著水面或在水下，字浮在水面上才讀得到
+  add({ id: 'line', sign: true, cg: 'line', text: S.load > 1 ? `滿載線在水下　${nt(S.cap)} 元` : `滿載線　${nt(S.cap)} 元`, u: tall ? 0 : 21.5, v: tall ? -HB - .7 : -HB, y: wet ? (tall ? .3 : .55) : y(Y1) + (tall ? .25 : -.75), h: .9, col: S.load > 1 ? EMBER : GOLD });
+  // 船名與水位停在搜尋列下面：船越輕浮得越高、視窗越矮離搜尋列越近，兩個都要讓
+  const top = Math.min(Math.min(y(DECK), 2.75) + (tall ? 28.9 : 10), sky), uL = tall ? -7 : -14.5;
+  const ship = add({ id: String(S.year), cg: 'ship', first: 2, text: `${S.year}　載了 ${Math.round(S.load * 100)}%`, full: `${S.year} 年的大宗花費`, u: uL, v: -HB, y: top, h: 1.9, col: toneOf(S.load), raw: S });
+  add({ id: 'left', sign: true, cg: 'line', first: 1, text: S.left >= 0 ? `還能載 ${nt(S.left)} 元` : `超載 ${nt(-S.left)} 元`, u: uL, v: -HB, y: top - gapY, h: 1, col: WHITE });
+  if (boxes.some((b) => b.q.joy.length)) add({ id: 'lamp', sign: true, cg: 'line', text: '一盞燈＝日記寫到它的一天', u: tall ? uL : -10.5, v: tall ? -HB : -7, y: tall ? top - gapY * 1.9 : .5, h: .75, col: [1, .80, .50] });
+  const oldBoxes = OLD ? stack(OLD, room) : [], oldDraft = OLD ? draftOf(OLD.load) : Y0;
+  const prev = OLD && add({ id: String(OLD.year), cg: 'ship', prev: true, first: 1, text: `${OLD.year}　載了 ${Math.round(OLD.load * 100)}%`, full: `${OLD.year} 年的大宗花費`, u: NEXT ? NEXT[0] : 9, v: NEXT ? NEXT[1] - 5 : -HB, y: NEXT ? DECK - oldDraft + 1.6 + Math.max(4, ...oldBoxes.map((b) => b.hh)) : top, h: NEXT ? 1.5 : 1.1, col: toneOf(OLD.load), raw: OLD });
+  if (!OLD && NEXT) add({ id: 'next-year', sign: true, cg: 'far', text: `${S.year + 1}　還是空船`, u: NEXT[0], v: NEXT[1] - 5, y: 3.6, h: 1.1, col: PALE });
   const W = S.wish.slice(0, P.room - 1), next = [];
-  W.forEach((q, i) => { const hh = q.price === null ? 1.5 : clamp(q.price / S.cap * TALL * .3, .8, 2.4), n = nt(q.price ?? 0); next.push(add({ id: q.id, cg: 'next', text: q.price === null ? q.t : `${q.t}　${n}`, full: q.t, u: berth(P, W.length, i), v: PIER[1], y: hh + .55 + (tall && i % 2 ? 2.2 : 0), h: .9, col: [.72, .92, 1], raw: q, d: q.said[0].d, hh })); });
+  W.forEach((q, i) => { const hh = q.price === null ? 1.5 : clamp(q.price / S.cap * TALL * .3, .8, 2.4), n = nt(q.price ?? 0); next.push(add({ id: q.id, cg: 'next', first: .5, text: q.price === null ? q.t : `${q.t}　${n}`, full: q.t, u: berth(P, W.length, i), v: PIER[1], y: hh + .55 + (i % 2 ? (tall ? 2.2 : H < 900 ? 1.05 : 0) : 0), h: .9, col: [.72, .92, 1], raw: q, d: q.said[0].d, hh })); });
   next.push(add({ id: 'add', cg: 'add', text: '＋ 記一樣', full: '夢想清單：記一樣', u: berth(P, W.length, W.length), v: PIER[1], y: 2.05, h: .9, col: [.72, .92, 1], hh: 1.4 }));
+  // 碼頭擺不下的：平常不畫，從「夢想清單」點進去才出現在碼頭上方
+  for (const q of S.wish.slice(W.length)) add({ id: q.id, cg: 'next', more: true, text: q.price === null ? q.t : `${q.t}　${nt(q.price)}`, full: q.t, u: PIER[0], v: PIER[1], y: 5.2, h: .9, col: [.72, .92, 1], raw: q, d: q.said[0].d });
   const dockLen = (W.length + 1) * P.step + 1;
   add({ id: 'wish', cg: 'wish', text: `夢想清單　${S.wish.length} 樣`, full: '夢想清單', u: tall ? 0 : PIER[0] - dockLen / 2 - 2.9, v: PIER[1] - (tall ? 9 : 0), y: tall ? .3 : .9, h: 1.05, col: GOLD });
-  return { S, things: T, NEXT, PIER, dockLen, boxes, old: oldBoxes, oldDraft, ship, next, draft, now: S.now };
+  return { S, things: T, NEXT, PIER, dockLen, boxes, old: oldBoxes, oldDraft, ship, prev, next, draft, now: S.now };
 }
 
 export function cargoShows(t, w) {
-  const s = w.sel; if (!s || s.place !== 'spend') return 1;
+  const s = w.sel; if (t.more) return t === s ? 1 : 0; if (!s || s.place !== 'spend') return 1;
   const dock = (x) => x.cg === 'next' || x.cg === 'add' || x.cg === 'wish';
   return t === s || (dock(s) && dock(t)) || (!dock(s) && !s.prev && t.cg === 'month') || (s.cg === 'ship' && !s.prev && t.cg !== 'far' && !t.prev && !dock(t)) ? 1 : 0;
 }
@@ -95,7 +102,7 @@ export function cargoCamera(t, wide) {
 }
 
 export function cargoNote(t, { esc, longDate, LIFE }) {
-  const S = LIFE.spend, q = t.raw, p = (x) => (x ? `<p>${esc(x)}</p>` : ''), row = (d, x) => `<p><span class="tn-d">${esc(d)}</span>${esc(x)}</p>`, cap = (x) => `<div class="tn-cap">${esc(x)}</div>`, md = (d) => `${+d.slice(5, 7)}/${+d.slice(8)}`;
+  const S = LIFE.spend, q = t.raw, p = (x) => (x ? `<p>${esc(x)}</p>` : ''), row = (d, x) => `<p><span class="tn-d">${esc(d)}</span>${esc(x)}</p>`, link = (d, q, x) => `<p><span class="tn-d">${esc(d)}</span><a href="#sea/spend/${encodeURIComponent(q.id)}">${esc(q.t)}</a>${esc(x)}</p>`, cap = (x) => `<div class="tn-cap">${esc(x)}</div>`, md = (d) => `${+d.slice(5, 7)}/${+d.slice(8)}`;
   const head = (w, h) => `<div class="tn-when">${esc(w)}</div><h2>${esc(h)}</h2>`;
   const day = (x) => (x.own === null ? '' : `，一天 ${nt(x.own / x.joy.length)} 元`);
   const got = (x) => ({ keep: () => cap('不得不花的，不拿來比換到什麼'), wait: () => cap(x.use && x.use > S.now ? `${longDate(x.use)}才開始，還看不出換到什麼` : '才剛買，還看不出換到什麼'), quiet: () => cap('買了以後日記沒再寫到它（沒寫不等於沒用）'), lit: () => cap(`換到 ${x.joy.length} 天寫進日記的日子${day(x)}`) + x.joy.map((j) => row(md(j.d), `「${j.q}」`)).join('') }[spendLife(x, S.now)]());
@@ -105,7 +112,7 @@ export function cargoNote(t, { esc, longDate, LIFE }) {
     const life = cap('換到什麼') + of('lit').map((x) => row(`${x.joy.length} 天`, `${x.t}${day(x)}`)).join('') + (of('quiet').length ? row('沒再寫到', names(of('quiet'))) : '') + (of('wait').length ? row('還太早', names(of('wait'))) : '') + (of('keep').length ? row('不得不花', names(of('keep'))) : '');
     const due = S.items.map((x) => ({ x, left: x.parts ? x.parts - paidParts(x, S.now) : 0 })).filter((o) => o.left > 0), sum = due.reduce((n, o) => n + o.x.price / o.x.parts * o.left, 0), end = due.map((o) => lastPart(o.x)).sort().pop() || '';
     return head(`上限 ${nt(S.cap)} 元・單筆 ${nt(S.min)} 元以上才上船`, `載了 ${nt(S.used)} 元，${S.left >= 0 ? `${t.prev ? '剩' : '還能載'} ${nt(S.left)} 元` : `超載 ${nt(-S.left)} 元`}`)
-      + [...S.items].sort((a, b) => b.own - a.own).map((x) => row(md(x.d), `${x.t}　${nt(x.own)}（${Math.round(x.own / S.cap * 100)}%）`)).join('')
+      + [...S.items].sort((a, b) => b.own - a.own).map((x) => (t.prev ? row(md(x.d), `${x.t}　${nt(x.own)}（${Math.round(x.own / S.cap * 100)}%）`) : link(md(x.d), x, `　${nt(x.own)}（${Math.round(x.own / S.cap * 100)}%）`))).join('')
       + life + (due.length ? cap(`分期還沒繳完，約 ${nt(sum)} 元，最晚繳到 ${+end.slice(0, 4)} 年 ${+end.slice(5)} 月`) + due.map((o) => row(`剩 ${o.left} 期`, `${o.x.t}，每期約 ${nt(o.x.price / o.x.parts)}`)).join('') : '')
       + (S.unknown.length ? cap(`沒寫金額，沒算進來：${S.unknown.map((x) => x.t).join('、')}`) : '')
       + cap(ruleSay(R, longDate)) + (S.past.length ? cap('往年') + S.past.map((x) => row(String(x.year), `載了 ${Math.round(x.load * 100)}%（${nt(x.used)}／${nt(x.cap)}）`)).join('') : '');
@@ -116,7 +123,7 @@ export function cargoNote(t, { esc, longDate, LIFE }) {
   };
   const room = S.left >= 0 ? `今年還能載 ${nt(S.left)} 元` : `今年已經超載 ${nt(-S.left)} 元`;
   if (t.cg === 'add') return head('夢想清單', '記一樣想買的') + p('想到就先記下來，不急著買。之後每次在日記提到它，都會接在後面。') + cap(room);
-  if (t.cg === 'wish') return head(`想買、還沒買的 ${S.wish.length} 樣`, '夢想清單') + S.wish.map((w) => row(md(w.said[0].d), `${w.t}　${w.price === null ? '還沒寫價格' : `${nt(w.price)} 元`}`)).join('') + cap(room) + near();
+  if (t.cg === 'wish') return head(`想買、還沒買的 ${S.wish.length} 樣`, '夢想清單') + S.wish.map((w) => link(md(w.said[0].d), w, `　${w.price === null ? '還沒寫價格' : `${nt(w.price)} 元`}`)).join('') + cap(room) + near();
   if (t.cg === 'next') {
     const k = loadWith(S, q), n = Math.round((Date.parse(S.now) - Date.parse(q.said[0].d)) / 864e5);
     return head(n > 0 ? `想要 ${n} 天了・提過 ${q.said.length} 天` : '今天剛記下', q.t) + q.said.map((j) => row(md(j.d), `「${j.q}」`)).join('')
@@ -162,7 +169,7 @@ export class Cargo {
     const V = []; hull(V); this.nHull = V.length / 9;
     for (const b of [...meta.boxes, ...meta.old]) {
       const q = b.q, paid = q.parts ? paidParts(q, meta.now) / q.parts : 1; b.from = V.length / 9;
-      box(V, b.u, DECK - .28, 0, b.w, b.hh, q.own === null ? 2.2 : 3.4, q.own === null ? 5 : 4, (p) => [(p[1] - DECK + .28) / TALL * b.cap / 5000, paid * b.hh]);
+      box(V, b.u, DECK - .28, 0, b.w, b.hh, q.own === null ? 2.2 : 3.4, q.own === null ? 5 : 4, (p) => [(p[1] - DECK + .28) / b.tall * b.cap / 5000, paid * b.hh]);
       b.n = V.length / 9 - b.from;
     }
     const L = meta.dockLen, x0 = L / 2 - .3; this.pier = V.length / 9; box(V, 0, 0, 0, L, .5, 3.6, 6); for (const x of [-x0, x0]) box(V, x, .5, -1.5, .22, .8, .22, 6); this.nPier = V.length / 9 - this.pier;
@@ -235,11 +242,18 @@ export class Cargo {
     const own = w.sel?.place === 'spend' ? w.sel : null; if (!own?.prev || NEXT) for (const b of M.boxes) for (const [u, h] of this._lamps(b)) { const [x, z] = at(u, -HB); pts.push(x, h, z, 34, 1, .74, .38, own?.b && own !== b.th ? .25 : 1); }
     if (NEXT) p(NEXT[0] - 13, DECK + 3.9 - M.oldDraft, NEXT[1] - 2.6, 50, [1, .70, .4], .30); for (const x of [-1, 1]) p(PIER[0] + x * (M.dockLen / 2 - .3), 1.5, PIER[1] - 1.5, 40, [.6, .88, 1], .8);
   }
-  /** 貨櫃本身也點得到 */
-  hit(t, w) {
+  _rect(u, v, y0, y1, hw, min, w) { const [x, z] = at(u, v), a = w.s.project(x, y0, z), b = w.s.project(x, y1, z); if (!a || !b) return null; const k = Math.max(min, hw * (a.y - b.y) / (y1 - y0)); return { x: a.x, left: a.x - k, right: a.x + k, top: b.y, bottom: a.y }; }
+  /** 沒點到名字時：貨櫃、碼頭上的箱子、最後是整艘船。並排很窄的取最近的那一疊，不管它的名字有沒有出現 */
+  at(px, py, w) {
     if (w.place !== 'spend') return null;
-    if (t.hh && !t.b) { const [x, z] = at(t.u, t.v - .8), a = w.s.project(x, .4, z), b = w.s.project(x, .5 + t.hh, z); if (!a || !b) return null; const k = Math.max(10, .85 * (a.y - b.y) / t.hh); return { left: a.x - k, right: a.x + k, top: b.y, bottom: a.y }; }
-    if (!t.b) return null; const y = DECK - this.meta.draft, [x, z] = at(t.b.u, -1.7), a = w.s.project(x, y, z), b = w.s.project(x, y + t.b.hh, z); if (!a || !b) return null; const k = Math.max(9, t.b.w * .5 * (a.y - b.y) / t.b.hh); return { left: a.x - k, right: a.x + k, top: b.y, bottom: a.y };
+    const M = this.meta, swap = w.sel?.prev && !M.NEXT, near = [], put = (t, r) => { if (r && px > r.left - 5 && px < r.right + 5 && py > r.top - 5 && py < r.bottom + 5) near.push([Math.abs(px - r.x), t]); };
+    for (const t of M.next) put(t, this._rect(t.u, t.v - .8, .4, .5 + t.hh, .85, 10, w));
+    if (!near.length && !swap) for (const b of M.boxes) put(b.th, this._rect(b.u, -1.7, DECK - M.draft, DECK - M.draft + b.hh, b.w * .5, 9, w));
+    if (near.length) return near.sort((a, b) => a[0] - b[0])[0][1];
+    const hull = (t, u, v, d) => { const [x0, z0] = at(u - HL, v), [x1, z1] = at(u + HL, v), a = w.s.project(x0, 0, z0), b = w.s.project(x1, 0, z1), c = w.s.project(x0, DECK - d + (v ? 2 : 0), z0); return t && a && b && c && px > Math.min(a.x, b.x) && px < Math.max(a.x, b.x) && py > c.y && py < Math.max(a.y, b.y) ? t : null; };
+    return hull(swap ? M.prev : M.ship, 0, -HB, swap ? M.oldDraft : M.draft) || (M.NEXT ? hull(M.prev, M.NEXT[0], M.NEXT[1] - HB, M.oldDraft) : null);
   }
+  /** 驗收用：每一疊貨櫃在畫面上的框 */
+  spots(w) { return this.meta.boxes.map((b) => ({ id: b.q.id, ...this._rect(b.u, -1.7, DECK - this.meta.draft, DECK - this.meta.draft + b.hh, b.w * .5, 9, w) })); }
   dispose() { this.pen.dispose(); this.gl.deleteBuffer(this.buf); this.gl.deleteVertexArray(this.vao); this.gl.deleteProgram(this.p); }
 }

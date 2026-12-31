@@ -1300,6 +1300,8 @@ button, a, .cr-name, .ac-name, .s-title { transition: color 0.16s, text-shadow 0
 #thing-note h2.tn-rule { font-size: 18px; line-height: 1.5; -webkit-line-clamp: 5; }  /* 判斷的完整規則最長 80 字，要讀得完 */
 #thing-note p { margin: 0 0 8px; font-size: 16px; line-height: 1.62; color: var(--ink); }
 .tn-when { font-size: 14px; color: var(--gold); margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tn-body p > a { color: inherit; text-decoration: underline; text-decoration-color: rgba(143, 214, 240, .55); text-underline-offset: 4px; }
+.tn-body p > a:hover { color: #fff; }
 .tn-d { color: var(--gold); margin-right: 10px; font-variant-numeric: tabular-nums; }
 .tn-state { font-size: 15px; color: var(--gold); } .tn-state.is-open { color: var(--cyan); } .tn-state.is-drop { color: var(--ink-muted); } .tn-state.is-overdue { color: #ff8e72; font-weight: 600; } .tn-state.is-soon { color: var(--gold); }
 .tn-score { font-size: 15px; font-weight: 600; color: var(--gold); margin-left: 8px; }

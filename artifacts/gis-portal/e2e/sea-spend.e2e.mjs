@@ -68,5 +68,31 @@ const testMissing = async () => {
     check(`${name}：不出現開銷，回今天`, (await keys(p, 'spend/')).length === 0 && !/開銷/.test(await text(p)) && /最新一天的紀錄/.test(await text(p)), (await text(p)).slice(0, 200)); await clean(p, name)
   }
 }
+// 小視窗、超載、很多筆：名牌看得到、每一疊都真的點得到
+const feed = (items, wish = FEED.wish) => ({ ...over, '/api/feed/big-spend': { available: true, payload: { ...FEED, items: [...FEED.items.slice(0, 2), ...items], wish } } })
+const size = (w, h) => (w < 700 ? { viewport: { width: w, height: h }, isMobile: true, hasTouch: true } : { viewport: { width: w, height: h } })
+const testSizes = async () => {
+  for (const [w, h] of [[1280, 720], [1366, 768], [1536, 864], [360, 640], [375, 667], [360, 740]]) {
+    const p = await open('#sea/spend', { over, view: size(w, h) }); await ready(p); await p.waitForTimeout(700)
+    const got = await seen(p, 'spend/2027'); check(`${w}x${h}：今年的名牌看得到`, got); await shot(p, `spend-${w}x${h}`); await p.context().close()
+  }
+}
+const testCrowd = async () => {
+  const names = ['虛構超大容量除濕清淨機', '虛構雙門變頻電冰箱', '虛構人體工學辦公椅', '虛構無線吸塵器套組', '虛構沖繩四天三夜行', '虛構智慧掃拖機器人', '虛構全片幅相機鏡頭', '虛構電動升降書桌組']
+  const eight = names.map((t, i) => it(`b2027010${i}-1`, `2027-0${1 + Math.floor(i / 3)}-1${i}`, t, 10000 + i * 900)), wish = Array.from({ length: 8 }, (_, i) => ({ id: `w${i}`, t: `虛構願望${i}`, price: null, said: [{ d: '2027-02-01', q: '想要' }] }))
+  const big = [it('b20270108-1', '2027-01-08', '虛構車', 90000), it('b20270115-1', '2027-01-15', '虛構裝潢', 66000)]
+  for (const [name, items, w, h] of [['超載', big, 1920, 1080], ['超載', big, 1280, 720], ['八筆', eight, 1920, 1080], ['八筆', eight, 390, 844]]) {
+    const p = await open('#sea/spend', { over: feed(items, wish), view: size(w, h) }); await ready(p); await p.waitForTimeout(700)
+    const at = await p.evaluate(() => __chart.cargo()), hit = new Set(); check(`${name} ${w}：每一疊都在畫面裡`, at.length === items.length && at.every((q) => q.top > 0), JSON.stringify(at))
+    for (const q of at) hit.add(await p.evaluate(([x, y]) => __chart.cargoAt(x, y), [q.x, (q.top + q.bottom) / 2]))
+    check(`${name} ${w}：每一疊都點得到`, items.every((x) => hit.has(x.id)), [...hit].join())
+    const q = at[0]; if (q) { await p.mouse.click(q.x, (q.top + q.bottom) / 2); await p.waitForTimeout(1200); check(`${name} ${w}：真的點下去會打開`, /#sea\/spend\/b2027/.test(p.url()), p.url()) }
+    if (name === '八筆') { await go(p, '#sea/spend/wish', 1600); await p.locator('#thing-note a', { hasText: '虛構願望6' }).click(); await p.waitForTimeout(1200); check(`${name} ${w}：碼頭放不下的也打得開、有按鈕`, /虛構願望6/.test(await note(p)) && (await p.locator('#thing-note button', { hasText: '不想要了' }).count()) === 1, await note(p)) }
+    await clean(p, `${name} ${w}`); await p.context().close()
+  }
+  const p = await open('#sea/spend', { over, view: size(1280, 720) }); await ready(p); await p.waitForTimeout(700); await p.mouse.click(700, 437); await p.waitForTimeout(1200)
+  check('點船身：打開今年的說明', /還能載 80,000/.test(await note(p)), p.url())
+}
 await Promise.all([run('船', testShip), run('夢想清單', testWish), run('手機與文字', testPhoneText), run('缺資料', testMissing)])
+await Promise.all([run('視窗大小', testSizes), run('很多筆', testCrowd)])
 await finish()
