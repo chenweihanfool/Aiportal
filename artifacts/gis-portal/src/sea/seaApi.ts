@@ -38,6 +38,7 @@ import { bodyOf, bondsOf, moneyOf, parseFeedWorks, parseManualWorks, taiwanOf, t
 import { heartOf, ideaExtrasOf, ideaRelsOf, maybesOf, movesOf, nudgesOf, reportOf, returnsOf, thoughtMovesOf } from './seaMindData'
 import { parseIdeaTies, parseWaySteps, withWaySteps } from './seaTies'
 import { parseReportCatalog } from '../statusAsideModel'
+import { parseSpend } from './seaSpendData'
 import { parseUses } from './seaUseData'
 import { casesOf, knowOf, meetOf, pastGoalsOf, reportsOf, seaSay, wayOf, yearsOf, type SeaThings } from './seaThingData'
 import { towerOf, type Correction, type SeaTower } from './seaTowerData'
@@ -82,6 +83,14 @@ async function fetchFoodOrEmpty(pw: string) {
 const none404 = <T,>(p: Promise<T>): Promise<T | null> => p.catch((e: unknown) => { if (e instanceof Error && /\(404\)/.test(e.message)) return null; throw e })
 
 /** 泛用 feed 的內容；還沒有這份資料（舊後端 404、知識庫還沒推過）回 null */
+/** 開銷的門檻與上限，後端年初算好鎖住；舊版後端沒有就當沒有 */
+async function fetchSpendRules(pw: string, signal: AbortSignal): Promise<unknown> {
+  const r = await fetch(`${API_BASE}api/spend-rule`, { headers: { 'x-admin-password': pw }, signal })
+  if (r.status === 404) return null
+  if (!r.ok) throw new Error(`Failed to fetch spend-rule (${r.status})`)
+  return r.json()
+}
+
 async function fetchFeed(name: string, pw: string, signal: AbortSignal): Promise<unknown> {
   const r = await fetch(`${API_BASE}api/feed/${name}`, { headers: { 'x-admin-password': pw }, signal })
   if (r.status === 404) return null
@@ -125,6 +134,8 @@ export async function loadSea(pw: string, signal: AbortSignal, whole = false): P
     viewVotes,
     waySteps,
     ideaTies,
+    spendRaw,
+    spendRules,
   ] = await Promise.all([
     chart(),
     soft(apiFetchThought(pw, signal)),
@@ -150,6 +161,8 @@ export async function loadSea(pw: string, signal: AbortSignal, whole = false): P
     soft(apiFetchViewVerdicts(pw, signal)),
     soft(fetchFeed('way-steps', pw, signal)),
     soft(fetchFeed('idea-ties', pw, signal)),
+    soft(fetchFeed('big-spend', pw, signal)),
+    soft(fetchSpendRules(pw, signal)),
   ])
   if (!sea) return null
   const today = sea.life.now || taipeiToday()
@@ -177,6 +190,7 @@ export async function loadSea(pw: string, signal: AbortSignal, whole = false): P
   const moves = [...movesOf(thought), ...thoughtMovesOf(thought, claimVotes)]
   const nudges = nudgesOf(topicNudges, starIds, today)
   const report = reportOf(reports, today)
+  const spend = parseSpend(spendRaw, spendRules)
   return {
     world: sea.world,
     life: {
@@ -194,6 +208,7 @@ export async function loadSea(pw: string, signal: AbortSignal, whole = false): P
       ...(moves.length > 0 ? { moves } : {}),
       ...(nudges.length > 0 ? { nudges } : {}),
       ...(report ? { report } : {}),
+      ...(spend ? { spend } : {}),
     },
     history: hist,
   }

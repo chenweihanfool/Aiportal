@@ -121,3 +121,6 @@
 - NAS 根目錄不存在（沒掛）時行為與沒有這項功能相同：找不到回 404。NAS 的 realpath／stat 整段有逾時（`RAW_NAS_TIMEOUT_MS`，預設 8000 毫秒）；逾時或 NAS 回 EIO、EHOSTDOWN、ETIMEDOUT、ENOTCONN 等連線錯誤時回 **504** `{"message":"家中 NAS 暫時連不到（VPN 可能斷線）"}`。NAS 內的 junction／symlink 逃逸同樣回 400。
 - 斷路器：NAS 逾時或回上述連線錯誤後，`RAW_NAS_COOLDOWN_MS`（預設 60000 毫秒）內不再碰 NAS、直接回 504；同時未真正結束的 NAS fs 呼叫達 `RAW_NAS_MAX_INFLIGHT`（預設 2）時回 429「家中 NAS 忙碌中，請幾秒後再試」（忙碌不等於斷線）。VPS 有檔時一律照常回，不受斷路器影響。
 - inline：pdf、png、jpg、jpeg、gif、webp、txt、csv。attachment（強制下載）：doc、docx、xls、xlsx、ppt、pptx、tif、tiff。其他副檔名回 415；超過 50 MB 回 413。
+
+## 旁邊的一支：GET /api/spend-rule
+「開銷」的門檻與上限，一年一筆：`{"years":[{"year":2026,"min":10000,"cap":100000,"at":"2026-01-01"}]}`；重算過多 `redo`（日期）與 `was`（年初原本的上限）。沒解鎖 401。每 20 分鐘抓完 pf-cwh 摘要後順手檢查要不要鎖或重算；回應不含總資產。

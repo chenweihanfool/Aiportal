@@ -1,0 +1,194 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "big-spend v1：大宗花費與夢想清單",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "generatedAt",
+    "now",
+    "items",
+    "wish",
+    "redo"
+  ],
+  "properties": {
+    "generatedAt": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 40
+    },
+    "now": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "items": {
+      "type": "array",
+      "maxItems": 400,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "d",
+          "t",
+          "price",
+          "own",
+          "share",
+          "parts",
+          "keep",
+          "use",
+          "q",
+          "joy"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^b\\d{8}-c?\\d{1,3}$"
+          },
+          "d": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "t": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "price": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000000000
+          },
+          "own": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000000000
+          },
+          "share": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40
+          },
+          "parts": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 2,
+            "maximum": 60
+          },
+          "keep": {
+            "type": "boolean"
+          },
+          "use": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "q": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "joy": {
+            "type": "array",
+            "maxItems": 60,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "d",
+                "q"
+              ],
+              "properties": {
+                "d": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "q": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "wish": {
+      "type": "array",
+      "maxItems": 60,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "t",
+          "price",
+          "said"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^w\\d{8}-c?\\d{1,3}$"
+          },
+          "t": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "price": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 1000000000
+          },
+          "said": {
+            "type": "array",
+            "maxItems": 40,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "d",
+                "q"
+              ],
+              "properties": {
+                "d": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "q": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              }
+            },
+            "minItems": 1
+          }
+        }
+      }
+    },
+    "redo": {
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "type": "string",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}$"
+      }
+    }
+  }
+}

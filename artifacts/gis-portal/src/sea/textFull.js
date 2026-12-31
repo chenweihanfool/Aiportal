@@ -1,5 +1,7 @@
 // 用文字看：海上每一處、每一件都讀得到。給不支援立體繪圖的裝置、螢幕閱讀器，和就是想安靜讀字的時候。
 // 只看資料、不碰場景，所以沒有立體繪圖也走得通；連結一律是海上的網址。
+import { ruleSay, spendSummary } from './cargo.js';
+import { loadWith, spendLife } from './seaSpendData';
 import { agoText, oilText, towerSay } from './tower.js';
 import { SECTION, paras } from './views.js';
 import { WAY_KIND, WAY_ORDER, wayStops } from './ways.js';
@@ -18,7 +20,7 @@ export function textNav(places, here, onFind) {
 }
 
 /** 這個網址有自己的文字版就畫，回 true；沒有就交回去。redraw＝資料到了重畫 */
-export function textFull(tv, route, { LIFE, ARCH, env, longDate, redraw, search }) {
+export function textFull(tv, route, { LIFE, ARCH, env, longDate, redraw, search, say }) {
   const { place, id, view } = route;
   const head = (t, meta = '') => { const h = el('div', 'tv-head'); h.append(el('h1', '', t), el('span', '', meta)); tv.appendChild(h); };
   const sec = (t) => { const s = el('section', 'tv-harbour'); if (t) s.appendChild(el('h2', 'tv-harbour-name', t)); tv.appendChild(s); return s; };
@@ -36,6 +38,22 @@ export function textFull(tv, route, { LIFE, ARCH, env, longDate, redraw, search 
       const K = d.series.filter((x) => typeof x[1] === 'number'), hi = K.length && K.reduce((a, b) => (b[1] > a[1] ? b : a)), lo = K.length && K.reduce((a, b) => (b[1] < a[1] ? b : a));
       const s = sec(), r = row(s, d.t, `${Math.round(d.score)} 分`, [d.figs.map(([a, b]) => `${a} ${b}`).join('・'), ...(one ? (d.items || []).map(([k, x]) => `${k}：${x}`) : []), hi && `最高 ${Math.round(hi[1])}（${hi[0]}），最低 ${Math.round(lo[1])}（${lo[0]}）`], one ? '' : `#sea/dims/${enc(d.id)}`); if (to[d.id]) r.appendChild(link(`到${to[d.id][0]} ›`, to[d.id][1]));
     }
+    return true;
+  }
+  if (place === 'spend' && LIFE.spend) {
+    const S = LIFE.spend, nt = (n) => Math.round(n).toLocaleString('en-US'), one = id && [...S.items, ...S.unknown].find((x) => x.id === id), want = id && S.wish.find((x) => x.id === id), old = id && S.prev && id === String(S.prev.year) ? S.prev : null, show = old || S;
+    const got = { keep: () => '不得不花的', wait: (x) => (x.use && x.use > S.now ? `${longDate(x.use)}才開始用` : '才剛買，還看不出換到什麼'), quiet: () => '買了以後日記沒再寫到它', lit: (x) => `換到 ${x.joy.length} 天寫進日記的日子${x.own === null ? '' : `，一天 ${nt(x.own / x.joy.length)} 元`}` };
+    const thing = (b, x) => row(b, x.t, [longDate(x.d), x.own === null ? '沒寫金額，沒算進來' : `${nt(x.own)} 元`].join('・'), [x.share ? `原價 ${nt(x.price)}，${x.share}` : '', x.parts ? `分 ${x.parts} 期` : '', got[spendLife(x, S.now)](x), ...x.joy.map((j) => `${j.d}：「${j.q}」`), x.q ? `日記：${x.q}` : ''], id === x.id ? '' : `#sea/spend/${enc(x.id)}`);
+    const wish = (b, w) => { const k = loadWith(S, w); const r = row(b, w.t, w.price === null ? '還沒寫價格' : `${nt(w.price)} 元`, [k === null ? '' : `現在買，今年會到 ${Math.round(k * 100)}%`, ...w.said.map((j) => `${j.d}：「${j.q}」`)], id === w.id ? '' : `#sea/spend/${enc(w.id)}`); if (say) r.appendChild(say({ cg: 'next', id: w.id, full: w.t })); };
+    if (one) { head(one.t, spendSummary(S)); thing(sec(), one); return true; }
+    if (want) { head(want.t, '夢想清單'); wish(sec(), want); return true; }
+    head(old ? `${old.year} 年的開銷` : '開銷', old ? `載了 ${Math.round(old.load * 100)}%，共 ${nt(old.used)} 元` : spendSummary(S));
+    const a = sec(`${show.year} 年買過的（${show.items.length + show.unknown.length}）`); a.appendChild(el('p', 'flt-stat', `單筆 ${nt(show.min)} 元以上才算，全年上限 ${nt(show.cap)} 元。${ruleSay(show.rule, longDate)}`));
+    for (const x of [...show.items, ...show.unknown].sort((p, q) => q.d.localeCompare(p.d))) thing(a, x);
+    if (old) return true;
+    if (say) a.appendChild(say({ cg: 'ship', id: String(S.year) }));
+    const b = sec(`夢想清單（${S.wish.length}）`); for (const w of S.wish) wish(b, w); if (say) b.appendChild(say({ cg: 'add', id: 'add' }));
+    if (S.past.length) { const c = sec('往年'); for (const x of S.past) { const t = `載了 ${Math.round(x.load * 100)}%`; if (x.year === S.prev?.year) c.appendChild(link(String(x.year), `#sea/spend/${x.year}`, t)); else row(c, String(x.year), t); } }
     return true;
   }
   if (place === 'days' && LIFE.periods) {

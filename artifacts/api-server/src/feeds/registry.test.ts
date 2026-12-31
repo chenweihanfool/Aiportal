@@ -61,6 +61,15 @@ describe("feed registry", () => {
     for (const i of [{ ...tie, id: "X-1" }, { ...tie, at: "9點" }, { ...tie, to: [{ stop: "re", why: "x" }] }, { ...tie, to: Array(3).fill(tie.to[0]) }, { ...tie, ins: [{ ...tie.ins[0], d: "" }] }]) expect(validateFeedRequest("idea-ties", body({ generatedAt: g, ideas: [i] })).ok, JSON.stringify(i)).toBe(false);
   });
 
+  it("big-spend：推送端的形狀通過；總資產、壞編號、負數、沒說過的夢想被擋", () => {
+    const body = (payload: unknown) => ({ schemaVersion: 1, generatedAt: "2026-12-31", payload });
+    const item = { id: "b20260301-1", d: "2026-03-01", t: "測試洗衣機", price: 30000, own: 18000, share: "家人分擔 12,000", parts: 12, keep: false, use: null, q: "洗衣機下訂了", joy: [{ d: "2026-03-09", q: "這台真的安靜" }] };
+    const wish = { id: "w20260401-c1", t: "測試相機", price: null, said: [{ d: "2026-04-01", q: "好想買" }] };
+    const ok = { generatedAt: "2026-12-31T23:00:00+08:00", now: "2026-12-31", items: [item], wish: [wish], redo: ["2026-08-01 14:05"] };
+    for (const p of [ok, { ...ok, items: [], wish: [], redo: [] }, { ...ok, items: [{ ...item, price: null, own: null, share: null, parts: null }] }]) expect(validateFeedRequest("big-spend", body(p)).ok).toBe(true);
+    for (const p of [{ ...ok, assets: 1 }, { ...ok, items: [{ ...item, id: "x" }] }, { ...ok, items: [{ ...item, price: -1 }] }, { ...ok, wish: [{ ...wish, said: [] }] }, { ...ok, redo: ["8/1"] }]) expect(validateFeedRequest("big-spend", body(p)).ok, JSON.stringify(p)).toBe(false);
+  });
+
   it("thing-dims：推送端的形狀通過；空面向、重複、未知種類、理由過長被擋", () => {
     const body = (things: unknown) => ({ schemaVersion: 1, generatedAt: "2026-12-23", payload: { generatedAt: "2026-12-23T23:00:00+08:00", things } });
     const t = { kind: "event", id: "L1-2026-12-22-001", dims: ["calm"], why: "趕了三天" };

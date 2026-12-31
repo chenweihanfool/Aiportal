@@ -15,8 +15,9 @@ export const ideaSays = (i) => nextActions(statusOf(i)).slice().sort((a, b) => O
 
 /** 一排狀態字。點了就在原地打開跟 HERMES 說話的輸入框，句子已經填好，按送出才會送。
  *  said 記住每個想法說到哪：draft 還沒送、busy 等回話、ok 它回話了、fail 沒送成。換頁籤、重畫時都還在。
+ *  own：不是想法的東西（夢想清單）自己帶一排 { k, label, text }
  *  send(text, on)：on 收到 { t, say, busy, ask, fail, no（你按了不要做） }；openTalk 打開整串對話；sized 這一排高度變了 */
-export function ideaSayRow(i, said, { send, openTalk, sized } = {}) {
+export function ideaSayRow(i, said, { send, openTalk, sized, own } = {}) {
   const box = document.createElement('div'); box.className = 'idea-say';
   const all = (said.rows ||= new Set()), tell = () => { for (const r of [...all]) if (!r.box.isConnected) all.delete(r); else if (r.id === i.id) r.draw(); sized?.(); }; // 只重畫這個想法的：別的輸入框正在打字，不能拆
   const drop = (s) => { if (s.prev) said.set(i.id, s.prev); else said.delete(i.id); tell(); };
@@ -34,8 +35,8 @@ export function ideaSayRow(i, said, { send, openTalk, sized } = {}) {
       const ok = btn(s.st === 'fail' ? '再送一次' : '送出', () => void go(s), 'is-send'); row.className = 'tn-act'; row.append(ok, btn('不送了', () => drop(s))); box.append(h, a, row); if (focus) ok.focus({ preventScroll: true }); return;
     }
     const row = document.createElement('div'), out = document.createElement('div'); row.className = 'tn-act'; out.className = 'idea-say-out'; out.setAttribute('role', 'status');
-    const says = (st) => { for (const x of ideaSays(st ? { ...i, st } : i)) { const b = btn(x.label, () => { said.set(i.id, { ...x, st: 'draft', ok: false, at: 0, prev: said.get(i.id) }); tell(); draw(true); }); b.dataset.say = x.k; b.title = '打開跟 HERMES 說話的輸入框，內容先幫你寫好'; row.append(b); } };
-    if (s) { out.textContent = s.st === 'busy' ? `${s.label}・${s.ask ? '它要你點頭才會做' : s.t || '正在等它回話…'}` : `HERMES：${s.t}`; if (s.ok && AFTER[s.k]) says(AFTER[s.k]); else if (s.no && s.st === 'ok') says(); if (openTalk) row.append(btn('看整串對話', openTalk)); box.append(out, row); return; }
+    const says = (st) => { for (const x of own || ideaSays(st ? { ...i, st } : i)) { const b = btn(x.label, () => { said.set(i.id, { ...x, st: 'draft', ok: false, at: 0, prev: said.get(i.id) }); tell(); draw(true); }); b.dataset.say = x.k; b.title = '打開跟 HERMES 說話的輸入框，內容先幫你寫好'; row.append(b); } };
+    if (s) { out.textContent = s.st === 'busy' ? `${s.label}・${s.ask ? '它要你點頭才會做' : s.t || '正在等它回話…'}` : `HERMES：${s.t}`; if (own && s.st === 'ok') says(); else if (s.ok && AFTER[s.k]) says(AFTER[s.k]); else if (s.no && s.st === 'ok') says(); if (openTalk) row.append(btn('看整串對話', openTalk)); box.append(out, row); return; }
     says(); box.append(row, out);
   };
   box.addEventListener('keydown', (e) => { const s = said.get(i.id); if (e.key === 'Escape' && (s?.st === 'draft' || s?.st === 'fail')) { e.preventDefault(); e.stopPropagation(); drop(s); } }); // 焦點在按鈕上也一樣：先收起輸入框，不離開這一頁

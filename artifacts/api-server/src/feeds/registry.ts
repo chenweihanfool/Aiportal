@@ -188,6 +188,7 @@ const CALENDAR_TIME = "^(\\d{4}-\\d{2}-\\d{2}|\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}
 // ── sea-world（一片海）的共同零件 ──────────────────────────────────────────────────────────
 const SEA_DATE = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
 const SEA_DATE_OR_NULL = { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
+const SPEND_MONEY = { type: ["integer", "null"], minimum: 1, maximum: 1000000000 };
 const seaText = (maxLength: number, minLength = 0) => ({ type: "string", minLength, maxLength });
 const seaList = (items: unknown, maxItems: number) => ({ type: "array", maxItems, items });
 const seaObj = (required: string[], properties: Record<string, unknown>) => ({ type: "object", additionalProperties: false, required, properties });
@@ -2148,6 +2149,31 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
           to: seaList(seaObj(["stop", "why"], { stop: SEA_STOP, why: seaText(60, 1) }), 2),
           ins: seaList(seaObj(["id", "why", "t", "d"], { id: seaText(80, 1), why: seaText(60, 1), t: seaText(320, 1), d: SEA_DATE }), 2),
         }), 600),
+      }),
+    },
+  },
+  "big-spend": {
+    version: 1,
+    label: "大宗花費與夢想清單",
+    page: "一片海",
+    description: "日記裡買過的大件東西（定價、自己出多少、買了以後哪幾天又寫到它）、想買還沒買的、使用者要求重算上限的時間（kb-pipeline，每晚讀日記）",
+    maxBytes: 1024 * 1024,
+    schema: {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      title: "big-spend v1：大宗花費與夢想清單",
+      ...seaObj(["generatedAt", "now", "items", "wish", "redo"], {
+        generatedAt: seaText(40, 10),
+        now: SEA_DATE,
+        items: seaList(seaObj(["id", "d", "t", "price", "own", "share", "parts", "keep", "use", "q", "joy"], {
+          id: { type: "string", pattern: "^b\\d{8}-c?\\d{1,3}$" }, d: SEA_DATE, t: seaText(40, 1),
+          price: SPEND_MONEY, own: SPEND_MONEY, share: { type: ["string", "null"], maxLength: 40 }, parts: { type: ["integer", "null"], minimum: 2, maximum: 60 },
+          keep: { type: "boolean" }, use: SEA_DATE_OR_NULL, q: seaText(160, 1), joy: seaList(seaObj(["d", "q"], { d: SEA_DATE, q: seaText(160, 1) }), 60),
+        }), 400),
+        wish: seaList(seaObj(["id", "t", "price", "said"], {
+          id: { type: "string", pattern: "^w\\d{8}-c?\\d{1,3}$" }, t: seaText(40, 1), price: SPEND_MONEY,
+          said: { ...seaList(seaObj(["d", "q"], { d: SEA_DATE, q: seaText(160, 1) }), 40), minItems: 1 },
+        }), 60),
+        redo: seaList({ type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}$" }, 40),
       }),
     },
   },
