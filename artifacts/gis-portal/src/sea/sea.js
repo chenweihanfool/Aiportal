@@ -2059,7 +2059,7 @@ function parseHash(rawInput) {
   const full = rawInput !== undefined ? rawInput : window.location.hash, m = VIEW_TAIL.exec(full); if (!m) return parseSeaHash(rawInput);
   const r = parseSeaHash(full.slice(0, m.index)); if (r.place === 'tower' && !r.thing) r.thing = WORLD?.tower?.M.self || null; if (r.canonicalTime) r.canonicalTime += m[0]; if (r.pendingTimeHash) r.pendingTimeHash += m[0];
   r.view = m[1]; try { r.at = m[2] ? decodeURIComponent(m[2]) : null; } catch (_) { r.at = null; }
-  if (r.place === 'days' && r.view === 'years') { if (isMonthDay(r.at || '')) { r.thing = yearsThing(r.at); r.timePeriod = null; } else { r.view = r.at = null; r.canonicalTime = '#time/day'; } }
+  if (r.place === 'days' && r.view === 'years') { if (isMonthDay(r.at || '')) { r.thing = yearsThing(r.at); r.timePeriod = null; if (r.timeLevel !== 'day') { r.timeLevel = 'day'; r.canonicalTime = yearsHash(r.at); } } else { r.view = r.at = null; r.canonicalTime = '#time/day'; } }
   return r;
 }
 function parseSeaHash(rawInput) {
@@ -3362,6 +3362,7 @@ function bindEvents() {
     resizeTimer = setTimeout(() => {
       state.mobile = window.innerWidth <= 768;
       if (scene3d) scene3d.resize();
+      if (WORLD?.flow.on && state.thing?.sameDay) { openYears(); syncTimeBars(); renderThingNote(); } // 放得下幾年跟著視窗變
       syncDockVisibility();
       refreshCachedMetrics();
       update3DLabels();
@@ -3741,15 +3742,15 @@ function swapYear(t, id) {
 function openYears() {
   const t = state.thing, { all, shown } = yearsAt(t), fl = WORLD.flow, cols = yearCols();
   const Y = shown.map((p) => ({ id: p.id, label: p.id.slice(0, 4), wd: `星期${'日一二三四五六'[new Date(`${p.id}T00:00:00Z`).getUTCDay()]}`, state: p.loadError ? '這一天暫時讀不到。' : p.detailLoaded ? '' : '正在翻那一天…', text: p.detailLoaded ? sameDayText(p) : null }));
-  const sig = [t.key, cols, all.length > 0, ...Y.map((y) => `${y.id}${y.state}${y.text ? y.text.rows.map((r) => r.t).join() : ''}`)].join('|');
-  if (fl.on?.sig !== sig) { const same = fl.on?.key === `years/${t.id}`, at = same ? fl.at()?.id : null, was = same ? fl.goal : 0; fl.open({ ...yearsFlow(Y, riverAt(0), state.mobile, { md: t.id, cols: cols ? Y.length : 0 }), sig, onAt: () => { if (!yearCols()) syncTimeBars(); renderThingNote(); } }, !state.mobile, at); if (same && cols) fl.s = fl.goal = Math.min(was, fl.max); scene3d.lastInputTime = performance.now(); }
+  const sig = [t.key, cols, all.length > 0, !!state._listsReady, ...Y.map((y) => `${y.id}${y.state}${y.text ? y.text.rows.map((r) => r.t).join() : ''}`)].join('|');
+  if (fl.on?.sig !== sig) { const same = fl.on?.key === `years/${t.id}`, cur = same ? fl.at() : null, was = same ? fl.goal : 0, off = cur ? fl.s - cur.q : 0, to = cur ? was - cur.q : 0; fl.open({ ...yearsFlow(Y, riverAt(0), state.mobile, { md: t.id, cols: cols ? Y.length : 0, wait: !state._listsReady }), sig, onAt: () => { if (!yearCols()) syncTimeBars(); renderThingNote(); } }, !state.mobile, cur?.id ?? null); if (same && fl.cols) fl.s = fl.goal = Math.min(was, fl.max); else if (cur) { const n = fl.items.find((x) => x.id === cur.id); if (n) { fl.s = clamp(n.q + off, 0, fl.max); fl.goal = clamp(n.q + to, 0, fl.max); } } /* 別的年份讀到了：眼前這一行不動 */ scene3d.lastInputTime = performance.now(); }
   const need = shown.filter((p) => !p.detailLoaded && !p.loading && !p.loadError); if (need.length) queueMicrotask(() => { for (const p of need) env.loadPeriodDetail?.('day', p.id, false); });
 }
 function stepYears(n) { const t = yearsThing(stepMonthDay(state.thing.id, n)), h = yearsHash(t.id); history.replaceState(history.state, '', h); routing = true; try { env.onRoute(h); } finally { routing = false; } state.thing = t; state.viewAt = t.id; applyMode({ preserveCamera: true }); }
 function renderYearsNote(el) {
   const t = state.thing, { all, shown } = yearsAt(t), now = taipeiToday(), fail = shown.filter((p) => p.loadError), this_ = all.some((p) => p.id.slice(0, 4) === now.slice(0, 4));
   const H = [`<div class="tn-when">歷年今天</div><h2>${mdText(t.id)}</h2>`]; if (all.length) H.push(`<p>${all.length === 1 ? '只有一年寫過這一天。' : `寫過 ${all.length} 年${shown.length < all.length ? `，這裡並排 ${shown.length} 年；點下面的年份換別年上來` : ''}。`}</p>`);
-  if (!this_ && t.id <= now.slice(5)) H.push('<div class="tn-cap">今年的這一天還沒有寫下來</div>'); else if (!this_) H.push('<div class="tn-cap">今年的這一天還沒到</div>');
+  if (!state._listsReady && !this_) H.push('<div class="tn-cap">正在翻以前的日子…</div>'); else if (!this_ && t.id <= now.slice(5)) H.push('<div class="tn-cap">今年的這一天還沒有寫下來</div>'); else if (!this_) H.push('<div class="tn-cap">今年的這一天還沒到</div>');
   el.innerHTML = `<div class="tn-body">${H.join('')}</div><div class="tn-links"></div><div class="tn-nav"></div>`;
   const mk = (box, text, fn, cls = '') => { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.className = cls; b.addEventListener('click', fn); el.querySelector(box).appendChild(b); };
   if (!state.mobile) for (const p of shown) mk('.tn-links', `讀 ${p.id.slice(0, 4)} 年那天 ›`, () => navigateSeaHash(`#time/day/${p.id}`), 'is-case');

@@ -140,6 +140,9 @@ const years = (label, view) => async () => {
     const col = (id) => W.filter((l) => l.id === id); check(`${label}：每一年的字不壓到隔壁`, Math.max(...col('2021-03-05').map((l) => l.r)) < head[1].x - 20 && Math.max(...col('2025-03-05').map((l) => l.r)) < head[2].x - 20 && Math.max(...W.map((l) => l.r)) < 1440 - 470, JSON.stringify(head))
     await p.locator('#time-chapters button', { hasText: '2024' }).click(); await p.waitForTimeout(1500); const S = await onWater(p), T = S.map((l) => l.t).join('\n'); check(`${label}：點年份換上來，還是三年`, S.filter((l) => /^20\d\d$/.test(l.t)).length === 3 && /2024/.test(T), T); check(`${label}：節目集數不當時間`, !S.some((l) => l.t === '10:44') && /1044/.test(T), T); await shot(p, `years-swap-${label}`)
   } else check(`${label}：上下排，新的在上面`, head[0]?.t === '2026' && new Set(W.map((l) => l.id)).size >= 2 && (await lit()).join() === '2026', JSON.stringify(head))
+  if (!view) for (const [w, n] of [[1100, 2], [800, 0], [1440, 3]]) { // 視窗拉窄拉寬：放得下幾年就並排幾年
+    await p.setViewportSize({ width: w, height: 900 }); await p.waitForTimeout(1300); const Q = await onWater(p), h = Q.filter((l) => /^20\d\d$/.test(l.t)); check(`${label}：視窗 ${w} 寬`, n ? h.length === n && new Set(h.map((l) => l.y)).size === 1 : new Set(Q.map((l) => l.x)).size <= 2 && Q.some((l) => l.t.length > 4), JSON.stringify(h))
+  }
   check(`${label}：AI 續寫與評論不放`, !/續寫|虛構的評論/.test(all), all)
   await p.getByRole('button', { name: /後一天/ }).click(); await p.waitForTimeout(1500); check(`${label}：後一天`, hashOf(p) === '#time/day/~years/03-06' && /3 月 6 日/.test(await note(p)), hashOf(p))
   await p.getByRole('button', { name: /前一天/ }).click(); await p.waitForTimeout(1800); const at2 = (await onWater(p)).find((l) => /^20\d\d$/.test(l.t)); await p.mouse.click(at2.x + 20, at2.y + 20); await p.waitForTimeout(2600)
@@ -152,6 +155,8 @@ const yearsText = async () => {
   const p = await open('#time/day/~years/03-05', { over: SAME, nogl: true }); await p.waitForTimeout(3500); const t = await text(p)
   check('文字版：四年都讀得到，寫到的時間在前面', ['2021', '2024', '2025', '2026'].every((y) => t.includes(y)) && /07:30\s+早上虛構練跑/.test(t) && /還有 3 行/.test(t) && !/續寫|虛構的評論/.test(t), t.slice(0, 600)); await clean(p, '歷年今天（文字版）')
   const q = await open('#time/day/~years/99-99', { over: SAME }); await ready(q); check('壞掉的月日回到日子', hashOf(q) === '#time/day', hashOf(q)); await clean(q, '壞掉的月日')
+  const w = await open('#time/week/~years/03-05', { over: SAME }); await ready(w); check('掛在週底下的歷年：換成正確的網址', hashOf(w) === '#time/day/~years/03-05' && /3 月 5 日/.test(await note(w)), hashOf(w))
+  await w.locator('#time-levels button', { hasText: '一日' }).click(); await w.waitForTimeout(1500); check('點「一日」回到日子', hashOf(w) === '#time/day' && !/歷年今天/.test(await note(w).catch(() => '')), hashOf(w)); await clean(w, '週底下的歷年')
   const e = await open('#time/day/~years/03-05', { over: { ...SAME, [key('2025-03-05')]: 500 } }); await ready(e); await e.waitForTimeout(1800); check('有一年讀不到：照實說，其他年照看', (await onWater(e)).some((l) => /暫時讀不到/.test(l.t)) && /再試一次/.test(await note(e)), await note(e)); await clean(e, '有一年讀不到')
 }
 

@@ -29,12 +29,21 @@ export const quotedDays = (stops: readonly SeaPeriodStop[] | undefined): string[
 const PART = '凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|深夜'
 const WITH_COLON = new RegExp(`(?:(${PART})\\s*)?(?<![\\d:/-])([01]?\\d|2[0-3])[:：]([0-5]\\d)(?![\\d:：])(?:\\s*([AP]M))?`, 'i')
 const HOUR = new RegExp(`(?:${PART})\\s*(?:\\d{1,2}|[一二兩三四五六七八九十]{1,3})\\s*點半?`)
-const FOUR = /(?<![\d.:/-])([01]\d|2[0-3])([0-5]\d)(?![\d.:/-])/
-/** 一行裡寫到的時間。0730 這種四位數字可能是日期、編號，要前面說過是早上還是下午才算 */
+// 0730 這種四位數字也可能是距離、年份、頁數：後面接單位、前面是「第」「$」的不算
+const FOUR = /(?<![\d.:/$#第共約-])([01]\d|2[0-3])([0-5]\d)(?![\d.:/-])(?!\s*(?:年|月|公|[a-z%]|步|元|塊|頁|號|次|個|人|件|筆|坪|字|張|台|臺|卡|大|萬|千|平|多|分|顆|枚|支|本|片|箱|組|級|段|版|戶|棵|篇|集|則|題|點))/gi
+/** 那個時段說得通的鐘點；下午不會是 1100，也不會是 2023 */
+const SPAN: Record<string, [number, number]> = { 凌晨: [0, 6], 清晨: [3, 8], 早上: [4, 11], 上午: [5, 12], 中午: [11, 14], 下午: [12, 18], 傍晚: [16, 20], 晚上: [17, 23], 深夜: [0, 23] }
+/** 晚上 2023 可能是年份：接著說到、出門這類字才當時間 */
+const YEARISH = /^20[0-3]\d$/, DOING = /^\s*(?:到|準|就|才|出|回|開始|起|睡|集合|結束|下班|抵)/
+/** 一行裡寫到的時間。0730 這種四位數字可能是日期、編號，要前面說過是早上還是下午、鐘點也對得上才算 */
 export function clockOf(line: string): string {
   const c = WITH_COLON.exec(line); if (c) return `${c[1] ? `${c[1]} ` : ''}${c[2]!.padStart(2, '0')}:${c[3]}${c[4] ? ` ${c[4].toUpperCase()}` : ''}`
   const h = HOUR.exec(line); if (h) return h[0].replace(/\s+/g, '')
-  const p = new RegExp(PART).exec(line), f = p && FOUR.exec(line.slice(p.index)); return f ? `${f[1]}:${f[2]}` : ''
+  for (const f of line.matchAll(FOUR)) {
+    const part = [...line.slice(0, f.index).matchAll(new RegExp(PART, 'g'))].pop()?.[0], span = part && SPAN[part], n = +f[1]!
+    if (span && n >= span[0] && n <= span[1] && !(YEARISH.test(f[0]) && !DOING.test(line.slice(f.index + 4)))) return `${f[1]}:${f[2]}`
+  }
+  return ''
 }
 
 const ONLY_CLOCK = new RegExp(`^(?:(?:${PART})\\s*)?\\d{1,2}[:：]\\d{2}(?:\\s*[AP]M)?$`, 'i')
