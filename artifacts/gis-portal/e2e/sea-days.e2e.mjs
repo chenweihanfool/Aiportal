@@ -1,5 +1,5 @@
 // 「日子」一天一道浪與日記新結構（7.6.0）：虛構資料。手動執行，不在 CI，跑法同 sea-things.e2e.mjs
-import { at, TODAY, data, open, ready, text, shot, hashOf, note, clean, check, run, finish } from './fixtures/sea-page.mjs'
+import { at, data, open, ready, text, shot, hashOf, note, clean, check, run, finish } from './fixtures/sea-page.mjs'
 
 const D = at(1), PREV = at(2), key = (d) => `/api/hermes-timeline/day/${d}`
 const body = `🌙 每日精煉洞察 ${D}
@@ -145,7 +145,7 @@ const years = (label, view) => async () => {
   await p.getByRole('button', { name: /前一天/ }).click(); await p.waitForTimeout(1800); const at2 = (await onWater(p)).find((l) => /^20\d\d$/.test(l.t)); await p.mouse.click(at2.x + 20, at2.y + 20); await p.waitForTimeout(2600)
   check(`${label}：點年份就到那一天`, hashOf(p).startsWith(`#time/day/${at2.id}`), `${hashOf(p)} ${JSON.stringify(at2)}`)
   await p.locator('#thing-note button', { hasText: '歷年的 3 月 5 日' }).click(); await p.waitForTimeout(2000); check(`${label}：從那一天回得來`, hashOf(p) === '#time/day/~years/03-05', hashOf(p))
-  await p.evaluate(() => { location.hash = '#time/day' }); await p.waitForTimeout(1800); await p.locator('#time-levels button', { hasText: '歷年今天' }).click(); await p.waitForTimeout(1600); check(`${label}：底下的「歷年今天」到今天`, hashOf(p) === `#time/day/~years/${TODAY.slice(5)}`, hashOf(p)); await shot(p, `years-today-${label}`)
+  await p.evaluate(() => { location.hash = '#time/day' }); await p.waitForTimeout(1800); await p.locator('#time-levels button', { hasText: '歷年今天' }).click(); await p.waitForTimeout(1600); check(`${label}：底下的「歷年今天」到今天`, hashOf(p) === `#time/day/~years/${new Date(Date.now() + 288e5).toISOString().slice(5, 10)}`, hashOf(p)); await shot(p, `years-today-${label}`)
   await p.getByRole('button', { name: '回到日子' }).click(); await p.waitForTimeout(1800); check(`${label}：回得到日子`, hashOf(p) === '#time/day', hashOf(p)); await clean(p, `歷年今天（${label}）`)
 }
 const yearsText = async () => {
