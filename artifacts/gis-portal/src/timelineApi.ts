@@ -20,7 +20,11 @@ export interface TimelineItem {
   eventCount: number
   events: TimelineEventChip[] // 僅 day 級；清單最多 8 個、單筆詳情給全部；依建立時間新→舊
   reportScore: ReportScore | null   // 僅 day 級；＝每日報告分數（日報 📊 段，五項各 0–4，總分×5＝0–100；舊日報沒有＝null）
+  diaryTitle?: string         // 沒有日報、但那天有日記原文：原文的第一句
 }
+
+/** 日記原文的一段：第一句當小標，其餘照原句；ai＝當天 AI 寫的 */
+export interface DiaryPart { t: string; say: string[]; pics: string[]; links: Array<{ t: string; href: string }>; ai?: true }
 
 export interface ReportScore {
   total: number
@@ -38,6 +42,8 @@ export interface TimelineChild {
 export interface TimelineDetail extends TimelineItem {
   bodyMd: string
   children: TimelineChild[]
+  /** 沒有日報、但那天有日記原文 */
+  diary?: { parts: DiaryPart[]; truncated: boolean }
 }
 
 export interface TimelineListResponse {

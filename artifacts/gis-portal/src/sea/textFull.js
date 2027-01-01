@@ -8,6 +8,8 @@ import { WAY_KIND, WAY_ORDER, wayStops } from './ways.js';
 
 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
 const enc = encodeURIComponent;
+/** 日記裡附的圖：要登入才拿得到，所以取回來畫上去 */
+const pic = (env, src) => { const c = el('canvas', 'tv-pic'); c.setAttribute('role', 'img'); c.setAttribute('aria-label', '日記附的圖'); c.width = c.height = 1; env.loadPhoto(src).then((b) => { const k = Math.min(1, 1200 / Math.max(b.width, b.height)); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); b.close?.(); }, () => c.replaceWith(el('div', 'flt-stat', '（這張圖讀不到）'))); return c; };
 const SRC = { pdf: 'PDF', word: 'Word', excel: 'Excel', image: '圖片', text: '文字檔', diary: '日記', note: '筆記', event: '事件' };
 const WAY = { done: '走到了', paused: '先放著', dropped: '放下了' };
 
@@ -64,7 +66,7 @@ export function textFull(tv, route, { LIFE, ARCH, env, longDate, redraw, search,
       if (p.summary) s0.appendChild(el('p', 'flt-stat', p.summary));
       if (p.loadError) { const b = el('button', 'file-link', '暫時讀不到，再試一次'); b.type = 'button'; b.addEventListener('click', () => env.loadPeriodDetail?.(lv, p.id, true)); s0.appendChild(b); }
       else if (p.missing) none('這一期沒有報告。'); else if (!p.detailLoaded) { none('讀取中…'); if (!p.loading) queueMicrotask(() => env.loadPeriodDetail?.(lv, p.id, false)); }
-      let ch = '', box = null; for (const x of p.stops || []) { if (x.chapter !== ch || !box) { ch = x.chapter; box = sec(ch); } const r = row(box, x.title, x.d || '', x.say); for (const l of x.links || []) if (!l.day || LIFE.periods.day?.some((q) => q.id === l.day && !q.missing)) r.appendChild(link(l.t, l.href || l.to)); }
+      let ch = '', box = null; for (const x of p.stops || []) { if (x.chapter !== ch || !box) { ch = x.chapter; box = sec(ch); } const r = row(box, x.title, x.d || '', x.say); for (const src of x.pics || []) r.appendChild(pic(env, src)); for (const l of x.links || []) if (!l.day || LIFE.periods.day?.some((q) => q.id === l.day && !q.missing)) r.appendChild(link(l.t, l.href || l.to)); }
       return true;
     }
     head('日子', '日、週、月、季、年的紀錄'); const s = sec(); for (const k of Object.keys(name)) if (LIFE.periods[k]?.length) s.appendChild(link(`${name[k]}報`, `#time/${k}`, k === lv ? '現在看的' : ''));

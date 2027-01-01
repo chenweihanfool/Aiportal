@@ -46,6 +46,7 @@ describe.skipIf(!enabled)("hermes-timeline API（真實 Postgres）", () => {
   beforeEach(async () => {
     await db.db.delete(db.hermesTimelineEntryTable);
     await db.db.delete(db.hermesGraphSnapshotTable);
+    await db.db.delete(db.hermesDocTable);
     await db.db.delete(db.mindIndexHistoryTable);
     await db.db.delete(db.happinessIndexHistoryTable);
   });
@@ -109,6 +110,19 @@ describe.skipIf(!enabled)("hermes-timeline API（真實 Postgres）", () => {
     const p3 = await (await get(`/hermes-timeline?level=day&limit=2&cursor=${encodeURIComponent(p2.nextCursor)}`)).json() as { items: Array<{ periodKey: string }>; nextCursor: string | null };
     expect([...p1.items, ...p2.items, ...p3.items].map((i) => i.periodKey)).toEqual(["2026-09-24", "2026-09-23", "2026-09-22", "2026-09-21", "2026-09-20"]);
     expect(p3.nextCursor).toBeNull();
+  });
+
+  it("days with only an original diary are listed and readable; new diaries show up; reports unchanged", async () => {
+    await post([ent("day", "2026-09-28", "2026-09-28", "2026-09-28")]);
+    const doc = (docKey: string, bodyMd: string) => db.db.insert(db.hermesDocTable).values({ kind: "diary", docKey, title: `日記 ${docKey}`, bodyMd, contentHash: `h-${docKey}` });
+    await doc("2019-09-02", "- 第一篇日記\n\t- ![[附件/logseq/a.jpg]]\n"); await doc("2026-09-28", "- 有日報的這天\n"); await doc("2099-01-01", "- 未來\n"); await doc("2020-01-02", "## 🤖 AI 處理區\n- 只有 AI\n");
+    const list = async () => ((await (await get("/hermes-timeline?level=day&limit=1000")).json()) as { items: Array<Record<string, unknown>> }).items.map((i) => [i["periodKey"], i["hasReport"], i["diaryTitle"]]);
+    expect(await list()).toEqual([["2026-09-28", true, undefined], ["2019-09-02", false, "第一篇日記"]]);
+    await doc("2019-09-03", "- 第二篇\n"); expect((await list()).map((x) => x[0])).toEqual(["2026-09-28", "2019-09-03", "2019-09-02"]);
+    expect(await (await get("/hermes-timeline/day/2019-09-02")).json()).toMatchObject({ hasReport: false, bodyMd: "", diaryTitle: "第一篇日記", diary: { truncated: false, parts: [{ t: "第一篇日記", pics: ["附件/logseq/a.jpg"] }] } });
+    expect(await (await get("/hermes-timeline/day/2026-09-28")).json()).not.toHaveProperty("diary");
+    for (const d of ["2099-01-01", "2020-01-02"]) expect((await get(`/hermes-timeline/day/${d}`)).status).toBe(404);
+    expect((await get("/hermes-timeline/day/2019-09-02", null)).status).toBe(403);
   });
 
   it("week list synthesizes placeholders for missing weeks", async () => {

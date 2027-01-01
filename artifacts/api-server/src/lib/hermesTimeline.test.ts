@@ -131,6 +131,13 @@ describe("buildList (day)", () => {
     expect(items[0].eventCount).toBe(12);
   });
 
+  it("lists days that only have an original diary; reports win; future and other levels untouched", () => {
+    const diaries = new Map([["2019-09-02", "第一篇"], ["2026-09-26", "那天寫的"], ["2026-09-28", "有日報的不帶"], ["2026-10-05", "未來"]]);
+    const { items } = buildList({ ...base, diaries, rows: [row("day", "2026-09-28", "2026-09-28")] });
+    expect(items.map((i) => [i.periodKey, i.hasReport, i.diaryTitle, i.eventCount])).toEqual([["2026-09-28", true, undefined, 2], ["2026-09-26", false, "那天寫的", 1], ["2019-09-02", false, "第一篇", 0]]);
+    expect(buildList({ ...base, level: "week", diaries, rows: [] }).items).toEqual([]);
+  });
+
   it("paginates with a stable cursor and no duplicates or gaps", () => {
     const rows = Array.from({ length: 7 }, (_, i) => row("day", `2026-09-${String(20 + i).padStart(2, "0")}`, `2026-09-${String(20 + i).padStart(2, "0")}`));
     const noExtras = { ...base, events: [] as EventRef[], rows };

@@ -47,11 +47,11 @@ function reader(token) {
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 /** 去掉紙：均勻的底色變透明，深色的字和線翻成亮的，有顏色的保留顏色；照片原樣，只把邊緣化開 */
-export function toLight(bmp) {
+export function toLight(bmp, asPhoto = false) {
   const w = bmp.width, h = bmp.height, cv = document.createElement('canvas'); cv.width = w; cv.height = h; const c = cv.getContext('2d', { willReadFrequently: true }); c.drawImage(bmp, 0, 0); bmp.close?.(); const im = c.getImageData(0, 0, w, h), d = im.data, n = new Map(); let all = 0;
   const see = (x, y) => { const i = (y * w + x) * 4, k = (d[i] >> 3) << 10 | (d[i + 1] >> 3) << 5 | d[i + 2] >> 3, q = n.get(k) || [0, 0, 0, 0]; q[0]++; q[1] += d[i]; q[2] += d[i + 1]; q[3] += d[i + 2]; n.set(k, q); all++; };
   for (let i = 0; i < 1600; i++) { const a = (i * .6180339) % 1, b = i / 1600; see(Math.floor(a * w), Math.floor(b * h)); } for (let x = 0; x < w; x += 4) { see(x, 0); see(x, h - 1); } for (let y = 0; y < h; y += 4) { see(0, y); see(w - 1, y); }
-  const top = [...n.values()].sort((a, b) => b[0] - a[0])[0], flat = top[0] / all > .30, B = [1, 2, 3].map((k) => top[k] / top[0]), light = (B[0] * .3 + B[1] * .59 + B[2] * .11) > 128;
+  const top = [...n.values()].sort((a, b) => b[0] - a[0])[0], flat = !asPhoto && top[0] / all > .30, B = [1, 2, 3].map((k) => top[k] / top[0]), light = (B[0] * .3 + B[1] * .59 + B[2] * .11) > 128;
   if (!flat) { const e = Math.max(6, Math.min(w, h) * .035); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const m = Math.min(x, y, w - 1 - x, h - 1 - y); if (m < e) { const a = m / e; d[(y * w + x) * 4 + 3] = 255 * a * a * (3 - 2 * a); } } c.putImageData(im, 0, 0); return { cv, photo: true }; }
   for (let i = 0; i < d.length; i += 4) {
     const r = d[i], g = d[i + 1], b = d[i + 2], dist = Math.max(Math.abs(r - B[0]), Math.abs(g - B[1]), Math.abs(b - B[2])), a = clamp((dist - 9) / 90, 0, 1); if (!a) { d[i + 3] = 0; continue; }

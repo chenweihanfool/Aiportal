@@ -42,7 +42,7 @@ import { parseSpend } from './seaSpendData'
 import { parseUses } from './seaUseData'
 import { casesOf, knowOf, meetOf, pastGoalsOf, reportsOf, seaSay, wayOf, yearsOf, type SeaThings } from './seaThingData'
 import { towerOf, type Correction, type SeaTower } from './seaTowerData'
-import { buildDayStops, buildNotedStops, buildPeriodStops, buildSeaPlan, buildSeaPeriodsFromLists, cleanPeriodSummary, initialPeriodsFromSeaWorld, periodHeadline, taipeiToday } from './seaTimeData'
+import { buildDayStops, buildNotedStops, buildOwnStops, OWN_SAY, buildPeriodStops, buildSeaPlan, buildSeaPeriodsFromLists, cleanPeriodSummary, initialPeriodsFromSeaWorld, periodHeadline, taipeiToday } from './seaTimeData'
 
 const API_BASE = import.meta.env.BASE_URL ?? '/'
 
@@ -368,8 +368,8 @@ export function assembleSeaPeriodDetail(
   baseItem: SeaPeriodItem,
   ctx: SeaPeriodBuildCtx,
 ): SeaPeriodItem {
-  if (level === 'day' && detail && !detail.hasReport && detail.events?.length) {
-    return { ...baseItem, missing: false, noted: true, loading: false, loadError: null, detailLoaded: true, stops: buildNotedStops(detail, ctx.world.voyages) }
+  if (level === 'day' && detail && !detail.hasReport && (detail.events?.length || detail.diary?.parts.length)) {
+    return { ...baseItem, ...(detail.diaryTitle ? { title: detail.diaryTitle, summary: OWN_SAY } : {}), missing: false, noted: true, loading: false, loadError: null, detailLoaded: true, stops: [...buildOwnStops(detail), ...buildNotedStops(detail, ctx.world.voyages)] }
   }
   if (!detail || !detail.hasReport) {
     return { ...baseItem, missing: true, title: '', summary: '', loading: false, loadError: null, detailLoaded: true, stops: [] }
@@ -451,9 +451,10 @@ export async function loadSeaPeriodDetail(
   }
 }
 
-/** 遊記照片：站內媒體要帶登入資訊，外部網址照一般方式抓 */
-export async function loadPhoto(pw: string, url: string): Promise<ImageBitmap> {
-  const own = url.startsWith('/api/media/')
+/** 遊記照片與日記附件：站內的要帶登入資訊，外部網址照一般方式抓 */
+export async function loadPhoto(pw: string, src: string): Promise<ImageBitmap> {
+  const url = src.startsWith('附件/') ? `/api/hermes-attachment?path=${encodeURIComponent(src)}` : src
+  const own = url.startsWith('/api/media/') || url.startsWith('/api/hermes-attachment?')
   const r = await fetch(own ? `${API_BASE}${url.slice(1)}` : url, { headers: own ? { 'x-admin-password': pw } : {} })
   if (!r.ok) throw new Error(String(r.status))
   return createImageBitmap(await r.blob())
