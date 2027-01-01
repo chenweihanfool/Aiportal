@@ -92,14 +92,14 @@ export class Rise {
     const P = this._curve(r.a.to, r.b.to, 20, r.low), w = wOf(r.how) * 14 + 6, over = r.low === true || !!r.low?.hop;
     for (const n of r.low === true ? [6, 5, 4, 7, 3, 8, 2, 9, 10, 12] : [10, 8, 12, 6, 14, 5, 15, 4, 16]) for (const s of [1, -1]) {
       const x = P[n][0], l = s > 0 ? x + 9 : x - w - 9, on = over ? P.filter((p) => p[0] > l - 10 && p[0] < l + w + 10).map((p) => p[1]) : [], y = on.length ? Math.min(P[n][1], ...on) - 17 : P[n][1], b = [l, y - 12, l + w, y + 12]; if (l < 8 || l + w > this.C.W - 8 || this._clash(b, 3)) continue;
-      if (this._curve(r.a.to, r.b.to, 40, r.low).some((p) => p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3])) continue;
-      if (this.lines.some((q) => q !== r && this._curve(q.a.to, q.b.to, 20, q.low).some((p) => p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3]))) continue;
+      if (this._curve(r.a.to, r.b.to, 90, r.low).some((p) => p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3])) continue;
+      if (this.lines.some((q) => q !== r && this._curve(q.a.to, q.b.to, 90, q.low).some((p) => p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3]))) continue;
       r.tag.on = true; r.tag.at = [l, y + 10]; this.boxes.push(b); return;
     }
     const t = r.low === true ? r.a : r.b, o = t.say.when, l = o.at[0] + wOf(o.text) * o.px + 12, y = o.at[1], b = [l, y - 18, l + w, y]; // 線旁沒位置：接在那一則的日期後面
-    if (l + w < this.C.W - 8 && !this.boxes.some((q) => !(q[0] === t.to[0] - 8 && Math.abs(q[1] - t.to[1]) < 20) && b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) { r.tag.on = true; r.tag.at = [l, y]; this.boxes.push(b); return; }
+    if (l + w < this.C.W - 8 && !this.boxes.some((q) => !(q[0] === t.to[0] - 8 && Math.abs(q[1] - t.to[1]) < 20) && b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]) && !this.lines.some((q) => this._curve(q.a.to, q.b.to, 90, q.low).some((p) => p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3]))) { r.tag.on = true; r.tag.at = [l, y]; this.boxes.push(b); return; }
     const d = t.say.rows.filter((q) => q.on).pop() || o, u = d.at[1] + 24, c = [d.at[0], u - 14, d.at[0] + w, u + 4]; // 再不行就接在那一則的最後一行下面
-    if (!this._clash(c, 0) && !this.lines.some((q) => this._curve(q.a.to, q.b.to, 40, q.low).some((p) => p[0] > c[0] && p[0] < c[2] && p[1] > c[1] && p[1] < c[3]))) { r.tag.on = true; r.tag.at = [d.at[0], u]; this.boxes.push(c); }
+    if (!this._clash(c, 0) && !this.lines.some((q) => this._curve(q.a.to, q.b.to, 90, q.low).some((p) => p[0] > c[0] && p[0] < c[2] && p[1] > c[1] && p[1] < c[3]))) { r.tag.on = true; r.tag.at = [d.at[0], u]; this.boxes.push(c); }
   }
   _yOf(age, lo, hi) { const max = this.stars[this.stars.length - 1]?.age || 365, g = (n) => Math.log(1 + n / 12) / Math.log(1 + Math.max(365, max) / 12); return mix(lo, hi, clamp(g(age), 0, 1)); }
   _rise() {
