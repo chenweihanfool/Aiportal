@@ -666,7 +666,7 @@ export class World3D {
       else if (t.place === 'heart' || t.place === 'ideas') { const bs = this.board && t.place === 'ideas' ? boardShows(t, this) : null; twVis = bs !== null ? bs : (sel || hit) && !(t.mind === 'ins' && this.heart.rise.active) ? 1 : mindShows(t, this); }
       else if (this.wake && (t.wk || t.place === 'stars' || t.place === 'people')) twVis = sel && (t.wk === 'case' || t.wk === 'use' || t.star || this.board?.open.has(t)) ? 0 : sel || (hit && !t.owner) ? 1 : wakeShows(t, this); // 選中的船：名字在旁邊的說明裡，海上讓給每一站
       t.away = this.place === 'dims' || hidePhoto || (this.taiwan && t.place === 'trips' && !this.taiwan.matchesFilter(t));
-      t.vis = off ? 0 : (mine || hit || sel ? vis * tAlpha * twVis : 0) * (this.match && !hit && !sel ? 0 : 1);
+      t.vis = off ? 0 : (mine || hit || sel ? vis * tAlpha * twVis : 0) * (this.match && !hit && !sel && !(t.rise && (!t.of || this.match.has(t.of.key))) ? 0 : 1);
       t.pri = (t.first ? -5e5 * t.first : sel ? -1e6 : hit ? -1e5 : t.hw > .05 ? -1e4 : t.isMainTime ? -6000 : t.isFront ? -6000 : t.isPeriod ? -1800 + t.row : t.isMarker ? -1500 : t.isToday ? -2000 : t.aheadKind === 'event' ? -800 : t.twTripSign ? -700 : t.twAbroad ? -650 : t.twPlace ? 120 - (t.visits || 0) * 14 : t.onLine ? -350 : t.sign ? -500 : t.nudge || t.aheadKind === 'report' ? -900 : t.mind === 'face' ? -800 : t.mind === 'rule' ? -700 : t.wk === 'case' || (t.wk === 'part' && t.kind === 'step') || t.wk === 'node' ? -400 : t.wk === 'mate' ? -1000 : t.wk === 'who' || t.wk === 'used' ? -450 : t.wk === 'ev' || t.wk === 'meet' ? -300 + t.i * 4 : t.back ? -400 : t.maybe || t.how ? -300 : 0) + D * (t.a > .4 ? 0.86 : 1);
       list.push(t);
     }
@@ -863,7 +863,7 @@ export class World3D {
         t.coralPart && this.place === 'body' && t.sx !== undefined && { left: t.sx - 28, right: t.sx + 28, top: t.sy - 12, bottom: t.sy + 48 },
         t.coralCardio && this.place === 'body' && t.sx !== undefined && { left: t.sx - 30, right: t.sx + 30, top: t.sy - 14, bottom: t.sy + 30 },
         t.bird && this.place === 'today' && t.sx !== undefined && { left: t.sx - 3.4 * t.size * t.pxPer, right: t.sx + 3.4 * t.size * t.pxPer, top: t.sy - 10, bottom: t.sy + 3 * t.size * t.pxPer },
-        t.mind && this.place === 'heart' && t.sx !== undefined && (t.mag || t.vis > .5) && { left: t.sx - 11, right: t.sx + 11, top: t.sy - 10, bottom: t.sy + 16 },
+        t.mind && this.place === 'heart' && (t.mind === 'ins' || !this.heart.rise.active) && t.sx !== undefined && (t.mag || t.vis > .5) && { left: t.sx - 11, right: t.sx + 11, top: t.sy - 10, bottom: t.sy + 16 },
         t.maybe && t.vis > .3 && this.place === 'ideas' && t.sx !== undefined && { left: t.sx - 14, right: t.sx + 14, top: t.sy - 9, bottom: t.sy + 9 },
         t.reef && this.reefOf === t.raw.h && { left: t.sx - t.rad * t.pxPer, right: t.sx + t.rad * t.pxPer, top: t.sy - t.rad * t.pxPer * .5, bottom: t.sy + t.rad * t.pxPer * .6 },
       ].filter(Boolean);

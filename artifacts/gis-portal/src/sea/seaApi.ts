@@ -187,7 +187,7 @@ export async function loadSea(pw: string, signal: AbortSignal, whole = false): P
   const ideaIds = new Set(ideas.map((i) => i.id))
   const starIds = new Set(sea.life.stars.map((s) => s.id))
   const heart = heartOf({ insights, principles, views: lifeViews, weave, verdicts, viewVotes })
-  const before = parseInsightTies(insightTies); for (const i of heart?.insights ?? []) { const t = before.get(i.id); if (t) i.ties = t }
+  const before = parseInsightTies(insightTies); const known = new Set((heart?.insights ?? []).map((i) => i.id)); for (const i of heart?.insights ?? []) { const t = before.get(i.id)?.filter((x) => known.has(x.id)); if (t?.length) i.ties = t }
   const maybes = maybesOf(collisions, verdicts, today)
   const returns = returnsOf(thought, ideaIds)
   const moves = [...movesOf(thought), ...thoughtMovesOf(thought, claimVotes)]

@@ -98,6 +98,13 @@ const testHeart = async () => {
 
   // 從新到舊（7.13.0）：最新與多新、接著哪一則、往回走、沒關聯照實說、舊網址
   check('心得：寫出最新是哪天、最近三十天幾件', /最新：.+想通 \d+ 件・最近三十天 \d+ 件/.test(await p.locator('body').innerText()))
+  const ghosts = () => p.evaluate(() => { const S = new Set(); for (let x = 4; x < innerWidth; x += 9) for (let y = 60; y < innerHeight - 70; y += 9) { const id = __chart.cargoAt(x, y); if (/^[VP]\d+$/.test(id || '')) S.add(id) } return [...S] })
+  check('心得：沒畫出來的判準、人生觀點不到', (await ghosts()).length === 0, (await ghosts()).join())
+  await p.evaluate(() => { location.hash = '#sea/heart/faces' }); await p.waitForTimeout(1200); check('心得：人生觀那一面點得到判準、人生觀', (await ghosts()).length > 2, (await ghosts()).join())
+  await p.evaluate(() => { location.hash = '#sea/heart' }); await p.waitForTimeout(1200)
+  const box = p.locator('input[type=search], input[placeholder^="搜尋"]').first(), said = () => p.evaluate((id) => __chart.things().filter((t) => t.key.includes(id)).map((t) => t.text).join('|'), NEW.id)
+  await box.fill(NEW.text.slice(0, 5)); await p.waitForTimeout(900); await shot(p, 'heart-search'); check('心得：搜尋時找到的那則字還在', (await said()).includes(NEW.text.slice(0, 5)), await said())
+  await box.fill(''); await p.waitForTimeout(600)
   const note = p.locator('#thing-note'), visit = async (h) => { await p.evaluate((x) => { location.hash = x }, h); await p.waitForTimeout(1200) }
   await visit(`#sea/heart/${NEW.id}`); await shot(p, 'heart-new')
   check('心得：看得到接著以前的哪一則、怎麼變', /接著以前的[\s\S]*改變了：從照清單到看當天[\s\S]*以前先列清單；這次看當天/.test(await note.innerText()), await note.innerText())

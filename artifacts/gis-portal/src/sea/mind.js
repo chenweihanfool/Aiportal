@@ -177,8 +177,6 @@ export class Threads {
         if (pair && !on) a = f === l.kind && !sel ? .5 : 0; else if (!pair && !on && f !== 'faces' && f !== 'all') a *= .35;
         seg(P(l.a), P(l.b), l.col, a * base, on ? 2 : 1.3, l.kind === 'pull' ? 1 : 0);
       }
-      // 這顆星是哪一天升上來的
-      if (sel?.mind === 'ins' && !this.heart.rise.active) { const q = this.riverPoint(sel.d); if (q) { const A = P(sel), B = [q[0], .1, q[1]]; for (let i = 0; i < 24; i++) { const g = (u) => A.map((v, c) => v + (B[c] - v) * u), u = i / 24; seg(g(u), g((i + 1) / 24), [1, .80, .50], (.12 + .5 * u) * base, 1.8); } } }
     }
     if (this.ideas && w.place === 'ideas') {
       if (w.board) drawBoard(w.board, seg, w, t, s.reducedMotion);

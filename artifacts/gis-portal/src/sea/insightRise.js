@@ -43,7 +43,7 @@ export class Rise {
     }
     this.marks = [[30, '一個月前'], [91, '三個月前'], [182, '半年前'], [365, '一年前']].map(([n, s]) => ({ n, t: add(`t-${n}`, s, null, 13, [.52, .62, .76], { left: false, right: true, first: 1 }) }));
   }
-  modeOf(w) { return w.sel?.mind === 'ins' ? { k: 'ego', sel: w.sel } : !w.sel?.mind && (w.mindFilter || 'all') === 'all' ? { k: 'rise' } : { k: 'home' }; }
+  modeOf(w) { if (!this.stars.length || (w.place && w.place !== 'heart')) return { k: 'home' }; return w.sel?.mind === 'ins' ? { k: 'ego', sel: w.sel } : !w.sel?.mind && (w.mindFilter || 'all') === 'all' ? { k: 'rise' } : { k: 'home' }; }
   get active() { return !!this.C && this.mode.k !== 'home'; }
   /** 畫面上的點 → 世界座標（心得鏡頭前 FAR 遠的那面） */
   _at(x, y) { const { F, R, U, T, W, H } = this.C, a = (x / W - .5) * 2 * T * W / H, b = (.5 - y / H) * 2 * T; return [0, 1, 2].map((i) => EYE[i] + (F[i] + R[i] * a + U[i] * b) * FAR); }
