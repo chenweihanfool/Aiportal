@@ -15,7 +15,7 @@ interface Node { w: number; raw: string; kids: Node[] }
 
 const DATE = String.raw`(?:\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{4}年\d{1,2}月\d{1,2}日|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{1,2} [A-Z][a-z]{2}(?: \d{4})?)`;
 const ONLY_DATE = new RegExp(`^${DATE}$`);
-const AI_NODE = /^(?:AI ?續寫|今日亮點|每日亮點)\s*[:：]?/;
+const AI_NODE = /^(?:AI ?續寫|今日亮點|每日亮點)(?:\s*[:：]|\s*$|(?=\s+#))/;
 const PROP_NODE = /^(?:狀態|到期日)\s*[:：]?$/;
 const SHELL_NODE = /^(?:內容|今日筆記|日記內容)\s*[:：]?$/;
 const IMG = /\.(?:png|jpe?g|gif|webp)$/i;
@@ -45,7 +45,7 @@ function cleanLine(raw: string, bag: Bag): string {
     .replace(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g, (_, p: string) => file(p.trim()))
     .replace(/\[\[(附件\/[^\]|]+)(?:\|[^\]]*)?\]\]/g, (_, p: string) => file(p.trim()))
     .replace(/\[\[(?:[^[\]|]*\|)?([^[\]]*)\]\]/g, "$1").replace(/\[\[|\]\]/g, "")
-    .replace(/!\[[^\]]*\]\((\S*?)\)/g, (_, u: string) => { link(`圖片：${host(u)}`, u); return ""; })
+    .replace(/!\[[^\]]*\]\((\S*?)\)/g, (_, u: string) => { if (u.startsWith("附件/")) { try { return file(decodeURIComponent(u)); } catch { return file(u); } } link(`圖片：${host(u)}`, u); return ""; })
     .replace(/\[([^\]]*)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)/g, (_, t: string, u: string) => { const n = t.trim() || host(u); link(n, u); return n; })
     .replace(/<?(https?:\/\/[^\s<>{}（）「」，。、]+)>?/g, (_, u: string) => { link(host(u), u); return `（${host(u)}）`; })
     .replace(/\(\([0-9a-f-]{36}\)\)/g, "")
@@ -116,7 +116,8 @@ function leftover(nodes: Node[], have: string): Node[] {
 
 /** 日記全文 → 段落。只有 AI 處理區、或整理後什麼都不剩 → 空陣列 */
 export function diaryParts(md: string, day = ""): DiaryPart[] {
-  const text = String(md ?? "").replace(/\r/g, "").replace(/^---\n[\s\S]*?\n---\n/, "");
+  const text = String(md ?? "").replace(/\r/g, "").replace(/^---\n[\s\S]*?\n---\n/, "")
+    .replace(/<!--[\s\S]*?-->/g, "").replace(/^#{3,6} *(?:🤖|🧬).*\n?(?:(?!#{1,3} ).*(?:\n|$))*?(?=#{1,3} |$(?![\s\S]))/gmu, "");
   const own: string[] = []; let full: string | null = null;
   for (const sec of text.split(/^(?=## )/m)) {
     const head = /^## (.*)/.exec(sec)?.[1] ?? "", body = head ? sec.slice(sec.indexOf("\n") + 1 || sec.length) : sec;

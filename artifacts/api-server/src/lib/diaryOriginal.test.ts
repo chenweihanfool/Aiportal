@@ -22,6 +22,12 @@ describe("diaryParts", () => {
       ["當天 AI 寫的", ["・這展覽很有深度", "看展真好 #每日亮點"].map((x) => expect.stringContaining(x.replace("・", ""))), true],
     ]);
   });
+  it("他寫的「今日亮點很多」不算 AI；跨行註解、小一級的 AI 區、另一種圖片寫法都認得", () => {
+    const P = diaryParts("- 今日亮點很多，我去了海邊\n  - 看到海豚\n- 前 <!-- 多行\n註解 --> 後\n- ![](附件/b%20c.jpg)\n### 🤖 AI 處理區\n- 機器寫的\n\n- 也是機器\n## 晚上\n- 回家\n");
+    expect(P.some((p) => p.ai)).toBe(false);
+    const all = JSON.stringify(P); for (const x of ["今日亮點很多，我去了海邊", "看到海豚", "前 後", "附件/b c.jpg", "晚上", "回家"]) expect(all).toContain(x);
+    expect(all).not.toMatch(/機器|註解/);
+  });
   it("快速擷取的工具字樣拿掉，時刻後面的完成記號認得", () => {
     expect(diaryParts("- **14:02** [[quick capture]]: DONE 送件\n\t- **17:24** [[quick capture]]: ![[附件/logseq/a.jpg]]\n")[0]).toMatchObject({ t: "14:02 ✓ 送件", say: ["17:24"], pics: ["附件/logseq/a.jpg"] });
   });

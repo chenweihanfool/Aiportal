@@ -94,7 +94,7 @@ let PNG = null
 const PAST = {
   'GET /api/hermes-timeline': (req) => { const q = new URL(req.url()).searchParams, lv = q.get('level'), c = +(q.get('cursor') ?? 0), n = +q.get('limit'); if (lv === 'day') asked.push(n); return { json: lv === 'day' ? { level: lv, items: OLDS.slice(c, c + n), nextCursor: c + n < OLDS.length ? String(c + n) : null } : data[`/api/hermes-timeline?level=${lv}&limit=100`] } },
   [key(OLD)]: { ...OWN(OLD), children: [], bodyMd: '', diary: { truncated: false, parts: [
-    { t: `虛構舊日記${OLD}`, say: ['早上把陽台掃了一遍', '・同一句', '・同一句'], pics: ['附件/logseq/好 圖.png', '附件/logseq/壞圖.png'], links: [{ t: '虛構食譜', href: 'https://example.com/old' }] },
+    { t: `虛構舊日記${OLD}`, say: ['早上把陽台掃了一遍', '・同一句', '・同一句'], pics: ['附件/logseq/好 圖.png', '附件/logseq/壞圖.png'], links: [{ t: '虛構食譜', href: 'http://example.com/old' }] },
     { t: '當天 AI 寫的', say: ['虛構的一段續寫'], pics: [], links: [], ai: true }] } },
   'GET /api/hermes-attachment': (req) => (/壞圖/.test(decodeURIComponent(req.url())) || !req.headers()['x-admin-password'] ? { status: 404, json: {} } : { status: 200, contentType: 'image/png', body: PNG }),
 }
@@ -107,7 +107,7 @@ const past = (label, view) => async () => {
   console.log(`  ${label} 兩千多天：每秒 ${Math.round(await fps)} 格`); await shot(p, `old-list-${label}`)
   await p.evaluate((d) => { location.hash = `#time/day/${d}` }, OLD); await p.waitForTimeout(3600)
   const n = await note(p), c = await chapters(p); check(`${label}：舊日記打得開，標出當時寫的與 AI 寫的`, /2019 年 9 月 2 日/.test(n) && /當時寫的/.test(c) && /當天 AI 寫的/.test(c), `${n} ${c}`)
-  check(`${label}：貼過的網址另開分頁`, await p.locator('#thing-note a[target=_blank][href="https://example.com/old"]').count() === 1); await shot(p, `old-day-${label}`)
+  check(`${label}：貼過的網址另開分頁`, await p.locator('#thing-note a[target=_blank][href="http://example.com/old"]').count() === 1); await shot(p, `old-day-${label}`)
   // 圖真的立在水上、看得清楚：虛構圖是桃紅色，海上沒有這個顏色
   await p.mouse.move(view ? 200 : 600, 500); for (let i = 0; i < 4; i++) { await p.mouse.wheel(0, 60); await p.waitForTimeout(80) } await p.waitForTimeout(1800)
   let wide = 0; for (let i = 0; i < 6 && wide < 300; i++) { wide = Math.max(wide, await pink(p)); await p.waitForTimeout(120) } /* NVIDIA＋gl-egl 偶爾整格漏畫，多看幾次 */ check(`${label}：附的圖立在水上，夠大`, wide > (view ? 220 : 380), `寬 ${wide} 點`); await shot(p, `old-pic-${label}`); await clean(p, `舊日記（${label}）`)
