@@ -52,6 +52,13 @@ describe('日記新結構', () => {
     expect(S[1]).toMatchObject({ chapter: '史家評', title: '番茄不是等來的', say: ['他說等是種菜的一部分，我只同意一半。', '真正做事的是每天那一壺水。'], links: [{ t: '查：某農業手冊 ↗', href: 'https://example.com/a' }] })
     expect(S.find((s) => s.title === '史家評')?.say.join('')).toContain('壞的')
   })
+  it('史家評引到的舊日記：寫出哪天與原句，連結帶著日期讓畫面決定放不放；格式不對的原樣留著', () => {
+    const md = MD.replace(/- 📝.*\n/, '- 🖋️ 史家評：番茄不是等來的\n  - 評｜你一年前也等過。\n  - 舊｜2025-01-03｜想種一點｜能吃的\n  - 舊｜2025-01-03｜先買土\n  - 舊｜去年春天｜沒有日期\n  - 據｜某農業手冊｜https://example.com/a\n')
+    const S = diaryStops(parseDiaryDay(md)!, '2026-01-10', () => undefined)
+    expect(S[1]!.say).toEqual(['你一年前也等過。', '2025 年 1 月 3 日，你寫過：「想種一點｜能吃的」', '2025 年 1 月 3 日，你寫過：「先買土」'])
+    expect(S[1]!.links).toEqual([{ t: '回到 2025 年 1 月 3 日 ›', to: '#time/day/2025-01-03', day: '2025-01-03' }, { t: '查：某農業手冊 ↗', href: 'https://example.com/a' }])
+    expect(S.find((s) => s.id.startsWith('rest') && s.title === '史家評')?.say).toEqual(['舊｜去年春天｜沒有日期'])
+  })
   it('沒有時刻、只剩一兩段也照新結構讀，不編造時段', () => {
     const S = buildDayStops({ ...(detail as object), bodyMd: '- 🏷️ 這一天：下雨\n- 🖋️ 史家評：雨天也算一天\n  - 評｜我的判斷：記下來。\n  - 據｜某氣象史｜https://example.com/r\n' } as never, { today: '2026-01-10' })
     expect(S.map((s) => s.id)).toEqual(['name', 'verdict-0'])

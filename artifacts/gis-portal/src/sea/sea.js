@@ -4421,6 +4421,7 @@ function renderThingNote() {
     for (const lk of r.links) {
       if (lk.t && /^https:\/\//.test(lk.href || '')) { const a = document.createElement('a'); a.textContent = lk.t; a.href = lk.href; a.target = '_blank'; a.rel = 'noopener noreferrer'; links.appendChild(a); continue; }
       if (!lk.t || !lk.to) continue;
+      if (lk.day) { const q = WORLD?.timeRiver?.meta?.periodMap?.get(`day/${lk.day}`); if (!q || q.missing) continue; }
       link(lk.t, () => {
         navigateSeaHash(lk.to);
       }, 'is-case');
