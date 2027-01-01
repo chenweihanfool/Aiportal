@@ -79,7 +79,7 @@ export function peekTimelineList(pw: string, level: TimelineLevel): TimelineItem
   return listCache.get(level)?.value ?? null
 }
 
-/** 後端一頁最多 100 期：第一頁先交出去，再一頁一頁拿到最早那一期 */
+/** 第一頁先交出去，剩下的一次拿多一點（日子有兩千多天），一路拿到最早那一期。舊後端一頁最多給 100，照樣拿得完 */
 async function fetchWholeList(
   pw: string,
   level: TimelineLevel,
@@ -94,7 +94,7 @@ async function fetchWholeList(
   while (cursor) {
     if (!alive()) return { items, whole: false }
     try {
-      const page: Awaited<ReturnType<typeof apiFetchTimelineList>> = await apiFetchTimelineList(pw, level, cursor, 100)
+      const page: Awaited<ReturnType<typeof apiFetchTimelineList>> = await apiFetchTimelineList(pw, level, cursor, 1000)
       const fresh = page.items.filter((x) => !seen.has(x.periodKey))
       for (const x of fresh) { seen.add(x.periodKey); items.push(x) }
       tries = 0

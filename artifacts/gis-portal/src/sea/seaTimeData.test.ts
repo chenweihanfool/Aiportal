@@ -16,6 +16,8 @@ import {
   buildPeriodStops,
   buildRawSectionStops,
   buildNotedStops,
+  buildOwnStops,
+  OWN_SAY,
   buildSeaPeriodsFromLists,
   buildSeaPlan,
   cleanPeriodSummary,
@@ -169,6 +171,18 @@ describe('時間光河資料組裝（不造假、無段落不造站、排除本�
     expect(daySub).toContain('幸福指數平均 77')
     expect(daySub).toContain('1 天沒有報告')
     expect(daySub).not.toContain('2 天沒有報告')
+  })
+
+  it('沒有日報但有日記原文：列得出來，照原文一段一站，AI 寫的另外標明', () => {
+    const item = { level: 'day' as const, periodKey: '2019-09-02', startDate: '2019-09-02', endDate: '2019-09-02', title: '2019-09-02', summary: '', hasReport: false, rangeInferred: false, periodNote: null, generation: null, eventCount: 0, events: [], reportScore: null, diaryTitle: '第一篇日記' }
+    const res = buildSeaPeriodsFromLists({ day: [item, { ...item, periodKey: '2026-12-24', startDate: '2026-12-24', endDate: '2026-12-24' }] }, null, null, '2026-12-24')
+    expect(res.day?.find((d) => d.id === '2019-09-02')).toMatchObject({ noted: true, missing: false, title: '第一篇日記', summary: OWN_SAY, label: '2019-09-02' })
+    expect(res.day?.find((d) => d.id === '2026-12-24')?.noted).toBeUndefined()
+    const stops = buildOwnStops({ ...item, bodyMd: '', children: [], diary: { truncated: true, parts: [{ t: '第一篇日記', say: ['同一句', '同一句'], pics: ['附件/logseq/a.jpg'], links: [{ t: '醫院', href: 'https://example.com/' }, { t: '壞', href: 'javascript:1' }] }, { t: '當天 AI 寫的', say: ['很棒'], pics: [], links: [], ai: true }] } })
+    expect(stops).toEqual([
+      { id: 'own-0', chapter: '當時寫的', title: '第一篇日記', d: '2019-09-02', own: true, say: ['同一句', '同一句'], pics: ['附件/logseq/a.jpg'], links: [{ t: '醫院 ↗', href: 'https://example.com/' }] },
+      { id: 'own-1', chapter: '當天 AI 寫的', title: '當天 AI 寫的', d: '2019-09-02', own: true, say: ['很棒', '（這天寫得太長，後面的沒有收進來）'] },
+    ])
   })
 
   it('沒有日報但有記事的日子讀得到那幾件；今天還沒寫日報不算', () => {

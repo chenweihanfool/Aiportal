@@ -246,6 +246,7 @@ export interface TimelineListItem {
   eventCount: number;
   events: EventChip[];                          // 僅 day 級；清單最多 EVENT_CHIP_LIMIT 筆，單筆詳情給全部；皆依建立時間新→舊
   reportScore: ReportScore | null;              // 僅 day 級；＝每日報告分數（日報 📊 段，五項×5，0–100）
+  diaryTitle?: string;                          // 僅 day 級、沒有日報但那天有日記原文：原文的第一句
 }
 export const EVENT_CHIP_LIMIT = 8;
 
@@ -260,6 +261,8 @@ export interface BuildListArgs {
   today: string;
   limit: number;
   cursor: string | null;
+  /** 有日記原文的日子 → 題名（lib/diaryOriginal.ts）；只用在沒有日報的日子 */
+  diaries?: ReadonlyMap<string, string>;
 }
 
 export function buildList(a: BuildListArgs): { items: TimelineListItem[]; nextCursor: string | null } {
@@ -273,14 +276,16 @@ export function buildList(a: BuildListArgs): { items: TimelineListItem[]; nextCu
     }));
   const have = new Set(rows.map((r) => r.periodKey));
   if (level === "day") {
-    // 沒有日報、但當天有事件的日子 → 占位列（仍可點開看事件）
+    // 沒有日報、但當天有事件或有日記原文的日子 → 占位列（仍可點開看）
     const days = new Set<string>();
+    for (const d of a.diaries?.keys() ?? []) if (d <= today) days.add(d);
     for (const e of events) if (e.date <= today) days.add(e.date);
     for (const d of days) {
       if (have.has(d)) continue;
       items.push({
         level, periodKey: d, startDate: d, endDate: d, title: d, summary: "", hasReport: false,
         rangeInferred: false, periodNote: null, generation: null, eventCount: 0, events: [], reportScore: null,
+        ...(a.diaries?.has(d) ? { diaryTitle: a.diaries.get(d)! } : {}),
       });
     }
   } else {

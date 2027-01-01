@@ -34,6 +34,10 @@ export interface SeaPeriodStop {
   links?: Array<{ t: string; to?: string; href?: string; day?: string }>
   /** say 就是該段原文全文：卡片要整段顯示，不可只摘兩句 */
   full?: boolean
+  /** 日記原文：一行都不併、不省略 */
+  own?: boolean
+  /** 這一段附的圖（附件/…） */
+  pics?: string[]
   /** 標題上面那一小行（時段・類別）；沒有就用 chapter */
   cap?: string
   /** 併進這一站的舊站 id，讓舊網址仍停得到 */

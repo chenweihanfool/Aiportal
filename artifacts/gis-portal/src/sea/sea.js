@@ -15,7 +15,7 @@ import { ideaPending, ideaSayRow, mountIdeaQuick } from './ideaSay.js';
 import { WAY_KIND, WAY_ORDER, wayCamera, waySummary, waysAt, waysOf } from './ways.js';
 import { CASE_FILTERS, caseSummary, joinThings, reportFilters, wakeCamera } from './wake.js';
 import { viewsOf, flowOf, dayFlow, paras } from './views.js';
-import { readReport, reportItems } from './reportRead.js';
+import { readReport, reportItems, toLight } from './reportRead.js';
 import { flowNote } from './flowNote.js';
 import { textFull, textNav } from './textFull.js';
 import { oilText, TOWER_FLOW, TOWER_TABS, tabOf, towerCamera, towerFrame, towerNote, towerSay } from './tower.js';
@@ -3671,12 +3671,22 @@ function loadFlowSay(item) {
 }
 const normSay = (s) => String(s || '').replace(/[\s。！？!?，、；：「」『』（）()—–\-]/g, '');
 const periodWhen = (p) => { const r = p.raw; return `${r.level === 'day' ? formatDayHeading(r.start || r.id) : r.label}${typeof r.score === 'number' ? `　${r.level === 'day' ? '幸福' : '幸福均'} ${Math.round(r.score)}` : ''}`; };
+/** 日記裡附的圖：縮到螢幕看得清楚就好，再照報告的圖那樣去掉紙底。讀不到就換成一句話，不留一塊空白 */
+function dayPic(m) {
+  return env.loadPhoto(m.src).then((b) => {
+    const max = Math.max(160, b.width), lit = (x) => ({ ...toLight(x), max }), k = // 小圖不放大到糊掉
+      Math.min(1, 1400 / Math.max(b.width, b.height)); if (k === 1) return lit(b);
+    const cv = document.createElement('canvas'); cv.width = Math.round(b.width * k); cv.height = Math.round(b.height * k); cv.getContext('2d').drawImage(b, 0, 0, cv.width, cv.height); b.close?.(); return lit(cv);
+  }).catch((e) => {
+    const fl = WORLD.flow, item = fl.items?.find((x) => x.say?.some((p) => p.pic === m)); if (item) { item.say = item.say.map((p) => (p.pic === m ? { t: '（這張圖讀不到）', tone: 'soft' } : p)); fl.refresh(); scene3d.lastInputTime = performance.now(); } throw e;
+  });
+}
 /** 走進一天：整天的內容排在水面上，那天的浪留在遠處。已經開著同一天就只移到那一段 */
 function openDay() {
   const p = state.timePeriod, i = state.timeStopIdx, fl = WORLD.flow, f = state._phraseFocus, sig = [p.key, state.mobile, f?.phrase, p.stops.map((s) => `${s.raw.id}${(s.raw.say || []).length}`).join()].join('|');
   if (fl.on?.sig === sig) { if (fl.at()?.i !== i) fl.jump(i); return; }
   const o = dayFlow(p, riverAt(0), state.mobile, { when: periodWhen(p), same: normSay, hit: f && f.periodId === p.periodId ? { i, t: f.matchedSentence || '' } : null });
-  fl.open({ ...o, sig, onAt: onFlowAt }, !state.mobile, `s${i}`);
+  fl.open({ ...o, sig, onAt: onFlowAt, pic: dayPic }, !state.mobile, `s${i}`);
 }
 /** 內容後到：接著打開，鏡頭還沒到讀的位置才飛過去 */
 function showDay() { const was = WORLD.flow.on; openDay(); if (was) return; const cam = WORLD.flow.camera(); scene3d.placeCam = cam; scene3d.defaultCam = scene3d.getDefaultCamera(); flyFar(cam, 900); }

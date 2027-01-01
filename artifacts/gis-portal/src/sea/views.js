@@ -45,8 +45,9 @@ export function dayFlow(p, O, mobile, { when, hit, same }) {
   const norm = (s) => same(s), items = p.stops.map((s, i) => {
     const r = s.raw, full = i ? r.title : p.raw.title || p.raw.label, t = full.length > 20 ? shortSeaHeadline(full, 18) : full, prev = p.stops[i - 1]?.raw.chapter, seen = [norm(t)], say = [];
     for (const x of [...(t === full ? [] : [full]), ...(i || !r.title ? [] : [r.title]), ...(!i && p.raw.summary && r.id !== 'name' ? [p.raw.summary] : []), ...(r.say || [])]) for (const y of paras(x)) { const n = norm(y); if (!n || seen.some((q) => q === n || (n.length > 5 && q.includes(n)))) continue; const cut = say.findIndex((q) => { const m = norm(q); return m.length > 10 && n.startsWith(m); }); seen.push(n); if (cut >= 0) say[cut] = y; else say.push(y); } // 同一句先短後長：留長的
-    const mark = hit && hit.i === i ? norm(hit.t) : ''; let done = false; const lit = say.map((y) => { const n = norm(y), on = !done && mark && (n.includes(mark) || mark.includes(n)); if (on) done = true; return on ? { t: y, tone: 'gold', hit: true } : y; });
-    return { id: `s${i}`, stop: s, cap: i ? r.cap || (r.chapter !== prev ? r.chapter : '') : when, t: t === (i ? r.chapter : null) ? '' : t, say: lit, hitT: mark && !done };
+    if (r.own) say.splice(0, say.length, ...(i ? [] : [p.raw.summary]).filter(Boolean), ...(t === full ? [] : paras(full)), ...(r.say || []).flatMap(paras)); // 他自己寫的原文：重複的也照留
+    const mark = hit && hit.i === i ? norm(hit.t) : ''; let done = false; const lit = say.map((y) => { const n = norm(y), on = !done && mark && (n.includes(mark) || mark.includes(n)); if (on) done = true; return on ? { t: y, tone: 'gold', hit: true } : r.own ? { t: y } : y; }); // 原文的短句不升格成小標
+    return { id: `s${i}`, stop: s, cap: i ? r.cap || (r.chapter !== prev ? r.chapter : '') : when, t: t === (i ? r.chapter : null) ? '' : t, say: [...lit, ...(r.pics || []).map((src) => ({ pic: { src, w: 1600, h: 1200 }, t: '' }))], hitT: mark && !done };
   });
   return { yaw: 180, at: [O[0] + (mobile ? .2 : 0), O[1] - 6], look: 'wake', foot: mobile ? 132 : 88, drop: mobile ? 0 : 30, key: `days/${p.id}`, items };
 }

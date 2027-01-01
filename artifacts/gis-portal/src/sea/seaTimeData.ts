@@ -805,7 +805,7 @@ export function buildSeaPeriodsFromLists(
     const mapped = items.map((item): SeaPeriodItem => {
       const id = normalizePeriodKey(lv, item.periodKey)
       const prev = prevByKey.get(`${lv}/${id}`)
-      const noted = lv === 'day' && !item.hasReport && !!item.events?.length && id < (today || taipeiToday())
+      const noted = lv === 'day' && !item.hasReport && (!!item.events?.length || !!item.diaryTitle) && id < (today || taipeiToday())
       const missing = !item.hasReport && !noted
       // 有分數但沒有報告的日子照樣保留幸福指數（點亮燈），沒有分數才為 null
       const score = lv === 'day'
@@ -814,11 +814,11 @@ export function buildSeaPeriodsFromLists(
       const label = lv === 'day' ? (ISO_DAY.test(id) && id.slice(0, 4) === (today || taipeiToday()).slice(0, 4) ? id.slice(5) : id) : plainPeriodLabel(lv, id)
       const title = missing
         ? ''
-        : noted ? notedTitle(item)
+        : noted ? item.diaryTitle || notedTitle(item)
         : (prev?.detailLoaded && prev.title ? prev.title : periodHeadline(lv, item))
       const summary = missing
         ? ''
-        : noted ? `這天沒有日報，記下了 ${item.eventCount || item.events.length} 件事。`
+        : noted ? item.diaryTitle ? OWN_SAY : `這天沒有日報，記下了 ${item.eventCount || item.events.length} 件事。`
         : (prev?.detailLoaded && prev.summary ? prev.summary : cleanPeriodSummary(item.summary || ''))
       return {
         id,
@@ -875,6 +875,18 @@ function matchRealVoyages(
     }
   }
   return out
+}
+
+/** 說明這天讀到的是原文，不是日報 */
+export const OWN_SAY = '這天沒有日報，下面是你當時寫的日記。'
+/** 沒有日報、但那天有寫日記：照原文一段一站，AI 寫的另外標明 */
+export function buildOwnStops(detail: TimelineDetail): SeaPeriodStop[] {
+  const P = detail.diary?.parts ?? []
+  return P.map((p, i): SeaPeriodStop => ({
+    id: `own-${i}`, chapter: p.ai ? '當天 AI 寫的' : '當時寫的', title: p.t, d: detail.periodKey, own: true,
+    say: [...p.say, ...(i === P.length - 1 && detail.diary?.truncated ? ['（這天寫得太長，後面的沒有收進來）'] : [])],
+    ...(p.pics.length ? { pics: p.pics } : {}), ...(p.links.length ? { links: p.links.filter((x) => /^https?:\/\//.test(x.href)).map((x) => ({ t: `${shortSeaHeadline(x.t, 18) || x.t} ↗`, href: x.href })) } : {}),
+  }))
 }
 
 /** 沒有日報的日子：用當天記下的第一件事當題名 */

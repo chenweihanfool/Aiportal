@@ -1,11 +1,12 @@
 import { Router, type Request, type Response } from "express";
-import { db, hermesTimelineEntryTable, hermesGraphSnapshotTable } from "@workspace/db";
+import { db, hermesDocTable, hermesTimelineEntryTable, hermesGraphSnapshotTable } from "@workspace/db";
 import { and, eq, sql } from "drizzle-orm";
 import { isAuthorized } from "../lib/adminSession";
 import { taipeiDateString } from "../lib/summarySources";
 import { parseReportScore } from "../lib/reportScore";
 import { resolveEventDate } from "../lib/eventDate";
 import { versionedCache } from "../lib/versionedCache";
+import { diaryParts, diaryTitle } from "../lib/diaryOriginal";
 import {
   CHILD_LEVEL,
   buildChildren,
@@ -24,6 +25,9 @@ const router = Router();
 // 時間軸（日／週／月／季／年摘要）。資料由 HERMES 的 hermes-timeline-pusher.py 增量 upsert 進來；
 // 前端在關係圖頁的「時間軸」分頁讀取。設計：kb-pipeline docs/timeline-design.md。
 // 內容含個人日記衍生資料 → GET／POST 都走跟 hermes-graph 一樣的 admin-password 私領域閘。
+
+/** 一頁最多幾期：日子有兩千多天，一頁太小要來回二十幾趟 */
+const MAX_LIMIT = 1000;
 
 const LIST_COLUMNS = {
   level: hermesTimelineEntryTable.level,
@@ -67,6 +71,20 @@ const loadEvents = versionedCache<readonly EventRef[]>(
   [],
 );
 
+// 每天日記的題名：兩千多篇全文，日記有更新才重整一次
+const DIARY = eq(hermesDocTable.kind, "diary");
+const DIARY_VERSION = sql<string | null>`max(${hermesDocTable.updatedAt})::text || '/' || count(*)`;
+const loadDiaryTitles = versionedCache<ReadonlyMap<string, string>>(
+  async () => (await db.select({ version: DIARY_VERSION }).from(hermesDocTable).where(DIARY))[0]?.version ?? null,
+  async () => {
+    const [v] = await db.select({ version: DIARY_VERSION }).from(hermesDocTable).where(DIARY);
+    if (!v?.version) return null;
+    const rows = await db.select({ day: hermesDocTable.docKey, bodyMd: hermesDocTable.bodyMd }).from(hermesDocTable).where(DIARY);
+    return { version: v.version, value: new Map(rows.flatMap((r) => { const t = /^\d{4}-\d\d-\d\d$/.test(r.day) ? diaryTitle(r.bodyMd, r.day) : null; return t ? [[r.day, t] as const] : []; })) };
+  },
+  new Map(),
+);
+
 router.post("/admin/hermes-timeline", async (req: Request, res: Response) => {
   if (!isAuthorized(req.headers["x-admin-password"])) {
     return res.status(403).json({ message: "需要管理員權限" });
@@ -104,12 +122,12 @@ router.get("/hermes-timeline", async (req: Request, res: Response) => {
   const level = req.query["level"] ?? "day";
   if (!isLevel(level)) return res.status(400).json({ message: "level 必須是 day／week／month／quarter／year" });
   const limitRaw = Number(req.query["limit"] ?? 30);
-  const limit = Number.isInteger(limitRaw) ? Math.min(Math.max(limitRaw, 1), 100) : 30;
+  const limit = Number.isInteger(limitRaw) ? Math.min(Math.max(limitRaw, 1), MAX_LIMIT) : 30;
   const cursor = typeof req.query["cursor"] === "string" ? req.query["cursor"] : null;
 
-  const [rows, events] = await Promise.all([loadRows(level), loadEvents()]);
+  const [rows, events, diaries] = await Promise.all([loadRows(level), loadEvents(), level === "day" ? loadDiaryTitles() : undefined]);
   const { items, nextCursor } = buildList({
-    level, rows, events, today: taipeiDateString(new Date()), limit, cursor,
+    level, rows, events, today: taipeiDateString(new Date()), limit, cursor, diaries,
   });
   return res.json({ level, items, nextCursor });
 });
@@ -134,15 +152,18 @@ router.get("/hermes-timeline/:level/:periodKey", async (req: Request, res: Respo
   const childLevel = CHILD_LEVEL[level];
 
   if (!entry) {
-    // 沒有日報的日子：只要當天有事件，仍可開啟（降級內容，明示 hasReport=false）
-    if (level === "day") {
+    // 沒有日報的日子：只要當天有事件或有日記原文，仍可開啟（降級內容，明示 hasReport=false）
+    if (level === "day" && periodKey <= today) {
+      const [doc] = await db.select({ bodyMd: hermesDocTable.bodyMd, truncated: hermesDocTable.truncated }).from(hermesDocTable).where(and(DIARY, eq(hermesDocTable.docKey, periodKey))).limit(1);
+      const title = doc ? diaryTitle(doc.bodyMd, periodKey) : null;
       const evs = events.filter((e) => e.date === periodKey && e.date <= today);
-      if (evs.length > 0) {
+      if (evs.length > 0 || title) {
         return res.json({
           level, periodKey, startDate: periodKey, endDate: periodKey, title: periodKey, summary: "", bodyMd: "",
           hasReport: false, rangeInferred: false, periodNote: null, generation: null,
           eventCount: evs.length, events: sortDayEvents(evs).map(toChip),
           reportScore: null, children: [],
+          ...(doc && title ? { diaryTitle: title, diary: { parts: diaryParts(doc.bodyMd, periodKey), truncated: doc.truncated } } : {}),
         });
       }
     }
