@@ -23,9 +23,9 @@ describe("diaryParts", () => {
     ]);
   });
   it("他寫的「今日亮點很多」不算 AI；跨行註解、小一級的 AI 區、另一種圖片寫法都認得", () => {
-    const P = diaryParts("- 今日亮點很多，我去了海邊\n  - 看到海豚\n- 前 <!-- 多行\n註解 --> 後\n- ![](附件/b%20c.jpg)\n### 🤖 AI 處理區\n- 機器寫的\n\n- 也是機器\n## 晚上\n- 回家\n");
+    const P = diaryParts("- 今日亮點很多，我去了海邊\n  - 看到海豚\n- 前 <!-- 多行\n註解 --> 後\n- ![](附件/b%20c.jpg)\n### 🤖 AI 處理區\n- 機器寫的\n\n- 也是機器\n#### 細項\n- 機器細項\n### 我的\n- 我自己寫的\n## 晚上\n- 回家\n");
     expect(P.some((p) => p.ai)).toBe(false);
-    const all = JSON.stringify(P); for (const x of ["今日亮點很多，我去了海邊", "看到海豚", "前 後", "附件/b c.jpg", "晚上", "回家"]) expect(all).toContain(x);
+    const all = JSON.stringify(P); for (const x of ["今日亮點很多，我去了海邊", "看到海豚", "前 後", "附件/b c.jpg", "我自己寫的", "晚上", "回家"]) expect(all).toContain(x);
     expect(all).not.toMatch(/機器|註解/);
   });
   it("快速擷取的工具字樣拿掉，時刻後面的完成記號認得", () => {

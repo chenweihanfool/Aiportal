@@ -87,18 +87,19 @@ const farLink = async () => {
 
 // 2019 起的舊日記：兩千天只有原文、沒有日報（7.15.0）。圖片一張拿得到、一張拿不到
 const OLD = '2019-09-02', N_OLD = 2000, OWN = (d) => ({ ...D0, periodKey: d, startDate: d, endDate: d, title: d, summary: '', hasReport: false, reportScore: null, events: [], eventCount: 0, diaryTitle: `虛構舊日記${d}` })
+const LINE = `虛構的一整句沒有換行${'，又走了一段路、買了一點東西'.repeat(7)}，這是最後幾個字`
 const OLDS = [...ALL.filter((x) => x.hasReport), ...Array.from({ length: N_OLD }, (_, i) => OWN(new Date(Date.parse(OLD) + (N_OLD - 1 - i) * 864e5).toISOString().slice(0, 10)))], asked = []
-const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#ff30b0"/><stop offset="1" stop-color="#a01060"/></linearGradient></defs><rect width="800" height="600" fill="url(#g)"/><path d="M50 500L400 100L750 500" stroke="#234" stroke-width="50" fill="none"/></svg>'
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#ff30b0"/><stop offset="1" stop-color="#a01060"/></linearGradient></defs><rect width="800" height="600" fill="url(#g)"/><rect width="800" height="240" fill="#fff"/><path d="M50 500L400 100L750 500" stroke="#234" stroke-width="50" fill="none"/></svg>'
 const png = (p) => p.evaluate(async (s) => { const i = new Image(); i.src = `data:image/svg+xml,${encodeURIComponent(s)}`; await i.decode(); const c = document.createElement('canvas'); c.width = 800; c.height = 600; c.getContext('2d').drawImage(i, 0, 0); return c.toDataURL('image/png').split(',')[1] }, SVG)
 let PNG = null
 const PAST = {
   'GET /api/hermes-timeline': (req) => { const q = new URL(req.url()).searchParams, lv = q.get('level'), c = +(q.get('cursor') ?? 0), n = +q.get('limit'); if (lv === 'day') asked.push(n); return { json: lv === 'day' ? { level: lv, items: OLDS.slice(c, c + n), nextCursor: c + n < OLDS.length ? String(c + n) : null } : data[`/api/hermes-timeline?level=${lv}&limit=100`] } },
   [key(OLD)]: { ...OWN(OLD), children: [], bodyMd: '', diary: { truncated: false, parts: [
-    { t: `虛構舊日記${OLD}`, say: ['早上把陽台掃了一遍', '・同一句', '・同一句'], pics: ['附件/logseq/好 圖.png', '附件/logseq/壞圖.png'], links: [{ t: '虛構食譜', href: 'http://example.com/old' }] },
+    { t: LINE, say: ['早上把陽台掃了一遍', '・同一句', '・同一句'], pics: ['附件/logseq/好 圖.png', '附件/logseq/壞圖.png'], links: [{ t: '虛構食譜', href: 'http://example.com/old' }] },
     { t: '當天 AI 寫的', say: ['虛構的一段續寫'], pics: [], links: [], ai: true }] } },
   'GET /api/hermes-attachment': (req) => (/壞圖/.test(decodeURIComponent(req.url())) || !req.headers()['x-admin-password'] ? { status: 404, json: {} } : { status: 200, contentType: 'image/png', body: PNG }),
 }
-const pink = async (p) => { const b = (await p.screenshot()).toString('base64'); return p.evaluate(async (b) => { const i = new Image(); i.src = `data:image/png;base64,${b}`; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let lo = 1e9, hi = 0; for (let k = 0; k < d.length; k += 4) if (d[k] > 120 && d[k] > d[k + 1] * 2.2 && d[k + 2] > d[k + 1] * 1.4) { const x = (k / 4) % c.width; lo = Math.min(lo, x); hi = Math.max(hi, x) } return hi > lo ? Math.round((hi - lo) * innerWidth / c.width) : 0 }, b) }
+const pink = async (p, sky = false) => { const b = (await p.screenshot()).toString('base64'); return p.evaluate(async ([b, sky]) => { const i = new Image(); i.src = `data:image/png;base64,${b}`; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const g = c.getContext('2d'); g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; if (sky) { let n = 0; for (let k = 0; k < d.length; k += 4) if (d[k] > 225 && d[k + 1] > 225 && d[k + 2] > 225) n++; return Math.round(n * (innerWidth / c.width) ** 2) } let lo = 1e9, hi = 0; for (let k = 0; k < d.length; k += 4) if (d[k] > 120 && d[k] > d[k + 1] * 2.2 && d[k + 2] > d[k + 1] * 1.4) { const x = (k / 4) % c.width; lo = Math.min(lo, x); hi = Math.max(hi, x) } return hi > lo ? Math.round((hi - lo) * innerWidth / c.width) : 0 }, [b, sky]) }
 const past = (label, view) => async () => {
   const p = await open('#time/day', { over: PAST, ...(view ? { view } : {}) }); PNG ??= Buffer.from(await png(p), 'base64'); await ready(p); await p.waitForFunction(() => /走得到 2019 年 9 月/.test(document.querySelector('.sea-root').innerText), null, { timeout: 9000 }).catch(() => {})
   if (!view) check(`${label}：兩千多天走得到 2019 年 9 月`, /走得到 2019 年 9 月/.test(await text(p)), (await text(p)).slice(0, 160))
@@ -109,12 +110,12 @@ const past = (label, view) => async () => {
   const n = await note(p), c = await chapters(p); check(`${label}：舊日記打得開，標出當時寫的與 AI 寫的`, /2019 年 9 月 2 日/.test(n) && /當時寫的/.test(c) && /當天 AI 寫的/.test(c), `${n} ${c}`)
   check(`${label}：貼過的網址另開分頁`, await p.locator('#thing-note a[target=_blank][href="http://example.com/old"]').count() === 1); await shot(p, `old-day-${label}`)
   // 圖真的立在水上、看得清楚：虛構圖是桃紅色，海上沒有這個顏色
-  await p.mouse.move(view ? 200 : 600, 500); for (let i = 0; i < 4; i++) { await p.mouse.wheel(0, 60); await p.waitForTimeout(80) } await p.waitForTimeout(1800)
-  let wide = 0; for (let i = 0; i < 6 && wide < 300; i++) { wide = Math.max(wide, await pink(p)); await p.waitForTimeout(120) } /* NVIDIA＋gl-egl 偶爾整格漏畫，多看幾次 */ check(`${label}：附的圖立在水上，夠大`, wide > (view ? 220 : 380), `寬 ${wide} 點`); await shot(p, `old-pic-${label}`); await clean(p, `舊日記（${label}）`)
+  await p.mouse.move(view ? 200 : 600, 500); for (let i = 0; i < 6; i++) { await p.mouse.wheel(0, 60); await p.waitForTimeout(80) } await p.waitForTimeout(1800)
+  let wide = 0; for (let i = 0; i < 6 && wide < 300; i++) { wide = Math.max(wide, await pink(p)); await p.waitForTimeout(120) } /* NVIDIA＋gl-egl 偶爾整格漏畫，多看幾次 */ check(`${label}：附的圖立在水上，夠大`, wide > (view ? 220 : 380), `寬 ${wide} 點`); let sky = 0; for (let i = 0; i < 6 && sky < 9000; i++) { sky = Math.max(sky, await pink(p, true)); await p.waitForTimeout(120) } check(`${label}：照片照原樣，白色的天空沒被當成紙去掉`, sky > 9000, `白 ${sky} 點`); await shot(p, `old-pic-${label}`); await clean(p, `舊日記（${label}）`)
 }
 const pastText = async () => {
   const p = await open(`#time/day/${OLD}`, { over: PAST, nogl: true }); PNG ??= Buffer.from(await png(p), 'base64'); await p.waitForTimeout(3500); const t = await text(p)
-  check('文字版：舊日記原文全在，重複的也留著', [`虛構舊日記${OLD}`, '這天沒有日報，下面是你當時寫的日記', '早上把陽台掃了一遍', '虛構的一段續寫', '（這張圖讀不到）'].every((x) => t.includes(x)) && t.split('・同一句').length === 3, t.slice(0, 400))
+  check('文字版：舊日記原文全在，重複的也留著', [LINE, '這天沒有日報，下面是你當時寫的日記', '早上把陽台掃了一遍', '虛構的一段續寫', '（這張圖讀不到）'].every((x) => t.includes(x)) && t.split('・同一句').length === 3, t.slice(0, 400))
   check('文字版：附的圖畫得出來', await p.locator('canvas.tv-pic').evaluateAll((c) => c.length === 1 && c[0].width === 800)); await clean(p, '舊日記（文字版）')
 }
 

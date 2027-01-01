@@ -114,10 +114,16 @@ function leftover(nodes: Node[], have: string): Node[] {
   return nodes.flatMap((n) => { const kids = leftover(n.kids, have), k = norm(n.raw); return k && !have.includes(k) ? [{ ...n, kids }] : kids; });
 }
 
+/** 小一級的 AI 區（### 🤖）：丟到下一個同級或更大的標題為止 */
+function dropAiHeads(md: string): string {
+  let lv = 0;
+  return md.split("\n").filter((l) => { const h = /^(#{1,6}) +(.*)/.exec(l); if (h && (!lv || h[1]!.length <= lv)) lv = h[1]!.length > 2 && /^(?:🤖|🧬)/u.test(h[2]!) ? h[1]!.length : 0; return !lv; }).join("\n");
+}
+
 /** 日記全文 → 段落。只有 AI 處理區、或整理後什麼都不剩 → 空陣列 */
 export function diaryParts(md: string, day = ""): DiaryPart[] {
-  const text = String(md ?? "").replace(/\r/g, "").replace(/^---\n[\s\S]*?\n---\n/, "")
-    .replace(/<!--[\s\S]*?-->/g, "").replace(/^#{3,6} *(?:🤖|🧬).*\n?(?:(?!#{1,3} ).*(?:\n|$))*?(?=#{1,3} |$(?![\s\S]))/gmu, "");
+  const text = dropAiHeads(String(md ?? "").replace(/\r/g, "").replace(/^---\n[\s\S]*?\n---\n/, "")
+    .replace(/<!--[\s\S]*?-->/g, ""));
   const own: string[] = []; let full: string | null = null;
   for (const sec of text.split(/^(?=## )/m)) {
     const head = /^## (.*)/.exec(sec)?.[1] ?? "", body = head ? sec.slice(sec.indexOf("\n") + 1 || sec.length) : sec;

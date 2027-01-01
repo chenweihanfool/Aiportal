@@ -3685,10 +3685,10 @@ function loadFlowSay(item) {
 }
 const normSay = (s) => String(s || '').replace(/[\s。！？!?，、；：「」『』（）()—–\-]/g, '');
 const periodWhen = (p) => { const r = p.raw; return `${r.level === 'day' ? formatDayHeading(r.start || r.id) : r.label}${typeof r.score === 'number' ? `　${r.level === 'day' ? '幸福' : '幸福均'} ${Math.round(r.score)}` : ''}`; };
-/** 日記裡附的圖：縮到螢幕看得清楚就好，再照報告的圖那樣去掉紙底。讀不到就換成一句話，不留一塊空白 */
+/** 日記裡附的圖：縮到螢幕看得清楚就好，不去紙底：天空很白的照片會被當成紙、整張反白。讀不到就換成一句話，不留一塊空白 */
 function dayPic(m) {
   return env.loadPhoto(m.src).then((b) => {
-    const max = Math.max(160, b.width), lit = (x) => ({ ...toLight(x), max }), k = // 小圖不放大到糊掉
+    const max = Math.max(160, b.width), lit = (x) => ({ ...toLight(x, true), max }), k = // 小圖不放大到糊掉
       Math.min(1, 1400 / Math.max(b.width, b.height)); if (k === 1) return lit(b);
     const cv = document.createElement('canvas'); cv.width = Math.round(b.width * k); cv.height = Math.round(b.height * k); cv.getContext('2d').drawImage(b, 0, 0, cv.width, cv.height); b.close?.(); return lit(cv);
   }).catch((e) => {
