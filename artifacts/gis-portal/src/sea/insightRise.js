@@ -43,7 +43,7 @@ export class Rise {
     }
     this.marks = [[30, '一個月前'], [91, '三個月前'], [182, '半年前'], [365, '一年前']].map(([n, s]) => ({ n, t: add(`t-${n}`, s, null, 13, [.52, .62, .76], { left: false, right: true, first: 1 }) }));
   }
-  modeOf(w) { if (!this.stars.length || (w.place && w.place !== 'heart')) return { k: 'home' }; return w.sel?.mind === 'ins' ? { k: 'ego', sel: w.sel } : !w.sel?.mind && (w.mindFilter || 'all') === 'all' ? { k: 'rise' } : { k: 'home' }; }
+  modeOf(w) { if (!this.stars.length || (w.place && w.place !== 'heart')) return { k: 'home' }; const f = w.match && !w.sel?.mind && (w.mindFilter || 'all') === 'all' ? this.stars.filter((t) => w.match.has(t.key)) : []; if (f.length) return { k: 'find', hits: f }; return w.sel?.mind === 'ins' ? { k: 'ego', sel: w.sel } : !w.sel?.mind && (w.mindFilter || 'all') === 'all' ? { k: 'rise' } : { k: 'home' }; }
   get active() { return !!this.C && this.mode.k !== 'home'; }
   /** 畫面上的點 → 世界座標（心得鏡頭前 FAR 遠的那面） */
   _at(x, y) { const { F, R, U, T, W, H } = this.C, a = (x / W - .5) * 2 * T * W / H, b = (.5 - y / H) * 2 * T; return [0, 1, 2].map((i) => EYE[i] + (F[i] + R[i] * a + U[i] * b) * FAR); }
@@ -117,20 +117,28 @@ export class Rise {
     for (const m of this.marks) { const y = this._yOf(m.n, lo, hi), b = [W - 84, y - 20, W - 8, y + 2]; m.y = y; if (!tall && y > 118) { m.t.on = true; m.t.at = [W - 18, y - 2]; this.boxes.push(b); } }
   }
   /** 手機：舊的一則一則往上疊，放不下的只留星點（說明欄裡仍列得到） */
-  _stack(L, lo, hi, px) {
+  _stack(L, lo, hi, px, most = 46) {
     L.sort((p, q) => p.b.age - q.b.age); const hs = L.map((q) => this._size(q.b, px).h); let n = L.length, sum = hs.reduce((a, b) => a + b, 0) + n * 10; while (n && sum > lo - hi) sum -= hs[--n] + 10;
-    const gap = n ? Math.min(46, (lo - hi - sum) / n) : 0; let y = lo; for (let i = 0; i < n; i++) { const q = L[i]; y -= hs[i] + gap; this._put(q.b, q.x, y + px * .8, px, false); y -= 10; this.lines.push(...q.L); }
+    const gap = n ? Math.min(most, (lo - hi - sum) / n) : 0; let y = lo; for (let i = 0; i < n; i++) { const q = L[i]; y -= hs[i] + gap; this._put(q.b, q.x, y + px * .8, px, false); y -= 10; this.lines.push(...q.L); }
     return y;
   }
   /** 其餘的星：高低照時間，左右散開，不站在字上 */
   _rest() {
     const { W } = this.C; for (const t of this.stars) { if (t.shown || this.lines.some((r) => r.b === t)) continue; const y = Math.min(this.lo - 26, this._yOf(t.age, this.lo, this.hi)); let x = 0; for (let k = 0; k < 24; k++) { x = 20 + ((hashStr(t.id) + k * .381966) % 1) * (W - 130 * (this.tall ? .3 : 1)); if (!this._clash([x - 8, y - 8, x + 8, y + 8], 4)) break; } t.to = [x, y]; }
   }
+  /** 搜尋：找到的那幾則整句寫出來，高低仍照時間；放不下的由短標接手 */
+  _find(hits) {
+    const { W, H } = this.C, tall = this.tall, px = tall ? 14 : 17; this.lo = H - 96; this.hi = tall ? 204 : 84;
+    if (tall) this._stack(hits.slice(0, 8).map((b) => ({ b, x: 16, L: [] })), this.lo, this.hi, px);
+    else hits.slice(0, 8).forEach((b, i) => { const h = this._size(b, px).h; this._seat(b, 420 + (i * .382 % 1) * (W - 900), Math.min(H - 100 - h, this._yOf(b.age, this.lo, this.hi)), px, [], [400, W - 96]); });
+    for (const t of hits) if (t.shown) { t.say.when.col = WARM; for (const r of t.say.rows) r.col = WHITE; }
+    this._rest();
+  }
   _ego(sel) {
     const { W, H } = this.C, tall = this.tall, old = sel.prev.slice(0, 3), seen = new Set([sel, ...old.map((r) => r.b)]);
     if (tall) { // 後來的排在下面（最多兩則；上面還有以前的就留一則），自己只寫日期（全文在說明裡）
-      this.lo = H - 90; this.hi = 200; let y = H * .56 - 92; const N = (this.next.get(sel) || []).filter((q) => !seen.has(q.a)).sort((p, q) => q.a.d.localeCompare(p.a.d)).slice(0, old.length ? 1 : 2); for (const q of N) q.low = true;
-      if (N.length) y = this._stack(N.map((r) => ({ b: r.a, x: 20, L: [r] })), y + 10, 236, 14) - 12; this._put(sel, 20, y, 15, true, true); this._stack(old.map((r) => ({ b: r.b, x: 20, L: [r] })), y - 20, 200, 14); this._rest(); this.lines.forEach((r) => this._tag(r)); return; }
+      this.lo = H - 90; this.hi = 200; let y = H * .56 - 92; const N = (this.next.get(sel) || []).filter((q) => !seen.has(q.a)).sort((p, q) => q.a.d.localeCompare(p.a.d)).slice(0, old.length ? 1 : 2); const room = y + 10 - 200 - 46 - (old.length ? Math.min(...old.map((r) => this._size(r.b, 14).h)) + 14 : 0); while (N.length && N.reduce((n, r) => n + this._size(r.a, 14).h + 18, 0) > room) N.pop(); for (const q of N) q.low = true; // 以前的優先，放得下才畫後來的
+      if (N.length) y = this._stack(N.map((r) => ({ b: r.a, x: 20, L: [r] })), y + 10, 200, 14, 8) - 12; this._put(sel, 20, y, 15, true, true); this._stack(old.map((r) => ({ b: r.b, x: 20, L: [r] })), y - 20, 200, 14); this._rest(); this.lines.forEach((r) => this._tag(r)); return; }
     const O = old.sort((p, q) => q.b.d.localeCompare(p.b.d)), N = (this.next.get(sel) || []).filter((q) => !seen.has(q.a)).sort((p, q) => p.a.d.localeCompare(q.a.d)).slice(0, W < 1400 ? 2 : 3); for (const q of this.ties) q.low = false; for (const q of N) q.low = true; const px = 16, top = 118;
     this.lo = H - 90; this.hi = top; this._put(sel, W * (N.length > 1 ? .215 : .13), N.length ? Math.min(O.length ? H * .50 : H * .34, H - 170 - this._size(sel, 19).h - Math.max(...N.map((q) => this._size(q.a, px).h))) : H * .68, 19, true); const S = sel.to;
     // 以前的由近到遠往上排；光線先直直升過近的那則，再彎向遠的，不從字上穿過去
@@ -145,11 +153,11 @@ export class Rise {
     const W = s.width, H = s.height, tallCam = W <= 768, yaw = 172, el = 16.5 + (tallCam ? 3.5 : 0), F = dirOf(yaw, el), R = dirOf(yaw - 90, 0), U = [R[1] * F[2] - R[2] * F[1], R[2] * F[0] - R[0] * F[2], R[0] * F[1] - R[1] * F[0]];
     this.C = { W, H, F, R, U, T: Math.tan(s.fov / 2) };
     for (const q of this.things) q.on = false; for (const t of this.stars) { t.shown = false; t.tagged = false; } this.boxes = this._hud(); this.lines = []; for (const q of this.ties) q.low = false;
-    if (this.mode.k === 'ego') this._ego(this.mode.sel); else this._rise();
+    if (this.mode.k === 'ego') this._ego(this.mode.sel); else if (this.mode.k === 'find') this._find(this.mode.hits); else this._rise();
   }
   /** 每幀：星往該去的地方走，字跟著星 */
   tick(s, w) {
-    const m = this.modeOf(w), key = `${m.k}/${m.sel?.id || ''}/${s.width}x${s.height}/${s.fov.toFixed(3)}`, first = !this.key;
+    const m = this.modeOf(w), key = `${m.k}/${m.sel?.id || ''}${m.hits?.map((t) => t.id).join() || ''}/${s.width}x${s.height}/${s.fov.toFixed(3)}`, first = !this.key;
     if (key !== this.key) { this.key = key; this.mode = m; if (m.k === 'home') { for (const q of this.things) q.on = false; this.lines = []; } else this._layout(s); for (const t of this.stars) t.goal = m.k === 'home' ? t.home : ((p) => [p[0], p[1] + 1.6, p[2]])(this._at(...t.to)); }
     const k = s.reducedMotion || first || w.place !== 'heart' ? 1 : .11; let busy = false;
     for (const t of this.stars) { const g = t.goal, d = Math.abs(g[0] - t.x) + Math.abs(g[1] - t.y) + Math.abs(g[2] - t.z); if (!d) continue; const e = d < .05 ? 1 : k; t.x += (g[0] - t.x) * e; t.y += (g[1] - t.y) * e; t.z += (g[2] - t.z) * e; busy = true; }

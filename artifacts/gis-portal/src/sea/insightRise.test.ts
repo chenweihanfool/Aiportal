@@ -34,6 +34,19 @@ describe('心得從新到舊', () => {
       }
     }
   })
+  it('搜尋到的那則一定整句看得到；手機點開，以前的不會被後來的擠掉', () => {
+    const stars = Array.from({ length: 50 }, (_, i) => ({ id: `n${i}`, key: `heart/n${i}`, d: new Date(Date.UTC(2026, 11, 30) - i * 9 * 864e5).toISOString().slice(0, 10), full: '把事情寫下來是為了讓自己敢忘記，'.repeat(1 + (i % 3)), mind: 'ins', x: 0, y: 0, z: 0, raw: { ties: i < 49 ? [{ id: `n${i + 1}`, k: '又一次', how: '又一次', why: 'x' }] : [] } }))
+    for (const [width, height] of [[2000, 912], [1536, 730], [1280, 720], [390, 844], [390, 700]] as const) {
+      const R = new Rise(stars, '2027-01-01', width < 700), s = { width, height, fov: .75, basis: [[1, 0, 0], [0, 1, 0]], reducedMotion: true }
+      for (const t of stars) {
+        R.tick(s, { sel: null, match: new Set([t.key]), mindFilter: 'all', place: 'heart' })
+        const x = t as unknown as { say: { rows: Array<{ on: boolean }> }; prev: Array<{ b: { shown: boolean } }> }
+        expect(x.say.rows.every((r) => r.on)).toBe(true)
+        R.tick(s, { sel: t, mindFilter: 'all', place: 'heart' })
+        if (x.prev.length && (height > 700 || (x.prev[0]!.b as unknown as typeof x).say.rows.length < 3)) expect(x.prev[0]!.b.shown, `${width}x${height} ${t.id}`).toBe(true)
+      }
+    }
+  })
   it('不認得的關係、自己接自己的不收', () => {
     const m = parseInsightTies({ ties: [{ id: 'A', to: [{ id: 'A', k: '又一次' }, { id: 'B', k: '亂寫' }, { id: 'C', k: '改變了', how: 'h', why: 'w' }] }, { id: 'D', to: [] }] })
     expect([...m]).toEqual([['A', [{ id: 'C', k: '改變了', how: 'h', why: 'w' }]]])
