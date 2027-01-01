@@ -96,7 +96,7 @@ const testHeart = async () => {
   await shot(p, 'heart-all')
   check('進心得：在 heart', (await p.evaluate(() => __chart.state().place)) === 'heart')
 
-  // 從新到舊（7.13.0）：最新與多新、接著哪一則、往回走、沒關聯照實說、舊網址
+  // 從新到舊（7.14.0）：最新與多新、接著哪一則、往回走、沒關聯照實說、舊網址
   check('心得：寫出最新是哪天、最近三十天幾件', /最新：.+想通 \d+ 件・最近三十天 \d+ 件/.test(await p.locator('body').innerText()))
   const ghosts = () => p.evaluate(() => { const S = new Set(); for (let x = 4; x < innerWidth; x += 9) for (let y = 60; y < innerHeight - 70; y += 9) { const id = __chart.cargoAt(x, y); if (/^[VP]\d+$/.test(id || '')) S.add(id) } return [...S] })
   check('心得：沒畫出來的判準、人生觀點不到', (await ghosts()).length === 0, (await ghosts()).join())
