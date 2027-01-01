@@ -47,6 +47,13 @@ describe('心得從新到舊', () => {
       }
     }
   })
+  it('手機：兩則以前的，新的長、舊的短，也不會被後來的擠掉', () => {
+    const mk = (id: string, d: string, full: string, to: string[]) => ({ id, d, full, mind: 'ins', x: 0, y: 0, z: 0, raw: { ties: to.map((x) => ({ id: x, k: '又一次', how: '又一次', why: 'x' })) } })
+    const L = [mk('late', '2026-12-20', '後來的這一則大約有二十七個字要排成兩行才放得下喔', ['me']), mk('me', '2026-11-20', '自己', ['near', 'far']), mk('near', '2026-10-20', '比較近的這一則特別長，'.repeat(5), []), mk('far', '2026-08-20', '很短的舊句', [])]
+    const R = new Rise(L, '2027-01-01', true)
+    R.tick({ width: 390, height: 844, fov: .87, basis: [[1, 0, 0], [0, 1, 0]], reducedMotion: true }, { sel: L[1], mindFilter: 'all', place: 'heart' })
+    expect((L[2] as unknown as { shown: boolean }).shown).toBe(true)
+  })
   it('不認得的關係、自己接自己的不收', () => {
     const m = parseInsightTies({ ties: [{ id: 'A', to: [{ id: 'A', k: '又一次' }, { id: 'B', k: '亂寫' }, { id: 'C', k: '改變了', how: 'h', why: 'w' }] }, { id: 'D', to: [] }] })
     expect([...m]).toEqual([['A', [{ id: 'C', k: '改變了', how: 'h', why: 'w' }]]])
