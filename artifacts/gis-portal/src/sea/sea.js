@@ -1160,7 +1160,8 @@ function renderSearchResults() {
     if (pts.length > 0 && (state.mode === 'explore' || state.mode === 'place')) {
       searchFrameTimer = setTimeout(() => {
         if (state.query.trim() && (state.mode === 'explore' || state.mode === 'place')) {
-          const up = things.length && !state.searchIsles && ['stars', 'dims'].includes(state.searchTop) ? state.searchTop : null;
+          if (state.mode === 'place' && state.place === 'heart' && things.some((t) => t.place === 'heart')) return; // 心得裡找得到就留在這片天
+          const up = things.length && !state.searchIsles && ['stars', 'dims', 'heart'].includes(state.searchTop) ? state.searchTop : null;
           if (up) flyFar(placeCamera(up)); else scene3d.frameWorldPoints(pts);
         }
       }, 180);

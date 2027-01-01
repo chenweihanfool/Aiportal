@@ -56,10 +56,25 @@ export class Rise {
   _put(t, x, y, px, hot, bare) {
     const S = this._size(t, px), X = this.tall ? 46 : x + 16, W = t.say.when; W.px = px - 2; W.col = hot ? WARM : MUTE; W.on = true; W.at = [X, y + px * .72]; if (bare) S.h = px * 1.5;
     t.say.rows.forEach((r, n) => { r.px = px; r.col = hot ? WHITE : SOFT; r.on = !bare; r.at = [X, y + px * .72 + (n + 1) * px * 1.42]; });
-    t.to = [x, y]; t.shown = true; this.boxes.push([x - 8, y - px * .8, x + S.w, y - px * .8 + S.h]);
+    t.to = [x, y]; t.shown = true; this.boxes.push(Object.assign([x - 8, y - px * .8, x + S.w, y - px * .8 + S.h], { of: t }));
   }
   _clash(b, g = 8) { return this.boxes.some((q) => b[0] < q[2] + g && b[2] + g > q[0] && b[1] < q[3] + g && b[3] + g > q[1]); }
-  _curve(a, b, n = 20, low = false) { return Array.from({ length: n + 1 }, (_, i) => { const u = i / n; return [mix(a[0], b[0], ease(low === true ? Math.min(1, u * 2.6) : low ? Math.max(0, (u - low) / (1 - low)) : u)), mix(a[1], b[1], u)]; }); }
+  /** low：false＝順著彎；true＝先橫後直；數字＝先直到那裡再彎；{ hop }＝同一排的兩則，從字的上方跨過去 */
+  _curve(a, b, n = 20, low = false) {
+    if (low?.hop) return Array.from({ length: n + 1 }, (_, i) => { const u = i / n; return [mix(a[0], b[0], ease(ease(u))), mix(a[1], b[1], u) - low.hop * Math.sin(Math.PI * u) ** .3]; });
+    return Array.from({ length: n + 1 }, (_, i) => { const u = i / n; return [mix(a[0], b[0], ease(low === true ? Math.min(1, u * 2.6) : low ? Math.max(0, (u - low) / (1 - low)) : u)), mix(a[1], b[1], u)]; }); }
+  /** 線壓到幾個點的字 */
+  _hits(r, low) { const T = this.stars.filter((t) => t.shown).map((t) => { const W = t.say.when, L = t.say.rows.filter((q) => q.on).pop() || W, S = this._size(t, W.px + 2); return [W.at[0] - 3, W.at[1] - W.px - 1, t.to[0] + S.w, L.at[1] + 5]; }); return this._curve(r.a.to, r.b.to, 60, low).filter((p) => T.some((q) => p[0] > q[0] && p[0] < q[2] && p[1] > q[1] && p[1] < q[3])).length; }
+  /** 換個彎法；怎麼彎都會壓到字的，這條不畫，對方沒有別條線就收成星點（點開仍看得到） */
+  _bend(keep) {
+    this._turnLines(); for (let g = this.lines.length; g > 0; g--) {
+      const bad = this.lines.map((r) => [this._hits(r, r.low), r]).filter((q) => q[0]).sort((p, q) => q[0] - p[0])[0]; if (!bad) return;
+      const r = bad[1]; this.lines = this.lines.filter((q) => q !== r);
+      for (const t of [r.a, r.b]) if (!keep.includes(t) && !this.lines.some((q) => q.a === t || q.b === t)) { t.shown = false; for (const q of [t.say.when, ...t.say.rows]) q.on = false; this.boxes = this.boxes.filter((q) => q.of !== t); }
+      this._turnLines();
+    }
+  }
+  _turnLines() { for (const r of this.lines) { if (r.low?.hop) continue; let best = this._hits(r, r.low); for (const c of [false, true, .3, .5, .7, .85]) { if (!best) break; const n = this._hits(r, c); if (n < best) { best = n; r.low = c; } } } }
   _cross(a, b) { let n = 0; for (const p of this._curve(a, b).slice(1, -1)) if (this.boxes.some((q) => p[0] > q[0] + 6 && p[0] < q[2] + 6 && p[1] > q[1] && p[1] < q[3])) n++; return n; }
   /** 找離想要的位置最近、不壓到別人、連線也不穿過字的地方；真的沒有就只留星點 */
   _seat(t, x, y, px, from, lim) {
@@ -73,10 +88,10 @@ export class Rise {
   _through(a, b, q) { return this._curve(a, b).slice(0, -2).some((p) => p[0] > q[0] + 10 && p[0] < q[2] && p[1] > q[1] && p[1] < q[3]); }
   _tag(r) {
     if (!r.tag) return;
-    if (this.tall) { const o = r.b.say.when; if (r.b.tagged) return; r.b.tagged = true; r.tag.px = 13; r.tag.on = true; r.tag.at = [o.at[0] + wOf(o.text) * o.px + 12, o.at[1]]; return; } // 手機：接在舊的那則日期後面
-    const P = this._curve(r.a.to, r.b.to, 20, r.low), w = wOf(r.how) * 14 + 6;
+    if (this.tall) { const g = r.low === true ? r.a : r.b, o = g.say.when; if (g.tagged) return; g.tagged = true; r.tag.px = 13; r.tag.on = true; r.tag.at = [o.at[0] + wOf(o.text) * o.px + 12, o.at[1]]; return; } // 手機：接在對方那則的日期後面
+    const P = this._curve(r.a.to, r.b.to, 20, r.low), w = wOf(r.how) * 14 + 6, over = r.low === true || !!r.low?.hop;
     for (const n of r.low === true ? [6, 5, 4, 7, 3, 8, 2, 9, 10, 12] : [10, 8, 12, 6, 14, 5, 15, 4, 16]) for (const s of [1, -1]) {
-      const x = P[n][0], l = s > 0 ? x + 9 : x - w - 9, on = r.low === true ? P.filter((p) => p[0] > l - 10 && p[0] < l + w + 10).map((p) => p[1]) : [], y = on.length ? Math.min(P[n][1], ...on) - 17 : P[n][1], b = [l, y - 12, l + w, y + 12]; if (l < 8 || l + w > this.C.W - 8 || this._clash(b, 3)) continue;
+      const x = P[n][0], l = s > 0 ? x + 9 : x - w - 9, on = over ? P.filter((p) => p[0] > l - 10 && p[0] < l + w + 10).map((p) => p[1]) : [], y = on.length ? Math.min(P[n][1], ...on) - 17 : P[n][1], b = [l, y - 12, l + w, y + 12]; if (l < 8 || l + w > this.C.W - 8 || this._clash(b, 3)) continue;
       if (this._curve(r.a.to, r.b.to, 40, r.low).some((p) => p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3])) continue;
       if (this.lines.some((q) => q !== r && this._curve(q.a.to, q.b.to, 20, q.low).some((p) => p[0] > b[0] && p[0] < b[2] && p[1] > b[1] && p[1] < b[3]))) continue;
       r.tag.on = true; r.tag.at = [l, y + 10]; this.boxes.push(b); return;
@@ -94,16 +109,18 @@ export class Rise {
     else { lo = H - 98 - Math.max(0, ...hs); const ws = lead.map((t) => this._size(t, px).w), gap = Math.max(18, (W - 150 - ws.reduce((a, b) => a + b, 0)) / Math.max(1, n - 1)); let x = 44; lead.forEach((t, i) => { this._put(t, x, lo + px * .8, px, true); x += ws[i] + Math.min(gap, 130); }); }
     this.lo = lo; this.hi = hi;
     // 每一則接著的舊心得：日期近的先坐
-    const want = new Map(); lead.forEach((t) => t.prev.slice(0, 2).forEach((r, j) => { if (r.b.shown) return this.lines.push(r); (want.get(r.b) || want.set(r.b, []).get(r.b)).push({ r, x: t.to[0] + (tall ? 8 : j * 130 - 10) }); }));
+    const want = new Map(), hops = []; lead.forEach((t) => t.prev.slice(0, 2).forEach((r, j) => { if (r.b.shown) { if (!tall) { r.low = { hop: 36 + hops.length % 3 * 26 }; hops.push(r); } return this.lines.push(r); } (want.get(r.b) || want.set(r.b, []).get(r.b)).push({ r, x: t.to[0] + (tall ? 8 : j * 130 - 10) }); }));
     if (tall) { this._stack([...want].map(([b, L]) => ({ b, x: L[0].r.a.to[0], L: L.map((q) => q.r) })), lo - 8, hi, px - 1); want.clear(); }
-    for (const [b, L] of [...want].sort((p, q) => p[0].age - q[0].age)) { const y = Math.min(lo - (tall ? 50 : 84), this._yOf(b.age, lo, hi)); b.to = [L[0].x, y]; this._seat(b, L[0].x, y, px - (tall ? 1 : 2), L.map((q) => q.r.a.to), lim); this.lines.push(...L.map((q) => q.r)); }
-    this._rest(1); this.lines.forEach((r) => this._tag(r));
+    const over = Math.max(0, ...hops.map((r) => r.low.hop)), strips = hops.map((r) => [Math.min(r.a.to[0], r.b.to[0]), lo - r.low.hop - 26, Math.max(r.a.to[0], r.b.to[0]), lo - r.low.hop + 12]); this.boxes.push(...strips);
+    for (const [b, L] of [...want].sort((p, q) => p[0].age - q[0].age)) { const y = Math.min(lo - 84 - over, this._yOf(b.age, lo, hi)); b.to = [L[0].x, y]; this._seat(b, L[0].x, y, px - (tall ? 1 : 2), L.map((q) => q.r.a.to), lim); this.lines.push(...L.map((q) => q.r)); }
+    this.boxes = this.boxes.filter((q) => !strips.includes(q)); this._bend(lead); this._rest(1); this.lines.forEach((r) => this._tag(r));
     for (const m of this.marks) { const y = this._yOf(m.n, lo, hi), b = [W - 84, y - 20, W - 8, y + 2]; m.y = y; if (!tall && y > 118) { m.t.on = true; m.t.at = [W - 18, y - 2]; this.boxes.push(b); } }
   }
   /** 手機：舊的一則一則往上疊，放不下的只留星點（說明欄裡仍列得到） */
   _stack(L, lo, hi, px) {
     L.sort((p, q) => p.b.age - q.b.age); const hs = L.map((q) => this._size(q.b, px).h); let n = L.length, sum = hs.reduce((a, b) => a + b, 0) + n * 10; while (n && sum > lo - hi) sum -= hs[--n] + 10;
     const gap = n ? Math.min(46, (lo - hi - sum) / n) : 0; let y = lo; for (let i = 0; i < n; i++) { const q = L[i]; y -= hs[i] + gap; this._put(q.b, q.x, y + px * .8, px, false); y -= 10; this.lines.push(...q.L); }
+    return y;
   }
   /** 其餘的星：高低照時間，左右散開，不站在字上 */
   _rest() {
@@ -111,16 +128,18 @@ export class Rise {
   }
   _ego(sel) {
     const { W, H } = this.C, tall = this.tall, old = sel.prev.slice(0, 3), seen = new Set([sel, ...old.map((r) => r.b)]);
-    if (tall) { this.lo = H - 90; this.hi = 200; const y = H * .56 - 92; this._put(sel, 20, y, 15, true, true); this._stack(old.map((r) => ({ b: r.b, x: 20, L: [r] })), y - 20, 200, 14); this._rest(); this.lines.forEach((r) => this._tag(r)); return; }
+    if (tall) { // 後來的排在下面（最多兩則；上面還有以前的就留一則），自己只寫日期（全文在說明裡）
+      this.lo = H - 90; this.hi = 200; let y = H * .56 - 92; const N = (this.next.get(sel) || []).filter((q) => !seen.has(q.a)).sort((p, q) => q.a.d.localeCompare(p.a.d)).slice(0, old.length ? 1 : 2); for (const q of N) q.low = true;
+      if (N.length) y = this._stack(N.map((r) => ({ b: r.a, x: 20, L: [r] })), y + 10, 236, 14) - 12; this._put(sel, 20, y, 15, true, true); this._stack(old.map((r) => ({ b: r.b, x: 20, L: [r] })), y - 20, 200, 14); this._rest(); this.lines.forEach((r) => this._tag(r)); return; }
     const O = old.sort((p, q) => q.b.d.localeCompare(p.b.d)), N = (this.next.get(sel) || []).filter((q) => !seen.has(q.a)).sort((p, q) => p.a.d.localeCompare(q.a.d)).slice(0, W < 1400 ? 2 : 3); for (const q of this.ties) q.low = false; for (const q of N) q.low = true; const px = 16, top = 118;
     this.lo = H - 90; this.hi = top; this._put(sel, W * (N.length > 1 ? .215 : .13), N.length ? Math.min(O.length ? H * .50 : H * .34, H - 170 - this._size(sel, 19).h - Math.max(...N.map((q) => this._size(q.a, px).h))) : H * .68, 19, true); const S = sel.to;
     // 以前的由近到遠往上排；光線先直直升過近的那則，再彎向遠的，不從字上穿過去
     let y = S[1], under = 0; O.forEach((r, i) => {
-      const h = this._size(r.b, px).h, far = mix(S[1] - 150, top + 8, O.length < 2 ? .35 : i / (O.length - 1)); y = Math.max(top, Math.min(y - h - 26, far)); const x = Math.max(S[0] + 56 + i * 70, y < 228 ? 476 : 0);
+      const h = this._size(r.b, px).h, far = mix(S[1] - 150, top + 8, O.length < 2 ? .35 : i / (O.length - 1)); if (y - h - 12 < top) return; y = Math.max(top, Math.min(y - h - 26, far)); const x = Math.max(S[0] + 56 + i * 70, y < 228 ? 476 : 0);
       r.low = under ? clamp((S[1] - under) / (S[1] - y), .02, .85) : false; this._put(r.b, x, y, px, false); under = y - 18;
     });
     const b0 = S[1] + this._size(sel, 19).h; N.forEach((r, i) => { const y = Math.min(b0 + 70, H - 92 - this._size(r.a, px).h); this._put(r.a, W * (W < 1400 ? [.03, .3] : [.03, .24, .43])[i], y, px, false); });
-    this.lines = [...O.filter((r) => r.b.shown && r.a.shown), ...N.filter((r) => r.a.shown)]; this._rest(); this.lines.forEach((r) => this._tag(r));
+    this.lines = [...O.filter((r) => r.b.shown && r.a.shown), ...N.filter((r) => r.a.shown)]; this._bend([sel]); this._rest(); this.lines.forEach((r) => this._tag(r));
   }
   _layout(s) {
     const W = s.width, H = s.height, tallCam = W <= 768, yaw = 172, el = 16.5 + (tallCam ? 3.5 : 0), F = dirOf(yaw, el), R = dirOf(yaw - 90, 0), U = [R[1] * F[2] - R[2] * F[1], R[2] * F[0] - R[0] * F[2], R[0] * F[1] - R[1] * F[0]];

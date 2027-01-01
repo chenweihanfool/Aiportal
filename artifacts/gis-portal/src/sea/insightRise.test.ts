@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error 場景檔是純 JS
-import { agoText, tiesOf, wrapText } from './insightRise.js'
+import { Rise, agoText, tiesOf, wrapText } from './insightRise.js'
 import { parseInsightTies } from './seaTies'
 
 describe('心得從新到舊', () => {
@@ -17,6 +17,22 @@ describe('心得從新到舊', () => {
     expect(tiesOf({ rel: '修正', after: 'A' })).toEqual([{ id: 'A', k: '更進一步', how: '', why: '' }])
     expect(tiesOf({ rel: '修正', after: 'A', ties: [{ id: 'B', k: '又一次', how: 'x', why: 'y' }] })[0].id).toBe('B')
     expect(tiesOf({ rel: '新想法' })).toEqual([])
+  })
+  it('不管怎麼接，線都不壓到字、字不互疊', () => {
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    for (let round = 0; round < 40; round++) {
+      const stars = Array.from({ length: 40 }, (_, i) => ({ id: `n${i}`, d: new Date(Date.UTC(2026, 11, 30) - Math.floor(i * i * .2) * 864e5).toISOString().slice(0, 10), full: '把事情寫下來是為了讓自己敢忘記，'.repeat(1 + Math.floor(rnd() * 3)), mind: 'ins', x: 0, y: 0, z: 0, raw: {} as Record<string, unknown> }))
+      stars.forEach((t, i) => { const older = stars.slice(i + 1).filter((o) => o.d < t.d); t.raw = { ties: [0, 1].flatMap(() => (older.length && rnd() < .7 ? [{ id: older[Math.floor(rnd() * (rnd() < .5 ? Math.min(5, older.length) : older.length))]!.id, k: '又一次', how: '從想怎麼談，到只要聽', why: 'x' }] : [])).filter((x, n, L) => L.findIndex((y) => y.id === x.id) === n) } })
+      for (const [width, height] of [[2000, 912], [1536, 730], [1280, 720], [390, 844]] as const) {
+        const R = new Rise(stars, '2027-01-01', width < 700)
+        for (const sel of [null, stars[0], stars[7], stars[20]]) {
+          R.tick({ width, height, fov: .75, basis: [[1, 0, 0], [0, 1, 0]], reducedMotion: true }, { sel, mindFilter: 'all', place: 'heart' })
+          expect(R.lines.reduce((n: number, r: { low: unknown }) => n + R._hits(r, r.low), 0)).toBe(0)
+          const B = R.boxes.filter((b: { of?: unknown }) => b.of) as number[][]
+          expect(B.some((a, i) => B.some((b, j) => i < j && a[0]! < b[2]! && b[0]! < a[2]! && a[1]! < b[3]! && b[1]! < a[3]!))).toBe(false)
+        }
+      }
+    }
   })
   it('不認得的關係、自己接自己的不收', () => {
     const m = parseInsightTies({ ties: [{ id: 'A', to: [{ id: 'A', k: '又一次' }, { id: 'B', k: '亂寫' }, { id: 'C', k: '改變了', how: 'h', why: 'w' }] }, { id: 'D', to: [] }] })

@@ -36,7 +36,7 @@ export function buildHeartThings(life, tall) {
   const ruleBy = new Map(H.rules.map((r) => [r.id, r])), homed = new Set();
   // 先決定每條判準住在哪一面：住第一個提到它的，其餘的面用線連過去
   const faces = H.faces.slice(0, slots.length).map((f, n) => ({ f, slot: slots[n], own: f.principles.filter((p) => ruleBy.has(p) && !homed.has(p) && homed.add(p)) }));
-  const putIns = (i, dy, el) => put({ id: i.id, mind: 'ins', text: `${+i.d.slice(5, 7)}/${+i.d.slice(8)}　${short(i.t, 15)}`, full: i.t, h: 4.4, col: REL_COL[i.rel] || [.95, .95, .95], d: i.d, fresh: nowD - dnum(i.d) <= 30, mag: .34, raw: i }, dy, el);
+  const putIns = (i, dy, el) => put({ id: i.id, mind: 'ins', text: `${nowD - dnum(i.d) > 330 ? `${i.d.slice(0, 4)}/` : ''}${+i.d.slice(5, 7)}/${+i.d.slice(8)}　${short(i.t, 15)}`, full: i.t, h: 4.4, col: REL_COL[i.rel] || [.95, .95, .95], d: i.d, fresh: nowD - dnum(i.d) <= 30, mag: .34, raw: i }, dy, el);
   const putRule = (id, dy, el) => {
     const r = ruleBy.get(id), L = insOf.get(id) || [];
     const t = put({ id, mind: 'rule', text: r.name, full: r.name, h: 5.4, col: [1, .94, .80], mag: clamp(.62 + L.length / 40, .62, 1), raw: { ...r, ins: L } }, dy, el); at.set(id, [dy, el]);

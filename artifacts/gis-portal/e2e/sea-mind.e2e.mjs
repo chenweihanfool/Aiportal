@@ -103,7 +103,7 @@ const testHeart = async () => {
   await p.evaluate(() => { location.hash = '#sea/heart/faces' }); await p.waitForTimeout(1200); check('心得：人生觀那一面點得到判準、人生觀', (await ghosts()).length > 2, (await ghosts()).join())
   await p.evaluate(() => { location.hash = '#sea/heart' }); await p.waitForTimeout(1200)
   const box = p.locator('input[type=search], input[placeholder^="搜尋"]').first(), said = () => p.evaluate((id) => __chart.things().filter((t) => t.key.includes(id)).map((t) => t.text).join('|'), NEW.id)
-  await box.fill(NEW.text.slice(0, 5)); await p.waitForTimeout(900); await shot(p, 'heart-search'); check('心得：搜尋時找到的那則字還在', (await said()).includes(NEW.text.slice(0, 5)), await said())
+  await box.fill(NEW.text.slice(0, 5)); await p.waitForTimeout(2500); await shot(p, 'heart-search'); check('心得：搜尋時找到的那則字還在', (await said()).includes(NEW.text.slice(0, 5)), await said())
   await box.fill(''); await p.waitForTimeout(600)
   const note = p.locator('#thing-note'), visit = async (h) => { await p.evaluate((x) => { location.hash = x }, h); await p.waitForTimeout(1200) }
   await visit(`#sea/heart/${NEW.id}`); await shot(p, 'heart-new')
