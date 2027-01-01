@@ -38,7 +38,7 @@ export const PLACES = {
   today: { name: '今天', cam: { yaw: -17, pitch: 5.5, dist: 30, target: [-26, 3.4, 56] }, tall: { yaw: -26, pitch: 7, dist: 32, target: [-24, 5.2, 58] } },
   ideas: { name: '想法', sub: '每個念頭站在它出現的那天，亮的做成了，沉的放下了', cam: { yaw: 38, pitch: 17, dist: 78, target: [-181, 0, -8] }, tall: { yaw: 52, pitch: 24, dist: 84, target: [-166, 0, 0] } },
   days: { name: '日子', sub: '越遠越久以前', cam: { yaw: 172, pitch: 10, dist: 30, target: [-41, 1.6, 113] }, tall: { yaw: 174, pitch: 15, dist: 32, target: [-40, 1.6, 116] } },
-  heart: { name: '心得', sub: '日子裡想通的事，升上來成了星；圍在一起的，撐著同一條判準', ...heartPlaceCam() },
+  heart: { name: '心得', sub: '剛想通的貼著海面，越久升得越高', ...heartPlaceCam() },
   ahead: aheadPlaceCam(NOW),
   trips: { name: '旅途', sub: '走過的地方，照片立在水上', cam: { yaw: 10, pitch: 11, dist: 54, target: [171, 2.4, 6] }, tall: { yaw: 14, pitch: 16, dist: 62, target: [172, 2, 4] } },
   people: { name: '人', sub: '一個人一盞燈，離你越近，越是最近才往來的', cam: { yaw: BAY_YAW, pitch: 15, dist: 44, target: [88, 1.4, 150] }, tall: { yaw: BAY_YAW, pitch: 24, dist: 54, target: [88, 1.4, 150] } },
@@ -524,7 +524,7 @@ export class World3D {
   /** 每幀：算螢幕位置、挑哪些字站得出來（近的先、不互相蓋、不蓋介面） */
   layout(dt) {
     const s = this.s, W = s.width, H = s.height, k0 = (H * 0.5) / Math.tan(s.fov * 0.5), e = s.eye, list = [];
-    const lampBusy = this.board?.lamps.tick(s, this.place === 'ideas' && !!boardMode(this.ideaFilter) && !this.flow.on, this.sel?.place === 'ideas' && this.board.open.has(this.sel) ? { t: this.sel, at: this.board.selfAt(this.sel) } : null), wkBusy = this.wake?.tick(this, s.reducedMotion) || lampBusy, trBusy = (this.timeRiver ? this.timeRiver.tick(s, this.place, W > 768, !!this.flow.on) : false) || wkBusy || this.flow.tick(s.reducedMotion);
+    const riseBusy = this.heart?.rise.tick(s, this); const lampBusy = this.board?.lamps.tick(s, this.place === 'ideas' && !!boardMode(this.ideaFilter) && !this.flow.on, this.sel?.place === 'ideas' && this.board.open.has(this.sel) ? { t: this.sel, at: this.board.selfAt(this.sel) } : null), wkBusy = this.wake?.tick(this, s.reducedMotion) || lampBusy || riseBusy, trBusy = (this.timeRiver ? this.timeRiver.tick(s, this.place, W > 768, !!this.flow.on) : false) || wkBusy || this.flow.tick(s.reducedMotion);
     const mobile = W <= 768, minPx = mobile ? 21 : 23, maxPx = mobile ? 34 : 42;
     const padRatio = this._padRatio ?? (PAD / ROW);
     const tourStop = (this.taiwan && this.place === 'trips' && this.sel?.twStop) ? this.sel : null;
@@ -588,7 +588,7 @@ export class World3D {
       }
 
       const dx = px - e[0], dz = pz - e[2], D2 = dx * dx + dz * dz;
-      const maxD = t.ridge || t.star || t.star0 || t.mind || t.wk === 'part' || t.wk === 'node' || t.wk === 'cword' ? 420 : (t.place === 'days' || t.place === 'ahead') ? 260 : 190;
+      const maxD = t.ridge || t.star || t.star0 || t.mind || t.rise || t.wk === 'part' || t.wk === 'node' || t.wk === 'cword' ? 420 : (t.place === 'days' || t.place === 'ahead') ? 260 : 190;
       if (D2 > maxD * maxD) continue;
       const p = s.project(px, py, pz); if (!p || p.depth < 1.2) continue;
       const D = Math.sqrt(D2), pxPer = k0 / p.depth;
@@ -663,7 +663,7 @@ export class World3D {
       }
       if (t.cg) twVis = sel || hit ? 1 : cargoShows(t, this);
       else if (t.tw) twVis = sel || hit ? 1 : towerShows(t, this);
-      else if (t.place === 'heart' || t.place === 'ideas') { const bs = this.board && t.place === 'ideas' ? boardShows(t, this) : null; twVis = bs !== null ? bs : sel || hit ? 1 : mindShows(t, this); }
+      else if (t.place === 'heart' || t.place === 'ideas') { const bs = this.board && t.place === 'ideas' ? boardShows(t, this) : null; twVis = bs !== null ? bs : (sel || hit) && !(t.mind === 'ins' && this.heart.rise.active) ? 1 : mindShows(t, this); }
       else if (this.wake && (t.wk || t.place === 'stars' || t.place === 'people')) twVis = sel && (t.wk === 'case' || t.wk === 'use' || t.star || this.board?.open.has(t)) ? 0 : sel || (hit && !t.owner) ? 1 : wakeShows(t, this); // 選中的船：名字在旁邊的說明裡，海上讓給每一站
       t.away = this.place === 'dims' || hidePhoto || (this.taiwan && t.place === 'trips' && !this.taiwan.matchesFilter(t));
       t.vis = off ? 0 : (mine || hit || sel ? vis * tAlpha * twVis : 0) * (this.match && !hit && !sel ? 0 : 1);

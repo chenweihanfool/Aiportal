@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest'
+// @ts-expect-error 場景檔是純 JS
+import { agoText, tiesOf, wrapText } from './insightRise.js'
+import { parseInsightTies } from './seaTies'
+
+describe('心得從新到舊', () => {
+  it('多久以前講人話', () => {
+    expect(['2027-01-01', '2026-12-30', '2026-12-23', '2026-07-30', '2025-02-02'].map((d) => agoText(d, '2027-01-01'))).toEqual(['今天', '前天', '9 天前', '5 個月前', '1 年多前'])
+  })
+  it('斷行不漏字、標點不在行首、最後一行不落單', () => {
+    const s = '以前說盡量不要有太多意見，現在發現對長輩不是盡量，而是完全不要。', L: string[] = wrapText(s, 15)
+    expect(L.join('')).toBe(s)
+    expect(L.every((x) => !/^[，。]/.test(x))).toBe(true)
+    expect(L[L.length - 1]!.length).toBeGreaterThan(3)
+  })
+  it('有判好的關聯就用它，沒有才用萃取時記的那一則', () => {
+    expect(tiesOf({ rel: '修正', after: 'A' })).toEqual([{ id: 'A', k: '更進一步', how: '', why: '' }])
+    expect(tiesOf({ rel: '修正', after: 'A', ties: [{ id: 'B', k: '又一次', how: 'x', why: 'y' }] })[0].id).toBe('B')
+    expect(tiesOf({ rel: '新想法' })).toEqual([])
+  })
+  it('不認得的關係、自己接自己的不收', () => {
+    const m = parseInsightTies({ ties: [{ id: 'A', to: [{ id: 'A', k: '又一次' }, { id: 'B', k: '亂寫' }, { id: 'C', k: '改變了', how: 'h', why: 'w' }] }, { id: 'D', to: [] }] })
+    expect([...m]).toEqual([['A', [{ id: 'C', k: '改變了', how: 'h', why: 'w' }]]])
+    expect(parseInsightTies(null).size).toBe(0)
+  })
+})

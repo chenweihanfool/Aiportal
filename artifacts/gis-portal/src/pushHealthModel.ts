@@ -13,7 +13,7 @@ export const FEED_DEST: Readonly<Record<string, readonly [string, string]>> = {
   'feed-topics': ['做法', '#isles'], 'feed-way-steps': ['業務', '#isles'], 'feed-idea-ties': ['想法', '#sea/ideas'], 'feed-kb-arch-stats': ['知識怎麼流', '#sea/tower/~flow'],
   'hermes-ideas': ['想法', '#sea/ideas'], 'feed-idea-map': ['想法', '#sea/ideas'],
   'feed-idea-collisions': ['想法', '#sea/ideas'], 'feed-thought-context': ['想法', '#sea/ideas'],
-  'feed-insight-principles': ['心得', '#sea/heart'], 'feed-insight-views': ['心得', '#sea/heart'], 'feed-insight-weave': ['心得', '#sea/heart'],
+  'feed-insight-principles': ['心得', '#sea/heart'], 'feed-insight-views': ['心得', '#sea/heart'], 'feed-insight-weave': ['心得', '#sea/heart'], 'feed-insight-ties': ['心得', '#sea/heart'],
   'feed-hermes-reports': ['往前', '#sea/ahead/report'], 'feed-topic-nudges': ['今天', '#'],
   'hermes-timeline': ['日子', '#time/day'],
   'feed-works': ['台灣', '#sea/trips'], 'feed-goal-ai': ['目標', '#sea/sun'], 'feed-big-spend': ['開銷', '#sea/spend'],
