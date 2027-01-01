@@ -85,7 +85,7 @@ const farLink = async () => {
   const q = await open('#time/day/2011-12-15', { over: LONG, nogl: true }); await q.waitForTimeout(3500); const t = await text(q); check('文字版：最早那天讀得到', /虛構往事第1件2011/.test(t) && /這天沒有日報，記下了/.test(t), t.slice(0, 200)); await clean(q, '最早那天（文字版）')
 }
 
-// 2019 起的舊日記：兩千天只有原文、沒有日報（7.14.0）。圖片一張拿得到、一張拿不到
+// 2019 起的舊日記：兩千天只有原文、沒有日報（7.15.0）。圖片一張拿得到、一張拿不到
 const OLD = '2019-09-02', N_OLD = 2000, OWN = (d) => ({ ...D0, periodKey: d, startDate: d, endDate: d, title: d, summary: '', hasReport: false, reportScore: null, events: [], eventCount: 0, diaryTitle: `虛構舊日記${d}` })
 const OLDS = [...ALL.filter((x) => x.hasReport), ...Array.from({ length: N_OLD }, (_, i) => OWN(new Date(Date.parse(OLD) + (N_OLD - 1 - i) * 864e5).toISOString().slice(0, 10)))], asked = []
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#ff30b0"/><stop offset="1" stop-color="#a01060"/></linearGradient></defs><rect width="800" height="600" fill="url(#g)"/><path d="M50 500L400 100L750 500" stroke="#234" stroke-width="50" fill="none"/></svg>'

@@ -1,5 +1,5 @@
 // 做法的每一句落在業務哪一步（way-steps）、想法怎麼來的與關聯（idea-ties）。知識庫每晚判好推來；還沒有就當沒有。
-import type { SeaIdeaTie, SeaLife } from './seaData'
+import type { SeaIdeaTie, SeaInsightTie, SeaLife } from './seaData'
 
 const rec = (x: unknown): Record<string, unknown> => (x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : {})
 const recs = (x: unknown): Array<Record<string, unknown>> => (Array.isArray(x) ? x.map(rec) : [])
@@ -22,6 +22,18 @@ export function withWaySteps(stars: SeaLife['stars'], ways: ReadonlyMap<string, 
     const w = ways.get(s.id); if (!w || !harbours.has(w.h) || (s.h && s.h !== w.h)) return s
     return { ...s, h: w.h, on: w.on }
   })
+}
+
+const TIE_KINDS = new Set(['更進一步', '又一次', '改變了', '兩邊拉扯'])
+/** 心得接著以前哪幾則（insight-ties）；關係不認得的、自己接自己的不要 */
+export function parseInsightTies(payload: unknown): Map<string, SeaInsightTie[]> {
+  const out = new Map<string, SeaInsightTie[]>()
+  for (const r of recs(rec(payload)['ties'])) {
+    const id = str(r['id']); if (!id) continue
+    const to = recs(r['to']).map((t) => ({ id: str(t['id']), k: str(t['k']), how: str(t['how']), why: str(t['why']) })).filter((t) => t.id && t.id !== id && TIE_KINDS.has(t.k))
+    if (to.length > 0) out.set(id, to)
+  }
+  return out
 }
 
 export function parseIdeaTies(payload: unknown): Map<string, SeaIdeaTie> {

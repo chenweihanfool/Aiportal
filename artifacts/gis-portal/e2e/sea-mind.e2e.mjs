@@ -23,6 +23,8 @@ const SEA = {
 const data = structuredClone(responses)
 const firstInsId = data['/api/insights'].insights[0].id
 data['/api/feed/idea-ties'] = { available: true, payload: { generatedAt: `${TODAY}T00:00:00Z`, ideas: [{ id: 'IDEA-0001', at: '09:10', from: '整理照片時一直重複改檔名', quote: '又把同一批檔名改了三次', said: '', to: [{ stop: 'aa/in', why: '收件時不用再改檔名' }], ins: [{ id: firstInsId, why: '都在說重複的事交給機器', t: data['/api/insights'].insights[0].text, d: at(9) }] }] } }
+const INS = [...data['/api/insights'].insights].sort((a, b) => b.date.localeCompare(a.date)), NEW = INS[0], OLD = INS.find((x) => x.date < NEW.date), LONE = INS.find((x) => x !== NEW && x !== OLD)
+data['/api/feed/insight-ties'] = { available: true, payload: { generatedAt: `${TODAY}T00:00:00Z`, ties: [{ id: NEW.id, to: [{ id: OLD.id, k: '改變了', how: '從照清單到看當天', why: '以前先列清單；這次看當天。' }] }] } }
 data['/api/insights'].insights.forEach((x, i) => { x.evidence = `虛構原文第 ${i + 1} 段` })
 
 const V2 = data['/api/feed/insight-views'].payload.faces.find((f) => f.id === 'V2')
@@ -93,6 +95,27 @@ const testHeart = async () => {
   await ready(p)
   await shot(p, 'heart-all')
   check('進心得：在 heart', (await p.evaluate(() => __chart.state().place)) === 'heart')
+
+  // 從新到舊（7.14.0）：最新與多新、接著哪一則、往回走、沒關聯照實說、舊網址
+  check('心得：寫出最新是哪天、最近三十天幾件', /最新：.+想通 \d+ 件・最近三十天 \d+ 件/.test(await p.locator('body').innerText()))
+  const ghosts = () => p.evaluate(() => { const S = new Set(); for (let x = 4; x < innerWidth; x += 9) for (let y = 60; y < innerHeight - 70; y += 9) { const id = __chart.cargoAt(x, y); if (/^[VP]\d+$/.test(id || '')) S.add(id) } return [...S] })
+  check('心得：沒畫出來的判準、人生觀點不到', (await ghosts()).length === 0, (await ghosts()).join())
+  await p.evaluate(() => { location.hash = '#sea/heart/faces' }); await p.waitForTimeout(1200); check('心得：人生觀那一面點得到判準、人生觀', (await ghosts()).length > 2, (await ghosts()).join())
+  await p.evaluate(() => { location.hash = '#sea/heart' }); await p.waitForTimeout(1200)
+  const box = p.locator('input[type=search], input[placeholder^="搜尋"]').first(), said = () => p.evaluate((id) => __chart.things().filter((t) => t.key.includes(id)).map((t) => t.text).join('|'), NEW.id)
+  await box.fill(NEW.text.slice(0, 5)); await p.waitForTimeout(2500); await shot(p, 'heart-search'); check('心得：搜尋時找到的那則字還在', (await said()).includes(NEW.text.slice(0, 5)), await said())
+  const deep = INS.at(-1); await box.fill(deep.text.slice(0, 6)); await p.waitForTimeout(2500); check('心得：搜尋很久以前的那則，字也看得到', (await p.evaluate((id) => __chart.things().filter((t) => t.key.includes(id)).map((t) => t.text).join('|'), deep.id)).includes(deep.text.slice(0, 5)))
+  await box.fill(''); await p.waitForTimeout(600)
+  const note = p.locator('#thing-note'), visit = async (h) => { await p.evaluate((x) => { location.hash = x }, h); await p.waitForTimeout(1200) }
+  await visit(`#sea/heart/${NEW.id}`); await shot(p, 'heart-new')
+  check('心得：看得到接著以前的哪一則、怎麼變', /接著以前的[\s\S]*改變了：從照清單到看當天[\s\S]*以前先列清單；這次看當天/.test(await note.innerText()), await note.innerText())
+  await p.locator('.tn-tied').first().click(); await p.waitForTimeout(1200)
+  check('心得：點以前那則會過去，也看得到後來又想到', p.url().endsWith(OLD.id) && /後來又想到[\s\S]*從照清單到看當天/.test(await note.innerText()), p.url())
+  await visit(`#sea/heart/${NEW.id}`); await p.locator('.tn-nav button', { hasText: '後一個' }).click(); await p.waitForTimeout(900)
+  const day = p.url().match(/INS-(\d{4}-\d\d-\d\d)/)?.[1]
+  check('心得：後一個是更早的', !!day && day <= NEW.date && !p.url().endsWith(NEW.id), p.url())
+  await visit(`#sea/heart/${LONE.id}`); check('心得：沒關聯的照實說', /還沒找到跟以前哪一則有關/.test(await note.innerText()), await note.innerText())
+  await visit('#sea/heart/new'); check('心得：舊網址「最近的」回到從新到舊', (await p.locator('#mind-bars [aria-current=true]').innerText()) === '從新到舊')
 
   // 點判準 P1 與換分頁
   await p.evaluate(() => { location.hash = '#sea/heart/P1' })
@@ -354,8 +377,9 @@ const testTextViews = async () => {
   check('文字版・心得列得出人生觀／判準／心得／橋／拉扯',
     /時間/.test(heartTv) && /改過/.test(heartTv) && /先保住早上/.test(heartTv) && /早上跟陪伴都要留白/.test(heartTv) && /交代清楚跟忍住不插手/.test(heartTv),
     heartTv.slice(0, 300))
+  check('文字版・心得寫得出最新的與接著哪一則', /最新的/.test(heartTv) && /改變了：從照清單到看當天/.test(heartTv), heartTv.slice(0, 400))
   // 點得到海上那一件
-  await p.locator('#text-view button.tv-stop-name', { hasText: '先保住早上' }).first().click()
+  await p.locator('#text-view button[data-key="heart/P1"]').first().click()
   await p.waitForTimeout(900)
   check('文字版點判準回到海上那一件', p.url().endsWith('#sea/heart/P1') && (await p.locator('#text-view').isHidden()), p.url())
 

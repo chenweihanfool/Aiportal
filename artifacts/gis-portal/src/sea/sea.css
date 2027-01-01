@@ -1468,3 +1468,10 @@ button.flt-from { background: none; border: 0; text-align: left; cursor: pointer
 #idea-quick { transition: opacity .25s; }
 #idea-quick .iq-full { max-width: min(420px, calc(100vw - 134px)); font-size: 18px; line-height: 1.4; font-weight: 600; color: var(--gold); }
 #idea-quick .iq-sub { font-size: 15px; }
+
+/* 心得：接著以前的哪一則 */
+#thing-note .tn-tied { display: block; margin: 4px 0 2px; padding: 0; text-align: left; font-size: 16px; line-height: 1.5; color: var(--ink); text-shadow: inherit; cursor: pointer; }
+#thing-note .tn-tied:hover { color: #fff; }
+#thing-note .tn-tied .tn-d { display: block; }
+#thing-note .tn-tied + p { font-size: 15px; color: var(--ink-muted); }
+#thing-note .tn-tied + p b { color: #ffdc94; font-weight: 600; }

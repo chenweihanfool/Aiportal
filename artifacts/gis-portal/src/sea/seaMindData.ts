@@ -176,6 +176,7 @@ export function heartOf({ insights, principles, views, weave, verdicts, viewVote
         ...(rule ? { rule } : {}),
         ...(idea ? { idea } : {}),
         ...(ins.parent ? { after: ins.parent } : {}),
+        ...(ins.time ? { tm: ins.time } : {}),
         ...(ins.links.people.length > 0 ? { who: ins.links.people.flatMap((p) => [...new Set([p.id, p.dossier ?? p.name])]) } : {}),
       }
     })

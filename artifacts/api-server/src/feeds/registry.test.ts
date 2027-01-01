@@ -61,6 +61,15 @@ describe("feed registry", () => {
     for (const i of [{ ...tie, id: "X-1" }, { ...tie, at: "9點" }, { ...tie, to: [{ stop: "re", why: "x" }] }, { ...tie, to: Array(3).fill(tie.to[0]) }, { ...tie, ins: [{ ...tie.ins[0], d: "" }] }]) expect(validateFeedRequest("idea-ties", body({ generatedAt: g, ideas: [i] })).ok, JSON.stringify(i)).toBe(false);
   });
 
+  it("insight-ties：推送端的形狀通過；不認得的關係、空的、太多條、太長被擋", () => {
+    const body = (ties: unknown) => ({ schemaVersion: 1, generatedAt: "2027-01-01", payload: { generatedAt: "2027-01-01T23:00:00+08:00", ties } });
+    const to = { id: "INS-2026-11-14-0123abcd", k: "改變了", how: "從照清單，到看當天", why: "以前先列清單；這次看當天。" }, tie = { id: "INS-2026-12-30-0123abcd", to: [to] };
+    for (const t of [[], [tie], [{ ...tie, to: [to, { ...to, how: "" }] }]]) expect(validateFeedRequest("insight-ties", body(t)).ok).toBe(true);
+    for (const t of [{ ...tie, to: [] }, { ...tie, to: [to, to, to] }, { ...tie, to: [{ ...to, k: "很像" }] }, { ...tie, to: [{ ...to, why: "" }] }, { ...tie, to: [{ ...to, how: "長".repeat(17) }] }, { ...tie, x: 1 }]) {
+      expect(validateFeedRequest("insight-ties", body([t])).ok).toBe(false);
+    }
+  });
+
   it("big-spend：推送端的形狀通過；總資產、壞編號、負數、沒說過的夢想被擋", () => {
     const body = (payload: unknown) => ({ schemaVersion: 1, generatedAt: "2026-12-31", payload });
     const item = { id: "b20260301-1", d: "2026-03-01", t: "測試洗衣機", price: 30000, own: 18000, share: "家人分擔 12,000", parts: 12, keep: false, use: null, q: "洗衣機下訂了", joy: [{ d: "2026-03-09", q: "這台真的安靜" }] };

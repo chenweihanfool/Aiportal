@@ -264,7 +264,12 @@ export interface SeaHeartRule {
   rounds: SeaHeartRound[]
 }
 export type SeaInsightRel = '新想法' | '強化' | '修正' | '推翻'
+export interface SeaInsightTie { id: string; k: string; how: string; why: string }
 export interface SeaHeartInsight {
+  /** 接著以前哪幾則：關係、線上的短句、說明（feed insight-ties；沒有就只看 after） */
+  ties?: SeaInsightTie[]
+  /** 那天幾點 */
+  tm?: string
   /** 接著哪一則想通的、跟誰有關 */
   after?: string
   who?: string[]
