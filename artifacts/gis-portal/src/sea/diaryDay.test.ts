@@ -59,6 +59,10 @@ describe('日記新結構', () => {
     expect(S[1]!.links).toEqual([{ t: '回到 2025 年 1 月 3 日 ›', to: '#time/day/2025-01-03', day: '2025-01-03' }, { t: '查：某農業手冊 ↗', href: 'https://example.com/a' }])
     expect(S.find((s) => s.id.startsWith('rest') && s.title === '史家評')?.say).toEqual(['舊｜去年春天｜沒有日期'])
   })
+  it('史家評沒有評、只剩舊日記與出處：原樣留著', () => {
+    const S = diaryStops(parseDiaryDay('- 🏷️ 這一天：下雨\n- 🖋️ 史家評：題目\n  - 舊｜2025-01-03｜先買土\n  - 據｜某手冊｜https://example.com/a\n')!, '2026-01-10', () => undefined)
+    expect(S.map((s) => s.say.join()).join()).toMatch(/題目.*先買土.*某手冊/)
+  })
   it('沒有時刻、只剩一兩段也照新結構讀，不編造時段', () => {
     const S = buildDayStops({ ...(detail as object), bodyMd: '- 🏷️ 這一天：下雨\n- 🖋️ 史家評：雨天也算一天\n  - 評｜我的判斷：記下來。\n  - 據｜某氣象史｜https://example.com/r\n' } as never, { today: '2026-01-10' })
     expect(S.map((s) => s.id)).toEqual(['name', 'verdict-0'])

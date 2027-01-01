@@ -39,7 +39,7 @@ export function parseDiaryDay(md: string): DiaryDay | null {
         else if (k === '舊' && /^\d{4}-\d\d-\d\d$/.test(a) && b.join('')) V.old.push({ date: a, text: plain(b.join('｜')) })
         else odd.push(r)
       }
-      if (V.text.length) D.verdicts.push(V); else keep(s.title, [lead])
+      if (V.text.length) D.verdicts.push(V); else keep(s.title, [lead, ...rows.filter((r) => !odd.includes(r))]) // 沒有評也不讓舊日記與出處不見
       keep(s.title, odd)
     } else if (s.title === '時刻') {
       const odd: string[] = lead ? [lead] : []
