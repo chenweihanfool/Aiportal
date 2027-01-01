@@ -1,5 +1,5 @@
 // 「日子」一天一道浪與日記新結構（7.6.0）：虛構資料。手動執行，不在 CI，跑法同 sea-things.e2e.mjs
-import { at, data, open, ready, text, shot, hashOf, note, clean, check, run, finish } from './fixtures/sea-page.mjs'
+import { at, TODAY, data, open, ready, text, shot, hashOf, note, clean, check, run, finish } from './fixtures/sea-page.mjs'
 
 const D = at(1), PREV = at(2), key = (d) => `/api/hermes-timeline/day/${d}`
 const body = `🌙 每日精煉洞察 ${D}
@@ -119,9 +119,46 @@ const pastText = async () => {
   check('文字版：附的圖畫得出來', await p.locator('canvas.tv-pic').evaluateAll((c) => c.length === 1 && c[0].width === 800)); await clean(p, '舊日記（文字版）')
 }
 
+// 歷年今天（7.16.0）：四個虛構年份的同一天，最新那年的日報引到最早那年
+const YD = ['2026-03-05', '2025-03-05', '2024-03-05', '2021-03-05'], rowsOf = { '2025-03-05': ['早上虛構練跑 0640 出門'], '2024-03-05': ['1044 #虛構節目'], '2021-03-05': ['早上虛構練跑 0730準時到', '中午在虛構小館吃麵', ...Array.from({ length: 9 }, (_, i) => `虛構流水第${i + 1}行`)] }
+const YEARS_LIST = [...ALL.filter((x) => x.hasReport && !x.periodKey.endsWith('-03-05')), ...YD.map((d) => (rowsOf[d] ? OWN(d) : { ...D0, periodKey: d, startDate: d, endDate: d, title: '虛構的清晨練跑' }))].sort((a, b) => b.periodKey.localeCompare(a.periodKey))
+const SAME = {
+  'GET /api/hermes-timeline': (req) => { const lv = new URL(req.url()).searchParams.get('level'); return { json: lv === 'day' ? { level: lv, items: YEARS_LIST, nextCursor: null } : data[`/api/hermes-timeline?level=${lv}&limit=100`] } },
+  [key(YD[0])]: { ...base, periodKey: YD[0], startDate: YD[0], endDate: YD[0], children: [], bodyMd: `🌙 每日精煉洞察 ${YD[0]}\n- 🏷️ 這一天：虛構的清晨練跑\n- 🖋️ 史家評：又跑了一次\n  - 評｜虛構的評論。\n  - 舊｜2021-03-05｜早上虛構練跑\n- 🌊 時刻：\n  - 清晨｜生活｜5｜虛構起床練跑｜清晨五點起床去跑。跑完回家。\n  - 早上｜家庭｜3｜虛構散步｜陪家人走了一圈。\n` },
+  ...Object.fromEntries(Object.entries(rowsOf).map(([d, [t, ...say]]) => [key(d), { ...OWN(d), children: [], bodyMd: '', diary: { truncated: false, parts: [{ t, say, pics: [], links: [] }, { t: '當天 AI 寫的', say: ['虛構續寫不該出現'], pics: [], links: [], ai: true }] } }])),
+}
+/** 水面上現在有哪些字、各在哪裡 */
+const onWater = (p) => p.evaluate(() => __chart.flowLines().map((l) => ({ t: l.t, x: Math.round(l.x), y: Math.round(l.y), r: Math.round(l.r), id: l.id })))
+const years = (label, view) => async () => {
+  const p = await open('#time/day/~years/03-05', { over: SAME, ...(view ? { view } : {}) }); await ready(p); await p.waitForTimeout(2200)
+  const W = await onWater(p), head = W.filter((l) => /^20\d\d$/.test(l.t)), all = W.map((l) => l.t).join('\n'), lit = () => p.locator('#time-chapters button[aria-current]').allInnerTexts(); await shot(p, `years-${label}`)
+  check(`${label}：底下列出四年`, (await p.locator('#time-chapters button').allInnerTexts()).join() === '2021,2024,2025,2026', (await p.locator('#time-chapters').innerText()))
+  check(`${label}：說得出是哪一天、寫過幾年`, /3 月 5 日/.test(await note(p)) && /寫過 4 年/.test(await note(p)), await note(p))
+  if (!view) {
+    check(`${label}：三年並排，舊的在左；日報引到的 2021 年有放`, head.map((l) => l.t).join() === '2021,2025,2026' && new Set(head.map((l) => l.y)).size === 1 && head[0].x < head[1].x && head[1].x < head[2].x, JSON.stringify(head))
+    check(`${label}：時間標在上面，日報用寫出來的那幾個字`, ['07:30', '06:40', '清晨五點', '早上'].every((t) => W.some((l) => l.t === t)), all)
+    const col = (id) => W.filter((l) => l.id === id); check(`${label}：每一年的字不壓到隔壁`, Math.max(...col('2021-03-05').map((l) => l.r)) < head[1].x - 20 && Math.max(...col('2025-03-05').map((l) => l.r)) < head[2].x - 20 && Math.max(...W.map((l) => l.r)) < 1440 - 470, JSON.stringify(head))
+    await p.locator('#time-chapters button', { hasText: '2024' }).click(); await p.waitForTimeout(1500); const S = await onWater(p), T = S.map((l) => l.t).join('\n'); check(`${label}：點年份換上來，還是三年`, S.filter((l) => /^20\d\d$/.test(l.t)).length === 3 && /2024/.test(T), T); check(`${label}：節目集數不當時間`, !S.some((l) => l.t === '10:44') && /1044/.test(T), T); await shot(p, `years-swap-${label}`)
+  } else check(`${label}：上下排，新的在上面`, head[0]?.t === '2026' && new Set(W.map((l) => l.id)).size >= 2 && (await lit()).join() === '2026', JSON.stringify(head))
+  check(`${label}：AI 續寫與評論不放`, !/續寫|虛構的評論/.test(all), all)
+  await p.getByRole('button', { name: /後一天/ }).click(); await p.waitForTimeout(1500); check(`${label}：後一天`, hashOf(p) === '#time/day/~years/03-06' && /3 月 6 日/.test(await note(p)), hashOf(p))
+  await p.getByRole('button', { name: /前一天/ }).click(); await p.waitForTimeout(1800); const at2 = (await onWater(p)).find((l) => /^20\d\d$/.test(l.t)); await p.mouse.click(at2.x + 20, at2.y + 20); await p.waitForTimeout(2600)
+  check(`${label}：點年份就到那一天`, hashOf(p).startsWith(`#time/day/${at2.id}`), `${hashOf(p)} ${JSON.stringify(at2)}`)
+  await p.locator('#thing-note button', { hasText: '歷年的 3 月 5 日' }).click(); await p.waitForTimeout(2000); check(`${label}：從那一天回得來`, hashOf(p) === '#time/day/~years/03-05', hashOf(p))
+  await p.evaluate(() => { location.hash = '#time/day' }); await p.waitForTimeout(1800); await p.locator('#time-levels button', { hasText: '歷年今天' }).click(); await p.waitForTimeout(1600); check(`${label}：底下的「歷年今天」到今天`, hashOf(p) === `#time/day/~years/${TODAY.slice(5)}`, hashOf(p)); await shot(p, `years-today-${label}`)
+  await p.getByRole('button', { name: '回到日子' }).click(); await p.waitForTimeout(1800); check(`${label}：回得到日子`, hashOf(p) === '#time/day', hashOf(p)); await clean(p, `歷年今天（${label}）`)
+}
+const yearsText = async () => {
+  const p = await open('#time/day/~years/03-05', { over: SAME, nogl: true }); await p.waitForTimeout(3500); const t = await text(p)
+  check('文字版：四年都讀得到，寫到的時間在前面', ['2021', '2024', '2025', '2026'].every((y) => t.includes(y)) && /07:30\s+早上虛構練跑/.test(t) && /還有 3 行/.test(t) && !/續寫|虛構的評論/.test(t), t.slice(0, 600)); await clean(p, '歷年今天（文字版）')
+  const q = await open('#time/day/~years/99-99', { over: SAME }); await ready(q); check('壞掉的月日回到日子', hashOf(q) === '#time/day', hashOf(q)); await clean(q, '壞掉的月日')
+  const e = await open('#time/day/~years/03-05', { over: { ...SAME, [key('2025-03-05')]: 500 } }); await ready(e); await e.waitForTimeout(1800); check('有一年讀不到：照實說，其他年照看', (await onWater(e)).some((l) => /暫時讀不到/.test(l.t)) && /再試一次/.test(await note(e)), await note(e)); await clean(e, '有一年讀不到')
+}
+
 const PHONE = { viewport: { width: 412, height: 915 }, deviceScaleFactor: 1.5, hasTouch: true, isMobile: true }
 await Promise.all([run('桌機', day('桌機')), run('手機', day('手機', PHONE)), run('文字版', textDay), run('週報', week)]);
 await Promise.all([run('桌機走到最早', far('桌機')), run('手機走到最早', far('手機', PHONE)), run('很早的網址', farLink)])
 await Promise.all([run('桌機舊日記', past('桌機')), run('手機舊日記', past('手機', PHONE)), run('舊日記文字版', pastText)])
+await Promise.all([run('桌機歷年今天', years('桌機')), run('手機歷年今天', years('手機', PHONE)), run('歷年今天文字版', yearsText)])
 check('其餘的天數一次拿一千', asked.includes(1000), [...new Set(asked)].join())
 await finish()

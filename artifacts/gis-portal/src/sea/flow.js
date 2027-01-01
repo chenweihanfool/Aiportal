@@ -18,7 +18,7 @@ export class Flow {
     this.vao = gl.createVertexArray(); this.buf = gl.createBuffer(); this.data = new Float32Array(260 * 14); gl.bindVertexArray(this.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.bufferData(gl.ARRAY_BUFFER, this.data.byteLength, gl.DYNAMIC_DRAW);
     [[4, 0], [4, 16], [4, 32], [2, 48]].forEach(([n, off], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 56, off); gl.vertexAttribDivisor(i, 1); }); gl.bindVertexArray(null);
   }
-  /** o：{ key, at:[x,z], yaw, items, look:'wake'|'braid'|'still', load(item) } */
+  /** o：{ key, at:[x,z], yaw, items, look:'wake'|'braid'|'still', load(item), cols } cols＝並排：一件一道水，都從同一個高度開始 */
   open(o, wide, first = null) {
     for (const l of this.lines || []) this._drop(l); this.big = null; this.on = o; this.wide = wide; this.items = o.items; this.dist = wide ? 27 : 31; this.pitch = wide ? 17.5 : 21;
     const y = o.yaw * G; this.f = [-Math.sin(y), -Math.cos(y)]; this.r = [Math.cos(y), -Math.sin(y)]; this.back = this.dist * Math.cos(this.pitch * G); this.eye0 = [o.at[0], o.at[1]]; this.hot = this.sel = this.was = null; this._wrap(); this.jump((first === null && o.start === 'end') ? this.items.length - 1 : Math.max(0, this.items.findIndex((x) => x.id === first)), true);
@@ -29,7 +29,7 @@ export class Flow {
   /** 版面：全部用螢幕上的點數算，所以哪一行都一樣大、一樣清楚 */
   _page() {
     const s = this.w.s, W = this.vw = s.width, H = this.vh = s.height, w = this.wide, f = w ? (H < 720 ? 19 : 21) : 18; this.dpr = Math.min(2.5, Math.max(1, s.dpr || 1)); this.foot = (this.on.foot || 62) + (w ? 24 : 12);
-    const edge = w ? W - 500 : W - 20; this.x0 = w ? Math.round(clamp(W * .2, 64, Math.max(64, edge - f * 28))) : 36; this.W = Math.round(Math.min(f * 31, edge - this.x0)); /* 右邊 470 點留給說明 */ this.top = (w ? Math.round(Math.max(150, H * .2)) : 204) + (this.on.drop || 0); this.D = w ? 96 : 30; this.room = H - this.foot - this.top;
+    const edge = w ? W - 500 : W - 20; this.x0 = w ? Math.round(clamp(W * .2, 64, Math.max(64, edge - f * 28))) : 36; this.W = Math.round(Math.min(f * 31, edge - this.x0)); /* 右邊 470 點留給說明 */ const n = this.cols = w && this.on.cols > 1 ? this.on.cols : 0; if (n) { this.x0 = 92; this.gapX = 62; this.W = Math.floor((W - 500 - this.x0 - this.gapX * (n - 1)) / n); } this.top = (w ? Math.round(Math.max(150, H * .2)) : 204) + (this.on.drop || 0); if (n) this.top = Math.max(this.top, Math.round((document.getElementById('search-input')?.getBoundingClientRect().bottom || 0) + 34)); /* 並排從最左邊開始，讓開搜尋列 */ this.D = w ? 96 : 30; this.room = H - this.foot - this.top;
     this.F = { cap: [w ? 16 : 14, 1.7], big: [w ? 32 : 25, 1.42], p: [f, 1.78], li: [f, 1.62], sub: [w ? 17 : 15, 1.65] };
     const row = Math.ceil(this.F.big[0] * this.dpr * 1.5), sw = Math.ceil((this.W + PAD * 2) * this.dpr); if (row !== this.row || sw !== this.sw) { this.row = row; this.sw = sw; const c = Math.max(1, Math.floor(TW / sw)); this.slots = Array.from({ length: c * Math.floor(TH / row) }, (_, i) => ({ x: (i % c) * sw, y: Math.floor(i / c) * row, line: null, used: 0 })); this.cv.width = sw; this.cv.height = row; }
   }
@@ -37,25 +37,26 @@ export class Flow {
   _wrap() {
     this._page(); const L = []; let q = 0; const c = this.c, wide = this.wide;
     const put = (item, k, text, col, o = {}) => { const [fs, lh] = this.F[k], num = o.num, ind = (o.in || 0) + (num ? Math.round(fs * 1.55) : k === 'li' ? Math.round(fs * 1.05) : k === 'sub' ? Math.round(this.F.li[0] * 1.05) : 0); c.font = this._font(k, o.bold);
-      wrap(text, (this.W - ind) * this.dpr, (t) => c.measureText(t).width, k === 'big').forEach((t, i) => { L.push({ key: `flow/${item.id}/${L.length}`, flow: true, item, text: t, k, fs, h: fs * lh, ind, mark: i ? '' : num || (k === 'li' ? '•' : ''), col, y: q, w: 0, a: 0, hw: 0, ...o }); q += fs * lh; }); };
+      wrap(text, (this.W - ind) * this.dpr, (t) => c.measureText(t).width, k === 'big').forEach((t, i) => { L.push({ key: `flow/${item.id}/${L.length}`, flow: true, item, text: t, k, fs, h: fs * lh, ind, cx: item.cx, mark: i ? '' : num || (k === 'li' ? '•' : ''), col, y: q, w: 0, a: 0, hw: 0, ...o }); q += fs * lh; }); };
     const para = (item, t, col, o) => { const n = /^(\d+)[.、]\s*(?=\D)/.exec(t); let was = ''; for (const b of blocks(n ? t.slice(n[0].length) : t)) { if (was && b.k !== 'sub') q += b.k === 'p' && was !== 'p' ? 12 : 5; put(item, b.k, b.t, b.k === 'sub' ? SOFT : col, { ...o, num: !was && n ? n[1] : '', in: was && n ? Math.round(this.F.p[0] * 1.55) : 0 }); was = b.k; } };
     this.items.forEach((x, i) => {
-      const days = i && x.d && this.items[i - 1].d ? Math.abs(Date.parse(this.items[i - 1].d) - Date.parse(x.d)) / DAY : 0; x.i = i; x.gap = days;
-      const near = x.claim && !x.t; if (i) q += near ? (wide ? 20 : 16) : (wide ? 84 : 64) + Math.min(60, Math.sqrt(days) * 9); // 隔越久，中間的水越寬
+      const days = i && x.d && this.items[i - 1].d ? Math.abs(Date.parse(this.items[i - 1].d) - Date.parse(x.d)) / DAY : 0; x.i = i; x.gap = days; x.cx = this.cols ? i * (this.W + this.gapX) : 0; x.lamps = []; if (this.cols) q = 0;
+      const near = x.claim && !x.t; if (i && !this.cols) q += near ? (wide ? 20 : 16) : (wide ? 84 : 64) + Math.min(60, Math.sqrt(days) * 9); // 隔越久，中間的水越寬
       x.q = q; if (x.cap) { put(x, 'cap', x.cap, GOLD, { head: true }); q += 2; }
       const [t, rest] = headOf(x.t, wide ? 26 : 22); if (t) { put(x, 'big', t, x.tone ? TONE[x.tone] : WHITE, { bold: true, head: true }); q += 12; } if (rest) { para(x, rest, INK, { head: true }); q += 10; }
       (x.say || []).forEach((p, j) => { const o = typeof p === 'string' ? { t: p } : p; if (j) q += wide ? 14 : 12;
+        if (o.cap) { x.lamps.push(q + this.F.cap[0] * .85); put(x, 'cap', o.t, GOLD, { part: o, tap: !!o.tap }); q -= wide ? 9 : 8; return; } // 時間標在那一行上面
         if (o.pic) { const m = o.pic, k = Math.min(1, this.W * (wide ? 1.12 : 1) / m.w, this.room * .74 / m.h), w = m.w * k, h = m.h * k; q += 8; L.push({ key: `flow/${x.id}/${L.length}`, flow: true, item: x, text: '', pic: m, part: o, tap: true, h, H: h, w, col: WHITE, y: q, a: 0, hw: 0, big: 0 }); q += h + 26; return; }
         const nx = x.say[j + 1], nt = typeof nx === 'string' ? nx : nx?.t; if (typeof p === 'string' && p.length <= 14 && nt?.length > 20 && !/[。，；！？」]$/.test(p)) { put(x, 'cap', p, GOLD); q -= wide ? 9 : 8; return; } // 短短一句後面跟著長段：那是小標
         para(x, o.t, o.dead ? [.42, .45, .50] : TONE[o.tone] || INK, { part: o, tap: !!(o.tap || o.go) }); });
       x.end = q; x.last = L[L.length - 1];
     });
-    for (const l of this.lines || []) this._drop(l); this.lines = L; this.end = q; this.lift = Math.max(0, Math.min(this.room * .3, (this.room - q) * .36)); for (const s of this.slots) s.line = null;
+    for (const l of this.lines || []) this._drop(l); this.lines = L; this.end = q = Math.max(0, ...this.items.map((x) => x.end || 0)); this.lift = Math.max(0, Math.min(this.room * .3, (this.room - q) * .36)); for (const s of this.slots) s.line = null;
   }
   /** 這件的原文到了：重排，眼前那一行不動 */
   refresh() { const x = this.at(), off = x ? this.s - x.q : 0, gap = this.goal - this.s; this._wrap(); if (x) { const y = this.items[x.i]; this.s = y.q + off; this.goal = this.s + gap; } }
   /** 眼前正在讀哪一件 */
-  at() { const q = this.s + this.room * .22; let r = this.items?.[0]; for (const x of this.items || []) { if (x.q <= q || x.q <= this.s + 2) r = x; else break; } const n = this.items?.[this.fix]; return n && Math.abs(this.goal - this.fixAt) < 1 ? n : r; }
+  at() { if (this.cols) return this.items[this.fix] || this.items[0]; const q = this.s + this.room * .22; let r = this.items?.[0]; for (const x of this.items || []) { if (x.q <= q || x.q <= this.s + 2) r = x; else break; } const n = this.items?.[this.fix]; return n && Math.abs(this.goal - this.fixAt) < 1 ? n : r; }
   get max() { return Math.max(this.items[this.items.length - 1]?.q || 0, this.end - this.room * .8); }
   jump(i, now = false) { const n = clamp(i, 0, this.items.length - 1), x = this.items[n]; if (!x) return; const l = this.lines.find((y) => y.item === x && y.part?.hit); this.goal = l && l.y - x.q > this.room * .7 ? l.y - this.room * .35 : x.q; this.fix = n; this.fixAt = this.goal; if (now) this.s = this.goal; }
   /** 換下一件；這一件比畫面長，就先把它讀完 */
@@ -71,7 +72,9 @@ export class Flow {
   /** 水面上往右 u、離眼睛 g 的那一點 */
   P(u, g, y = .05) { return [this.eye0[0] + this.r[0] * u + this.f[0] * g, y, this.eye0[1] + this.r[1] * u + this.f[1] * g]; }
   /** 水流：一直在字的左邊 */
-  rail(y, side = 0) { const [sy, k] = this.place(y), w = this.wide; return this.sea(this.x0 - (w ? 38 : 19) + (Math.sin(y * .011) * (w ? 9 : 3) + Math.sin(y * .027) * (w ? 3 : 1)) * k + side + (1 - k) ** 2 * (w ? 70 : 8), sy); }
+  rail(y, side = 0, cx = 0) { const [sy, k] = this.place(y), w = this.wide; return this.sea(this.x0 + cx - (w ? 38 : 19) + (Math.sin(y * .011) * (w ? 9 : 3) + Math.sin(y * .027) * (w ? 3 : 1)) * k + side + (1 - k) ** 2 * this.lean, sy); }
+  /** 讀過的往遠處退時往右偏多少；並排時不偏到隔壁去 */
+  get lean() { return this.cols ? 14 : this.wide ? 70 : 8; }
   tick(still) {
     const go = this.on ? 1 : 0; let busy = false; if (this.k !== go) { this.k += (go - this.k) * (still ? 1 : .09); if (Math.abs(go - this.k) < .01) this.k = go; busy = true; }
     if (!this.on) return busy; const s = this.w.s; if (s.width !== this.vw || s.height !== this.vh || Math.min(2.5, Math.max(1, s.dpr || 1)) !== this.dpr) { this.refresh(); this.goal = clamp(this.goal, 0, this.max); busy = true; }
@@ -81,7 +84,7 @@ export class Flow {
     this._axes(); const cur = this.at(), rest = this.s === this.goal, bot = this.vh - this.foot, px = this.dpr; this.see = []; this.tick_++; let up = 0;
     for (const l of this.lines) {
       const [y, k] = this.place(l.y); if (l !== this.big && (y > this.vh || k < .1)) { l.a = 0; l.box = null; continue; }
-      l.x = this.x0 + (1 - k) ** 2 * (this.wide ? 70 : 8); l.sy = rest ? Math.round(y * px) / px : y; l.z = k; const on = l.item === cur ? 1 : 0; l.on = l.on === undefined || still ? on : l.on + (on - l.on) * .14; if (Math.abs(l.on - on) > .01) busy = true;
+      l.x = this.x0 + (l.cx || 0) + (1 - k) ** 2 * this.lean; l.sy = rest ? Math.round(y * px) / px : y; l.z = k; const on = this.cols || l.item === cur ? 1 : 0; l.on = l.on === undefined || still ? on : l.on + (on - l.on) * .14; if (Math.abs(l.on - on) > .01) busy = true;
       l.a = l === this.big ? this.k : this.k * clamp((k - .3) * 1.7, 0, 1) * (this.wide ? clamp((y - this.top + 18) / 16, 0, 1) : 1) * clamp((bot + 26 - y - (l.pic ? 40 : l.h)) / 60, 0, 1) * (this.big ? .07 : 1) * (.40 + .60 * l.on); this.see.push(l);
     }
     for (const l of this.see) {
@@ -130,8 +133,8 @@ export class Flow {
   /** 水流與它身上的光 */
   trail(s, t) {
     if (this.k < .02 || !this.lines || !this.on || !this.X) return; const V = [], px = s.dpr || 1, dim = this.big ? 1 - this.big.big * .9 : 1, seg = (a, b, c, al, wd, dash = 0) => { if (al > .01) V.push(a[0], a[1], a[2], wd * px, b[0], b[1], b[2], dash, c[0], c[1], c[2], al * this.k); };
-    const braid = this.on.look === 'braid', y0 = Math.max(this.s - this.D * 2.2, -40), y1 = Math.min(this.s + this.vh - this.top - this.lift, this.end + 90), N = 70; let l = null, m = null;
-    for (let i = 0; i <= N && y1 > y0; i++) { const y = y0 + (y1 - y0) * i / N, [sy, k] = this.place(y), a = clamp((k - .4) * 2.4, 0, 1) * clamp((this.vh - this.foot + 40 - sy) / 120, 0, 1) * dim, sep = braid ? this._sep(y) : 0, p = this.rail(y, -sep), r = this.rail(y, sep); if (l) { seg(l, p, GOLD, a * .62, 1.8); if (braid) seg(m, r, EMBER, a * .62, 1.8); } l = p; m = r; }
+    const braid = this.on.look === 'braid', y0 = Math.max(this.s - this.D * 2.2, -40), yEnd = Math.min(this.s + this.vh - this.top - this.lift, this.end + 90), N = 70; for (const c of this.cols ? this.items : [null]) { let l = null, m = null; const y1 = c ? Math.min(yEnd, c.end + 60) : yEnd, cx = c?.cx || 0;
+    for (let i = 0; i <= N && y1 > y0; i++) { const y = y0 + (y1 - y0) * i / N, [sy, k] = this.place(y), a = clamp((k - .4) * 2.4, 0, 1) * clamp((this.vh - this.foot + 40 - sy) / 120, 0, 1) * dim, sep = braid ? this._sep(y) : 0, p = this.rail(y, -sep, cx), r = this.rail(y, sep, cx); if (l) { seg(l, p, GOLD, a * .62, 1.8); if (braid) seg(m, r, EMBER, a * .62, 1.8); } l = p; m = r; } }
     const x = this.at(); if (x?.dims?.length) for (const d of x.dims) { const mt = this.w.byKey.get(`dims/${d}`); if (!mt) continue; const b = this.rail(x.q + 14), top = [mt.x, mt.y - 2, mt.z]; let o = b; for (let i = 1; i <= 28; i++) { const u = i / 28, n = b.map((v, j) => v + (top[j] - v) * u); n[1] += Math.sin(u * Math.PI) * 24; seg(o, n, mt.col, (.16 + .5 * Math.abs(u - .5) * 2) * dim, 1.7); o = n; } }
     this.pen.flush(s, t, V);
   }
@@ -140,11 +143,12 @@ export class Flow {
   lights(pts, t, still) {
     if (this.k < .02 || !this.items || !this.X) return; const k = this.k * (this.big ? 1 - this.big.big * .9 : 1), cur = this.on && this.at(), edge = (sy, z) => clamp((z - .4) * 2.4, 0, 1) * clamp((this.vh - this.foot + 40 - sy) / 120, 0, 1) * k;
     for (const x of this.items) {
-      const y = x.q + (x.cap ? this.F.cap[0] * .85 : 14), [sy, z] = this.place(y), a = edge(sy, z); if (a < .01) continue; const p = this.rail(y), on = x === cur, c = x.lamp || [1, .82, .54];
+      const y = x.q + (x.cap ? this.F.cap[0] * .85 : 14), [sy, z] = this.place(y), a = edge(sy, z); if (a < .01) continue; const p = this.rail(y, 0, x.cx), on = this.cols || x === cur, c = x.lamp || [1, .82, .54];
       pts.push(p[0], .14, p[2], (on ? 40 : 22), c[0], c[1], c[2], a, p[0], .14, p[2], on ? 100 : 46, c[0], c[1] * .7, c[2] * .5, a * .3);
+      for (const q of x.lamps || []) { const [ly, lz] = this.place(q), la = edge(ly, lz); if (la < .01) continue; const n = this.rail(q, 0, x.cx); pts.push(n[0], .12, n[2], 20, 1, .80, .48, la * .9); }
       (x.who || []).slice(0, this.wide ? 5 : 0).forEach((w, j) => { const n = this.sea(this.x0 - 82 - (j % 2) * 26, sy + 6 + j * 24), h = .3 + (still ? 0 : Math.sin(t * .8 + j * 2 + x.i) * .05); pts.push(n[0], h, n[2], 32, 1, .72, .36, a * .95, n[0], h, n[2], 66, 1, .5, .18, a * .3); });
     }
-    const dr = still ? 0 : t * 16, span = this.vh; for (let i = 0; i < 46; i++) { const y = this.s - 90 + ((((i * .618) % 1) * span - dr) % span + span) % span; if (y > this.end + 60 || y < -30) continue; const [sy, z] = this.place(y), a = edge(sy, z), p = this.rail(y, (((i * 7) % 10) / 10 - .5) * 10); pts.push(p[0], .06, p[2], 6 + (i % 4) * 2.5, 1, .8, .5, a * .5); }
+    const dr = still ? 0 : t * 16, span = this.vh; for (let i = 0; i < 46; i++) { const y = this.s - 90 + ((((i * .618) % 1) * span - dr) % span + span) % span; if (y > this.end + 60 || y < -30) continue; const [sy, z] = this.place(y), a = edge(sy, z), c = this.cols ? this.items[i % this.cols] : null; if (c && y > c.end + 30) continue; const p = this.rail(y, (((i * 7) % 10) / 10 - .5) * 10, c?.cx); pts.push(p[0], .06, p[2], 6 + (i % 4) * 2.5, 1, .8, .5, a * .5); }
   }
   _prog() {
     const gl = this.gl, sh = (k, x) => { const o = gl.createShader(k); gl.shaderSource(o, x); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; }, p = this.tp = gl.createProgram();
@@ -162,10 +166,10 @@ export class Flow {
   }
   draw(t) {
     if (this.k < .02 || !this.see) return; const gl = this.gl, s = this.w.s; if (!this.tp) this._prog();
-    const L = this.see.filter((l) => l.item !== this.hide && l.uv && l.slot?.line === l && l.a > .01), cur = this.on && this.at(), M = this.see.filter((l) => l.item === cur && l.a > .01), D = this.data; let n = 0;
+    const L = this.see.filter((l) => l.item !== this.hide && l.uv && l.slot?.line === l && l.a > .01), cur = this.on && this.at(), M = this.see.filter((l) => (this.cols || l.item === cur) && l.a > .01), all = this.cols ? this.cols * (this.W + this.gapX) - this.gapX : this.W, D = this.data; let n = 0;
     const put = (x, y, w, h, uv, c, a, k) => { if (n < 260) D.set([x, y, w, h, ...uv, c[0], c[1], c[2], a, k, 0], n++ * 14); };
-    if (M.length) { const a = M[0].sy, b = Math.min(this.vh - this.foot + 30, M[M.length - 1].sy + M[M.length - 1].h), py = 90, pw = this.W * .34; put(this.x0 - pw, a - py, this.W + pw * 2, b - a + py * 2, [0, 0, 0, 0], [.012, .03, .07], .5 * this.k * (this.big ? .2 : 1), 2); }
-    for (const l of L) { const rh = this.row / this.dpr * l.z, y = l.sy + l.h * l.z / 2, x = l.x - PAD * l.z, b = 1 + l.hw * .3; if (l === l.item.last && l.z > .9 && (this.items[l.item.i + 1]?.q ?? 1e9) - l.item.end > 48) put(x, y + l.fs * .62, l.tw, rh * .92, l.uv, l.col, l.a * clamp((this.vh - this.foot - y) / 60, 0, 1), 1); put(x, y - rh / 2, l.tw * l.z, rh, l.uv, l.col.map((v) => v * b), l.a, 0); }
+    if (M.length) { const a = Math.min(...M.map((l) => l.sy)), b = Math.min(this.vh - this.foot + 30, Math.max(...M.map((l) => l.sy + l.h))), py = 90, pw = all * (this.cols ? .2 : .34); put(this.x0 - pw, a - py, all + pw * 2, b - a + py * 2, [0, 0, 0, 0], [.012, .03, .07], .5 * this.k * (this.big ? .2 : 1), 2); }
+    for (const l of L) { const rh = this.row / this.dpr * l.z, y = l.sy + l.h * l.z / 2, x = l.x - PAD * l.z, b = 1 + l.hw * .3; if (l === l.item.last && l.z > .9 && (this.cols || (this.items[l.item.i + 1]?.q ?? 1e9) - l.item.end > 48)) put(x, y + l.fs * .62, l.tw, rh * .92, l.uv, l.col, l.a * clamp((this.vh - this.foot - y) / 60, 0, 1), 1); put(x, y - rh / 2, l.tw * l.z, rh, l.uv, l.col.map((v) => v * b), l.a, 0); }
     const go = (from, cnt) => { if (!cnt) return; gl.useProgram(this.tp); gl.bindVertexArray(this.vao); gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.activeTexture(gl.TEXTURE0); gl.uniform1i(this.tu('u_x'), 4); gl.uniform2f(this.tu('u_wh'), this.vw, this.vh); gl.uniform1f(this.tu('u_t'), s.reducedMotion ? 0 : t); gl.depthMask(false); gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, D, from * 14, cnt * 14); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, cnt); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null); };
     const sh = M.length ? 1 : 0; go(0, sh); this._pics(s, t); go(sh, n - sh);
   }

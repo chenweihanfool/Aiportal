@@ -3,6 +3,7 @@
 import { ruleSay, spendSummary } from './cargo.js';
 import { loadWith, spendLife } from './seaSpendData';
 import { agoText, oilText, towerSay } from './tower.js';
+import { isMonthDay, sameDays, sameDayText } from './sameDay';
 import { SECTION, paras } from './views.js';
 import { WAY_KIND, WAY_ORDER, wayStops } from './ways.js';
 
@@ -58,11 +59,23 @@ export function textFull(tv, route, { LIFE, ARCH, env, longDate, redraw, search,
     if (S.past.length) { const c = sec('往年'); for (const x of S.past) { const t = `載了 ${Math.round(x.load * 100)}%`; if (x.year === S.prev?.year) c.appendChild(link(String(x.year), `#sea/spend/${x.year}`, t)); else row(c, String(x.year), t); } }
     return true;
   }
+  if (place === 'days' && LIFE.periods && view === 'years' && isMonthDay(route.at || '')) {
+    const Y = sameDays(LIFE.periods.day, route.at), t = `${+route.at.slice(0, 2)} 月 ${+route.at.slice(3)} 日`; head(`歷年的 ${t}`, Y.length ? `寫過 ${Y.length} 年` : ''); if (!Y.length) none('哪一年的這一天都沒有日記。');
+    const need = [];
+    for (const p of [...Y].reverse()) {
+      const b = sec(), r = row(b, p.id.slice(0, 4), '', p.loadError ? '這一天暫時讀不到。' : p.detailLoaded ? '' : '讀取中…', `#time/day/${p.id}`); if (p.loadError) { const q = el('button', 'file-link', '再試一次'); q.type = 'button'; q.addEventListener('click', () => env.loadPeriodDetail?.('day', p.id, true)); r.appendChild(q); continue; }
+      if (!p.detailLoaded) { if (!p.loading) need.push(p.id); continue; }
+      const x = sameDayText(p); for (const l of x.rows) r.appendChild(el('div', 'flt-stat', `${l.cap ? `${l.cap}　` : ''}${l.t}${l.more ? `：${l.more}` : ''}`)); if (x.left) r.appendChild(el('div', 'flt-stat', `還有 ${x.left} 行，點年份到那天讀`));
+    }
+    if (need.length) queueMicrotask(() => { for (const id of need) env.loadPeriodDetail?.('day', id, false); });
+    return true;
+  }
   if (place === 'days' && LIFE.periods) {
     const lv = route.level || 'day', name = { day: '日', week: '週', month: '月', quarter: '季', year: '年' }, P = LIFE.periods[lv] || [], p = id && P.find((x) => x.id === id);
     if (p) {
       head(p.label || p.id, [p.title, typeof p.score === 'number' ? `${Math.round(p.score)} 分` : ''].filter(Boolean).join('・'));
       const i = P.indexOf(p), s0 = sec(); for (const [q, t] of [[P[i + 1], '前一期'], [P[i - 1], '後一期']]) if (q) s0.appendChild(link(`${t}：${q.label || q.id} ›`, `#time/${lv}/${enc(q.id)}`));
+      if (lv === 'day' && sameDays(LIFE.periods.day, p.id.slice(5)).length > 1) s0.appendChild(link(`歷年的 ${+p.id.slice(5, 7)} 月 ${+p.id.slice(8)} 日 ›`, `#time/day/~years/${p.id.slice(5)}`));
       if (p.summary) s0.appendChild(el('p', 'flt-stat', p.summary));
       if (p.loadError) { const b = el('button', 'file-link', '暫時讀不到，再試一次'); b.type = 'button'; b.addEventListener('click', () => env.loadPeriodDetail?.(lv, p.id, true)); s0.appendChild(b); }
       else if (p.missing) none('這一期沒有報告。'); else if (!p.detailLoaded) { none('讀取中…'); if (!p.loading) queueMicrotask(() => env.loadPeriodDetail?.(lv, p.id, false)); }

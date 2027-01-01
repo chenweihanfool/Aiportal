@@ -1414,7 +1414,7 @@ button, a, .cr-name, .ac-name, .s-title { transition: color 0.16s, text-shadow 0
   #places { justify-content: flex-start; gap: 2px; padding: 0 12px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; -webkit-mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 26px), transparent); }
   #places::-webkit-scrollbar { display: none; }
   #places button { flex: 0 0 auto; padding: 4px 8px; white-space: nowrap; }
-  #time-levels { gap: 0; padding-right: 56px; } #time-levels button { padding: 4px 6px; }
+  .sea-root #time-levels { gap: 0; padding-right: 66px; } .sea-root #time-levels button { padding: 4px 5px; } .sea-root #time-levels .sd-today { display: none; }
 }
 .sea-root .tn-body .is-wrong { text-decoration: line-through; opacity: .5; }
 

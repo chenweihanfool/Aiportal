@@ -51,6 +51,16 @@ export function dayFlow(p, O, mobile, { when, hit, same }) {
   });
   return { yaw: 180, at: [O[0] + (mobile ? .2 : 0), O[1] - 6], look: 'wake', foot: mobile ? 132 : 88, drop: mobile ? 0 : 30, key: `days/${p.id}`, items };
 }
+/** 歷年今天：一年一道水。Y：[{ id, label, wd, text, state }]，text 來自 sameDay.ts */
+export function yearsFlow(Y, O, mobile, { md, cols }) {
+  const KIND = { own: '當時寫的', report: '日報', noted: '記下的事', none: '' };
+  const items = Y.map((y) => {
+    const say = y.state ? [{ t: y.state, tone: 'soft' }] : y.text.rows.flatMap((r) => [...(r.cap ? [{ t: r.cap, cap: true, tap: true }] : []), { t: r.t, tap: true, tone: r.more ? 'white' : undefined }, ...(r.more ? [{ t: r.more, tap: true }] : [])]);
+    if (!y.state && y.text.left) say.push({ t: `還有 ${y.text.left} 行，點進那一天讀`, tone: 'soft', tap: true });
+    return { id: y.id, day: y.id, cap: [y.wd, y.state ? '' : KIND[y.text.kind]].filter(Boolean).join('　'), t: y.label, say };
+  });
+  return { yaw: 180, at: [O[0] + (mobile ? .2 : 0), O[1] - 6], look: 'wake', foot: mobile ? 132 : 88, drop: mobile ? 0 : 30, key: `years/${md}`, cols, items: items.length ? items : [{ id: 'none', cap: '', t: '還沒有寫過', say: ['哪一年的這一天都沒有日記。'] }] };
+}
 /** 一段一段；太長的段落在句號斷開，讀起來一口氣一句 */
 export function paras(s) {
   return String(s || '').split(/\n+/).map((x) => x.trim()).filter(Boolean).flatMap((x) => (x.length > 90 ? x.split(/(?<=[。！？；])/).reduce((a, y) => { const n = a.length - 1; if (n >= 0 && (a[n] + y).length <= 80) a[n] += y; else a.push(y); return a; }, []) : [x]));
