@@ -2,6 +2,7 @@
 // 以及想法海上還沒點亮的圈（可能的想法）、反覆回來的光弧、怎麼想的。每一條線都對應一筆真的關聯，對不到就不畫。
 import { hashStr } from './chart.js';
 import { boardShows, drawBoard } from './ideaBoard.js';
+import { Rise } from './insightRise.js';
 import { EYE, dirOf, lookCam } from './sky.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -10,7 +11,7 @@ const FAR = 300;
 export const HEART_YAW = 172, HEART_EL = 16.5;
 export const heartPlaceCam = () => ({ cam: lookCam(EYE, HEART_YAW, HEART_EL), tall: lookCam(EYE, HEART_YAW, HEART_EL + 3.5) });
 
-export const HEART_FILTERS = [{ id: 'all', label: '全部' }, { id: 'new', label: '最近的' }, { id: 'bridge', label: '連得起來' }, { id: 'pull', label: '互相拉扯' }, { id: 'loose', label: '還沒歸類' }];
+export const HEART_FILTERS = [{ id: 'all', label: '從新到舊' }, { id: 'faces', label: '人生觀' }, { id: 'bridge', label: '連得起來' }, { id: 'pull', label: '互相拉扯' }, { id: 'loose', label: '還沒歸類' }];
 export const IDEA_FILTERS = [{ id: 'all', label: '全部想法' }, { id: 'maybe', label: '可能的' }, { id: 'back', label: '反覆回來' }, { id: 'how', label: '怎麼想的' }];
 export const REL_COL = { 新想法: [.72, .92, 1], 強化: [1, .90, .70], 修正: [.80, .84, 1], 推翻: [1, .66, .54] };
 
@@ -35,7 +36,7 @@ export function buildHeartThings(life, tall) {
   const ruleBy = new Map(H.rules.map((r) => [r.id, r])), homed = new Set();
   // 先決定每條判準住在哪一面：住第一個提到它的，其餘的面用線連過去
   const faces = H.faces.slice(0, slots.length).map((f, n) => ({ f, slot: slots[n], own: f.principles.filter((p) => ruleBy.has(p) && !homed.has(p) && homed.add(p)) }));
-  const putIns = (i, dy, el) => put({ id: i.id, mind: 'ins', text: short(i.t, 15), full: i.t, h: 4.4, col: REL_COL[i.rel] || [.95, .95, .95], d: i.d, fresh: nowD - dnum(i.d) <= 30, mag: .34, raw: i }, dy, el);
+  const putIns = (i, dy, el) => put({ id: i.id, mind: 'ins', text: `${nowD - dnum(i.d) > 330 ? `${i.d.slice(0, 4)}/` : ''}${+i.d.slice(5, 7)}/${+i.d.slice(8)}　${short(i.t, 15)}`, full: i.t, h: 4.4, col: REL_COL[i.rel] || [.95, .95, .95], d: i.d, fresh: nowD - dnum(i.d) <= 30, mag: .34, raw: i }, dy, el);
   const putRule = (id, dy, el) => {
     const r = ruleBy.get(id), L = insOf.get(id) || [];
     const t = put({ id, mind: 'rule', text: r.name, full: r.name, h: 5.4, col: [1, .94, .80], mag: clamp(.62 + L.length / 40, .62, 1), raw: { ...r, ins: L } }, dy, el); at.set(id, [dy, el]);
@@ -63,7 +64,8 @@ export function buildHeartThings(life, tall) {
   });
   pair(H.bridges || [], 'bridge', CYAN, (b) => b.title);
   pair(H.pulls || [], 'pull', EMBER, (b) => short(b.title || b.text, 14));
-  return { things: T, links, by };
+  const rise = new Rise(T.filter((t) => t.mind === 'ins'), life.now, tall); T.push(...rise.things);
+  return { things: T, links, by, rise };
 }
 
 // 想法海前緣：離你最近的這一排還沒發生
@@ -105,10 +107,11 @@ export function originLine(life) {
 /** 篩選下這一樣要不要出現字（0～1）；連著目前選的那一件的一定出現 */
 export function mindShows(t, w) {
   if (t.place === 'heart') {
+    const rise = w.heart.rise; if (t.rise) return t.on ? 1 : 0;
+    if (rise.active) return t.mind === 'ins' && !t.shown && (w.hot === t || w.match?.has(t.key)) ? 1 : 0;
     const f = w.mindFilter || 'all', near = w.sel?.mind ? w.heart.near(w.sel) : null;
     if (near) return near.has(t) ? 1 : 0;
     if (w.hot === t) return 1;
-    if (f === 'new') return t.mind === 'ins' && t.fresh ? 1 : 0;
     if (f === 'loose') return t.loose ? 1 : 0;
     if (f === 'bridge' || f === 'pull') return t.mind === f ? 1 : 0;
     return t.mind === 'face' || t.mind === 'rule' ? 1 : 0;
@@ -168,14 +171,12 @@ export class Threads {
     const step = s.reducedMotion ? 1 : .08; this.k += ((w.place === 'heart' ? 1 : 0) - this.k) * step;
     if (this.heart && (w.place === 'heart' || w.place === 'days' || this.k > .02)) {
       const sel = w.sel?.mind ? w.sel : null, hot = w.hot?.mind ? w.hot : null, f = w.mindFilter || 'all', base = .22 + this.k * .78;
-      for (const l of this.heart.links) {
+      if (this.heart.rise.active) { if (w.place === 'heart') this.heart.rise.draw(seg, w, this.k); } else for (const l of this.heart.links) {
         const on = sel ? l.a === sel || l.b === sel : hot && (l.a === hot || l.b === hot), pair = l.kind === 'bridge' || l.kind === 'pull';
         let a = on ? .85 : sel ? .05 : l.kind === 'face' ? .30 : l.kind === 'ev' ? .15 : 0;
-        if (pair && !on) a = f === l.kind && !sel ? .5 : 0; else if (!pair && !on && f !== 'all') a *= .35;
+        if (pair && !on) a = f === l.kind && !sel ? .5 : 0; else if (!pair && !on && f !== 'faces' && f !== 'all') a *= .35;
         seg(P(l.a), P(l.b), l.col, a * base, on ? 2 : 1.3, l.kind === 'pull' ? 1 : 0);
       }
-      // 這顆星是哪一天升上來的
-      if (sel?.mind === 'ins') { const q = this.riverPoint(sel.d); if (q) { const A = P(sel), B = [q[0], .1, q[1]]; for (let i = 0; i < 24; i++) { const g = (u) => A.map((v, c) => v + (B[c] - v) * u), u = i / 24; seg(g(u), g((i + 1) / 24), [1, .80, .50], (.12 + .5 * u) * base, 1.8); } } }
     }
     if (this.ideas && w.place === 'ideas') {
       if (w.board) drawBoard(w.board, seg, w, t, s.reducedMotion);
@@ -206,9 +207,10 @@ export class Threads {
   /** 星光 */
   lights(pts, t, s, w) {
     if (!this.heart) return; const still = s.reducedMotion, here = w.place === 'heart', sel = w.sel?.mind ? this.near(w.sel) : null, f = w.mindFilter || 'all';
+    const rise = this.heart.rise; if (rise.active) return rise.lights(pts, t, s, w);
     for (const q of this.heart.things) {
       if (!q.mag) continue;
-      const tw = still ? 1 : .84 + .16 * Math.sin(t * (.7 + q.mag) + q.x), m = (w.match && !w.match.has(q.key) ? .25 : 1) * (sel && !sel.has(q) ? .22 : 1) * (here && !sel && (f === 'new' && !q.fresh || f === 'loose' && !q.loose) ? .3 : 1);
+      const tw = still ? 1 : .84 + .16 * Math.sin(t * (.7 + q.mag) + q.x), m = (w.match && !w.match.has(q.key) ? .25 : 1) * (sel && !sel.has(q) ? .22 : 1) * (here && !sel && f === 'loose' && !q.loose ? .3 : 1);
       const big = q.mind === 'rule', c = q.mind === 'face' ? GOLD : q.col, up = (q.hw || 0) + (w.sel === q ? 1 : 0), a = (big ? .95 : q.mind === 'face' ? 0 : q.fresh ? .80 : .55) * (here ? 1 : .5) * m;
       if (a > .01) pts.push(q.x, q.y - 1.6, q.z, ((big ? 210 + q.mag * 90 : q.fresh ? 105 : 78) + up * 80) * tw, c[0], c[1], c[2], Math.min(1, a + up * .3));
     }

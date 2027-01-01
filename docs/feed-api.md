@@ -67,6 +67,7 @@
 | `templates` | 1 | 公文範本索引：檔名、家族、類別、文件類型、版本、別名與檔案位置（`root`＋`rel`）；下載走 `GET /api/templates/:id/file`（3.9.0） |
 | `insight-weave` | 1 | 心得 AI 編織層：燈塔／橋／張力／知識庫交織（kb-pipeline 每週）；使用者確認／否決走 `GET`／`POST /api/insights/weave/verdicts`（見 `docs/insight-weave-api.md`） |
 | `way-steps` | 1 | 做法的每一句（知識頁帳本的編號）落在業務哪個步驟（kb-pipeline `sea-ties.py`，每晚一次） |
+| `insight-ties` | 1 | 每一則心得接著以前哪幾則、怎麼變的（kb-pipeline `insight-ties.py`，每晚） |
 | `idea-ties` | 1 | 還沒做的想法怎麼來的、會用在業務哪一步、跟哪句心得有關（同上） |
 | `gemini-usage` | 1 | Gemini 付費額度：知識庫自己記的當月用量、上限、上一次用成了沒（kb-pipeline `feed-pusher.py gemini-usage`，內容有變才推） |
 | `idea-map` | 1 | 想法地圖：脈絡、想法歸屬與關聯（kb-pipeline `idea-map-pusher.py`，內容有變才推）；✓／✕ 走同一組 verdicts 端點（項目 id `R-…`） |

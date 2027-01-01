@@ -2152,6 +2152,26 @@ export const FEED_REGISTRY: Record<string, FeedDef> = {
       }),
     },
   },
+  "insight-ties": {
+    version: 1,
+    label: "心得之間的關聯",
+    page: "一片海",
+    description: "每一則心得接著以前哪幾則：哪一種關係、怎麼變的（kb-pipeline 每晚）",
+    maxBytes: 2 * 1024 * 1024,
+    schema: {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      title: "insight-ties v1：心得之間的關聯",
+      ...seaObj(["generatedAt", "ties"], {
+        generatedAt: seaText(40, 10),
+        ties: seaList(seaObj(["id", "to"], {
+          id: seaText(80, 1),
+          to: { ...seaList(seaObj(["id", "k", "how", "why"], {
+            id: seaText(80, 1), k: { type: "string", enum: ["更進一步", "又一次", "改變了", "兩邊拉扯"] }, how: seaText(16), why: seaText(60, 1),
+          }), 2), minItems: 1 },
+        }), 4000),
+      }),
+    },
+  },
   "big-spend": {
     version: 1,
     label: "大宗花費與夢想清單",

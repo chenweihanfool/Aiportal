@@ -8,6 +8,7 @@ import {
 import { Scene3D } from './scene3d.js';
 import { World3D, buildThings, PLACES, riverAt } from './world3d.js';
 import { HEART_FILTERS, IDEA_FILTERS, originLine } from './mind.js';
+import { agoText, dayText, tiesOf } from './insightRise.js';
 import { EYE, lookCam } from './sky.js';
 import { judgesAt, useHome, useSummary } from './uses.js';
 import { boardCam, boardMode, boardSum, ideaKind, ideaOpenCam } from './ideaBoard.js';
@@ -1159,7 +1160,8 @@ function renderSearchResults() {
     if (pts.length > 0 && (state.mode === 'explore' || state.mode === 'place')) {
       searchFrameTimer = setTimeout(() => {
         if (state.query.trim() && (state.mode === 'explore' || state.mode === 'place')) {
-          const up = things.length && !state.searchIsles && ['stars', 'dims'].includes(state.searchTop) ? state.searchTop : null;
+          if (state.mode === 'place' && state.place === 'heart' && things.some((t) => t.place === 'heart')) return; // 心得裡找得到就留在這片天
+          const up = things.length && !state.searchIsles && ['stars', 'dims', 'heart'].includes(state.searchTop) ? state.searchTop : null;
           if (up) flyFar(placeCamera(up)); else scene3d.frameWorldPoints(pts);
         }
       }, 180);
@@ -2127,6 +2129,7 @@ function parseSeaHash(rawInput) {
     if (parts[1] === 'ideas' && IDEA_FILTER_IDS.has(id)) {
       return { mode: 'place', place: 'ideas', thing: null, ideaFilter: id, canonicalTime: canonical };
     }
+    if (parts[1] === 'heart' && id === 'new') return { mode: 'place', place: 'heart', thing: null, mindFilter: 'all', canonicalTime: '#sea/heart' }; // 舊的「最近的」就是現在的預設
     if (parts[1] === 'heart' && HEART_FILTER_IDS.has(id)) {
       return { mode: 'place', place: 'heart', thing: null, mindFilter: id, canonicalTime: canonical };
     }
@@ -2412,6 +2415,15 @@ function renderPlaceTextView(tv, place) {
   if (place === 'heart' && LIFE.heart) {
     const H = LIFE.heart;
     mkHead('心得', `${H.faces.length} 面人生觀・${H.rules.length} 條判準・${H.insights.length} 則心得`);
+    if (H.insights.length) { // 最新的先講：多新、接著以前哪一則
+      const sec = document.createElement('section'); sec.className = 'tv-harbour'; sec.innerHTML = '<h2 class="tv-harbour-name">最新的</h2>';
+      for (const ins of [...H.insights].sort((x, y) => y.d.localeCompare(x.d) || (y.tm || '').localeCompare(x.tm || '')).slice(0, 5)) {
+        const row = document.createElement('div'); row.className = 'tv-stop'; row.appendChild(jumpBtn(ins.t, `heart/${ins.id}`, `${agoText(ins.d, LIFE.now)}・${ins.d}`));
+        for (const x of tiesOf(ins)) { const o = H.insights.find((q) => q.id === x.id); if (!o) continue; const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = `${x.k}${x.how ? `：${x.how}` : ''}（接著 ${o.d}「${o.t}」）`; row.appendChild(p); }
+        sec.appendChild(row);
+      }
+      tv.appendChild(sec);
+    }
     if (H.faces.length) {
       const sec = document.createElement('section');
       sec.className = 'tv-harbour';
@@ -2466,13 +2478,14 @@ function renderPlaceTextView(tv, place) {
         for (const ins of [...list].sort((a, b) => String(b.d || '').localeCompare(String(a.d || '')))) {
           const row = document.createElement('div');
           row.className = 'tv-stop';
-          row.appendChild(jumpBtn(ins.t, `heart/${ins.id}`, [ins.d, ins.rel].filter(Boolean).join('・')));
+          row.appendChild(jumpBtn(ins.t, `heart/${ins.id}`, `${ins.d}・${agoText(ins.d, LIFE.now)}`));
           if (ins.w && ins.w !== ins.t) {
             const p = document.createElement('div');
             p.className = 'flt-stat';
             p.textContent = ins.w;
             row.appendChild(p);
           }
+          for (const x of tiesOf(ins)) { const o = H.insights.find((q) => q.id === x.id); if (!o) continue; const p = document.createElement('div'); p.className = 'flt-stat'; p.textContent = `${x.k}${x.how ? `：${x.how}` : ''}（接著 ${o.d}「${o.t}」）`; row.appendChild(p); }
           sec.appendChild(row);
         }
         tv.appendChild(sec);
@@ -3588,7 +3601,8 @@ function syncMindBars() {
 function mindSub(k) {
   if (k === 'heart') {
     const H = LIFE.heart, f = state.mindFilter || 'all';
-    return f === 'new' ? `最近三十天想通 ${THINGS.filter((t) => t.mind === 'ins' && t.fresh).length} 件` : f === 'bridge' ? '不同判準之間，其實講的是同一件事' : f === 'pull' ? '兩邊都對，但會互相拉扯；還沒有答案' : f === 'loose' ? `${THINGS.filter((t) => t.loose).length} 件剛離開水面，還沒歸進哪條判準` : `${H.insights.length} 件想通的事，撐起 ${H.rules.length} 條判準、${H.faces.length} 面人生觀`;
+    if (f === 'all') { const d = H.insights.reduce((a, i) => (i.d > a ? i.d : a), ''), c = (k) => H.insights.filter(k).length; return d ? `最新：${agoText(d, LIFE.now)}，一天想通 ${c((i) => i.d === d)} 件・最近三十天 ${THINGS.filter((t) => t.mind === 'ins' && t.fresh).length} 件` : ''; }
+    return f === 'bridge' ? '不同判準之間，其實講的是同一件事' : f === 'pull' ? '兩邊都對，但會互相拉扯；還沒有答案' : f === 'loose' ? `${THINGS.filter((t) => t.loose).length} 件剛離開水面，還沒歸進哪條判準` : `${H.insights.length} 件想通的事，撐起 ${H.rules.length} 條判準、${H.faces.length} 面人生觀`;
   }
   const f = state.ideaFilter || 'all';
   if (f === 'all') { const n = boardSum(LIFE); return state.mobile ? `水上 ${n.t} 盞、水裡 ${n.shelf} 盞、天上 ${n.done} 盞` : `水上 ${n.t} 盞還沒實現，水裡 ${n.shelf} 盞先擱著，天上 ${n.done} 盞做成了`; }
@@ -3831,6 +3845,7 @@ function thingCamera(t) {
   if (opened) return opened;
   const wide = !state.mobile, base = placeCamera(t.place), photo = !!t.photo;
   if (t.isStop || t.isPeriod) return daysCamera(riverAt(0), state.mobile);
+  if (t.mind === 'ins') return base; // 鏡頭不動，星自己排開
   if (t.place === 'heart') { // 眼睛往那顆星升過去，星在畫面左上、字在右邊
     const d = [t.x - EYE[0], t.y - EYE[1], t.z - EYE[2]], l = Math.hypot(...d), go = t.mind === 'face' ? 70 : t.mind === 'rule' ? 120 : 105, e = d.map((v, i) => EYE[i] + v / l * go);
     const near = lookCam(e, Math.atan2(-d[0], -d[2]) * 180 / Math.PI - (wide ? 9 : 0), Math.asin(d[1] / l) * 180 / Math.PI - (wide ? (t.mind === 'ins' ? 6 : 1) : 13));
@@ -4126,7 +4141,7 @@ function neighbours(t) {
   if (t.wk) return THINGS.filter((x) => x.wk === t.wk && x.owner === t.owner && x.kind === t.kind && x.code === t.code && (t.wk !== 'case' && t.wk !== 'jar' || state.wakeFilter === 'all' || wakeShowsNow(x)));
   if (t.isPeriod) return WORLD?.timeRiver?.meta.byLevel[t.periodLevel] || [];
   if (t.place === 'ahead') return THINGS.filter((x) => x.place === 'ahead' && !x.sign && x.aheadKind !== 'done').sort((a, b) => (a.navOrder ?? 0) - (b.navOrder ?? 0));
-  if (t.mind) return THINGS.filter((x) => x.mind === t.mind && (t.mind !== 'ins' || x.raw.rule === t.raw.rule)).sort((a, b) => (t.mind === 'ins' ? b.d.localeCompare(a.d) : 0));
+  if (t.mind) return THINGS.filter((x) => x.mind === t.mind).sort((a, b) => (t.mind === 'ins' ? b.d.localeCompare(a.d) || (b.raw.tm || '').localeCompare(a.raw.tm || '') : 0)); // 心得照時間走
   if (t.nudge) return THINGS.filter((x) => x.nudge);
   if (t.place === 'ideas') return THINGS.filter((x) => x.place === 'ideas' && !x.sign && !x.hub && (WORLD?.board?.open.has(t) ? WORLD.board.open.has(x) && ideaKind(x.raw) === ideaKind(t.raw) && x.raw.b === t.raw.b : x.raw.o === t.raw.o));
   if (t.reef) return THINGS.filter((x) => x.reef && x.raw.h === t.raw.h);
@@ -4527,6 +4542,7 @@ function renderThingNote() {
   thingNote.key = t.key; thingNote.w = el.offsetWidth; thingNote.h = el.offsetHeight;
 }
 function bindActs(el, t = state.thing) {
+  for (const b of el.querySelectorAll('.tn-tied')) b.addEventListener('click', () => { const q = WORLD?.byKey.get(b.dataset.go); if (q) goThing(q); });
   for (const b of el.querySelectorAll('.tn-act[data-act-kind] button')) {
     b.addEventListener('click', async () => {
       const wrap = b.closest('.tn-act');
@@ -4590,7 +4606,10 @@ function mindNote(t, say) {
     if (r.tension) P.push(['什麼時候會失靈', para(r.tension)]);
     if (r.rounds?.length > 1) P.push([`改過 ${r.rounds.length - 1} 次`, rounds(r.rounds)]);
   } else if (t.mind === 'ins') {
-    when = `${longDate(r.d)}・${{ 新想法: '第一次想到', 強化: '又一次證明', 修正: '修正了原本的想法', 推翻: '推翻了原本的想法' }[r.rel] || r.rel}`; P.push(['', say(r.w.startsWith(r.t) ? r.w.slice(r.t.length).replace(/^[。，；、\s]+/, '') : r.w)]);
+    when = `${agoText(r.d, LIFE.now)}・${longDate(r.d)}`;
+    const star = (id) => WORLD?.byKey.get(`heart/${id}`), prev = tiesOf(r).filter((x) => star(x.id)), next = THINGS.filter((q) => q.mind === 'ins').flatMap((q) => tiesOf(q.raw).filter((x) => x.id === r.id).map((x) => ({ ...x, id: q.id }))).sort((a, b) => star(a.id).d.localeCompare(star(b.id).d));
+    const tie = (x) => { const q = star(x.id); return `<button type="button" class="tn-tied" data-go="heart/${esc(x.id)}"><span class="tn-d">${esc(dayText(q.d, LIFE.now))}・${esc(agoText(q.d, LIFE.now))}</span>${esc(q.full)}</button><p><b>${esc(x.k)}${x.how ? `：${esc(x.how)}` : ''}</b>${x.why ? `<br>${esc(x.why)}` : ''}</p>`; };
+    const own = r.w.replace(/\*\*/g, '').replace(/^\s*(\d+\.|[-*])\s+/, ''); P.push(['', `${say(own.startsWith(r.t) ? own.slice(r.t.length).replace(/^[。，；、\s]+/, '') : own)}<div class="tn-cap">接著以前的</div>${prev.length ? prev.map(tie).join('') : '<p>還沒找到跟以前哪一則有關。</p>'}${next.length ? `<div class="tn-cap">後來又想到</div>${next.map(tie).join('')}` : ''}`]);
   } else if (t.mind === 'bridge' || t.mind === 'pull') {
     when = t.mind === 'bridge' ? '連得起來的' : '互相拉扯的'; title = r.title || ''; P.push(['', para(r.text) + mindActHtml('weave', r.id, '說得對', '不是這樣', r.ok ? 'yes' : null)]);
   } else if (t.nudge) {
@@ -4620,7 +4639,7 @@ function mindLinks(t, link) {
   const r = t.raw, go = (key, pre, post = ' ›') => { const q = WORLD?.byKey.get(key); if (q) link(`${pre}${q.full.length > 14 ? q.full.slice(0, 13) + '…' : q.full}${post}`, () => goThing(q), 'is-case'); };
   if (t.mind === 'face') for (const p of r.principles) go(`heart/${p}`, '判準：');
   if (t.mind === 'rule') { for (const f of LIFE.heart.faces) if (f.principles.includes(r.id)) go(`heart/${f.id}`, '人生觀：'); const i = [...r.ins].sort((a, b) => b.d.localeCompare(a.d))[0]; if (i) go(`heart/${i.id}`, '最近一次：'); }
-  if (t.mind === 'ins') { if (r.rule) go(`heart/${r.rule}`, '撐著判準：'); if (r.idea) go(`ideas/${r.idea}`, '來自想法：'); if (r.after) go(`heart/${r.after}`, '接著：'); for (const w of r.who || []) go(`people/${w}`, '跟誰：'); }
+  if (t.mind === 'ins') { if (r.rule) go(`heart/${r.rule}`, '撐著判準：'); if (r.idea) go(`ideas/${r.idea}`, '來自想法：'); for (const w of r.who || []) go(`people/${w}`, '跟誰：'); }
   if (t.mind === 'bridge' || t.mind === 'pull') for (const e of r.ends) go(`heart/${e}`, '');
   if (t.nudge && r.star) go(`stars/${r.star}`, '看做法：');
   if (t.maybe) {
@@ -4746,8 +4765,9 @@ function updateThingNote() {
   else if (thingNote.key === 'tower') { x = WORLD?.towerTab === 'box' ? 40 : W - w - 40; y = clamp(H * .5 - h * .5, 150, H - h - 90); }
   else if (thingNote.key === 'sun') { x = LIFE.way?.length ? 24 : W * .10; y = clamp(H * .36, 150, H - h - 70); }
   else {
-    const t = state.thing, bd = WORLD?.board?.open.has(t), b = t?.photo ? t.pbox : t?.box; if (!b && !bd) return;
-    if (bd) { x = clamp(W * .70, 40, W - w - 28); y = clamp(H * .27, 96, H - h - 64); }
+    const t = state.thing, bd = WORLD?.board?.open.has(t), b = t?.photo ? t.pbox : t?.box, ins = t?.mind === 'ins'; if (!b && !bd && !ins) return;
+    if (ins) { x = clamp(W * .64, 40, W - w - 36); y = clamp(H * .24, 120, H - h - 92); }
+    else if (bd) { x = clamp(W * .70, 40, W - w - 28); y = clamp(H * .27, 96, H - h - 64); }
     else if (t.ridge && t.pbox) {
       if (t.raw?.id === 'fitness') {
         x = clamp(W * 0.56, 40, W - w - 36);

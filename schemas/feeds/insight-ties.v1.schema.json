@@ -1,0 +1,77 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "insight-ties v1：心得之間的關聯",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "generatedAt",
+    "ties"
+  ],
+  "properties": {
+    "generatedAt": {
+      "type": "string",
+      "minLength": 10,
+      "maxLength": 40
+    },
+    "ties": {
+      "type": "array",
+      "maxItems": 4000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "to"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "to": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id",
+                "k",
+                "how",
+                "why"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "k": {
+                  "type": "string",
+                  "enum": [
+                    "更進一步",
+                    "又一次",
+                    "改變了",
+                    "兩邊拉扯"
+                  ]
+                },
+                "how": {
+                  "type": "string",
+                  "minLength": 0,
+                  "maxLength": 16
+                },
+                "why": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60
+                }
+              }
+            },
+            "minItems": 1
+          }
+        }
+      }
+    }
+  }
+}
