@@ -157,6 +157,10 @@ const yearsText = async () => {
   const q = await open('#time/day/~years/99-99', { over: SAME }); await ready(q); check('壞掉的月日回到日子', hashOf(q) === '#time/day', hashOf(q)); await clean(q, '壞掉的月日')
   const w = await open('#time/week/~years/03-05', { over: SAME }); await ready(w); check('掛在週底下的歷年：換成正確的網址', hashOf(w) === '#time/day/~years/03-05' && /3 月 5 日/.test(await note(w)), hashOf(w))
   await w.locator('#time-levels button', { hasText: '一日' }).click(); await w.waitForTimeout(1500); check('點「一日」回到日子', hashOf(w) === '#time/day' && !/歷年今天/.test(await note(w).catch(() => '')), hashOf(w)); await clean(w, '週底下的歷年')
+  const z = await open('#time/day/~years/03-05', { over: { ...SAME, [`GET ${key(YD[0])}`]: async () => { await new Promise((r) => setTimeout(r, 2500)); return { json: SAME[key(YD[0])] } } } })
+  { await ready(z); await z.locator('#time-chapters button', { hasText: '2025' }).click(); await z.locator('#time-chapters button', { hasText: '2021' }).click(); await z.waitForTimeout(3500); check('最新那年還沒讀到就換年份：還是並排三年', (await onWater(z)).filter((l) => /^20\d\d$/.test(l.t)).map((l) => l.t).join() === '2021,2025,2026', JSON.stringify((await onWater(z)).slice(0, 6))); await clean(z, '讀取中換年份') }
+  const m = await open('#time/day/~years/03-05', { over: SAME, view: PHONE }); await ready(m); await m.locator('#time-chapters button', { hasText: '2024' }).click(); await m.waitForTimeout(1500); const y4 = (await onWater(m)).find((l) => l.t === '2024'); await m.mouse.click(y4.x + 20, y4.y + 20); await m.waitForTimeout(2200); const there = hashOf(m); await m.goBack(); await m.waitForTimeout(2200)
+  check('手機：從那一天按上一頁，停在原本那年', there.startsWith('#time/day/2024-03-05') && (await m.locator('#time-chapters button[aria-current]').innerText()) === '2024', there); await clean(m, '手機返回')
   const e = await open('#time/day/~years/03-05', { over: { ...SAME, [key('2025-03-05')]: 500 } }); await ready(e); await e.waitForTimeout(1800); check('有一年讀不到：照實說，其他年照看', (await onWater(e)).some((l) => /暫時讀不到/.test(l.t)) && /再試一次/.test(await note(e)), await note(e)); await clean(e, '有一年讀不到')
 }
 

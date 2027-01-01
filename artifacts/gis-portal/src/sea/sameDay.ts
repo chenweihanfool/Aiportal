@@ -27,7 +27,7 @@ export function pickDays(ids: readonly string[], max: number, quoted: readonly s
 export const quotedDays = (stops: readonly SeaPeriodStop[] | undefined): string[] => (stops ?? []).flatMap((s) => (s.links ?? []).flatMap((l) => (l.day ? [l.day] : [])))
 
 const PART = '凌晨|清晨|早上|上午|中午|下午|傍晚|晚上|深夜'
-const WITH_COLON = new RegExp(`(?:(${PART})\\s*)?(?<![\\d:/-])([01]?\\d|2[0-3])[:：]([0-5]\\d)(?![\\d:：])(?:\\s*([AP]M))?`, 'i')
+const WITH_COLON = new RegExp(`(?:(${PART})\\s*)?(?<![\\d:/T-])([01]?\\d|2[0-3])[:：]([0-5]\\d)(?![\\d:：])(?:\\s*([AP]M))?`, 'i')
 const HOUR = new RegExp(`(?:${PART})\\s*(?:\\d{1,2}|[一二兩三四五六七八九十]{1,3})\\s*點半?`)
 // 0730 這種四位數字也可能是距離、年份、頁數：後面接單位、前面是「第」「$」的不算
 const FOUR = /(?<![\d.:/$#第共約-])([01]\d|2[0-3])([0-5]\d)(?![\d.:/-])(?!\s*(?:年|月|公|[a-z%]|步|元|塊|頁|號|次|個|人|件|筆|坪|字|張|台|臺|卡|大|萬|千|平|多|分|顆|枚|支|本|片|箱|組|級|段|版|戶|棵|篇|集|則|題|點))/gi
@@ -35,9 +35,11 @@ const FOUR = /(?<![\d.:/$#第共約-])([01]\d|2[0-3])([0-5]\d)(?![\d.:/-])(?!\s*
 const SPAN: Record<string, [number, number]> = { 凌晨: [0, 6], 清晨: [3, 8], 早上: [4, 11], 上午: [5, 12], 中午: [11, 14], 下午: [12, 18], 傍晚: [16, 20], 晚上: [17, 23], 深夜: [0, 23] }
 /** 晚上 2023 可能是年份：接著說到、出門這類字才當時間 */
 const YEARISH = /^20[0-3]\d$/, DOING = /^\s*(?:到|準|就|才|出|回|開始|起|睡|集合|結束|下班|抵)/
+const DATED = /\d{4}\s*[-/.年]\s*\d{1,2}\s*[-/.月]\s*\d{1,2}/
 /** 一行裡寫到的時間。0730 這種四位數字可能是日期、編號，要前面說過是早上還是下午、鐘點也對得上才算 */
 export function clockOf(line: string): string {
-  const c = WITH_COLON.exec(line); if (c) return `${c[1] ? `${c[1]} ` : ''}${c[2]!.padStart(2, '0')}:${c[3]}${c[4] ? ` ${c[4].toUpperCase()}` : ''}`
+  const c = WITH_COLON.exec(line); if (c && DATED.test(line.slice(0, c.index))) return '' // 前面寫著日期的是排定、到期的時間，不是這一天的
+  if (c) return `${c[1] ? `${c[1]} ` : ''}${c[2]!.padStart(2, '0')}:${c[3]}${c[4] ? ` ${c[4].toUpperCase()}` : ''}`
   const h = HOUR.exec(line); if (h) return h[0].replace(/\s+/g, '')
   for (const f of line.matchAll(FOUR)) {
     const part = [...line.slice(0, f.index).matchAll(new RegExp(PART, 'g'))].pop()?.[0], span = part && SPAN[part], n = +f[1]!
