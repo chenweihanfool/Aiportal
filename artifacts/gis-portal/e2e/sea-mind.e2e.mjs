@@ -26,6 +26,8 @@ data['/api/feed/idea-ties'] = { available: true, payload: { generatedAt: `${TODA
 const INS = [...data['/api/insights'].insights].sort((a, b) => b.date.localeCompare(a.date)), NEW = INS[0], OLD = INS.find((x) => x.date < NEW.date), LONE = INS.find((x) => x !== NEW && x !== OLD)
 data['/api/feed/insight-ties'] = { available: true, payload: { generatedAt: `${TODAY}T00:00:00Z`, ties: [{ id: NEW.id, to: [{ id: OLD.id, k: '改變了', how: '從照清單到看當天', why: '以前先列清單；這次看當天。' }] }] } }
 data['/api/insights'].insights.forEach((x, i) => { x.evidence = `虛構原文第 ${i + 1} 段` })
+// 讓最新一則心得的內文夠長，確保說明欄確實超出可捲動
+NEW.evidence = Array.from({ length: 16 }, (_, i) => `虛構原文第 ${i + 1} 段：這是一段用來確認說明欄超出視窗高度、可以上下捲動且到頂到底不換項目的虛構長內文。`).join('\n\n')
 
 const V2 = data['/api/feed/insight-views'].payload.faces.find((f) => f.id === 'V2')
 data['/api/insights/views/verdicts'] = { verdicts: [{ id: 1, faceId: 'V2', proposalId: V2.proposal.id, verdict: 'yes' }] }
@@ -472,7 +474,95 @@ const testRedirectsAndFallbacks = async () => {
   await ng.context().close()
 }
 
-await Promise.all([testHeart(), testIdeaSea(), testIdeaTyping(), testIdeaPhone(), testIdeasAndToday(), testActs(), testProposalAndTask(), testPhone(), testTextViews(), testRedirectsAndFallbacks()])
+// 5. 長說明欄滾輪／鍵盤到頂到底不換項目；左右鍵與海面上滾輪照舊換項目
+const testNoteWheelOverscroll = async () => {
+  const p = await open(`#sea/heart/${NEW.id}`, { view: { viewport: { width: 1280, height: 540 }, deviceScaleFactor: 1 } })
+  await ready(p)
+  const body = p.locator('#thing-note .tn-body')
+  const metrics = () => body.evaluate((el) => ({ st: el.scrollTop, ch: el.clientHeight, sh: el.scrollHeight }))
+  const m0 = await metrics()
+  check('長說明欄：內文確實超出可捲動', m0.sh > m0.ch + 2, JSON.stringify(m0))
+  const startHash = new URL(p.url()).hash
+  const box = await body.boundingBox()
+  check('長說明欄：取得內文區域位置', !!box, JSON.stringify(box))
+  if (box) {
+    // 滑鼠移到說明欄內文上，用真的滾輪滾到底
+    await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    for (let i = 0; i < 25; i++) {
+      const m = await metrics()
+      if (m.st + m.ch >= m.sh - 2) break
+      await p.mouse.wheel(0, 260)
+      await p.waitForTimeout(60)
+    }
+    // 停 700ms 後再多滾數次，不應換項目且仍停在底
+    await p.waitForTimeout(700)
+    for (let i = 0; i < 5; i++) {
+      await p.mouse.wheel(0, 240)
+      await p.waitForTimeout(100)
+    }
+    await p.waitForTimeout(400)
+    const mBot = await metrics()
+    check('長說明欄：滾到底停 700ms 後再滾，網址不變且仍在底',
+      new URL(p.url()).hash === startHash && mBot.st + mBot.ch >= mBot.sh - 2,
+      `${new URL(p.url()).hash} ${JSON.stringify(mBot)}`)
+
+    // 往上滾回頂、停 700ms 後再滾過頂，同樣不換項目且停在頂
+    for (let i = 0; i < 25; i++) {
+      const m = await metrics()
+      if (m.st <= 1) break
+      await p.mouse.wheel(0, -260)
+      await p.waitForTimeout(60)
+    }
+    await p.waitForTimeout(700)
+    for (let i = 0; i < 5; i++) {
+      await p.mouse.wheel(0, -240)
+      await p.waitForTimeout(100)
+    }
+    await p.waitForTimeout(400)
+    const mTop = await metrics()
+    check('長說明欄：往上滾過頂，網址不變且仍在頂',
+      new URL(p.url()).hash === startHash && mTop.st <= 1,
+      `${new URL(p.url()).hash} ${JSON.stringify(mTop)}`)
+
+    // ArrowDown 捲到底後再按多次，同樣不換項目
+    for (let i = 0; i < 35; i++) {
+      const m = await metrics()
+      if (m.st + m.ch >= m.sh - 2) break
+      await p.keyboard.press('ArrowDown')
+      await p.waitForTimeout(30)
+    }
+    for (let i = 0; i < 6; i++) {
+      await p.keyboard.press('ArrowDown')
+      await p.waitForTimeout(60)
+    }
+    await p.waitForTimeout(400)
+    const mKeyBot = await metrics()
+    check('長說明欄：ArrowDown 到底再按多次，網址不變且仍在底',
+      new URL(p.url()).hash === startHash && mKeyBot.st + mKeyBot.ch >= mKeyBot.sh - 2,
+      `${new URL(p.url()).hash} ${JSON.stringify(mKeyBot)}`)
+
+    // ArrowRight 會換項目
+    await p.keyboard.press('ArrowRight')
+    await p.waitForTimeout(800)
+    const afterRightHash = new URL(p.url()).hash
+    check('長說明欄：ArrowRight 會換項目', afterRightHash !== startHash && /^#sea\/heart\//.test(afterRightHash), `${startHash} → ${afterRightHash}`)
+
+    // 滑鼠移到海面上滾輪仍會換項目（避開說明欄與頂部控制列）
+    const noteBox = await p.locator('#thing-note').boundingBox()
+    const seaX = noteBox && noteBox.x > 260 ? Math.round(noteBox.x / 2) : 160
+    const seaY = 260
+    await p.mouse.move(seaX, seaY)
+    await p.waitForTimeout(500)
+    await p.mouse.wheel(0, 240)
+    await p.waitForTimeout(800)
+    const afterSeaWheelHash = new URL(p.url()).hash
+    check('滑鼠在海面上滾輪仍會換項目', afterSeaWheelHash !== afterRightHash && /^#sea\/heart\//.test(afterSeaWheelHash), `${afterRightHash} → ${afterSeaWheelHash}`)
+  }
+  check('長說明欄滾輪／鍵盤測試 pageerror 為 0', p.errors.length === 0, p.errors.join('|'))
+  await p.context().close()
+}
+
+await Promise.all([testHeart(), testIdeaSea(), testIdeaTyping(), testIdeaPhone(), testIdeasAndToday(), testActs(), testProposalAndTask(), testPhone(), testTextViews(), testRedirectsAndFallbacks(), testNoteWheelOverscroll()])
 await browser.close()
 server.close()
 console.log(failed ? `${failed} 項沒過` : '全部通過')
