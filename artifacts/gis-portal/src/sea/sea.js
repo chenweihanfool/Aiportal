@@ -3286,13 +3286,12 @@ function bindEvents() {
         if (down && !atBot) {
           bd.scrollTop = Math.min(bd.scrollHeight - bd.clientHeight, bd.scrollTop + step);
           bd.dispatchEvent(new Event('scroll'));
-          return;
-        }
-        if (!down && !atTop) {
+        } else if (!down && !atTop) {
           bd.scrollTop = Math.max(0, bd.scrollTop - step);
           bd.dispatchEvent(new Event('scroll'));
-          return;
         }
+        // 內文可捲時到頂或到底都停在原地，不往外換項目
+        return;
       }
       stepThing(/Down/.test(e.key) ? 1 : -1);
       return;

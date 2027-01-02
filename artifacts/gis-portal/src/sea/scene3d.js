@@ -2588,10 +2588,12 @@ export class Scene3D {
       if (e.target.closest?.('input, textarea, #text-view, #all-cases-panel')) return;
       const note = e.target.closest?.('#thing-note');
       const scroller = note ? (note.querySelector('.tn-body') || note) : e.target.closest?.('#voyage-float, #isle-float');
+      // 說明欄內文超出、可捲動時，滾輪只捲這一欄；到頂或到底後再滾也擋下，避免誤換項目、換航段或縮放；Ctrl／Meta＋滾輪到邊緣才往下交給鏡頭縮放
       if (scroller && scroller.scrollHeight > scroller.clientHeight + 2) {
         const atTop = scroller.scrollTop <= 1 && e.deltaY < 0;
         const atBot = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2 && e.deltaY > 0;
         if (!atTop && !atBot) return;
+        if (!e.ctrlKey && !e.metaKey) { e.preventDefault(); return; }
       }
 
       if (this.voyageMode && !e.ctrlKey && !e.metaKey) {
